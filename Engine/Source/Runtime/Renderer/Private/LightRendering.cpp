@@ -1397,9 +1397,8 @@ void FSceneRenderer::UpdateLightFunctionAtlasTaskFunction()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLightFunctionAtlas);
 	SCOPED_NAMED_EVENT_TEXT("UpdateLightFunctionAtlas", FColor::Yellow);
 
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 
 		LightFunctionAtlas.UpdateRegisterLightSceneInfo(LightSceneInfoCompact.LightSceneInfo);
 	}
@@ -1442,9 +1441,8 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	float DebugDiscardCounter = 0.0f;
 #endif // ENABLE_DEBUG_DISCARD_PROP
 	// Build a list of visible lights.
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 #if ENABLE_DEBUG_DISCARD_PROP
@@ -1511,7 +1509,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 					if (bHandledByMegaLights)
 					{
-						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id & LIGHT_ID_MASK;
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
 						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
 					}
 
@@ -2616,11 +2614,10 @@ static void RenderLightArrayForOverlapViewmode(
 	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
-	const TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>& LightArray)
+	const FSceneLightInfoArray& LightArray)
 {
-	for (auto LightIt = LightArray.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightArray)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		// Nothing to do for black lights.
@@ -3410,7 +3407,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 	PassParameters->PS.HairTransmittanceBuffer = GraphBuilder.CreateSRV(InTransmittanceMaskData.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
 	PassParameters->PS.HairTransmittanceBufferMaxCount = InTransmittanceMaskData.TransmittanceMask ? InTransmittanceMaskData.TransmittanceMask->Desc.NumElements : 0;
 	PassParameters->PS.ShadowChannelMask = FVector4f(1, 1, 1, 1);
-	PassParameters->PS.LightSceneId = LightSceneInfo->Id;
+	PassParameters->PS.LightSceneId = LightSceneInfo->Id.GetIndex();
 	if (HairShadowMaskTexture)
 	{
 		PassParameters->PS.ScreenShadowMaskSubPixelTexture = HairShadowMaskTexture;

@@ -929,7 +929,7 @@ static void InternalRenderHairStrandsShadowMask(
 	const FViewInfo& View,
 	const uint32 ViewIndex,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FHairStrandsVisibilityData& InVisibilityData,
 	const FHairStrandsMacroGroupDatas& InMacroGroupDatas,
 	const FHairStrandsDeepShadowResources& DeepShadowResources,
@@ -1039,7 +1039,7 @@ void RenderHairStrandsShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const bool bProjectingForForwardShading,
 	FRDGTextureRef OutShadowMask)
 {
@@ -1074,7 +1074,7 @@ void RenderHairStrandsDeepShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	FRDGTextureRef OutShadowMask)
 {
 	if (Views.Num() == 0 || OutShadowMask == nullptr)

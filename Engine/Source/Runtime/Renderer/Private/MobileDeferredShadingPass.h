@@ -22,7 +22,7 @@ void MobileDeferredRenderLocalLight(
 	const FScene& Scene,
 	const FViewInfo& View,
 	const FLightSceneInfo& LightSceneInfo,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos);
+	const FVisibleLightInfoArray& VisibleLightInfos);
 
 void MobileDeferredShadingPass(
 	FRHICommandList& RHICmdList,
@@ -31,6 +31,6 @@ void MobileDeferredShadingPass(
 	const FViewInfo& View,
 	const FScene& Scene,
 	const FSortedLightSetSceneInfo& SortedLightSet,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
 	FRDGTextureRef DynamicBentNormalAOTexture = nullptr);

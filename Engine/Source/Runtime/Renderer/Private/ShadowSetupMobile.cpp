@@ -350,13 +350,16 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 	{
 		// Check for modulated shadows. 
 		bModulatedShadowsInUse = false;
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt && bModulatedShadowsInUse == false; ++LightIt)
+		for(const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 			FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 			FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 			// Mobile renderer only projects modulated shadows.
 			bModulatedShadowsInUse = VisibleLightInfo.ShadowsToProject.Num() > 0;
+			if (bModulatedShadowsInUse)
+			{
+				break;
+			}
 		}
 	}
 
@@ -365,7 +368,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 
 // generate a single FProjectedShadowInfo to encompass LightSceneInfo.
 // Used to determine whether a mesh is within shadow range only.
-bool BuildSingleCascadeShadowInfo(FViewInfo &View, TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, FLightSceneInfo* LightSceneInfo, FProjectedShadowInfo& OUTSingleCascadeInfo)
+bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& VisibleLightInfos, FLightSceneInfo* LightSceneInfo, FProjectedShadowInfo& OUTSingleCascadeInfo)
 {
 	bool bSuccess = false;
 	
@@ -376,7 +379,7 @@ bool BuildSingleCascadeShadowInfo(FViewInfo &View, TArray<FVisibleLightInfo, Sce
 	if (LightSceneInfo->Proxy->GetViewDependentWholeSceneProjectedShadowInitializer(View, 0, LightSceneInfo->IsPrecomputedLightingValid(), WholeSceneInitializer))
 	{
 		// Create the projected shadow info.
-		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
+		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 		if (VisibleLightInfo.AllProjectedShadows.Num())
 		{
 			// Use a pre-existing cascade tile for resolution.

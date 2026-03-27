@@ -1668,14 +1668,13 @@ void FMegaLightsViewContext::SetupStageOne(
 
 			if (MegaLightsParameters.DebugLightId < 0)
 			{
-				for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+				for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 				{
-					const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 					const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 					if (LightSceneInfo->Proxy->IsSelected())
 					{
-						MegaLightsParameters.DebugLightId = LightSceneInfo->Id;
+						MegaLightsParameters.DebugLightId = LightSceneInfo->Id.GetIndex();
 						break;
 					}
 				}

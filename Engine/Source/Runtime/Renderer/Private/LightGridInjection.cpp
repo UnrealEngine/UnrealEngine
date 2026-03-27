@@ -339,11 +339,11 @@ void FLightGridSceneExtensionUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder,
 	{
 		for (FLightGridSceneExtension::FViewData& ViewData : SceneExtension.ViewDatas)
 		{
-			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
+			for (FLightSceneId Id : LightSceneChangeSet.RemovedLightIds)
 			{
-				if (ViewData.LightSceneIdToForwardLightIndex.IsValidIndex(Id))
+				if (ViewData.LightSceneIdToForwardLightIndex.IsValidIndex(Id.GetIndex()))
 				{
-					ViewData.LightSceneIdToForwardLightIndex[Id] = INDEX_NONE;
+					ViewData.LightSceneIdToForwardLightIndex[Id.GetIndex()] = INDEX_NONE;
 				}
 			}
 		}
@@ -1303,29 +1303,29 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights)
 						|| (GLightBufferMode != (int32)ELightBufferMode::VisibleLocalLights && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights))
 					{
-						IndexInBuffer = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ? LightSceneInfo->Id : ForwardLightData.AddUninitialized(1);
+						IndexInBuffer = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ? LightSceneInfo->Id.GetIndex() : ForwardLightData.AddUninitialized(1);
 						FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
 
 						int32 PrevForwardLightIndex = INDEX_NONE;
 						if (LightGridViewData)
 						{
-							if (LightGridViewData->LightSceneIdToForwardLightIndex.IsValidIndex(LightSceneInfo->Id))
+							if (LightGridViewData->LightSceneIdToForwardLightIndex.IsValidIndex(LightSceneInfo->Id.GetIndex()))
 							{
-								PrevForwardLightIndex = LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id];
+								PrevForwardLightIndex = LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id.GetIndex()];
 							}
 							else
 							{
 								PrevForwardLightIndex = INDEX_NONE;
 
 								const int32 OldSize = LightGridViewData->LightSceneIdToForwardLightIndex.Num();
-								LightGridViewData->LightSceneIdToForwardLightIndex.SetNumUninitialized(LightSceneInfo->Id + 1);
+								LightGridViewData->LightSceneIdToForwardLightIndex.SetNumUninitialized(LightSceneInfo->Id.GetIndex() + 1);
 
 								for (int32 Index = OldSize; Index < LightGridViewData->LightSceneIdToForwardLightIndex.Num(); ++Index)
 								{
 									LightGridViewData->LightSceneIdToForwardLightIndex[Index] = INDEX_NONE;
 								}
 							}
-							LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id] = IndexInBuffer;
+							LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id.GetIndex()] = IndexInBuffer;
 						}
 
 						if (SortedLightInfo.SortKey.Fields.LightType != LightType_Directional) // only local lights go into the grid
@@ -1364,7 +1364,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							View,
 							LightParameters,
 							LightSceneInfoExtraDataPacked,
-							LightSceneInfo->Id,
+							LightSceneInfo->Id.GetIndex(),
 							VirtualShadowMapId,
 							PrevForwardLightIndex,
 							VolumetricScatteringIntensity,
@@ -1373,7 +1373,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						if (bNeedsLightNames)
 						{
 							const int32 FirstCharIndex = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ?
-								LightSceneInfo->Id * LightNameBytes :
+								LightSceneInfo->Id.GetIndex() * LightNameBytes :
 								LightNames.AddUninitialized(LightNameBytes);
 							uint8* Dest = &LightNames[FirstCharIndex];
 							const FAnsiString LightName = FAnsiString::Printf("%s/%s",
@@ -1929,14 +1929,14 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 					const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 					const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
-					const FLightSceneInfo::FPersistentId LightSceneId = LightSceneInfo->Id;
+					const FLightSceneId LightSceneId = LightSceneInfo->Id;
 
-					if (!ensureMsgf(LightViewData.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(LightViewData.IsValidIndex(LightSceneId.GetIndex()), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
 
-					if (!ensureMsgf(Scene->Lights.IsAllocated(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(Scene->Lights.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
@@ -1946,7 +1946,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						continue;
 					}
 
-					FLightViewData& CurrentLightViewData = LightViewData[LightSceneId];
+					FLightViewData& CurrentLightViewData = LightViewData[LightSceneId.GetIndex()];
 
 					if (LightSceneInfo->ShouldRenderLight(View))
 					{
@@ -2019,9 +2019,8 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
 
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 
@@ -2057,9 +2056,8 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 		const bool bProjectingForForwardShading = true;
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 			FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 

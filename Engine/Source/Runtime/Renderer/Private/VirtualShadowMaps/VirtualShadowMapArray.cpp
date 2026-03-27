@@ -2290,15 +2290,11 @@ static FRDGTextureRef CreateDebugVisualizationTexture(FRDGBuilder& GraphBuilder,
 	return Texture;
 }
 
-void FVirtualShadowMapArray::UpdateVisualizeLight(
-	const TConstArrayView<FViewInfo> &Views,
-	const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos)
+void FVirtualShadowMapArray::UpdateVisualizeLight(const TConstArrayView<FViewInfo>& Views, const FVisibleLightInfoArray& VisibleLightInfos)
 {
 #if VSM_ENABLE_VISUALIZATION
-	for (int32 LightId = 0; LightId < VisibleLightInfos.Num(); ++LightId)
+	for (const FVisibleLightInfo& VisibleLightInfo : VisibleLightInfos)
 	{
-		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
-
 		if (VisibleLightInfo.VirtualShadowMapClipmaps.Num() > 0)
 		{
 			// Directional light
@@ -2522,7 +2518,6 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 	const FMinimalSceneTextures& SceneTextures = SceneRenderer.GetActiveSceneTextures();
 	const TConstArrayView<FViewInfo>& Views = SceneRenderer.Views;
-	const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos = SceneRenderer.VisibleLightInfos;
 	const FShadowSceneRenderer& ShadowSceneRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 
 	check(Views.Num() > 0);
@@ -2559,7 +2554,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 		}
 	}
 
-	UpdateVisualizeLight(Views, VisibleLightInfos);
+	UpdateVisualizeLight(Views, SceneRenderer.VisibleLightInfos);
 #endif //VSM_ENABLE_VISUALIZATION
 
 	{

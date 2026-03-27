@@ -1568,12 +1568,12 @@ struct FUpdateLightColorParameters: public FSceneLightInfoUpdates::TPayloadBase<
 struct FLightSceneChangeSet
 {
 	// IDs of all lights before they were removed, IDs in this array may not be valid at all times when the change-set is used (depends on whether the callback site is before or after the given lights are removed from the scene).
-	TConstArrayView<int32> RemovedLightIds;
+	TConstArrayView<FLightSceneId> RemovedLightIds;
 	// IDs of all lights added to the scene, only available after all lights are added to the scene, may contain the same ID's as removed, as they may be reused.
-	TConstArrayView<int32> AddedLightIds;
+	TConstArrayView<FLightSceneId> AddedLightIds;
 	FSceneLightInfoUpdates& SceneLightInfoUpdates;
 	// Bit-array of at least size PreUpdateMaxIndex, with a bit set for each removed light
-	const TBitArray<SceneRenderingAllocator>& RemovedLightsMask;
+	const FSceneRendererLightBitArray& RemovedLightsMask;
 	int32 PreUpdateMaxIndex = 0;
 	int32 PostUpdateMaxIndex = 0;
 };
@@ -1752,14 +1752,13 @@ public:
 	TArray<FTypeOffsetTableEntry> TypeOffsetTable;
 
 	/** The lights in the scene. */
-	using FLightSceneInfoCompactSparseArray = TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>;
-	FLightSceneInfoCompactSparseArray Lights;
+	FSceneLightInfoArray Lights;
 
 	/** 
 	 * Lights in the scene which are invisible, but still needed by the editor for previewing. 
 	 * Lights in this array cannot be in the Lights array.  They also are not fully set up, as AddLightSceneInfo_RenderThread is not called for them.
 	 */
-	FLightSceneInfoCompactSparseArray InvisibleLights;
+	FSceneLightInfoArray InvisibleLights;
 
 	/** Shadow casting lights that couldn't get a shadowmap channel assigned and therefore won't have valid dynamic shadows, forward renderer only. */
 	TArray<FString> OverflowingDynamicShadowedLights;
@@ -1957,7 +1956,7 @@ public:
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> LandscapeToNaniteProxyMap;
 
 	/** Map from light id to the cached shadowmap data for that light. */
-	TMap<int32, TArray<FCachedShadowMapData>> CachedShadowMaps;
+	TMap<FLightSceneId, TArray<FCachedShadowMapData>> CachedShadowMaps;
 	
 	/** Atlas HZB textures from the previous render. */
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasHZBs;
@@ -2018,7 +2017,7 @@ public:
 	/** An octree containing the shadow-casting local lights in the scene. */
 	FSceneLightOctree LocalShadowCastingLightOctree;
 	/** An array containing IDs of shadow-casting directional lights in the scene. */
-	TArray<int32> DirectionalShadowCastingLightIDs;
+	TArray<FLightSceneId> DirectionalShadowCastingLightIDs;
 
 	/** An octree containing the primitives in the scene. */
 	FScenePrimitiveOctree PrimitiveOctree;
@@ -2483,12 +2482,12 @@ public:
 
 	void DumpMeshDrawCommandMemoryStats();
 
-	FORCEINLINE TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(int32 LightID)
+	FORCEINLINE TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightID)
 	{
 		return CachedShadowMaps.Find(LightID);
 	}
 
-	FORCEINLINE FCachedShadowMapData& GetCachedShadowMapDataRef(int32 LightID, int32 ShadowMapIndex = 0)
+	FORCEINLINE FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0)
 	{
 		TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
 
@@ -2497,7 +2496,7 @@ public:
 		return CachedShadowMapDatas[ShadowMapIndex];
 	}
 
-	FORCEINLINE const FCachedShadowMapData& GetCachedShadowMapDataRef(int32 LightID, int32 ShadowMapIndex = 0) const
+	FORCEINLINE const FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0) const
 	{
 		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
 
@@ -2506,7 +2505,7 @@ public:
 		return CachedShadowMapDatas[ShadowMapIndex];
 	}
 
-	FORCEINLINE const FCachedShadowMapData* GetCachedShadowMapData(int32 LightID, int32 ShadowMapIndex = 0) const
+	FORCEINLINE const FCachedShadowMapData* GetCachedShadowMapData(FLightSceneId LightID, int32 ShadowMapIndex = 0) const
 	{
 		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
 
@@ -2725,7 +2724,7 @@ private:
 	 */
 	void RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
 
-	void UpdateLightTransform_RenderThread(int32 LightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
+	void UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
 
 	/** 
 	* Updates the contents of the given reflection capture by rendering the scene. 

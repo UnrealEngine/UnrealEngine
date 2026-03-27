@@ -33,7 +33,7 @@ public:
 	 * Fetch the "mobility factor" for the light, [0,1] where 0.0 means not moving, and 1.0 means was updated this frame.
 	 * Does a smooth transition from 1 to 0 over N frames, defined by the cvar.
 	 */
-	float GetLightMobilityFactor(int32 LightId) const;
+	float GetLightMobilityFactor(FLightSceneId LightId) const;
 
 	/**
 	 * Call once per rendered frame to update state that depend on number of rendered frames.
@@ -81,7 +81,7 @@ private:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
-	inline bool IsActive(int32 LightId) const { return ActiveLights[LightId]; }
+	inline bool IsActive(FLightSceneId LightId) const { return ActiveLights[LightId]; }
 
 	/**
 	 * Data common to all light types, indexed by light scene ID
@@ -94,9 +94,9 @@ private:
 		int32 FirstActiveFrameNumber;
 		float MobilityFactor;
 	};
-	TSparseArray<FLightCommonData> LightsCommonData;
+	TLightSparseArray<FLightCommonData> LightsCommonData;
 
-	FLightCommonData& GetOrAddLightCommon(int32 LightId)
+	FLightCommonData& GetOrAddLightCommon(FLightSceneId LightId)
 	{
 		if (!LightsCommonData.IsValidIndex(LightId))
 		{
@@ -110,12 +110,12 @@ private:
 	 */
 	struct FDirectionalLightData
 	{
-		FLightSceneInfo::FPersistentId LightId = -1;
+		FLightSceneId LightId = {};
 	};
 	TArray<FDirectionalLightData> DirectionalLights;
 
 	// Bit-array marking active lights, those we deem active are ones that have been modified in a recent frame and thus need some kind of active update.
-	TBitArray<> ActiveLights;
+	FSceneLightBitArray ActiveLights;
 
 	// Links to other systems etc.
 	mutable UE::Tasks::FTask SceneChangeUpdateTask;

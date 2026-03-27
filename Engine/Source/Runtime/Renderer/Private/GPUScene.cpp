@@ -671,9 +671,9 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 
 			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
-					int32 Index = UpdateLightCommand.GetSceneInfo()->Id;
+					FLightSceneId Index = UpdateLightCommand.GetSceneInfo()->Id;
 
-					if (!ensureMsgf(Index < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), Index))
+					if (!ensureMsgf(Index.GetIndex() < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), Index.GetIndex()))
 					{
 						return;
 					}
@@ -683,10 +683,10 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 					FLightSceneData LightData;
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 
-					LightDataUploader->Add(LightData, Index);
+					LightDataUploader->Add(LightData, Index.GetIndex());
 
 #if DO_CHECK
-					LightDataArray[Index] = LightData;
+					LightDataArray[Index.GetIndex()] = LightData;
 #endif
 				});
 
@@ -695,9 +695,10 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			{
 				FLightSceneData LightData;
 
-				if (Scene.Lights.IsAllocated(Index))
+				FLightSceneId PersistentLightSceneId { Index };
+				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
 				{
-					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[Index];
+					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[PersistentLightSceneId];
 
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 

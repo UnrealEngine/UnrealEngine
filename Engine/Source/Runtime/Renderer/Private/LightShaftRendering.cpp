@@ -437,9 +437,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLightShaftOcclusion(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Occlusion)");
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightIt->LightSceneInfo;
+			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
@@ -544,9 +544,9 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 
 		TBitArray<TInlineAllocator<1, SceneRenderingBitArrayAllocator>> ViewsToRender(false, Views.Num());
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightIt->LightSceneInfo;
+			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
@@ -672,9 +672,9 @@ void FSceneViewState::TrimHistoryRenderTargets(const FScene* InScene)
 	{
 		bool bLightIsUsed = false;
 
-		for (auto LightIt = InScene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : InScene->Lights)
 		{
-			const FLightSceneInfo* const LightSceneInfo = LightIt->LightSceneInfo;
+			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 			if (LightSceneInfo->Proxy->GetLightComponentId() == It.Key())
 			{

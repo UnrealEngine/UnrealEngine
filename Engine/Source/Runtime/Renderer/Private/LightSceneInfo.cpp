@@ -62,7 +62,6 @@ FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
 	, DynamicInteractionStaticPrimitiveList(NULL)
 	, Proxy(InProxy)
 	, Type((ELightComponentType)InProxy->GetLightType())
-	, Id(INDEX_NONE)
 	, DynamicShadowMapChannel(-1)
 	, bPrecomputedLightingIsValid(InProxy->IsPrecomputedLightingValid())
 	, bVisible(InbVisible)
@@ -312,7 +311,7 @@ FLightPrimitiveInteraction* FLightSceneInfo::GetDynamicInteractionStaticPrimitiv
 	return DynamicInteractionStaticPrimitiveList;
 }
 
-bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, EShaderPlatform ShaderPlatform) const
+bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, EShaderPlatform ShaderPlatform) const
 {
 	if (Proxy->GetLightType() != LightType_Point)
 	{
@@ -332,7 +331,7 @@ bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const TArr
 	return bShouldCastPointShadow;
 }
 
-bool FLightSceneInfo::SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, TConstArrayView<FVisibleLightInfo> VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
+bool FLightSceneInfo::SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FLightSceneProxy_SetupMobileMovableLocalLightShadowParameters);
 

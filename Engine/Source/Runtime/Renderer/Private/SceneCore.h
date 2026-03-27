@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "RHIFwd.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FPrimitiveSceneInfo;
@@ -60,7 +61,7 @@ public:
 
 
 	FLightSceneInfo* GetLight() const { return LightSceneInfo; }
-	int32 GetLightId() const { return LightId; }
+	FLightSceneId GetLightId() const { return LightId; }
 	FPrimitiveSceneInfo* GetPrimitiveSceneInfo() const { return PrimitiveSceneInfo; }
 	FLightPrimitiveInteraction* GetNextPrimitive() const { return NextPrimitive; }
 	FLightPrimitiveInteraction* GetNextLight() const { return NextLight; }
@@ -68,7 +69,7 @@ public:
 	/** Hash function required for TMap support */
 	friend uint32 GetTypeHash( const FLightPrimitiveInteraction* Interaction )
 	{
-		return (uint32)Interaction->LightId;
+		return GetTypeHash(Interaction->LightId);
 	}
 
 	/** Clears cached shadow maps, if possible */
@@ -98,7 +99,7 @@ private:
 	FLightPrimitiveInteraction* NextLight;
 
 	/** The index into Scene->Lights of the light which affects the primitive. */
-	int32 LightId;
+	FLightSceneId LightId;
 
 	/** True if the primitive casts a shadow from the light. */
 	uint32 bCastShadow : 1;

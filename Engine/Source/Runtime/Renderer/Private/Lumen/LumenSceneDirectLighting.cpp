@@ -2093,9 +2093,8 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
 		int32 BatchedLightCounts[NumLightTypes] = {};
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)		
 		{
-			const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 			const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 			if (LightSceneInfo->ShouldRenderLightViewIndependent()

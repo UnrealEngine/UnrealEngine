@@ -301,7 +301,7 @@ void FShadowSceneRenderer::UpdateLocalLightProjectionShaderDataMatrices(
 	OutProjectionShaderData->ClipmapLevel_ClipmapLevelCountRemaining	= -1;					// Not a clipmap
 }
 
-FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* FShadowSceneRenderer::FindDirectional(const FLightSceneInfo::FPersistentId LightId, int32 ViewIndex)
+FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* FShadowSceneRenderer::FindDirectional(const FLightSceneId LightId, int32 ViewIndex)
 {
 	// may alternatively be indexed through CommonSetups[LightId].SetupIndex but it is probably more efficient to do a linear search.
 	for (FDirectionalLightShadowFrameSetup& Setup : DirectionalLights)
@@ -343,7 +343,7 @@ static uint32 GetConservativeMipLevelLocal(const FViewInfo& View, float ClipToVi
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLightShadow(const FWholeSceneProjectedShadowInitializer& ProjectedShadowInitializer, FProjectedShadowInfo* ProjectedShadowInfo, FLightSceneInfo* LightSceneInfo, float MaxScreenRadius)
 {
 	FVirtualShadowMapArrayCacheManager* CacheManager = VirtualShadowMapArray.CacheManager;
-	FLightSceneInfo::FPersistentId LightId = LightSceneInfo->Id;
+	FLightSceneId LightId = LightSceneInfo->Id;
 
 	FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
 	// prevent double allocation
@@ -479,7 +479,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 			ProjectionData.Flags				= Flags;
 			ProjectionData.MinMipLevel			= MinMipLevel;
 			ProjectionData.PackedCullingViewId	= PackedCullingViewId;
-			ProjectionData.LightId				= Proxy->GetLightSceneInfo()->GetPersistentIndex();
+			ProjectionData.LightId				= Proxy->GetLightSceneInfo()->Id.GetIndex();
 		}
 	}
 
@@ -506,7 +506,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, float MaxNonFarCascadeDistance, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling)
 {
 	const int32 ViewIndex = View.SceneRendererPrimaryViewId;
-	FLightSceneInfo::FPersistentId LightId = LightSceneInfo.Id;
+	FLightSceneId LightId = LightSceneInfo.Id;
 	FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[LightId];
 
 	FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
@@ -970,7 +970,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 void FShadowSceneRenderer::RenderVirtualShadowMapProjection(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FLightSceneInfo::FPersistentId LightId,
+	FLightSceneId LightId,
 	const FViewInfo& View, int32 ViewIndex,
 	const FIntRect ScissorRect,
 	EVirtualShadowMapProjectionInputType InputType,
@@ -1035,7 +1035,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 		return;
 	}
 
-	FLightSceneInfo::FPersistentId LightId = LightSceneInfo->Id;
+	FLightSceneId LightId = LightSceneInfo->Id;
 	const FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
 
 	// No VSM set up this frame

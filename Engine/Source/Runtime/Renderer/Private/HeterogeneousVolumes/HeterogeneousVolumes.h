@@ -4,10 +4,12 @@
 
 #include "CoreTypes.h"
 #include "ConvexVolume.h"
+#include "LightSceneInfo.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumeInterface.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FPrimitiveSceneProxy;
@@ -157,6 +159,10 @@ namespace HeterogeneousVolumes
 	bool SupportsLightType(uint32 LightType);
 	bool SupportsShadowForLightType(uint32 LightType);
 	bool SupportsCascadeShadowsForDirectionalLight();
+
+	// Helper functions to cull lights, used internally
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherLights(const FScene* Scene, const FViewInfo& View, const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface);
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherShadowLights(const FScene* Scene, uint32 ViewLightingChannelMask);
 	
 	enum class ECascadeShadowMode
 	{
@@ -429,7 +435,7 @@ void BuildOrthoVoxelGrid(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	/*const*/ TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoVoxelGridUniformBuffer
 );
@@ -713,7 +719,7 @@ void RenderWithLiveShading(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -736,7 +742,7 @@ void RenderWithPreshading(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -768,7 +774,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,
@@ -782,7 +788,7 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	FScene* Scene,
 	FViewInfo& View,
 	// Light data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
+	const FVisibleLightInfoArray& VisibleLightInfos
 );
 
 bool ShouldRenderVolumetricShadowMaskForLight(
@@ -946,7 +952,7 @@ void RenderSingleScatteringWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,

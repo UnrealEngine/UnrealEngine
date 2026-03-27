@@ -685,7 +685,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 	const FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -705,16 +705,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesLightCache);
 
 		// Light culling
-		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-		{
-			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-				(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
-				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-			{
-				LightSceneInfoCompact.Add(*LightIt);
-			}
-		}
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 		// Light loop:
 		int32 NumPasses = LightSceneInfoCompact.Num();
@@ -811,7 +802,7 @@ void RenderWithPreshadingCompute(
 	const FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -852,7 +843,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingHardwareRayTracing(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -872,16 +863,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingHardwareRayTracing(
 	RDG_EVENT_SCOPE(GraphBuilder, "Direct Volume Rendering");
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 	// Single-scattering
 	int32 NumPasses = FMath::Max(LightSceneInfoCompact.Num(), 1);
@@ -983,7 +965,7 @@ void RenderWithTransmittanceVolumePipelineWithPreshadingHardwareRayTracing(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1003,16 +985,7 @@ void RenderWithTransmittanceVolumePipelineWithPreshadingHardwareRayTracing(
 	RDG_EVENT_SCOPE(GraphBuilder, "Direct Volume Rendering");
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 	// Single-scattering
 	int32 NumPasses = FMath::Max(LightSceneInfoCompact.Num(), 1);
@@ -1106,7 +1079,7 @@ void RenderWithPreshadingHardwareRayTracing(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1889,7 +1862,7 @@ void RenderWithPreshading(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,

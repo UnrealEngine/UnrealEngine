@@ -1364,7 +1364,7 @@ struct FFilteredShadowArrays
 	FProjectedShadowInfoList ShadowsToSetupViews;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	TBitArray<SceneRenderingAllocator> OnePassShadowUnsupportedLights;
+	FSceneRendererLightBitArray OnePassShadowUnsupportedLights;
 #endif
 };
 
@@ -3290,9 +3290,13 @@ void FSceneRenderer::UpdatePreshadowCache()
 			TRefCountPtr<FProjectedShadowInfo> CachedShadow = Scene->CachedPreshadows[CachedShadowIndex];
 			bool bShadowBeingRenderedThisFrame = false;
 
-			for (int32 LightIndex = 0; LightIndex < VisibleLightInfos.Num() && !bShadowBeingRenderedThisFrame; LightIndex++)
+			for (const FVisibleLightInfo& VisibleLightInfo : VisibleLightInfos)
 			{
-				bShadowBeingRenderedThisFrame = VisibleLightInfos[LightIndex].ProjectedPreShadows.Find(CachedShadow) != INDEX_NONE;
+				bShadowBeingRenderedThisFrame = VisibleLightInfo.ProjectedPreShadows.Find(CachedShadow) != INDEX_NONE;
+				if (bShadowBeingRenderedThisFrame)
+				{
+					break;
+				}
 			}
 
 			if (!bShadowBeingRenderedThisFrame)
@@ -3310,11 +3314,11 @@ void FSceneRenderer::UpdatePreshadowCache()
 		TArray<TRefCountPtr<FProjectedShadowInfo>, SceneRenderingAllocator> UncachedPreShadows;
 
 		// Gather a list of preshadows that can be cached
-		for (int32 LightIndex = 0; LightIndex < VisibleLightInfos.Num(); LightIndex++)
+		for (const FVisibleLightInfo& VisibleLightInfo : VisibleLightInfos)
 		{
-			for (int32 ShadowIndex = 0; ShadowIndex < VisibleLightInfos[LightIndex].ProjectedPreShadows.Num(); ShadowIndex++)
+			for (int32 ShadowIndex = 0; ShadowIndex < VisibleLightInfo.ProjectedPreShadows.Num(); ShadowIndex++)
 			{
-				TRefCountPtr<FProjectedShadowInfo> CurrentShadow = VisibleLightInfos[LightIndex].ProjectedPreShadows[ShadowIndex];
+				TRefCountPtr<FProjectedShadowInfo> CurrentShadow = VisibleLightInfo.ProjectedPreShadows[ShadowIndex];
 				checkSlow(CurrentShadow->bPreShadow);
 
 				if (!CurrentShadow->bAllocatedInPreshadowCache)
@@ -4576,7 +4580,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
 
 	// Initialize the views' ProjectedShadowVisibilityMaps and remove shadows without subjects.
-	for(auto LightIt = Scene->Lights.CreateConstIterator();LightIt;++LightIt)
+	for(auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
 		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightIt.GetIndex()];
 
@@ -4690,19 +4694,20 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 
 		UE_LOGF(LogRenderer, Display, "Dump Shadow Setup:");
 
-		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		for (int32 ViewIndex = 0;ViewIndex < Views.Num(); ++ViewIndex)
 		{
 			FViewInfo& View = Views[ViewIndex];
 
 			UE_LOGF(LogRenderer, Display, " View  %d/%d", ViewIndex, Views.Num());
 
 			uint32 LightIndex = 0;
-			for(auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt, ++LightIndex)
+			for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 			{
-				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightIt.GetIndex()];
-				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightIt.GetIndex()];
+				FLightSceneId LightId = LightSceneInfoCompact.LightSceneInfo->GetPersistentIndex();
+				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
+				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
 
-				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightIndex, Scene->Lights.Num());
+				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightId.GetIndex(), Scene->Lights.Num());
 
 				for( int32 ShadowIndex = 0, ShadowCount = VisibleLightInfo.AllProjectedShadows.Num(); ShadowIndex < ShadowCount; ShadowIndex++ )
 				{
@@ -5612,9 +5617,9 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "PointLightVsLayer", "RUNTIME DOES NOT SUPPORT WHOLE SCENE POINT LIGHT SHADOWS (Missing Vertexshader Layer support): ");
 			ScreenMessageWriter.DrawLine(Message);
-			for (TConstSetBitIterator<SceneRenderingAllocator> It(OnePassShadowUnsupportedLights); It; ++It)
+			for (FSceneRendererLightBitArray::FIterator It(OnePassShadowUnsupportedLights); It; ++It)
 			{
-				int32 LightId = It.GetIndex();
+				FLightSceneId LightId = It.GetIndex();
 				if (Scene->Lights.IsValidIndex(LightId))
 				{
 					ScreenMessageWriter.DrawLine(FText::FromString(Scene->Lights[LightId].LightSceneInfo->Proxy->GetOwnerNameOrLabel()), 35);
@@ -6376,9 +6381,8 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 				return CachedShadowMapsSize;
 			};
 
-			for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+			for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 			{
-				const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 				FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -6556,7 +6560,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 		}
 
 		// Remove cache entries that haven't been used in a while
-		for (TMap<int32, TArray<FCachedShadowMapData>>::TIterator CachedShadowMapIt(Scene->CachedShadowMaps); CachedShadowMapIt; ++CachedShadowMapIt)
+		for (TMap<FLightSceneId, TArray<FCachedShadowMapData>>::TIterator CachedShadowMapIt(Scene->CachedShadowMaps); CachedShadowMapIt; ++CachedShadowMapIt)
 		{
 			TArray<FCachedShadowMapData>& ShadowMapDatas = CachedShadowMapIt.Value();
 
@@ -6602,21 +6606,17 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> MobileDynamicSpotlightShadows;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	auto MarkUnsupportedOnePassShadow = [&ShadowArrays](int32 LightId)
+	auto MarkUnsupportedOnePassShadow = [&ShadowArrays](FLightSceneId LightId)
 	{
-		if (ShadowArrays.OnePassShadowUnsupportedLights.Num() <= LightId)
-		{
-			ShadowArrays.OnePassShadowUnsupportedLights.Add(false, 1 + LightId - ShadowArrays.OnePassShadowUnsupportedLights.Num());
-		}
+		ShadowArrays.OnePassShadowUnsupportedLights.PadToId(LightId, false);
 		ShadowArrays.OnePassShadowUnsupportedLights[LightId] = true;
 	};
 #else 
-	auto MarkUnsupportedOnePassShadow = [](int32 LightId) {};
+	auto MarkUnsupportedOnePassShadow = [](FLightSceneId LightId) {};
 #endif
 
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)		
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 

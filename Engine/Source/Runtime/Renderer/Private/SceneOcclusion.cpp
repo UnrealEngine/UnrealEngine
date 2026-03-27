@@ -1074,7 +1074,7 @@ static void TrimAllOcclusionHistory(TArrayView<FViewInfo> Views)
 	}
 }
 
-void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<FViewInfo> Views, TArrayView<const FVisibleLightInfo> VisibleLightInfos)
+void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<FViewInfo> Views, const FVisibleLightInfoArray& VisibleLightInfos)
 {
 	SCOPED_NAMED_EVENT(FSceneRenderer_AllocateOcclusionTests, FColor::Emerald);
 

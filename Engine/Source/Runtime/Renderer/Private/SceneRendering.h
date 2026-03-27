@@ -1333,7 +1333,7 @@ public:
 	TArray<FSortedTrianglesMeshBatch, SceneRenderingAllocator> SortedTrianglesMeshBatches;
 
 	/** A map from light ID to a boolean visibility value. */
-	TArray<FVisibleLightViewInfo, SceneRenderingAllocator> VisibleLightInfos;
+	TSceneRendererLightArray<FVisibleLightViewInfo> VisibleLightInfos;
 
 	/** Tracks the list of visible reflection capture lights that need to add meshes to the view. */
 	TArray<const FLightSceneProxy*, SceneRenderingAllocator> VisibleReflectionCaptureLights;
@@ -2273,7 +2273,7 @@ public:
 	DynamicRenderScaling::TMap<float> DynamicResolutionUpperBounds;
 
 	/** Information about the visible lights. */
-	TArray<FVisibleLightInfo, SceneRenderingAllocator> VisibleLightInfos;
+	FVisibleLightInfoArray VisibleLightInfos;
 
 	/** Array of dispatched parallel shadow depth passes. */
 	UE::FMutex DispatchedShadowDepthPassesMutex;

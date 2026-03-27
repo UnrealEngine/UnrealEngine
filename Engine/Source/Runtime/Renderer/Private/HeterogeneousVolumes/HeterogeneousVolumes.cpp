@@ -912,9 +912,9 @@ bool ShouldBuildVoxelGrids(const FScene* Scene)
 	// TODO: Build the light list once
 	if (ShouldHeterogeneousVolumesCastShadows())
 	{
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for(const FLightSceneInfoCompact& LightCompactInfo : Scene->Lights)		
 		{
-			if (LightIt->LightSceneInfo->Proxy->CastsVolumetricShadow())
+			if (LightCompactInfo.LightSceneInfo->Proxy->CastsVolumetricShadow())
 			{
 				return true;
 			}
@@ -959,7 +959,7 @@ void RenderHeterogeneousVolumeShadows(
 	FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	FViewInfo& View,
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
+	const FVisibleLightInfoArray& VisibleLightInfos
 )
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HeterogeneousVolumeShadowsStat, "HeterogeneousVolumeShadows");
@@ -1716,6 +1716,39 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 
 namespace HeterogeneousVolumes
 {
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherLights(const FScene* Scene, const FViewInfo& View, const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface)
+	{
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
+		for (const FLightSceneInfoCompact& LightCompactInfo : Scene->Lights)
+		{
+			if (SupportsLightType(LightCompactInfo.LightType) &&
+				(LightCompactInfo.LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
+				LightCompactInfo.AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+			{
+				LightSceneInfoCompact.Add(LightCompactInfo);
+			}
+		}
+		return LightSceneInfoCompact;
+	}
+
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherShadowLights(const FScene* Scene, uint32 ViewLightingChannelMask)
+	{
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
+		for (const FLightSceneInfoCompact& LightCompactInfo : Scene->Lights)
+		{
+			// TODO: Use global bounds information..
+			//if (LightCompactInfo.AffectsPrimitive(...))
+			// TODO: For view/light masking, should we check if the light is visible in any view,
+			// instead of just the first view? For now, we assume all views share the same channel mask.
+			if (SupportsShadowForLightType(LightCompactInfo.LightType) &&
+				(LightCompactInfo.LightSceneInfo->Proxy->GetViewLightingChannelMask() & ViewLightingChannelMask))
+			{
+				LightSceneInfoCompact.Add(LightCompactInfo);
+			}
+		}
+		return LightSceneInfoCompact;
+	}
+
 	void PostRender(FScene& Scene, TArray<FViewInfo>& Views)
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -1726,7 +1759,7 @@ namespace HeterogeneousVolumes
 				ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
 				DestroyAdaptiveVolumetricShadowMapUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBuffer);
 
-				for (TPair<int32, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : ViewState->AdaptiveVolumetricShadowMapUniformBufferMap)
+				for (TPair<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : ViewState->AdaptiveVolumetricShadowMapUniformBufferMap)
 				{
 					DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
 				}

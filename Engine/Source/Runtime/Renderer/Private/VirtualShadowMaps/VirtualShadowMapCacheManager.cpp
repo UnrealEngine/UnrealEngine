@@ -889,9 +889,10 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (bPrintEntry)
 			{
 				FString LightNameWithLevel;
-				if (Scene.Lights.IsValidIndex(LightId))
+				FLightSceneId PersistentLightSceneId{ int32(LightId) };
+				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
 				{
-					const FLightSceneInfo* LightSceneInfo = Scene.Lights[LightId].LightSceneInfo;
+					const FLightSceneInfo* LightSceneInfo = Scene.Lights[PersistentLightSceneId].LightSceneInfo;
 					if (LightSceneInfo && LightSceneInfo->Proxy)
 					{
 						FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightNameWithLevel);
@@ -1233,7 +1234,7 @@ FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(
 }
 
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManager::FindCreateLightCacheEntry(
-	int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
+	FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
 {
 	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, LightSceneId, TypeIdTag };
 
@@ -1876,11 +1877,11 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask)
+void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask)
 {
 	for (auto It = CacheEntries.CreateIterator(); It; ++It)
 	{
-		int32 LightSceneId = It->Key.LightSceneId;
+		FLightSceneId LightSceneId = It->Key.LightSceneId;
 		if (RemovedLightMask.IsValidIndex(LightSceneId) && RemovedLightMask[LightSceneId])
 		{
 			It.RemoveCurrent();

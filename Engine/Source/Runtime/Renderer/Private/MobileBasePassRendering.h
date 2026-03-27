@@ -103,7 +103,7 @@ extern TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePa
 extern void SetupMobileDirectionalLightUniformParameters(
 	const FScene& Scene,
 	const FViewInfo& View,
-	const TArray<FVisibleLightInfo,SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	int32 ChannelIdx,
 	bool bDynamicShadows,
 	FMobileDirectionalLightShaderParameters& Parameters);

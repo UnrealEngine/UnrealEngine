@@ -14,6 +14,7 @@
 #include "ConvexVolume.h"
 #include "HairStrandsDefinitions.h"
 #include "HairStrandsInterface.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FPrimitiveSceneProxy;
@@ -243,7 +244,7 @@ struct FHairStrandsDeepShadowData
 	uint32 AtlasSlotIndex = 0;
 
 	FIntPoint AtlasResolution = FIntPoint::ZeroValue;
-	uint32 LightId = ~0;
+	FLightSceneId LightId;
 	bool bIsLightDirectional = false;
 	FVector3f LightDirection;
 	FVector3f TranslatedLightPosition;

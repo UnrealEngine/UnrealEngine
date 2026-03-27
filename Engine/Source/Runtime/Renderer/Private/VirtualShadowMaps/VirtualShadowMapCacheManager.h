@@ -11,6 +11,7 @@
 #include "SceneRendererInterface.h"
 #include "SceneExtensions.h"
 #include "RendererPrivateUtils.h"
+#include "ScenePrivateBase.h"
 
 class FRHIGPUBufferReadback;
 class FGPUScene;
@@ -227,7 +228,7 @@ struct FVirtualShadowMapArrayFrameData
 struct FVirtualShadowMapCacheKey
 {
 	uint32 ViewUniqueID;
-	uint32 LightSceneId;
+	FLightSceneId LightSceneId;
 	uint32 ShadowTypeId;
 
 	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.LightSceneId == LightSceneId && Other.ShadowTypeId == ShadowTypeId; }
@@ -297,7 +298,7 @@ public:
 	 * Finds an existing cache entry and moves to the active set or creates a fresh one.
 	 * TypeIdTag is an arbitrary type ID to make it possible to have more than one shadow map for the same light & view, it is up to the user to make sure there are no collisions.
 	 */
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
 
 	bool IsCacheEnabled();
 	bool IsCacheDataAvailable();
@@ -433,7 +434,7 @@ private:
 	/**
 	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
 	 */
-	void ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask);
+	void ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask);
 
 	friend class FVirtualShadowMapInvalidationSceneRenderer;
 	friend FVirtualShadowMapArray;

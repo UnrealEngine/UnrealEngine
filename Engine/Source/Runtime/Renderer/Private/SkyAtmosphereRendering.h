@@ -244,7 +244,7 @@ struct SkyAtmosphereLightShadowData
 	int VirtualShadowMapId0 = INDEX_NONE;
 	int VirtualShadowMapId1 = INDEX_NONE;
 };
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData);
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData);
 void GetSkyAtmosphereLightsUniformBuffers(
 	FRDGBuilder& GraphBuilder,
 	TRDGUniformBufferRef<FVolumeShadowingShaderParametersGlobal0>& OutLightShadowShaderParams0UniformBuffer,

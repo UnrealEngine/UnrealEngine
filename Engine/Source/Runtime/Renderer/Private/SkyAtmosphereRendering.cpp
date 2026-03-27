@@ -393,7 +393,7 @@ static bool VirtualShadowMapSamplingSupported(EShaderPlatform ShaderPlatform)
 }
 
 
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
 {
 	LightShadowData.LightVolumetricShadowSceneinfo0 = Scene.AtmosphereLights[0];
 	LightShadowData.LightVolumetricShadowSceneinfo1 = Scene.AtmosphereLights[1];

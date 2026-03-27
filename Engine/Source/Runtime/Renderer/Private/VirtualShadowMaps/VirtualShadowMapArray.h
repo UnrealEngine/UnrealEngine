@@ -6,6 +6,7 @@
 #include "SceneView.h"
 #include "VirtualShadowMapDefinitions.h"
 #include "ScreenPass.h"
+#include "ScenePrivateBase.h"
 
 struct FMinimalSceneTextures;
 struct FSortedLightSetSceneInfo;
@@ -555,9 +556,7 @@ public:
 private:
 	int32 AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count);
 
-	void UpdateVisualizeLight(
-		const TConstArrayView<FViewInfo> &Views,
-		const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos);
+	void UpdateVisualizeLight(const TConstArrayView<FViewInfo>& Views, const FVisibleLightInfoArray& VisibleLightInfos);
 
 	void AppendPhysicalPageList(FRDGBuilder& GraphBuilder, bool bEmptyToAvailable);
 

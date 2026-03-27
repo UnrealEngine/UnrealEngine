@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FViewInfo;
@@ -26,7 +27,7 @@ void RenderHairStrandsShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const bool bProjectingForForwardShading,
 	FRDGTextureRef ScreenShadowMaskTexture); 
 
@@ -35,7 +36,7 @@ void RenderHairStrandsDeepShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	FRDGTextureRef OutShadowMask);
 
 /// Output hair transmittance per hair sample for a given light

@@ -1489,7 +1489,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					ScissorRect = View.ViewRect;
 				}
 
-				FLightSceneInfo::FPersistentId LightId = SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id;
+				FLightSceneId LightId = SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id;
 				const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id];
 
 				if (VisibleLightInfo.VirtualShadowMapClipmaps.Num() > 0)

@@ -2801,7 +2801,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 	const FVoxelGridBuildOptions& BuildOptions,
 	const FScene* Scene,
 	const TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator> VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	TSet<FVolumetricMeshBatch>& HeterogeneousVolumesMeshBatches
 )
 {
@@ -2820,21 +2820,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 		}
 	}
 
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-
-		// TODO: For view / light masking, should we check if the light is visible in any view, instead of just the first view?  What kind of artifacts would
-		// result with mixed settings on views?  For now, we'll assume all views in a family have the same channel mask (true for scene captures where
-		// view / light masks are currently exposed), so this doesn't matter.
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & Views[0].ViewLightingChannelMask))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, Views[0].ViewLightingChannelMask);
 
 	// TODO: Temporarily disable per-light primitive gathering because it causes a crash with VoxelGrid builder
 	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::VoxelGrid)
@@ -2874,7 +2860,7 @@ void BuildOrthoVoxelGrid(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	/*const*/ TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer
 )
@@ -4296,7 +4282,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,
@@ -4308,17 +4294,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 		(OrthoGridUniformBuffer->GetParameters()->bUseOrthoGrid || FrustumGridUniformBuffer->GetParameters()->bUseFrustumGrid);
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, View.ViewLightingChannelMask);
 
 	// Light loop:
 	int32 NumPasses = LightSceneInfoCompact.Num();

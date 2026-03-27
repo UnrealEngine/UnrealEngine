@@ -28,15 +28,15 @@ void FDynamicShadowMapChannelBindingHelper::DisableAllOtherChannels(int32 Enable
 }
 
 // Update channel usage based on the current enabled channels. Channels with light of MaxPriority or more will be disabled.
-void FDynamicShadowMapChannelBindingHelper::UpdateAvailableChannels(const TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>& Lights, FLightSceneInfo* LightInfo)
+void FDynamicShadowMapChannelBindingHelper::UpdateAvailableChannels(const FSceneLightInfoArray& Lights, FLightSceneInfo* LightInfo)
 {
 	const int32 LightPriority = LightInfo ? GetPriority(LightInfo) : INDEX_NONE;
 	if (LightPriority != INDEX_NONE)
 	{
 		const FSphere LightBounds = LightInfo->Proxy->GetBoundingSphere();
-		for (auto It = Lights.CreateConstIterator(); It; ++It)
+		for (const FLightSceneInfoCompact LightSceneInfoCompact : Lights)
 		{
-			FLightSceneInfo* OtherLightInfo = It->LightSceneInfo;
+			FLightSceneInfo* OtherLightInfo = LightSceneInfoCompact.LightSceneInfo;
 			if (OtherLightInfo && (OtherLightInfo->Proxy->CastsDynamicShadow() || OtherLightInfo->Proxy->GetLightFunctionMaterial()) && OtherLightInfo != LightInfo)
 			{
 				const int32 OtherLightChannel = OtherLightInfo->GetDynamicShadowMapChannel();

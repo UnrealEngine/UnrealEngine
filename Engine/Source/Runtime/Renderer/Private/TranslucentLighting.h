@@ -107,7 +107,7 @@ public:
 		const FViewInfo& View,
 		const uint32 ViewIndex,
 		FLightGridSceneExtension::FViewData* LightGridViewData,
-		TArrayView<const FVisibleLightInfo> VisibleLightInfos,
+		const FVisibleLightInfoArray& VisibleLightInfos,
 		const FLightSceneInfo& LightSceneInfo,
 		const FProjectedShadowInfo* InProjectedShadowInfo = nullptr);
 

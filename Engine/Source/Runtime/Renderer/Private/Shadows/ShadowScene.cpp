@@ -55,7 +55,7 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 		// TODO: maybe make async?
 		{
 			// Oust all removed Ids.
-			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
+			for (FLightSceneId Id : LightSceneChangeSet.RemovedLightIds)
 			{
 				ShadowScene.ActiveLights[Id] = false;
 				if (ShadowScene.LightsCommonData.IsValidIndex(Id))
@@ -93,7 +93,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 			// Track active lights (those that are or were moving, and thus need updating)
 			ShadowScene.ActiveLights.SetNum(FMath::Max(LightSceneChangeSet.PreUpdateMaxIndex, LightSceneChangeSet.PostUpdateMaxIndex), false);
 
-			auto UpdateLight = [&](int32 Id)
+			auto UpdateLight = [&](FLightSceneId Id)
 			{
 				const FLightSceneInfoCompact& LightSceneInfoCompact = ShadowScene.Scene.Lights[Id];
 				FLightCommonData& LightCommonData = ShadowScene.GetOrAddLightCommon(Id);
@@ -114,7 +114,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 				}	
 			};
 
-			for (int32 LightId : LightSceneChangeSet.AddedLightIds)
+			for (FLightSceneId LightId : LightSceneChangeSet.AddedLightIds)
 			{ 
 				if (ShadowScene.Scene.Lights[LightId].LightType == LightType_Directional)
 				{
@@ -193,9 +193,9 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 	// 1. FScene::FrameNumber is incremented before a call to render is being dispatched to the RT.
 	int32 SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	// Iterate the previously active lights and update
-	for (TConstSetBitIterator<> BitIt(ActiveLights); BitIt; ++BitIt)
+	for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 	{
-		int32 Id = BitIt.GetIndex();
+		FLightSceneId Id = BitIt.GetIndex();
 		// No need to process if we already decided it is active (i.e., it was moved again this frame)
 		FLightCommonData& Light = LightsCommonData[Id];
 		
@@ -223,7 +223,7 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 
 
 
-float FShadowScene::GetLightMobilityFactor(int32 LightId) const 
+float FShadowScene::GetLightMobilityFactor(FLightSceneId LightId) const 
 { 
 	SceneChangeUpdateTask.Wait();
 
@@ -247,10 +247,10 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 		{
 			FViewElementPDI DebugPDI(&View, nullptr, &View.DynamicPrimitiveCollector);
 
-			for (TConstSetBitIterator<> BitIt(ActiveLights); BitIt; ++BitIt)
+			for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 			{
-				int32 Id = BitIt.GetIndex();
-				FLightSceneInfoCompact& LightSceneInfoCompact = Scene.Lights[Id];
+				FLightSceneId Id = BitIt.GetIndex();
+				const FLightSceneInfoCompact& LightSceneInfoCompact = Scene.Lights[Id];
 				FLightSceneProxy* Proxy = LightSceneInfoCompact.LightSceneInfo->Proxy;
 				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(Id));
 				switch (LightSceneInfoCompact.LightType)

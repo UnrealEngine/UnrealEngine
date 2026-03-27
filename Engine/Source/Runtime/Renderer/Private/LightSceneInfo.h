@@ -14,6 +14,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "SceneTypes.h"
 #include "SceneView.h"
+#include "ScenePrivateBase.h"
 
 class FLightPrimitiveInteraction;
 class FLightSceneInfo;
@@ -22,7 +23,6 @@ class FPrimitiveSceneInfoCompact;
 class FPrimitiveSceneProxy;
 class FScene;
 class FViewInfo;
-class FVisibleLightInfo;
 
 namespace ECastRayTracedShadow
 {
@@ -217,16 +217,13 @@ class FLightSceneInfo
 	FLightPrimitiveInteraction* DynamicInteractionStaticPrimitiveList;
 
 public:
-	using FPersistentId = int32;
-
 	/** The light's scene proxy. */
 	FLightSceneProxy* Proxy;
 
 	ELightComponentType Type;
 
 	/** If bVisible == true, this is the index of the primitive in Scene->Lights. */
-	FPersistentId Id;
-	FORCEINLINE FPersistentId GetPersistentIndex() const { return Id; }
+	FLightSceneId Id;
 
 	/** The identifier for the primitive in Scene->PrimitiveOctree. */
 	FOctreeElementId2 OctreeId;
@@ -235,6 +232,9 @@ public:
 	TMap<FPersistentShadowStateKey, FPersistentShadowState> PrevPersistentShadows;
 	TMap<FPersistentShadowStateKey, FPersistentShadowState> PersistentShadows;
 
+	// Note: these are provided for TSceneUpdateCommandQueue compatibility
+	using FPersistentId = FLightSceneId;
+	FORCEINLINE FPersistentId GetPersistentIndex() const { return Id; }
 protected:
 
 	/** 
@@ -334,12 +334,12 @@ public:
 	/** Hash function. */
 	friend uint32 GetTypeHash(const FLightSceneInfo* LightSceneInfo)
 	{
-		return (uint32)LightSceneInfo->Id;
+		return GetTypeHash(LightSceneInfo->Id);
 	}
 
-	bool IsAValidShadowPointLight(const FViewInfo& View, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, EShaderPlatform ShaderPlatform) const;
+	bool IsAValidShadowPointLight(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, EShaderPlatform ShaderPlatform) const;
 
-	bool SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, TConstArrayView<FVisibleLightInfo> VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const;
+	bool SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const;
 
 	bool ShouldRecordShadowSubjectsForMobile() const;
 
@@ -378,3 +378,9 @@ struct FLightOctreeSemantics
 		Element.BoundingSphereVector = VectorAdd(Element.BoundingSphereVector, OffsetReg);
 	}
 };
+
+/**
+ * Array type (sparse) for storing FLightSceneInfoCompact in the renderer.
+ */
+using FSceneLightInfoArray = TLightSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>;
+

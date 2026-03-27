@@ -356,11 +356,10 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 
 	if (bBuildLightGrid)
 	{
-		const FScene::FLightSceneInfoCompactSparseArray& Lights = Scene->Lights;
-
 		// Count the number of lights we want to include by type
 		int NumLightsByType[LightType_MAX] = {};
-		for (const FLightSceneInfoCompact& Light : Lights)
+
+		for (const FLightSceneInfoCompact& Light : Scene->Lights)
 		{
 			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;
@@ -381,7 +380,7 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 		FRDGUploadData<FRTLightingData> LightDataArray(GraphBuilder, LightGridParameters->SceneLightCount);
 
 		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
-		for (const FLightSceneInfoCompact& Light : Lights)
+		for (const FLightSceneInfoCompact& Light : Scene->Lights)
 		{
 			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;

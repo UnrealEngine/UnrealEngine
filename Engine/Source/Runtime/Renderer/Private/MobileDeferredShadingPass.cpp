@@ -975,7 +975,7 @@ static void RenderLocalLight(
 	const FViewInfo& View, 
 	const FLightSceneInfo& LightSceneInfo, 
 	const FCachedLightMaterial& DefaultLightMaterial,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos)
+	const FVisibleLightInfoArray& VisibleLightInfos)
 {
 	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
 	{
@@ -1166,7 +1166,7 @@ void MobileDeferredRenderLocalLight(
 	const FScene& Scene,
 	const FViewInfo& View,
 	const FLightSceneInfo& LightSceneInfo,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos)
+	const FVisibleLightInfoArray& VisibleLightInfos)
 {
 	// Default material for light rendering
 	FCachedLightMaterial DefaultMaterial;
@@ -1185,7 +1185,7 @@ void MobileDeferredShadingPass(
 	const FViewInfo& View,
 	const FScene& Scene, 
 	const FSortedLightSetSceneInfo& SortedLightSet,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
 	FRDGTextureRef DynamicBentNormalAOTexture)
 {

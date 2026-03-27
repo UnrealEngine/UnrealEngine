@@ -1484,7 +1484,7 @@ static void RenderWithTransmittanceVolumePipeline(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1502,16 +1502,7 @@ static void RenderWithTransmittanceVolumePipeline(
 )
 {
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 	// Light loop:
 	int32 NumPasses = FMath::Max(LightSceneInfoCompact.Num(), 1);
@@ -1642,7 +1633,7 @@ static void RenderWithInscatteringVolumePipeline(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1667,16 +1658,7 @@ static void RenderWithInscatteringVolumePipeline(
 		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesLightCache);
 
 		// Light culling
-		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-		{
-			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-				(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
-				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-			{
-				LightSceneInfoCompact.Add(*LightIt);
-			}
-		}
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 		// Light loop:
 		int32 NumPasses = LightSceneInfoCompact.Num();
@@ -1817,7 +1799,7 @@ void RenderWithLiveShading(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -3024,24 +3006,14 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	FScene* Scene,
 	FViewInfo& View,
 	// Light data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
+	const FVisibleLightInfoArray& VisibleLightInfos
 )
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Adaptive Volumetric Shadow Maps");
 	bool bShouldRenderShadowMaps = !View.ViewRect.IsEmpty();
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, View.ViewLightingChannelMask);
 
 	// Light loop:
 	int32 NumPasses = LightSceneInfoCompact.Num();
