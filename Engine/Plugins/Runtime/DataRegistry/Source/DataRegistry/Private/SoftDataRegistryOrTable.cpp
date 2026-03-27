@@ -22,7 +22,7 @@ FSoftDataRegistryOrTable::FSoftDataRegistryOrTable(const UDataTable* InDataTable
 		Table = nullptr;
 		bUseDataRegistry = true;
 	}
-	else if(ensure(InDataTable))
+	else if(InDataTable)
 	{ 
 		Table = const_cast<UDataTable*>(InDataTable);
 		bUseDataRegistry = false;
