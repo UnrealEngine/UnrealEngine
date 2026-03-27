@@ -7,53 +7,11 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowCollectionAttributeKeyNodes.h"
+#include "Dataflow/DataflowVertexPropertyGroup.h"
 
 #include "DataflowCollectionAddScalarVertexPropertyNode.generated.h"
 
 #define UE_API DATAFLOWNODES_API
-
-
-class IDataflowAddScalarVertexPropertyCallbacks
-{
-public:
-	virtual ~IDataflowAddScalarVertexPropertyCallbacks() = default;
-	virtual FName GetName() const = 0;
-	virtual TArray<FName> GetTargetGroupNames() const = 0;
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const = 0;
-};
-
-class FDataflowAddScalarVertexPropertyCallbackRegistry
-{
-public:
-
-	DATAFLOWNODES_API static FDataflowAddScalarVertexPropertyCallbackRegistry& Get();
-
-	DATAFLOWNODES_API void RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>&& Callbacks);
-
-	DATAFLOWNODES_API void DeregisterCallbacks(const FName& CallbacksName);
-
-	DATAFLOWNODES_API TArray<FName> GetTargetGroupNames() const;
-
-	DATAFLOWNODES_API TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const;
-	
-	DATAFLOWNODES_API TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters(const FName& TargetGroup) const;
-
-private:
-
-	TMap<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>> AllCallbacks;
-};
-
-/*
-* Custom type so that we can use property type customization
-*/
-USTRUCT()
-struct FScalarVertexPropertyGroup
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Vertex Group")
-	FName Name = FGeometryCollection::VerticesGroup;
-};
 
 /** How the map stored on the AddWeightMapNode should be applied to an existing map. If no map exists, it is treated as zero.*/
 UENUM()
