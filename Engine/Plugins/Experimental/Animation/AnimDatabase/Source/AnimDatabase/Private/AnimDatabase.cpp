@@ -2366,7 +2366,7 @@ void UAnimDatabaseQuery::UpdateQueryEntries()
 
 void UAnimDatabaseQuery::ForceRefresh()
 {
-	DatabaseContentHash = 0;
+	bForceRefresh = true;
 }
 
 void UAnimDatabaseQuery::DeleteSelectedFromDatabase()
@@ -2390,7 +2390,8 @@ bool UAnimDatabaseQuery::Update()
 	{
 		// Otherwise check for changes to various things to detect update
 
-		bool bQueryUpdateRequired = false;
+		bool bQueryUpdateRequired = bForceRefresh;
+		bForceRefresh = false;
 
 		// Check if Database has been updated
 
@@ -2514,7 +2515,7 @@ bool UAnimDatabaseQuery::Update()
 
 		return bQueryUpdateRequired;
 	}
-	
+		
 	return false;
 }
 

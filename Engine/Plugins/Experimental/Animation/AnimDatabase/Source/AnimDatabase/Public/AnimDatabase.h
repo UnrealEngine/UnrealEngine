@@ -311,6 +311,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UAnimDatabase> Database;
 
+	/** Flag to force refresh the query during update */
+	bool bForceRefresh = false;
+
 	/** This hash is used to detect when the database might have changed and re-run the query */
 	int32 DatabaseContentHash = 0;
 

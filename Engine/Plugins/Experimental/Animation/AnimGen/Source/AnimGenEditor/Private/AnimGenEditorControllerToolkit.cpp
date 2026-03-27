@@ -427,22 +427,29 @@ namespace UE::AnimGen::Editor
 
 		// Check if Trained Database has been modified
 
-		if (Controller->IsValid() && Controller->TrainingSettings->Database.Get() && UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(
-			Controller->TrainingSettings->Database.Get(),
-			Controller->TrainingSettings->QueryRanges) != Controller->TrainedFrameRangesContentHash)
+		if (Controller->IsValid() && Controller->TrainingSettings->Database.Get())
 		{
-			FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
-				.WholeRowContent()
-				[
-					SNew(SBox)
-						.Padding(FMargin(0.0f, 4.0f))
-						[
-							SNew(SWarningOrErrorBox)
-								.MessageStyle(EMessageStyle::Warning)
-								.Message(LOCTEXT("DatabaseModifiedWarningMessage",
-									"Training Data appears to have changed since Controller was last trained."))
-						]
-				];
+			const UAnimDatabase* TrainingDatabase = Controller->TrainingSettings->Database.Get();
+
+			const FAnimDatabaseFrameRanges TrainingFrameRanges = Controller->TrainingSettings->FrameRanges ?
+				UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(TrainingDatabase, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase), Controller->TrainingSettings->FrameRanges) :
+				UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase);
+
+			if (UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(TrainingDatabase, TrainingFrameRanges) != Controller->TrainedFrameRangesContentHash)
+			{
+				FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
+					.WholeRowContent()
+					[
+						SNew(SBox)
+							.Padding(FMargin(0.0f, 4.0f))
+							[
+								SNew(SWarningOrErrorBox)
+									.MessageStyle(EMessageStyle::Warning)
+									.Message(LOCTEXT("DatabaseModifiedWarningMessage",
+										"Training Data appears to have changed since Controller was last trained."))
+							]
+					];
+			}
 		}
 
 		if (Controller->IsValid() && Controller->AutoEncoder && Controller->AutoEncoder->GetContentHash() != Controller->TrainedAutoEncoderContentHash)

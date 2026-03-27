@@ -24,7 +24,7 @@
 
 void UAnimGenControllerTrainingSettings::ForceRefresh()
 {
-	DatabaseContentHash = 0;
+	bForceRefresh = true;
 }
 
 void UAnimGenControllerTrainingSettings::LoadDatabaseAsync()
@@ -139,7 +139,8 @@ bool UAnimGenControllerTrainingSettings::Update()
 {
 	if (const UAnimDatabase* DatabaseObject = Database.Get())
 	{
-		bool bControlSetsUpdateRequired = false;
+		bool bControlSetsUpdateRequired = bForceRefresh;
+		bForceRefresh = false;
 
 		// Check if Database has been updated
 
@@ -228,9 +229,20 @@ bool UAnimGenControllerTrainingSettings::Update()
 		return bControlSetsUpdateRequired;
 	}
 
-	const bool bUpdateRequired = DatabaseContentHash != 0;
-	DatabaseContentHash = 0;
-	return bUpdateRequired;
+	if (Database.IsNull() && (DatabaseContentHash != 0 || bForceRefresh))
+	{
+		bForceRefresh = false;
+		DatabaseContentHash = 0;
+		ActiveFrameRanges = nullptr;
+		QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
+		ActiveBehavior = nullptr;
+		ControlSets.Reset();
+		UpdateQueryEntries();
+		SelectedRanges.Reset();
+		return true;
+	}
+
+	return false;
 }
 
 void UAnimGenControllerTestingSettings::LoadDatabaseAsync()

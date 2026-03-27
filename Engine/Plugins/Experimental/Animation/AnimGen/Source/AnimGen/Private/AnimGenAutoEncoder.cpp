@@ -52,7 +52,7 @@ USkeleton* UAnimGenAutoEncoderTrainingSettings::GetSkeleton(bool& bInvalidSkelet
 
 void UAnimGenAutoEncoderTrainingSettings::ForceRefresh()
 {
-	DatabaseContentHash = 0;
+	bForceRefresh = true;
 }
 
 void UAnimGenAutoEncoderTrainingSettings::LoadDatabaseAsync()
@@ -145,7 +145,8 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 	{
 		// Otherwise check for changes to various things to detect update
 
-		bool bQueryUpdateRequired = false;
+		bool bQueryUpdateRequired = bForceRefresh;
+		bForceRefresh = false;
 
 		// Check if Database has been updated
 
@@ -215,9 +216,19 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 		return bQueryUpdateRequired;
 	}
 
-	const bool bUpdateRequired = DatabaseContentHash != 0;
-	DatabaseContentHash = 0;
-	return bUpdateRequired;
+	if (Database.IsNull() && (DatabaseContentHash != 0 || bForceRefresh))
+	{
+		bForceRefresh = false;
+		DatabaseContentHash = 0;
+		ActiveFrameRanges = nullptr;
+		QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
+		UpdateQueryEntries();
+		ActiveDebugDrawer = nullptr;
+		SelectedRanges.Reset();
+		return true;
+	}
+
+	return false;
 }
 
 bool UAnimGenAutoEncoderTrainingSettings::UpdateFrameAttributeObjects()

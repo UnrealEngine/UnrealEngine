@@ -318,9 +318,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data")
 	TSoftObjectPtr<UAnimDatabase> Database = nullptr;
 
-	/** This hash is used to detect when the database might have changed and re-run the query */
-	int32 DatabaseContentHash = 0;
-
 	/** Frame ranges in the database to use for training. Leave this as None to train on the full database */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Data")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges = nullptr;
@@ -328,6 +325,14 @@ public:
 	/** Current Active Frame Ranges Object */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> ActiveFrameRanges;
+
+public:
+
+	/** Flag to force refresh the query during update */
+	bool bForceRefresh = false;
+
+	/** This hash is used to detect when the database might have changed and re-run the query */
+	int32 DatabaseContentHash = 0;
 
 	/** Query Ranges object for the current query */
 	FAnimDatabaseFrameRanges QueryRanges;
