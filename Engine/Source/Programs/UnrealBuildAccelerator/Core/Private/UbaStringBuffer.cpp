@@ -497,17 +497,19 @@ namespace uba
 
 	StringView StringView::GetFileName() const
 	{
-		for (const tchar* i=data+count-1, *e=data; i!=e; --i)
-			if (*i == PathSeparator)
-				return StringView(i+1, u32(data+count-i-1));
+		if (count)
+			for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+				if (*i == PathSeparator)
+					return StringView(i+1, u32(data+count-i-1));
 		return *this;
 	}
 
 	StringView StringView::GetPath() const
 	{
-		for (const tchar* i=data+count-1, *e=data; i!=e; --i)
-			if (*i == PathSeparator)
-				return StringView(data, u32(i-data));
+		if (count)
+			for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+				if (*i == PathSeparator)
+					return StringView(data, u32(i-data));
 		return {};
 	}
 
