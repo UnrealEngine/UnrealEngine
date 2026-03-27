@@ -165,7 +165,7 @@ namespace uba
 		return *this;
 	}
 
-	StringBufferBase& StringBufferBase::Append(const StringView& view)
+	StringBufferBase& StringBufferBase::Append(StringView view)
 	{
 		return Append(view.data, view.count);
 	}
@@ -284,7 +284,7 @@ namespace uba
 		return *this;
 	}
 
-	StringBufferBase& StringBufferBase::Prepend(const StringView& view, u32 overwriteCount)
+	StringBufferBase& StringBufferBase::Prepend(StringView view, u32 overwriteCount)
 	{
 		UBA_ASSERT(count + view.count - overwriteCount < capacity);
 		memmove(data+view.count - overwriteCount, data, (count+1)*sizeof(tchar));
@@ -335,7 +335,7 @@ namespace uba
 		return TStrchr(data, c) != nullptr;
 	}
 
-	bool StringBufferBase::StartsWith(const StringView& str, bool ignoreCase) const
+	bool StringBufferBase::StartsWith(StringView str, bool ignoreCase) const
 	{
 		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
 	}
@@ -345,12 +345,12 @@ namespace uba
 		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
 	}
 
-	bool StringBufferBase::EndsWith(const StringView& value, bool ignoreCase) const
+	bool StringBufferBase::EndsWith(StringView value, bool ignoreCase) const
 	{
 		return uba::EndsWith(data, count, value.data, value.count, ignoreCase);
 	}
 
-	bool StringBufferBase::Equals(const StringView& str, bool ignoreCase) const
+	bool StringBufferBase::Equals(StringView str, bool ignoreCase) const
 	{
 		return count == str.count && uba::Equals(data, str.data, count, ignoreCase);
 	}
@@ -485,7 +485,7 @@ namespace uba
 		return false;
 	}
 
-	bool StringView::StartsWith(const StringView& str, bool ignoreCase) const
+	bool StringView::StartsWith(StringView str, bool ignoreCase) const
 	{
 		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
 	}
@@ -495,10 +495,19 @@ namespace uba
 		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
 	}
 
+	StringView StringView::GetFileName() const
+	{
+		for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+			if (*i == PathSeparator)
+				return StringView(i+1, u32(data+count-i-1));
+		return *this;
+	}
+
 	StringView StringView::GetPath() const
 	{
-		if (const tchar* lastSeparator = TStrrchr(data, PathSeparator))
-			return StringView(data, u32(lastSeparator - data));
+		for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+			if (*i == PathSeparator)
+				return StringView(data, u32(i-data));
 		return {};
 	}
 
