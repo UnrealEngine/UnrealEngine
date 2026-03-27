@@ -4,8 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Reflection;
+using System.Runtime.Loader;
 
 namespace EpicGames.Core
 {
@@ -16,7 +16,7 @@ namespace EpicGames.Core
 	{
 		/// <summary>
 		/// Gets the original location (path and filename) of an assembly.
-		/// This method is using Assembly.CodeBase property to properly resolve original
+		/// This method is using Assembly.Location property to properly resolve original
 		/// assembly path in case shadow copying is enabled.
 		/// </summary>
 		/// <returns>Absolute path and filename to the assembly.</returns>
@@ -31,58 +31,15 @@ namespace EpicGames.Core
 		public static FileVersionInfo ExecutableVersion => FileVersionInfo.GetVersionInfo(Assembly.GetEntryAssembly()!.GetOriginalLocation());
 
 		/// <summary>
-		/// Installs an assembly resolver. Mostly used to get shared assemblies that we don't want copied around to various output locations as happens when "Copy Local" is set to true
-		/// for an assembly reference (which is the default).
-		/// </summary>
-		public static void InstallAssemblyResolver(string pathToBinariesDotNET)
-		{
-			string[] knownAssemblyNames = [ "SwarmAgent.exe", "../ThirdParty/Ionic/Ionic.Zip.Reduced.dll", ];
-			AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
-			{
-				// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
-				string assemblyName = args.Name!.Split(',')[0];
-
-				return (
-					from knownAssemblyName in knownAssemblyNames
-					where assemblyName.Equals(Path.GetFileNameWithoutExtension(knownAssemblyName), StringComparison.OrdinalIgnoreCase)
-					let resolvedAssemblyFilename = Path.Combine(pathToBinariesDotNET, knownAssemblyName)
-					// check if the file exists first. If we just try to load it, we correctly throw an exception, but it's a generic
-					// FileNotFoundException, which is not informative. Better to return null.
-					select File.Exists(resolvedAssemblyFilename) ? Assembly.LoadFile(resolvedAssemblyFilename) : null
-					).FirstOrDefault();
-			};
-		}
-
-		/// <summary>
 		/// Installs an assembly resolver, which will load *any* assembly which exists recursively within the supplied folder.
 		/// </summary>
 		/// <param name="rootDirectory">The directory to enumerate.</param>
 		public static void InstallRecursiveAssemblyResolver(string rootDirectory)
 		{
-			RefreshAssemblyCache(rootDirectory);
-
-			AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
-			{
-				// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
-				string assemblyName = args.Name!.Split(',')[0];
-
-				// The assembly wasn't found by other resolvers, though may have been compiled or copied as a dependency
-				RefreshAssemblyCache(rootDirectory, String.Format("{0}.dll", assemblyName));
-				if (s_assemblyLocationCache.TryGetValue(assemblyName, out string? assemblyLocation))
-				{
-					return Assembly.LoadFile(assemblyLocation);
-				}
-
-				return null;
-			};
-		}
-
-		private static void RefreshAssemblyCache(string rootDirectory, string pattern = "*.dll")
-		{
 			if (Directory.Exists(rootDirectory))
 			{
 				// Initialize our cache of assemblies by enumerating all files in the given folder.
-				foreach (string discoveredAssembly in Directory.EnumerateFiles(rootDirectory, pattern, SearchOption.AllDirectories))
+				foreach (string discoveredAssembly in Directory.EnumerateFiles(rootDirectory, "*.dll", SearchOption.AllDirectories))
 				{
 					AddFileToAssemblyCache(discoveredAssembly);
 				}
@@ -90,7 +47,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Adds a file to the cache
+		/// Adds a file to the assembly cache.
 		/// </summary>
 		/// <param name="assemblyPath"></param>
 		public static void AddFileToAssemblyCache(string assemblyPath)
@@ -121,6 +78,11 @@ namespace EpicGames.Core
 				}
 			}
 
+			AddAssemblyCacheResolverIfNecessary();
+		}
+
+		private static void AddAssemblyCacheResolverIfNecessary()
+		{
 			if (!s_addedToAssemblyResolver)
 			{
 				AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
@@ -134,8 +96,8 @@ namespace EpicGames.Core
 							// We have this assembly in our folder.
 							if (File.Exists(assemblyLocation))
 							{
-								// The assembly still exists, so load it.
-								return Assembly.LoadFile(assemblyLocation);
+								// The assembly still exists, so load it into the default, shared context, so we only get one version of the assembly.
+								return AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyLocation);
 							}
 							else
 							{

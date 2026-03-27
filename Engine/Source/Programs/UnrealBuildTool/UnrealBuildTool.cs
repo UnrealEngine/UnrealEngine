@@ -286,9 +286,6 @@ namespace UnrealBuildTool
 				// Configure the progress writer
 				ProgressWriter.bWriteMarkup = Options.WriteProgressMarkup;
 
-				// Ensure we can resolve any external assemblies that are not in the same folder as our assembly.
-				AssemblyUtils.InstallAssemblyResolver(Path.GetDirectoryName(Assembly.GetEntryAssembly()!.GetOriginalLocation())!);
-
 				// Add the application directory to PATH
 				DirectoryReference.AddDirectoryToPath(Unreal.UnrealBuildToolDllPath.Directory);
 

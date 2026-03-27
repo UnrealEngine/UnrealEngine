@@ -19,6 +19,7 @@
     </Reference>
     <Reference Include="Ionic.Zip.Reduced">
       <HintPath>..\..\..\..\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
+      <Private>True</Private>
     </Reference>
   </ItemGroup>
 

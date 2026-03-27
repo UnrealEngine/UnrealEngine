@@ -448,7 +448,6 @@ namespace AutomationToolDriver
 
 				// Ensure we can resolve any external assemblies as necessary.
 				DirectoryReference AutomationToolLocation = new DirectoryReference(Path.GetDirectoryName(Assembly.GetEntryAssembly().GetOriginalLocation()));
-				AssemblyUtils.InstallAssemblyResolver(AutomationToolLocation.FullName);
 				AssemblyUtils.InstallRecursiveAssemblyResolver(AutomationToolLocation.FullName);
 
 				// Log the operating environment. Since we usually compile to AnyCPU, we may be executed using different system paths under WOW64.
@@ -522,9 +521,9 @@ namespace AutomationToolDriver
 					Logger);
 
 			if (!bBuildSuccess)
-            {
+			{
 				return ExitCode.Error_Unknown;
-            }
+			}
 
 			// when the engine is installed, or UAT is invoked with -NoCompile, we expect to find at least one script module (AutomationUtils is a necessity)
 			if (ScriptModuleAssemblyPaths.Count == 0)
@@ -538,12 +537,11 @@ namespace AutomationToolDriver
 			Assembly AutomationUtilsAssembly = AssemblyPath != null ? Assembly.LoadFrom(AssemblyPath.FullName) : null;
 
 			if (AutomationUtilsAssembly == null)
-            {
+			{
 				throw new Exception("Did not find an AutomationUtils.Automation.dll");
-            }
+			}
 
-			// Call into AutomationTool.Automation.Process()
-
+			// Call into AutomationTool.Automation.ProcessAsync()
 			Type AutomationTools_Automation = AutomationUtilsAssembly.GetType("AutomationTool.Automation");
 			MethodInfo Automation_Process = AutomationTools_Automation.GetMethod("ProcessAsync");
 			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", Timer.Elapsed.TotalSeconds);
