@@ -15,7 +15,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
-	"EnabledByDefault": true,
+	"EnabledByDefault": false,
 	"Installed": false,
 	"Modules": [
 		{
