@@ -96,6 +96,23 @@ The tool extracts dependencies from:
 | **Filename Resolution** | Via `.umeta` files | Built into registry |
 | **Best For** | Shipping/cooked build analysis | Development/editor workflows |
 
+## Configuration
+
+The tool can be configured via the `Engine.ini` file. Add settings under the `[IoStoreDependencyViewer]` section:
+
+```ini
+[IoStoreDependencyViewer]
+; Maximum number of containers to load concurrently (default: 20)
+; Lower values reduce memory/CPU usage, higher values speed up loading
+; Valid range: 1-100
+MaxConcurrentContainerLoads=20
+```
+
+**MaxConcurrentContainerLoads**: Controls how many container files are loaded in parallel. When loading builds with many containers (100+), this prevents overwhelming the system by limiting concurrent zen.exe requests and file I/O operations. Adjust based on your system specs:
+- **High-end systems** (32+ GB RAM, fast SSD): 30-50
+- **Mid-range systems** (16 GB RAM): 20 (default)
+- **Low-end systems** (8 GB RAM): 10-15
+
 ## Notes
 
 - This tool does NOT modify any engine or game code
