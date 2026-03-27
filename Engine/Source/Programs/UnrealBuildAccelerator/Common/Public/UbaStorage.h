@@ -157,45 +157,45 @@ namespace uba
 		bool CheckFileTable(const tchar* searchPath);
 		const tchar* GetTempPath();
 
-		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) override;
-		virtual u64 GetStorageCapacity() override;
-		virtual u64 GetStorageUsed() override;
+		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) override final;
+		virtual u64 GetStorageCapacity() override final;
+		virtual u64 GetStorageUsed() override final;
 		virtual bool GetZone(StringBufferBase& out) override;
-		virtual bool Reset() override;
+		virtual bool Reset() override final;
 		bool DeleteAllCas();
 		bool IsCasTableLoaded() const { return m_casTableLoaded; }
 
 		virtual bool StoreCompressed() const final { return m_storeCompressed; }
 		virtual void PrintSummary(Logger& logger) override;
 
-		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override;
-		virtual bool CreateDirectory(const tchar* dir, bool* outAlreadyExists = nullptr) override;
-		virtual bool DeleteCasForFile(const tchar* file) override;
-		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) override;
-		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) override;
+		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override final;
+		virtual bool CreateDirectory(const tchar* dir, bool* outAlreadyExists = nullptr) override final;
+		virtual bool DeleteCasForFile(const tchar* file) override final;
+		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) override final;
+		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) override final;
 		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, bool createIndependentMapping = false, u64 memoryMapAlignment = 1, bool allowProxy = true, u32 clientId = 0) override;
-		virtual bool AddRef(const CasKey& casKey) override;
-		virtual bool ReleaseRef(const CasKey& casKey, bool dropIfZero) override;
-		virtual bool VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize) override;
-		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override;
+		virtual bool AddRef(const CasKey& casKey) override final;
+		virtual bool ReleaseRef(const CasKey& casKey, bool dropIfZero) override final;
+		virtual bool VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize) override final;
+		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override final;
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) override;
 		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle memoryHandle, u64 memoryOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
-		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) override;
-		virtual bool ReportBadCasFile(const CasKey& casKey) override;
-		virtual bool CalculateCasKey(CasKey& out, StringKey fileNameKey, const tchar* fileName) override;
+		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) override final;
+		virtual bool ReportBadCasFile(const CasKey& casKey) override final;
+		virtual bool CalculateCasKey(CasKey& out, StringKey fileNameKey, const tchar* fileName) override final;
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, u32 clientId = 0, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
 		virtual bool WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 fileAttributes, u32 clientId) override;
-		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting = true) override;
+		virtual bool FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting = true) override final;
 		virtual bool GetCasFileName(StringBufferBase& out, const CasKey& casKey) override;
 		virtual MappedView2 MapView(const CasKey& casKey, const tchar* hint) override;
-		virtual void UnmapView(const MappedView& view, const tchar* hint) override;
-		virtual SharedMemoryAllocator& GetSharedMemory() override;
+		virtual void UnmapView(const MappedView& view, const tchar* hint) override final;
+		virtual SharedMemoryAllocator& GetSharedMemory() override final;
 
-		virtual void ReportFileWrite(StringKey fileNameKey, const tchar* fileName) override;
+		virtual void ReportFileWrite(StringKey fileNameKey, const tchar* fileName) override final;
 		
 		virtual StorageStats& Stats() final;
-		virtual void AddStats(StorageStats& stats) override;
-		virtual void TraceUpdate(Trace& trace, u32 startRow) override;
+		virtual void AddStats(StorageStats& stats) override final;
+		virtual void TraceUpdate(Trace& trace, u32 startRow) override final;
 
 		struct CasEntry;
 		struct CasEntryWriteLock;
@@ -220,8 +220,8 @@ namespace uba
 			bool dropAfterUse = false;
 		};
 
-		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override;
-		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override;
+		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override final;
+		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override final;
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSouirce, bool allowFail);
@@ -229,7 +229,7 @@ namespace uba
 		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry, bool dropCasAfterUse);
 		void CasEntryAccessed(const CasKey& casKey);
 		virtual bool IsDisallowedPath(const tchar* fileName);
-		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) override;
+		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) override final;
 
 		void CasEntryAccessed(CasEntry& entry);
 		void CasEntryWritten(CasEntry& entry, u64 size);

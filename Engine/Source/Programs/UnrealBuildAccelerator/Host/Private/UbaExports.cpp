@@ -1219,43 +1219,47 @@ extern "C"
 		GetCurrentDirectoryW(temp);
 		ubaInstance->workDir = temp.data;
 
-		if (auto coordinatorTable = config.GetTable(TC("Coordinator")))
-		{
-			const tchar* coordinatorName;
-			if (coordinatorTable->GetValueAsString(coordinatorName, TC("Name")))
+		auto createCoordinator = [&]()
 			{
-				auto& logger = sessionServer->GetLogger();
-				const tchar* rootDir = nullptr;
-				coordinatorTable->GetValueAsString(rootDir, TC("RootDir"));
-				if (!rootDir)
-					rootDir = sessionServer->GetRootDir();
-				StringBuffer<512> coordinatorWorkDir(rootDir);
-				coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
-				StringBuffer<512> binariesDir;
-				if (!GetDirectoryOfCurrentModule(logger, binariesDir))
-					return nullptr;
+				if (auto coordinatorTable = config.GetTable(TC("Coordinator")))
+				{
+					const tchar* coordinatorName;
+					if (coordinatorTable->GetValueAsString(coordinatorName, TC("Name")))
+					{
+						auto& logger = sessionServer->GetLogger();
+						const tchar* rootDir = nullptr;
+						coordinatorTable->GetValueAsString(rootDir, TC("RootDir"));
+						if (!rootDir)
+							rootDir = sessionServer->GetRootDir();
+						StringBuffer<512> coordinatorWorkDir(rootDir);
+						coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
+						StringBuffer<512> binariesDir;
+						if (!GetDirectoryOfCurrentModule(logger, binariesDir))
+							return;
 
-				CoordinatorCreateInfo cinfo;
-				cinfo.workDir = coordinatorWorkDir.data;
-				cinfo.binariesDir = binariesDir.data;
+						CoordinatorCreateInfo cinfo;
+						cinfo.workDir = coordinatorWorkDir.data;
+						cinfo.binariesDir = binariesDir.data;
 
-				coordinatorTable->GetValueAsString(cinfo.pool, TC("Pool"));
-				UBA_ASSERT(cinfo.pool);
+						coordinatorTable->GetValueAsString(cinfo.pool, TC("Pool"));
+						UBA_ASSERT(cinfo.pool);
 
-				cinfo.maxCoreCount = 500;
-				coordinatorTable->GetValueAsU32(cinfo.maxCoreCount, TC("MaxCoreCount"));
+						cinfo.maxCoreCount = 500;
+						coordinatorTable->GetValueAsU32(cinfo.maxCoreCount, TC("MaxCoreCount"));
 
-				cinfo.logging = false;
-				coordinatorTable->GetValueAsBool(cinfo.logging, TC("Log"));
+						cinfo.logging = false;
+						coordinatorTable->GetValueAsBool(cinfo.logging, TC("Log"));
 
-				const tchar* uri = nullptr;
-				if (coordinatorTable->GetValueAsString(uri, TC("Uri")))
-					uba::SetEnvironmentVariableW(TC("UE_HORDE_URL"), uri);
+						const tchar* uri = nullptr;
+						if (coordinatorTable->GetValueAsString(uri, TC("Uri")))
+							uba::SetEnvironmentVariableW(TC("UE_HORDE_URL"), uri);
 
-				if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, scheduler))
-					return nullptr;
-			}
-		}
+						if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, scheduler))
+							return;
+					}
+				}
+			};
+		createCoordinator();
 
 		return ubaInstance;
 	}

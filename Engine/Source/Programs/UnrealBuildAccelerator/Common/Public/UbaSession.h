@@ -261,7 +261,7 @@ namespace uba
 		Atomic<u64> m_reuseCount = 0;
 
 		ReaderWriterLock m_fileMappingTableMemLock;
-		u8* m_fileMappingTableMem;
+		u8* m_fileMappingTableMem = nullptr;
 		u32 m_fileMappingTableSize = 0;
 		Futex m_fileMappingTableLookupLock;
 		struct FileMappingEntry

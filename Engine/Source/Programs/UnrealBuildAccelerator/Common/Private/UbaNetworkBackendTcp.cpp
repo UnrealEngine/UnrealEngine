@@ -1100,7 +1100,7 @@ namespace uba
 		if (!shouldPoll)
 		{
 			#if UBA_LOG_SOCKET_ERRORS
-			logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+			logger.Info(TC("SendSocket - send returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
 			#endif
 			return false;
 		}
@@ -1120,23 +1120,23 @@ namespace uba
 						return false;
 					++timeoutCounter;
 					if (timeoutCounter == 4)
-						logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+						logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
 					if (timeoutCounter < 6*10) // Loop for 10 minutes
 						continue;
-					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
 					return false;
 				}
 				if (wr == WSA_WAIT_FAILED)
 				{
 					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
 					#endif
 				}
 				WSANETWORKEVENTS ne{};
 				if (WSAEnumNetworkEvents(ToPlatformSocket(socket), connection.wsaEvent, &ne) == SOCKET_ERROR)
 				{
 					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAEnumNetworkEvents returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					logger.Info(TC("SendSocket - WSAEnumNetworkEvents returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
 					#endif
 					return false;
 				}
@@ -1159,23 +1159,23 @@ namespace uba
 						return false;
 					++timeoutCounter;
 					if (timeoutCounter == 4)
-						logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+						logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
 					if (timeoutCounter < 6*10) // Loop for 10 minutes
 						continue;
-					logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+					logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
 					return false;
 				}
 				if (res < 0)
 				{
 					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					logger.Info(TC("SendSocket - WSAPoll returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
 					#endif
 					return false;
 				}
 				if (revents & (PollERR | PollHUP | PollNVAL))
 				{
 					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAPoll revents contained error flags for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					logger.Info(TC("SendSocket - WSAPoll revents contained error flags for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
 					#endif
 					return false;
 				}
@@ -1258,7 +1258,7 @@ namespace uba
 					if (lastError != WSA_IO_PENDING)
 					{
 						#if UBA_LOG_SOCKET_ERRORS
-						logger.Info(TC("WSASend - error for socket %i: %s (%s)"), socket, LastErrorToText(lastError).data, hint);
+						logger.Info(TC("WSASend - error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(lastError).data, hint);
 						#endif
 						return false;
 					}
@@ -1272,7 +1272,7 @@ namespace uba
 
 					if (ev.IsSet(2*1000))
 						break;
-					logger.Info(TC("SendSocket - WSASend returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+					logger.Info(TC("SendSocket - WSASend returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
 					u64 startTime = GetTime();
 					while (true)
 					{
@@ -1285,7 +1285,7 @@ namespace uba
 						u64 sinceStartSeconds = TimeToMs(GetTime() - startTime)/1000;
 						if (sinceStartSeconds >= DefaultNetworkSendTimeoutSeconds)
 						{
-							logger.Info(TC("SendSocket - WSASend returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+							logger.Info(TC("SendSocket - WSASend returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
 							return false;
 						}
 					}
@@ -1296,7 +1296,7 @@ namespace uba
 				if (!WSAGetOverlappedResult(ToPlatformSocket(socket), &overlapped, &bytesSent, FALSE, &flags))
 				{
 					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("WSAGetOverlappedResult - error for socket %i: %s (%s)"), socket, LastErrorToText().data, hint);
+					logger.Info(TC("WSAGetOverlappedResult - error for socket %llu: %s (%s)"), socket.internal, LastErrorToText().data, hint);
 					#endif
 					return false;
 				}
@@ -1307,7 +1307,7 @@ namespace uba
 				{
 					#if !UBA_USE_OVERLAPPED_SEND_WITH_LOCK
 					//#if UBA_LOG_SOCKET_ERRORS
-					logger.Warning(TC("SendSocket - WSASend did not send all data in one call for socket %i. Note that this might be allowed behavior. Hard to read out of documentation. (%s)"), socket, hint);
+					logger.Warning(TC("SendSocket - WSASend did not send all data in one call for socket %llu. Note that this might be allowed behavior. Hard to read out of documentation. (%s)"), socket.internal, hint);
 					//#endif
 					return false;
 					#else
@@ -1403,7 +1403,7 @@ namespace uba
 			if (read == 0)
 			{
 				#if UBA_LOG_SOCKET_ERRORS
-				connection.logger.Info(TC("RecvSocket - recv gracefully closed by peer for socket %i and connection %s (%s%s)"), socket, GuidToString(connection.uid).str, connection.recvHint, hint);
+				connection.logger.Info(TC("RecvSocket - recv gracefully closed by peer for socket %llu and connection %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint);
 				#endif
 				return false;
 			}
@@ -1454,20 +1454,20 @@ namespace uba
 								break;
 							return false;
 						}
-						connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %i and connection %s after %s (%s%s)"), socket, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint);
+						connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint);
 						return false;
 					}
 					if (res < 0)
 					{
 						#if UBA_LOG_SOCKET_ERRORS
-						connection.logger.Info(TC("RecvSocket - WSAPoll returned an err-or for socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
+						connection.logger.Info(TC("RecvSocket - WSAPoll returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
 						#endif
 						return false;
 					}
 					if ((revents & PollIN) == 0)
 					{
 						#if UBA_LOG_SOCKET_ERRORS
-						connection.logger.Info(TC("RecvSocket - WSAPoll revents contained error for socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
+						connection.logger.Info(TC("RecvSocket - WSAPoll revents contained error for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
 						#endif
 						return false;
 					}
@@ -1479,11 +1479,11 @@ namespace uba
 
 			#if !PLATFORM_WINDOWS
 			if (!isFirstCall && errno != ECONNRESET)
-				return connection.logger.Warning(TC("RecvSocket - recv err-or on socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection.uid).str, strerror(errno), connection.recvHint, hint);
+				return connection.logger.Warning(TC("RecvSocket - recv err-or on socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, strerror(errno), connection.recvHint, hint);
 			#endif
 
 			#if UBA_LOG_SOCKET_ERRORS
-			connection.logger.Info(TC("RecvSocket - read returned an err-or for socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
+			connection.logger.Info(TC("RecvSocket - read returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(WSAGetLastError()).data, connection.recvHint, hint);
 			#endif
 			return false;
 		}
@@ -1633,7 +1633,7 @@ namespace uba
 		int ret = WSARecv(ToPlatformSocket(socket), &connection.wsaBuf, 1, NULL, &flags, &connection.overlapped, NULL);
 		if (ret == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
 		{
-			connection.logger.Info(TC("WSARecv failed for socket %i trying to receive %u bytes (%s)"), socket, dataSize, LastErrorToText(WSAGetLastError()).data);
+			connection.logger.Info(TC("WSARecv failed for socket %llu trying to receive %u bytes (%s)"), socket.internal, dataSize, LastErrorToText(WSAGetLastError()).data);
 			PostQueuedCompletionStatus(m_iocpHandle, 0, (ULONG_PTR)&connection, &connection.overlapped );
 			return false;
 		}

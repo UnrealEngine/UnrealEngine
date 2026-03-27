@@ -8,7 +8,7 @@
 
 namespace uba
 {
-	class NetworkBackendMemory : public NetworkBackend
+	class NetworkBackendMemory final : public NetworkBackend
 	{
 	public:
 		NetworkBackendMemory(LogWriter& writer, const tchar* prefix = TC("NetworkBackendMemory"));

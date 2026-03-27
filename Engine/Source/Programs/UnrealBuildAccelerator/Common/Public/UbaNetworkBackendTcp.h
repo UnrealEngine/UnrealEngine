@@ -29,7 +29,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class NetworkBackendTcp : public NetworkBackend
+	class NetworkBackendTcp final : public NetworkBackend
 	{
 	public:
 		NetworkBackendTcp(const NetworkBackendTcpCreateInfo& info, const tchar* prefix = TC("NetworkBackendTcp"));
