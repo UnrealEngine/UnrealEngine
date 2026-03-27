@@ -527,7 +527,7 @@ protected:
 				
 				FlipSubMenuSection.AddMenuEntry(
 					"FlipVertical",
-					LOCTEXT("FlipHorizontalEntry", "Flip Vertical"),
+					LOCTEXT("FlipVerticalEntry", "Flip Vertical"),
 					FText::GetEmpty(),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical"),
 					FUIAction(
