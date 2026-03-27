@@ -109,6 +109,13 @@ private:
 	void UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo> AssetInfo);
 	void BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset);
 
+	// Navigation
+	FReply OnNavigateBackClicked();
+	FReply OnNavigateForwardClicked();
+	bool CanNavigateBack() const;
+	bool CanNavigateForward() const;
+	void NavigateToAsset(TSharedPtr<FIoStoreAssetInfo> Asset, bool bAddToHistory);
+
 	// Context menu handlers
 	TSharedPtr<SWidget> OnReferencersContextMenuOpening();
 	TSharedPtr<SWidget> OnHardDepsContextMenuOpening();
@@ -144,6 +151,14 @@ private:
 	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
 	TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers; // Reverse dependency map
 	TSharedPtr<FIoStoreAssetInfo> CurrentSelectedAsset;
+
+	// Navigation history for back/forward
+	TArray<TSharedPtr<FIoStoreAssetInfo>> NavigationHistory;
+	int32 NavigationHistoryIndex = -1;
+	bool bIsNavigating = false;  // Prevent adding to history during navigation
+
+	// Shared data lock for parallel container loading
+	FCriticalSection SharedDataLock;  // Protects AllAssets, ChunkIdToAsset, PackageIdToAsset, PackageIdToReferencers
 
 	// Search state
 	FString CurrentSearchText;

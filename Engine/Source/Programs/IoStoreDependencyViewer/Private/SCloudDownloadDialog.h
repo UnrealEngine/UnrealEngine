@@ -8,6 +8,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include <atomic>
 
 /** Represents a cloud build */
 struct FCloudBuild
@@ -115,7 +116,7 @@ private:
 
 	// Helper functions for cascading dropdowns
 	void UpdateAvailableStreams();
-	void UpdateAvailablePlatforms();
+	void UpdateAvailablePlatforms(const FString& PreviousPlatform = FString());
 	TArray<FString> GetMatchingBuckets() const;
 
 	// Parent window
@@ -146,6 +147,7 @@ private:
 	FString DownloadDirectory;
 	bool bDownloadInitiated = false;
 	bool bPartialDownloadUsed = false;
+	std::atomic<bool> bCancelRequested{false};  // Set when user clicks Cancel during download
 
 	// UI widgets
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> NamespaceComboBox;

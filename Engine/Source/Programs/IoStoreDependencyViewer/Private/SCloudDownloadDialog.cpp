@@ -853,6 +853,9 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 
 bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 {
+	// Reset cancel flag at start of download
+	bCancelRequested = false;
+
 	if (StatusTextBlock.IsValid())
 	{
 		StatusTextBlock->SetText(FText::FromString(TEXT("Starting download...")));
@@ -944,12 +947,16 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
-		UE_LOG(LogTemp, Error, TEXT("zen.exe output (last 1000 chars): %s"), *Result.Right(1000));
-		if (StatusTextBlock.IsValid())
+		// Don't log error or overwrite status if this was a user cancellation
+		if (!bCancelRequested)
 		{
-			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Download failed")));
-			StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
+			UE_LOG(LogTemp, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
+			UE_LOG(LogTemp, Error, TEXT("zen.exe output (last 1000 chars): %s"), *Result.Right(1000));
+			if (StatusTextBlock.IsValid())
+			{
+				StatusTextBlock->SetText(FText::FromString(TEXT("Error: Download failed")));
+				StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
+			}
 		}
 		return false;
 	}
@@ -1154,6 +1161,23 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 			}
 		}
 
+		// Check if user requested cancellation
+		if (bCancelRequested)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("User cancelled download - terminating zen.exe"));
+			FPlatformProcess::TerminateProc(ProcHandle, true);
+			FPlatformProcess::ClosePipe(ReadPipe, 0);  // WritePipe already closed
+			FPlatformProcess::CloseProc(ProcHandle);
+
+			if (StatusTextBlock.IsValid())
+			{
+				StatusTextBlock->SetText(FText::FromString(TEXT("Download cancelled by user")));
+				StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
+			}
+
+			return -1;
+		}
+
 		// Keep UI responsive
 		// NOTE: Pumping Slate messages can trigger callbacks that might destroy this dialog
 		FSlateApplication::Get().PumpMessages();
@@ -1197,6 +1221,14 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 	FPlatformProcess::CloseProc(ProcHandle);
 	FPlatformProcess::ClosePipe(ReadPipe, 0);  // WritePipe already closed
 
+	// Give zen.exe background threads time to finish file operations before returning
+	// This prevents file sharing violations when scanning for .utoc files immediately after download
+	if (ReturnCode == 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("Waiting for zen.exe background operations to complete..."));
+		FPlatformProcess::Sleep(2.0f);
+	}
+
 	return ReturnCode;
 }
 
@@ -1221,9 +1253,11 @@ FReply SCloudDownloadDialog::OnDownloadClicked()
 {
 	if (SelectedBuild.IsValid())
 	{
-		if (DownloadBuild(*SelectedBuild))
+		bool bDownloadSucceeded = DownloadBuild(*SelectedBuild);
+
+		// Close dialog after successful download OR after user cancellation
+		if (bDownloadSucceeded || bCancelRequested)
 		{
-			// Close dialog after successful download
 			if (TSharedPtr<SWindow> ParentWindowPtr = ParentWindow.Pin())
 			{
 				FSlateApplication::Get().RequestDestroyWindow(ParentWindowPtr.ToSharedRef());
@@ -1243,10 +1277,15 @@ FReply SCloudDownloadDialog::OnDownloadClicked()
 
 FReply SCloudDownloadDialog::OnCancelClicked()
 {
+	// Set cancel flag - RunZenCommand will detect this and terminate the process if a download is active
+	bCancelRequested = true;
+
+	// Close the dialog window
 	if (TSharedPtr<SWindow> ParentWindowPtr = ParentWindow.Pin())
 	{
 		FSlateApplication::Get().RequestDestroyWindow(ParentWindowPtr.ToSharedRef());
 	}
+
 	return FReply::Handled();
 }
 
@@ -1341,8 +1380,11 @@ TSharedRef<SWidget> SCloudDownloadDialog::OnGenerateStreamWidget(TSharedPtr<FStr
 
 void SCloudDownloadDialog::OnStreamSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
 {
+	// Save current platform selection to preserve it if still valid
+	FString PreviousPlatform = SelectedPlatform.IsValid() ? *SelectedPlatform : FString();
+
 	SelectedStream = NewSelection;
-	UpdateAvailablePlatforms();
+	UpdateAvailablePlatforms(PreviousPlatform);
 }
 
 FText SCloudDownloadDialog::GetCurrentStreamText() const
@@ -1367,6 +1409,10 @@ FText SCloudDownloadDialog::GetCurrentPlatformText() const
 
 void SCloudDownloadDialog::UpdateAvailableStreams()
 {
+	// Save current selections to preserve them if still valid
+	FString PreviousStream = SelectedStream.IsValid() ? *SelectedStream : FString();
+	FString PreviousPlatform = SelectedPlatform.IsValid() ? *SelectedPlatform : FString();
+
 	StreamList.Empty();
 	PlatformList.Empty();
 	SelectedStream.Reset();
@@ -1419,7 +1465,21 @@ void SCloudDownloadDialog::UpdateAvailableStreams()
 		StreamList.Add(MakeShared<FString>(Stream));
 	}
 
-	if (StreamList.Num() > 0)
+	// Try to preserve previous selection if it's still valid
+	if (!PreviousStream.IsEmpty())
+	{
+		for (const TSharedPtr<FString>& Stream : StreamList)
+		{
+			if (Stream.IsValid() && Stream->Equals(PreviousStream, ESearchCase::IgnoreCase))
+			{
+				SelectedStream = Stream;
+				break;
+			}
+		}
+	}
+
+	// If previous selection wasn't found or was empty, pick the first one
+	if (!SelectedStream.IsValid() && StreamList.Num() > 0)
 	{
 		SelectedStream = StreamList[0];
 	}
@@ -1430,10 +1490,10 @@ void SCloudDownloadDialog::UpdateAvailableStreams()
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("Found %d streams for buildtype %s"), StreamList.Num(), **SelectedBuildType);
-	UpdateAvailablePlatforms();
+	UpdateAvailablePlatforms(PreviousPlatform);
 }
 
-void SCloudDownloadDialog::UpdateAvailablePlatforms()
+void SCloudDownloadDialog::UpdateAvailablePlatforms(const FString& PreviousPlatform)
 {
 	PlatformList.Empty();
 	SelectedPlatform.Reset();
@@ -1479,7 +1539,21 @@ void SCloudDownloadDialog::UpdateAvailablePlatforms()
 		PlatformList.Add(MakeShared<FString>(Platform));
 	}
 
-	if (PlatformList.Num() > 0)
+	// Try to preserve previous selection if it's still valid
+	if (!PreviousPlatform.IsEmpty())
+	{
+		for (const TSharedPtr<FString>& Platform : PlatformList)
+		{
+			if (Platform.IsValid() && Platform->Equals(PreviousPlatform, ESearchCase::IgnoreCase))
+			{
+				SelectedPlatform = Platform;
+				break;
+			}
+		}
+	}
+
+	// If previous selection wasn't found or was empty, pick the first one
+	if (!SelectedPlatform.IsValid() && PlatformList.Num() > 0)
 	{
 		SelectedPlatform = PlatformList[0];
 	}
