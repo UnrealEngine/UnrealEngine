@@ -7,7 +7,16 @@
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	enum ProcessCommunication { ProcessCommunication_Write };
+
+	template<typename CharType>
+	inline u64 GetUtf8WrittenBytes(const CharType* str, u64 strlen);
+	inline u8 Get7BitEncodedCount(u64 value);
+	inline u64 GetStringWriteSize(const tchar* str, u64 len);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct BinaryWriter
 	{
@@ -63,6 +72,8 @@ namespace uba
 		StackBinaryWriter& Reset() { m_pos = m_begin; m_end = buffer + Capacity; return *this; }
 		u8 buffer[Capacity];
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct BinaryReader
 	{
@@ -121,30 +132,10 @@ namespace uba
 		u8 buffer[Capacity];
 	};
 
-	// Implementations
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#define UBA_ASSERT_WRITE(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryWriter overflow. Written: %llu, Capacity: %llu, Trying to write: %llu"), u64(m_pos - m_begin), u64(m_end - m_begin), u64(size))
 	#define UBA_ASSERT_READ(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryReader overflow. Read: %llu, Size: %llu, Trying to read: %llu"), u64(m_pos - m_begin), u64(m_end - m_begin), u64(size))
-
-	void BinaryWriter::WriteByte(u8 value)
-	{
-		UBA_ASSERT_WRITE(1);
-		*m_pos = value;
-		++m_pos;
-	}
-
-	void BinaryWriter::WriteBytes(const void* data, u64 size)
-	{
-		UBA_ASSERT_WRITE(size);
-		memcpy(m_pos, data, size);
-		m_pos += size;
-	}
-
-	void BinaryWriter::WriteString(const tchar* str)
-	{
-		UBA_ASSERT(str);
-		WriteString(str, u64(TStrlen(str)));
-	}
 
 	template<typename CharType>
 	inline u64 GetUtf8WrittenBytes(const CharType* str, u64 strlen)
@@ -182,6 +173,28 @@ namespace uba
 		u64 actualBytes = len;
 		#endif
 		return Get7BitEncodedCount(len) + actualBytes;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void BinaryWriter::WriteByte(u8 value)
+	{
+		UBA_ASSERT_WRITE(1);
+		*m_pos = value;
+		++m_pos;
+	}
+
+	void BinaryWriter::WriteBytes(const void* data, u64 size)
+	{
+		UBA_ASSERT_WRITE(size);
+		memcpy(m_pos, data, size);
+		m_pos += size;
+	}
+
+	void BinaryWriter::WriteString(const tchar* str)
+	{
+		UBA_ASSERT(str);
+		WriteString(str, u64(TStrlen(str)));
 	}
 
 	template<typename CharType>
@@ -310,6 +323,8 @@ namespace uba
 		m_pos += bytes;
 		return data;
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void BinaryReader::ReadBytes(void* data, u64 size)
 	{
@@ -622,4 +637,5 @@ namespace uba
 		return *(u64*)m_pos;
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
