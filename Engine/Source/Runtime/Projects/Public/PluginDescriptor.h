@@ -108,6 +108,9 @@ struct FPluginDescriptor
 	/** Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest. */
 	bool bEnableSceneGraph = false;
 
+	/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
+	bool bEnableSceneGraphAnimation = false;
+
 	/** If to generate Verse source code definitions from assets contained in this plugin */
 	bool bEnableVerseAssetReflection = false;
 

@@ -170,6 +170,11 @@ namespace UnrealBuildTool
 		public bool? bEnableSceneGraph = false;
 
 		/// <summary>
+		/// Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest.
+		/// </summary>
+		public bool? bEnableSceneGraphAnimation = false;
+
+		/// <summary>
 		/// If to generate Verse source code definitions from assets contained in this plugin
 		/// </summary>
 		public bool? bEnableVerseAssetReflection = false;
@@ -356,6 +361,12 @@ namespace UnrealBuildTool
 			if (RawObject.TryGetBoolField("EnableSceneGraph", out bPluginEnableSceneGraph))
 			{
 				bEnableSceneGraph = bPluginEnableSceneGraph;
+			}
+
+			bool bPluginEnableSceneGraphAnimation;
+			if (RawObject.TryGetBoolField("EnableSceneGraphAnimation", out bPluginEnableSceneGraphAnimation))
+			{
+				bEnableSceneGraphAnimation = bPluginEnableSceneGraphAnimation;
 			}
 
 			bool bPluginEnableVerseAssetReflection;

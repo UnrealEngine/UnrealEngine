@@ -116,6 +116,7 @@ public:
         TOptional<CUTF8String> _VniDestDir;           // Destination directory for VNI generated C++ code (fully qualified)
         bool                   _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
         bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
+        bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
@@ -167,6 +168,7 @@ public:
             }
             Generator->Update(&_bAllowExperimental, sizeof(_bAllowExperimental), "SSettings::_bAllowExperimental");
             Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
+            Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
         }
     };

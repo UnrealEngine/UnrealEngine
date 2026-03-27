@@ -166,6 +166,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"VerseScope": "InternalAPI",
 	"VerseVersion": 1,
 	"EnableSceneGraph": true,
+	"EnableSceneGraphAnimation": true,
 	"EnableVerseAssetReflection": true,
 	"EnableIAD": true,
 	"CanContainContent": true,
@@ -287,6 +288,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
 	REQUIRE(Descriptor.VerseVersion == 1);
 	REQUIRE(Descriptor.bEnableSceneGraph == true);
+	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);
 	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
 	REQUIRE(Descriptor.bEnableIAD == true);
 	REQUIRE(Descriptor.EnabledByDefault == EPluginEnabledByDefault::Disabled);

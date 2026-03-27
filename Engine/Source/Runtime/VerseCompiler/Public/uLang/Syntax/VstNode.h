@@ -987,6 +987,9 @@ namespace Vst
         // Whether Scene Graph is enabled or not. Impacts the asset digest generated.
         bool _bEnableSceneGraph = false;
 
+        // Whether Scene Graph Animation is enabled or not. Impacts the asset digest generated.
+        bool _bEnableSceneGraphAnimation = false;
+
         VERSECOMPILER_API TSRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TSRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 

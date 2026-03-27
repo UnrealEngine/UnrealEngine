@@ -2594,6 +2594,7 @@ namespace Verse
             DestNode->_bTreatModulesAsImplicit = _bTreatModulesAsImplicit;
             DestNode->_bAllowExperimental = _bAllowExperimental;
             DestNode->_bEnableSceneGraph = _bEnableSceneGraph;
+            DestNode->_bEnableSceneGraphAnimation = _bEnableSceneGraphAnimation;
         }
 
         TSRef<Node> Project::CloneNode() const

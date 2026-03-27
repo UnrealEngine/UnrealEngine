@@ -235,6 +235,11 @@ public:
 	virtual bool IsSceneGraphEnabled() const = 0;
 
 	/**
+	 * Return whether Scene Graph Animation is enabled or not. This impacts which Verse asset digest is generated.
+	 */
+	virtual bool IsSceneGraphAnimationEnabled() const = 0;
+
+	/**
 	 * Returns the plugin's location
 	 *
 	 * @return Where the plugin was loaded from

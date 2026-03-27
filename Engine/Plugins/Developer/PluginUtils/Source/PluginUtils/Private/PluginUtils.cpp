@@ -568,6 +568,7 @@ namespace PluginUtils
 		ExCreationParams.Descriptor.VersePath = CreationParams.VersePath;
 		ExCreationParams.Descriptor.VerseVersion = CreationParams.VerseVersion;
 		ExCreationParams.Descriptor.bEnableSceneGraph = CreationParams.bEnableSceneGraph;
+		ExCreationParams.Descriptor.bEnableSceneGraphAnimation = CreationParams.bEnableSceneGraphAnimation;
 		ExCreationParams.Descriptor.bEnableVerseAssetReflection = CreationParams.bEnableVerseAssetReflection;
 		ExCreationParams.Descriptor.bEnableIAD = CreationParams.bEnableIAD;
 

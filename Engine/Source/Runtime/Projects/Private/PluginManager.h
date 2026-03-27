@@ -126,6 +126,11 @@ public:
 		return Descriptor.bEnableSceneGraph;
 	}
 
+	virtual bool IsSceneGraphAnimationEnabled() const override
+	{
+		return Descriptor.bEnableSceneGraphAnimation;
+	}
+
 	virtual EPluginType GetType() const override
 	{
 		return Type;

@@ -350,6 +350,8 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	}
 
 	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
+
+	TryGetBoolField(Object, TEXT("EnableSceneGraphAnimation"), Result.bEnableSceneGraphAnimation);
 	
 	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
 
@@ -530,6 +532,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("EnableSceneGraph"));
+	}
+
+	if (bEnableSceneGraphAnimation)
+	{
+		JsonObject.SetBoolField(TEXT("EnableSceneGraphAnimation"), bEnableSceneGraphAnimation);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableSceneGraphAnimation"));
 	}
 
 	if (bEnableVerseAssetReflection)
