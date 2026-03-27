@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Filters/FilterBase.h"
+#include "Filters/ISequencerFilterBar.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/InputChord.h"
@@ -10,7 +11,6 @@
 #include "MovieSceneSequence.h"
 
 class ISequencer;
-class ISequencerFilterBar;
 
 /** Sequencer base filter for all Sequencer filters (Sequencer and Sequence Navigator) */
 template<typename InFilterType>

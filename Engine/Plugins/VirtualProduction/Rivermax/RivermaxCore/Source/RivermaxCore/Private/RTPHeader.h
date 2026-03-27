@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 
 #if UE_BUILD_DEBUG
 	#define RIVERMAX_PACKET_DEBUG 1
