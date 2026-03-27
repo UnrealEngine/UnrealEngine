@@ -457,6 +457,8 @@ namespace UE::Mutable::Private
     class ASTChild
     {
     public:
+    	struct FInvalidTag {};
+    	
         explicit ASTChild(ASTOp* parent, const Ptr<ASTOp>& child=Ptr<ASTOp>());
         ASTChild(const Ptr<ASTOp>& parent, const Ptr<ASTOp>& child);
         ~ASTChild();
@@ -464,7 +466,9 @@ namespace UE::Mutable::Private
         ASTChild(const ASTChild&) = delete;
         ASTChild& operator=(const ASTChild&) = delete;
 
-        // move constructor
+    	explicit ASTChild(FInvalidTag) {}
+
+        // move constructor    	
         ASTChild(ASTChild&& rhs)
              : Parent(rhs.Parent)
              , Child(rhs.Child)

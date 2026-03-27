@@ -96,6 +96,17 @@ namespace UE::Mutable::Private
 	using FSkeletalMeshTask = UE::Tasks::TTask<FGenericGenerationResult>;
 	using FComponentTask = UE::Tasks::TTask<FGenericGenerationResult>;
 
+	struct FExternalGenerationResult
+	{
+		Ptr<ASTOp> Op;
+    		
+		// If set, at least one of the external operation inputs is a mesh
+		TOptional<FMeshGenerationResult> MeshGenerationResult;
+	};
+	
+	using FExternalTask = UE::Tasks::TTask<FExternalGenerationResult>;
+
+	
 	/** First pass of the code generation process.
 	 * It collects data about the object hierarchy, the conditions for each object and the global modifiers.
 	 */

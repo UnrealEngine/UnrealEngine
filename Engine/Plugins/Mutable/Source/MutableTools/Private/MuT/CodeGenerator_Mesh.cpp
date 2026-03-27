@@ -1704,27 +1704,27 @@ namespace UE::Mutable::Private
 
 	FMeshTask CodeGenerator::GenerateMesh_External(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshExternal* Node)
 	{
-		return UE::Tasks::Launch(TEXT("MutableExtension"),
-			[Node, StaticOptions, InOptions, this]() mutable
+		FExternalGenerationOptions Options;
+		Options.MeshStaticOptions = StaticOptions;
+		Options.MeshDynamicOptions = InOptions;
+
+		FExternalTask ExternalTask = GenerateExternal(Options, Node->Node);
+
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION,[ExternalTask, this]() mutable
+		{
+			const FExternalGenerationResult& ExtensionResult = ExternalTask.GetResult();
+				
+			FMeshGenerationResult MeshResult;
+
+			if (ExtensionResult.MeshGenerationResult.IsSet())
 			{
-				FExternalGenerationOptions Options;
-				Options.MeshStaticOptions = StaticOptions;
-				Options.MeshDynamicOptions = InOptions;
-					
-				FExternalGenerationResult ExtensionResult;
-				GenerateExternal(ExtensionResult, Options, Node->Node);
-
-				FMeshGenerationResult MeshResult;
-
-				if (ExtensionResult.MeshGenerationResult.IsSet())
-				{
-					MeshResult = ExtensionResult.MeshGenerationResult.GetValue();
-				}
-					
-				MeshResult.MeshOp = ExtensionResult.Op;
-					
-				return MeshResult;
+				MeshResult = ExtensionResult.MeshGenerationResult.GetValue();
 			}
-		);
+				
+			MeshResult.MeshOp = ExtensionResult.Op;
+				
+			return MeshResult;
+		},
+		ExternalTask);
 	}
 }

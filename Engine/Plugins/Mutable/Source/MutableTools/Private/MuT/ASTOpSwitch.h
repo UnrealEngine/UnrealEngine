@@ -33,6 +33,10 @@ template <class SCALAR> class vec4;
 
 		struct FCase
 		{
+			struct FInvalidTag {};
+
+			explicit FCase(FInvalidTag) : Branch(ASTChild::FInvalidTag()) {}
+			
 			FCase(int32 cond, Ptr<ASTOp> parent, Ptr<ASTOp> b)
 				: Condition(cond)
 				, Branch(parent.get(), b)

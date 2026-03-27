@@ -993,15 +993,7 @@ namespace UE::Mutable::Private
     		bool operator==(const FGeneratedExternalCacheKey& Other) const = default;
     	};
     	
-    	struct FExternalGenerationResult
-    	{
-    		Ptr<ASTOp> Op;
-    		
-    		// If set, at least one of the external operation inputs is a mesh
-    		TOptional<FMeshGenerationResult> MeshGenerationResult;
-    	};
-    	
-    	typedef TMap<FGeneratedExternalCacheKey, FExternalGenerationResult> FGeneratedExternalMap;
+    	typedef TMap<FGeneratedExternalCacheKey, FExternalTask> FGeneratedExternalMap;
     	struct FGeneratedExternal
     	{
     		UE::FMutex Mutex;
@@ -1009,10 +1001,10 @@ namespace UE::Mutable::Private
     	};
     	FGeneratedExternal GeneratedExternal;
 
-    	void GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode);
-    	void GenerateExternal_Operation(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
-    	void GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalParameter>& ExtensionNode);
-    	void GenerateExternal_Switch(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalSwitch>& ExtensionNode);
+    	FExternalTask GenerateExternal(const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode);
+    	FExternalTask GenerateExternal_Operation(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
+    	FExternalTask GenerateExternal_Parameter(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalParameter>& ExtensionNode);
+    	FExternalTask GenerateExternal_Switch(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalSwitch>& ExtensionNode);
     	Ptr<ASTOp> GenerateMissingExternalCode(const TCHAR* StrWhere, const void* ErrorContext);
     	
 		//-----------------------------------------------------------------------------------------

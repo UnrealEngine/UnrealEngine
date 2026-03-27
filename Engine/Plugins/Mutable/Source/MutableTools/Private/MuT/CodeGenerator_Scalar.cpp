@@ -459,10 +459,10 @@ namespace UE::Mutable::Private
 		FExternalGenerationOptions Options;
 		Options.ScalarOptions = InOptions;
 					
-		FExternalGenerationResult ExtensionResult;
-		GenerateExternal(ExtensionResult, Options, InNode->Node);
+		FExternalTask ExtensionResult = GenerateExternal(Options, InNode->Node);
+		WaitTask(ExtensionResult);
 
-		Result.op = ExtensionResult.Op;
+		Result.op = ExtensionResult.GetResult().Op;
 	}
 
 

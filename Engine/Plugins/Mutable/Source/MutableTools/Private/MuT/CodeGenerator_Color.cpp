@@ -577,10 +577,10 @@ namespace UE::Mutable::Private
 		FExternalGenerationOptions Options;
 		Options.ColourOptions = InOptions;
 					
-		FExternalGenerationResult ExtensionResult;
-		GenerateExternal(ExtensionResult, Options, InNode->Node);
-
-		Result.op = ExtensionResult.Op;
+		FExternalTask ExtensionResult = GenerateExternal(Options, InNode->Node);
+		WaitTask(ExtensionResult);
+		
+		Result.op = ExtensionResult.GetResult().Op;
 	}
 
 
