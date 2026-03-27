@@ -46,6 +46,16 @@ public:
 		return { FGeometryCollection::VerticesGroup };
 	}
 
+	virtual void GetTargetGroupInfos(TArray<FTargetGroupInfo>& OutInfos) const override
+	{
+		OutInfos.Add({
+			.TargetGroup = FGeometryCollection::VerticesGroup,
+			.PositionAttributeKey = { FGeometryCollection::VertexPositionAttribute, FGeometryCollection::VerticesGroup  },
+			.IndicesAttributeKey = { FGeometryCollection::FaceIndicesAttribute, FGeometryCollection::FacesGroup },
+			.MappingFrom2DTo3DAttributeKey = {}
+			});
+	}
+
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const override
 	{
 		return { { TEXT("SurfaceRender"), FGeometryCollection::StaticType(), {TEXT("Collection")} } };

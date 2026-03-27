@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Chaos/Range.h"
 #include "ChaosClothAsset/AddStitchNode.h"
 #include "ChaosClothAsset/AddWeightMapNode.h"
 #include "ChaosClothAsset/ApplyProxyDeformerNode.h"
@@ -8,6 +9,7 @@
 #include "ChaosClothAsset/BindToRootBoneNode.h"
 #include "ChaosClothAsset/BlendVerticesNode.h"
 #include "ChaosClothAsset/ClothAsset.h"
+#include "ChaosClothAsset/ClothCollectionAttribute.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothCollectionToDynamicMeshNode.h"
 #include "ChaosClothAsset/ClothCollectionQueryNode.h"
@@ -424,7 +426,7 @@ namespace UE::Chaos::ClothAsset
 			UE::Dataflow::FRenderingViewModeFactory::GetInstance().DeregisterViewMode(FClothRenderViewMode::Name);
 		}
 
-
+		////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		class FClothCollectionAddScalarVertexPropertyCallbacks : public IDataflowAddScalarVertexPropertyCallbacks
 		{
@@ -442,6 +444,29 @@ namespace UE::Chaos::ClothAsset
 			virtual TArray<FName> GetTargetGroupNames() const override
 			{
 				return { ClothCollectionGroup::SimVertices2D, ClothCollectionGroup::SimVertices3D, ClothCollectionGroup::RenderVertices };
+			}
+
+			virtual void GetTargetGroupInfos(TArray<FTargetGroupInfo>& OutInfos) const override
+			{
+				OutInfos.Add({
+					.TargetGroup = ClothCollectionGroup::SimVertices2D,
+					.PositionAttributeKey = { ClothCollectionAttribute::SimPosition3D, ClothCollectionGroup::SimVertices3D },
+					.IndicesAttributeKey = { ClothCollectionAttribute::SimIndices3D, ClothCollectionGroup::SimFaces },
+					.MappingFrom2DTo3DAttributeKey = { ClothCollectionAttribute::SimVertex3DLookup, ClothCollectionGroup::SimVertices2D },
+					});
+				OutInfos.Add({
+					.TargetGroup = ClothCollectionGroup::SimVertices3D,
+					.PositionAttributeKey = { ClothCollectionAttribute::SimPosition3D, ClothCollectionGroup::SimVertices3D },
+					.IndicesAttributeKey = { ClothCollectionAttribute::SimIndices3D, ClothCollectionGroup::SimFaces },
+					.MappingFrom2DTo3DAttributeKey = {},
+					});
+				OutInfos.Add({
+					.TargetGroup = ClothCollectionGroup::RenderVertices,
+					.PositionAttributeKey = { ClothCollectionAttribute::RenderPosition, ClothCollectionGroup::RenderVertices },
+					.IndicesAttributeKey = { ClothCollectionAttribute::RenderIndices, ClothCollectionGroup::RenderFaces },
+					.MappingFrom2DTo3DAttributeKey = {},
+					});
+
 			}
 
 			virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const override
