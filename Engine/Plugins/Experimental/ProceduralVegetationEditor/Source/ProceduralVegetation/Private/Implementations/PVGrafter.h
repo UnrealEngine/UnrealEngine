@@ -32,13 +32,6 @@ struct FPVGrafter
 	static FTransform GetPointTransform(const FVector3f AttachmentPoint, const FVector3f UpVector, const FVector3f NormalVector,
 	                                    const float Scale);
 
-	static void ComputeBranchGradientAttribute(
-		PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute);
-
 	static void RescaleBranchForGraftingOnTip(FManagedArrayCollection& OutCollection, const int32 BranchIndex, const int32 BranchTipPointIndex,
 	                                          const float GraftTrunkLength);
 

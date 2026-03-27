@@ -6,6 +6,7 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 
 namespace
 {
@@ -95,12 +96,7 @@ void FPVCarve::RecomputeAttributes(FManagedArrayCollection& OutCollection, const
 
 	for (const int32& PlantNumber : PlantFacadeOut.GetPlantNumbers())
 	{
-		// Remap Ethylene levels while gathering minimum and maximum PScales for each branch and the whole plant
-		float MinimumPScale = TNumericLimits<float>::Max();
-		float MaximumPScale = TNumericLimits<float>::Min();
-		TArray<TTuple<float, float>> BranchMinMaxPScales;
-		BranchMinMaxPScales.Init(TTuple<float, float>(TNumericLimits<float>::Max(), TNumericLimits<float>::Min()), BranchFacadeOut.GetElementCount());
-
+		// Remap Ethylene levels for each branch and the whole plant
 		for (const int32& BranchIndex : PlantFacadeOut.GetBranchIndices(PlantNumber))
 		{
 			const TArray<int32>& BranchPoints = BranchFacadeOut.GetPoints(BranchIndex);
@@ -134,34 +130,6 @@ void FPVCarve::RecomputeAttributes(FManagedArrayCollection& OutCollection, const
 				check(CurrentBudHormoneLevels.Num() >= 4);
 				CurrentBudHormoneLevels[4] = NewEthyleneLevel;
 				PointFacadeOut.SetBudHormoneLevels(BranchPoints[Idx], CurrentBudHormoneLevels);
-
-				const float PointScaleAtIndex = PointFacadeOut.GetPointScale(BranchPoints[Idx]);
-				MinimumPScale = FMath::Min(MinimumPScale, PointScaleAtIndex);
-				MaximumPScale = FMath::Max(MaximumPScale, PointScaleAtIndex);
-
-				BranchMinMaxPScales[BranchIndex].Get<0>() = FMath::Min(BranchMinMaxPScales[BranchIndex].Get<0>(), PointScaleAtIndex);
-				BranchMinMaxPScales[BranchIndex].Get<1>() = FMath::Max(BranchMinMaxPScales[BranchIndex].Get<1>(), PointScaleAtIndex);
-			}
-		}
-
-		// Remap BranchGradient and PlantGradient
-		const FVector2f NormalRange(0.0f, 1.0f);
-		const FVector2f PlantPScaleRange(MinimumPScale, MaximumPScale);
-
-		for (const int32& BranchIndex : PlantFacadeOut.GetBranchIndices(PlantNumber))
-		{
-			const TArray<int32>& BranchPoints = BranchFacadeOut.GetPoints(BranchIndex);
-			const FVector2f BranchPScaleRange(BranchMinMaxPScales[BranchIndex].Get<0>(), BranchMinMaxPScales[BranchIndex].Get<1>());
-
-			for (const int32& PointIndex : BranchPoints)
-			{
-				const float PlantGradientAtPointIndex = FMath::GetMappedRangeValueClamped(PlantPScaleRange, NormalRange,
-					PointFacadeOut.GetPointScale(PointIndex));
-				PointFacadeOut.SetPlantGradient(PointIndex, PlantGradientAtPointIndex);
-
-				const float BranchGradientAtPointIndex = FMath::GetMappedRangeValueClamped(BranchPScaleRange, NormalRange,
-					PointFacadeOut.GetPointScale(PointIndex));
-				PointFacadeOut.SetBranchGradient(PointIndex, BranchGradientAtPointIndex);
 			}
 		}
 	}

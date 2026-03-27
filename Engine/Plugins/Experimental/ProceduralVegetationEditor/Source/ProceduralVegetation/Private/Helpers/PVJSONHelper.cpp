@@ -557,36 +557,6 @@ namespace PV::JSON
 			}
 		}
 
-		if (!PV::FPointGroundGradientAttribute::HasAttribute(Collection))
-		{
-			PV::FPointGroundGradientAttribute::AddAttribute(Collection);
-			PV::AttributesHelper::ComputePointGroundGradient(Collection);
-		}
-
-		if (!PV::FPointScaleGradientAttribute::HasAttribute(Collection))
-		{
-			PV::FPointScaleGradientAttribute::AddAttribute(Collection);
-			PV::AttributesHelper::ComputePointScaleGradient(Collection);
-		}
-
-		if (!PV::FPointPlantGradientAttribute::HasAttribute(Collection) 
-			|| !PV::FPointBranchGradientAttribute::HasAttribute(Collection))
-		{
-			PV::FPointPlantGradientAttribute::AddAttribute(Collection);
-			PV::FPointBranchGradientAttribute::AddAttribute(Collection);
-			PV::AttributesHelper::ComputePointPlantAndBranchGradient(Collection);
-		}
-
-		if (!PV::FPointHullGradientAttribute::HasAttribute(Collection))
-		{
-			PV::FPointHullGradientAttribute::AddAttribute(Collection, 0);
-		}
-
-		if (!PV::FPointMainTrunkGradientAttribute::HasAttribute(Collection))
-		{
-			PV::FPointMainTrunkGradientAttribute::AddAttribute(Collection, 0);
-		}
-
 		if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(Collection))
 		{
 			PV::FPointNjordPixelIndexAttribute::AddAttribute(Collection);

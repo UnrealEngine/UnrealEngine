@@ -307,7 +307,11 @@ private:
 	static TSet<int32> CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
 	                                     const PV::Facades::FPlantFacade& PlantFacade);
 
-	static TSet<int32> ComputePointGradients(const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
+	static TSet<int32> ComputePointGradients(PV::FPointHullGradientAttributeConstView HullGradientAttribute,
+		                                     PV::FPointMainTrunkGradientAttributeConstView MainTrunkGradientAttribute,
+		                                     PV::FPointGroundGradientAttributeConstView GroundGradientAttribute,
+		                                     PV::FPointScaleGradientAttributeConstView ScaleGradientAttribute,
+		                                     const FPVMeshBuilderParams& MeshBuilderParams,
 	                                         const TSet<int32>& HardPoints, const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
 	                                         TArray<float>& OutDeltaModifiers);
 

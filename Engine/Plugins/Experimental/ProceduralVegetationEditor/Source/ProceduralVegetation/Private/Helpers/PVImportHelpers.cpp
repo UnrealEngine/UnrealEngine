@@ -814,15 +814,12 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	FPointPositionAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
 	FPointLengthFromRootAttribute::AddAttribute(OutCollection, 0);
 	FPointLengthFromSeedAttribute::AddAttribute(OutCollection, 0);
-	FPointScaleGradientAttribute::AddAttribute(OutCollection, 0);
 	FPointHullGradientAttribute::AddAttribute(OutCollection, 0);
 	FPointMainTrunkGradientAttribute::AddAttribute(OutCollection, 0);
-	FPointGroundGradientAttribute::AddAttribute(OutCollection, 0);
 	FPointScaleAttribute::AddAttribute(OutCollection, 0.f);
 	FBudDirectionAttribute::AddAttribute(OutCollection);
 	FBudStatusAttribute::AddAttribute(OutCollection);
 	FBudLateralMeristemAttribute::AddAttribute(OutCollection);
-	FPointBranchGradientAttribute::AddAttribute(OutCollection, 0);
 	FBudHormoneLevelsAttribute::AddAttribute(OutCollection);
 	FPointPlantGradientAttribute::AddAttribute(OutCollection, 0);
 	FPointBudNumberAttribute::AddAttribute(OutCollection, 0);

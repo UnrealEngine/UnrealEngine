@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVHormoneDistributionHelper.h"
+#include "Helpers/PVAttributesHelper.h"
 
 void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 	const FManagedArrayCollection& OutCollection,
@@ -13,11 +14,22 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 {
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
 	auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
-	auto BranchGradientsAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
 	auto BudHormoneLevels = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
 	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
 	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
+
+	if (!ValidateAttributeCollection(
+		BranchPointsAttribute,
+		BudDirectionAttribute,
+		BudHormoneLevels,
+		PointLengthFromRootAttribute,
+		PointScaleAttribute,
+		PointPositionAttribute
+	))
+	{
+		return;
+	}
 
 	const int32 NumBranches = BranchPointsAttribute.Num();
 
@@ -118,8 +130,8 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 						FVector2f(0.0f, 1.0f), FVector2f(FirstPointLengthFromRoot, LastPointLengthFromRoot), NormalizedAttachmentPoints[Idx]);
 
 					// Scale Calculation
-					const float CurrentPointBranchGradient = BranchGradientsAttribute[CurrentPointIndex];
-					const float NextPointBranchGradient = BranchGradientsAttribute[NextPointIndex];
+					const float CurrentPointBranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, BranchPointIndex);
+					const float NextPointBranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, BranchPointIndex + 1);
 					const float BranchGradient = FMath::Clamp(FMath::Lerp(CurrentPointBranchGradient, NextPointBranchGradient, DistanceAlpha), 0.0f,
 						1.0f);
 					float BranchGradientRampValue = ScaleSettings.ScaleRamp

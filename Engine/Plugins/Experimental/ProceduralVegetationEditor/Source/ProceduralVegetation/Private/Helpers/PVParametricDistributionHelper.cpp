@@ -75,8 +75,6 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	const int32 RandomSeed,
 	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
-	auto PointPlantGradientAttribute = FPointPlantGradientAttribute::GetAttribute(OutCollection);
-	auto PointBranchGradientAttribute = FPointBranchGradientAttribute::GetAttribute(OutCollection);
 	auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(OutCollection);
 	auto BranchChildrenAttribute = FBranchChildrenAttribute::GetAttribute(OutCollection);
 	auto BranchNumberAttribute = FBranchNumberAttribute::GetAttribute(OutCollection);
@@ -85,12 +83,20 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(OutCollection);
 	auto PointLengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 
-	const int32 NumOfBranches = BranchPointsAttribute.Num();
-	check(NumOfBranches > 0);
-	if (NumOfBranches == 0)
+	if (!ValidateAttributeCollection(
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute,
+		BranchPointsAttribute,
+		PointPositionAttribute,
+		BudDirectionAttribute,
+		PointLengthFromRootAttribute
+	))
 	{
 		return;
 	}
+
+	const int32 NumOfBranches = BranchPointsAttribute.Num();
 
 	const auto [
 			PhyllotaxyFormationLeaf,
@@ -106,10 +112,10 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	BranchFacadeOut.RecomputeBranchChildren();
 	BranchFacadeOut.RecomputeBranchParents();
 
-	AttributesHelper::ComputePointPlantAndBranchGradient(
+	auto PointPlantGradientAttribute = FPointPlantGradientAttribute::AddAttribute(OutCollection);
+	AttributesHelper::ComputePointPlantGradient(
 		{
 			PointPlantGradientAttribute,
-			PointBranchGradientAttribute,
 			BranchPointsAttribute,
 			BranchParentNumberAttribute,
 			BranchNumberAttribute,

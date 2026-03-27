@@ -2,6 +2,45 @@
 
 #include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVPlantTraversalHelper.h"
+#include "Chaos/Convex.h"
+
+float PV::AttributesHelper::GetBranchPointBranchGradient(
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	int32 BranchIndex, 
+	int32 BranchPointIndex
+)
+{
+	if (!BranchPointsAttribute.IsValidIndex(BranchIndex) || !BranchPointsAttribute[BranchIndex].IsValidIndex(BranchPointIndex))
+	{
+		return 0;
+	}
+
+	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+	if (BranchPoints.Num() < 2)
+	{
+		return 0;
+	}
+
+	const int32 PointIndex = BranchPoints[BranchPointIndex];
+
+	if (!PointLengthFromRootAttribute.IsValidIndex(BranchPoints[0])
+		|| !PointLengthFromRootAttribute.IsValidIndex(BranchPoints.Last())
+		|| !PointLengthFromRootAttribute.IsValidIndex(PointIndex))
+	{
+		return 0;
+	}
+
+	const float BaseLengthFromRoot = PointLengthFromRootAttribute[BranchPoints[0]];
+	const float TipLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
+	const float LengthFromRoot = PointLengthFromRootAttribute[PointIndex];
+
+	return FMath::GetMappedRangeValueClamped(
+		FVector2f(BaseLengthFromRoot, TipLengthFromRoot),
+		FVector2f(0.0f, 1.0f),
+		LengthFromRoot
+	);
+}
 
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
@@ -169,7 +208,7 @@ void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAtt
 
 			InAttributes.BudDevelopment[PointIndex].BudAge = BudAge;
 			InAttributes.BudDevelopment[PointIndex].RelativeBudAge = BudAge;
-			InAttributes.BudDevelopment[PointIndex].Generation = InAttributes.BranchParents[BranchIndex].Num() + 1;
+			InAttributes.BudDevelopment[PointIndex].Generation = InAttributes.BranchParents[BranchIndex].Num();
 
 			return EForEachResult::Continue;
 		}
@@ -296,20 +335,6 @@ void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevel
 	}
 }
 
-void PV::AttributesHelper::ComputeGradients(const FComputeGradientsAttributes& InAttributes)
-{
-	using namespace PV::PlantTraversalHelper;
-
-	if (!InAttributes.IsValid())
-	{
-		return;
-	}
-
-	ComputePointGroundGradient(InAttributes);
-	ComputePointScaleGradient(InAttributes);
-	ComputePointPlantAndBranchGradient(InAttributes);
-}
-
 void PV::AttributesHelper::ComputePointGroundGradient(const FComputePointGroundGradientAttributes& InAttributes)
 {
 	if (!InAttributes.IsValid())
@@ -317,17 +342,16 @@ void PV::AttributesHelper::ComputePointGroundGradient(const FComputePointGroundG
 		return;
 	}
 
-	const float* MaxLengthFromRoot = Algo::MaxElement(InAttributes.PointLengthFromRoot);
-	if (MaxLengthFromRoot == nullptr || *MaxLengthFromRoot == 0)
+	const FVector3f* MaxZVertex = Algo::MaxElementBy(InAttributes.PointPosition, [&](const auto& A) { return A.Z; });
+	if (MaxZVertex == nullptr || MaxZVertex->Z == 0)
 	{
 		return;
 	}
 
+	const float MaxZ = MaxZVertex->Z;
 	for (int32 PointIndex = 0; PointIndex < InAttributes.PointGroundGradient.Num(); PointIndex++)
 	{
-		const float LengthFromRoot = InAttributes.PointLengthFromRoot[PointIndex];
-		const float LengthFromRootAlpha = LengthFromRoot / *MaxLengthFromRoot;
-		InAttributes.PointGroundGradient[PointIndex] = 1.0 - LengthFromRootAlpha;
+		InAttributes.PointGroundGradient[PointIndex] = 1.f - (InAttributes.PointPosition[PointIndex].Z / MaxZ);
 	}
 }
 
@@ -352,7 +376,7 @@ void PV::AttributesHelper::ComputePointScaleGradient(const FComputePointScaleGra
 	}
 }
 
-void PV::AttributesHelper::ComputePointPlantAndBranchGradient(const FComputePointPlantAndBranchGradientAttributes& InAttributes)
+void PV::AttributesHelper::ComputePointPlantGradient(const FComputePointPlantGradientAttributes& InAttributes)
 {
 	using namespace PV::PlantTraversalHelper;
 
@@ -362,7 +386,6 @@ void PV::AttributesHelper::ComputePointPlantAndBranchGradient(const FComputePoin
 	}
 
 	// PlantGradient - A gradient from 1-0 where the tip of each branch is 0, and the base of each branch is whatever the gradient of the parent branch is at that point.
-	// BranchGradient - A gradient from 1-0 where 1 = base of the branch and 0 = tip of the branch
 	RecursiveWalkBranches(
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchChildren,
@@ -375,21 +398,193 @@ void PV::AttributesHelper::ComputePointPlantAndBranchGradient(const FComputePoin
 				return EForEachResult::Continue;
 			}
 
-			const float BasePointPlantGradient = GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex) == INDEX_NONE
-				? 1.0
-				: InAttributes.PointPlantGradient[BranchPoints[0]];
+			const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
+			const float BasePointPlantGradient = bIsTrunk ? 1.0 : InAttributes.PointPlantGradient[BranchPoints[0]];
 
-			for (int32 i = 0; i < BranchPoints.Num(); ++i)
+			for (int32 i = bIsTrunk ? 0 : 1; i < BranchPoints.Num(); ++i)
 			{
 				const float BranchAlpha = i / float(BranchPoints.Num() - 1);
 				const float PointPlantGradient = FMath::Lerp(BasePointPlantGradient, 0, BranchAlpha);
 				InAttributes.PointPlantGradient[BranchPoints[i]] = PointPlantGradient;
-				InAttributes.PointBranchGradient[BranchPoints[i]] = 1.0 - BranchAlpha;
 			}
 
 			return EForEachResult::Continue;
 		}
 	);
+}
+
+void PV::AttributesHelper::ComputePointHullGradient(const FComputePointHullGradientAttributes& InAttributes)
+{
+	using namespace PV::PlantTraversalHelper;
+
+	if (!InAttributes.IsValid())
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < InAttributes.PointHullGradient.Num(); ++i)
+	{
+		InAttributes.PointHullGradient[i] = 1.0f;
+	}
+
+	TArray<float> HullDistanceArray;
+	HullDistanceArray.SetNumZeroed(InAttributes.PointHullGradient.Num());
+
+	TArray<Chaos::FConvex::FVec3Type> HullPoints;
+	for (int32 BranchIndex = 0; BranchIndex < InAttributes.BranchPoints.Num(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
+		if (BranchPoints.IsEmpty())
+		{
+			continue;
+		}
+
+		// Tip of each branch is a hull candidate
+		const FVector3f& TipPosition = InAttributes.PointPosition[BranchPoints.Last()];
+		HullPoints.Add(Chaos::FConvex::FVec3Type(TipPosition.X, TipPosition.Y, TipPosition.Z));
+
+		// Root of the trunk is also a hull candidate
+		const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
+		if (bIsTrunk)
+		{
+			const FVector3f& BasePosition = InAttributes.PointPosition[BranchPoints[0]];
+			HullPoints.Add(Chaos::FConvex::FVec3Type(BasePosition.X, BasePosition.Y, BasePosition.Z));
+		}
+	}
+
+	const Chaos::FConvex ConvexShape(HullPoints, 0.f);
+	if (ConvexShape.NumPlanes() == 0)
+	{
+		return;
+	}
+
+	// For each plant point compute the distance to the hull surface
+	for (int32 PointIndex = 0; PointIndex < InAttributes.PointHullGradient.Num(); ++PointIndex)
+	{
+		const FVector3f& PointPos = InAttributes.PointPosition[PointIndex];
+		Chaos::FVec3 Normal;
+		const double Dist = FMath::Abs(ConvexShape.PhiWithNormal(Chaos::FVec3(PointPos.X, PointPos.Y, PointPos.Z), Normal));
+		HullDistanceArray[PointIndex] = static_cast<float>(Dist);
+	}
+
+	// Normalize globally: map [MinDist, MaxDist] -> [1, 0]
+	// Points near the hull surface (small distance) get gradient 1; deep interior points get 0.
+	const float MinDist = *Algo::MinElement(HullDistanceArray);
+	const float MaxDist = *Algo::MaxElement(HullDistanceArray);
+
+	if (FMath::IsNearlyEqual(MinDist, MaxDist))
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < InAttributes.PointHullGradient.Num(); ++i)
+	{
+		InAttributes.PointHullGradient[i] = FMath::GetMappedRangeValueClamped(
+			FVector2f(MinDist, MaxDist),
+			FVector2f(1.0f, 0.0f),
+			HullDistanceArray[i]
+		);
+	}
+}
+
+void PV::AttributesHelper::ComputePointMainTrunkGradient(const FComputePointMainTrunkGradientAttributes& InAttributes)
+{
+	using namespace PV::PlantTraversalHelper;
+
+	if (!InAttributes.IsValid())
+	{
+		return;
+	}
+
+	TArray<float> DistanceArray;
+	DistanceArray.SetNumZeroed(InAttributes.PointMainTrunkGradient.Num());
+
+	ForEachPlant(InAttributes.BranchPlantNumber, [&](int32 PlantNumber)
+	{
+		TArray<int32> TrunkPoints;
+		TArray<int32> NonTrunkPoints;
+
+		ForEachPlantPoint(
+			InAttributes.BranchPlantNumber, 
+			InAttributes.BranchPoints, 
+			InAttributes.BranchParentNumber, 
+			InAttributes.BranchNumber,
+			PlantNumber,
+			[&](int32 BranchIndex, int32 PointIndex)
+			{
+				// Note that we check the Generation instead of using IsTrunk to also include bifurcated branches in the TrunkPoints
+				const bool bIsTrunk = InAttributes.BudDevelopment[PointIndex].Generation == 1;
+				if (bIsTrunk)
+				{
+					TrunkPoints.Add(PointIndex);
+				}
+				else
+				{
+					NonTrunkPoints.Add(PointIndex);
+				}
+
+				return EForEachResult::Continue;
+			}
+		);
+
+		if (TrunkPoints.IsEmpty() || NonTrunkPoints.IsEmpty())
+		{
+			return EForEachResult::Continue;
+		}
+
+		for (int32 i = 0; i < NonTrunkPoints.Num(); ++i)
+		{
+			const int32 PointIndex = NonTrunkPoints[i];
+
+			const FVector3f& PointPos = InAttributes.PointPosition[PointIndex];
+			float MinDist = TNumericLimits<float>::Max();
+
+			if (TrunkPoints.Num() == 1)
+			{
+				MinDist = FMath::Min(MinDist, (PointPos - InAttributes.PointPosition[TrunkPoints[0]]).Size());
+			}
+			else
+			{
+				for (int32 j = 0; j < TrunkPoints.Num() - 1; ++j)
+				{
+					const FVector3f& P0 = InAttributes.PointPosition[TrunkPoints[j]];
+					const FVector3f& P1 = InAttributes.PointPosition[TrunkPoints[j + 1]];
+
+					// We're currently using the physical distance to the trunk branch. It may suffice to use
+					// the difference in LengthFromRoot from the connection point to the trunk to the current
+					// point.
+					const FVector3f ClosestPoint = FMath::ClosestPointOnSegment(PointPos, P0, P1);
+					MinDist = FMath::Min(MinDist, (PointPos - ClosestPoint).Size());
+				}
+			}
+
+			DistanceArray[PointIndex] = MinDist;
+		}
+
+		return EForEachResult::Continue;
+	});
+
+	const float MinDist = *Algo::MinElement(DistanceArray);
+	const float MaxDist = *Algo::MaxElement(DistanceArray);
+
+	if (FMath::IsNearlyEqual(MinDist, MaxDist))
+	{
+		for (int32 i = 0; i < InAttributes.PointMainTrunkGradient.Num(); ++i)
+		{
+			InAttributes.PointMainTrunkGradient[i] = 1.0f;
+		}
+	}
+	else
+	{
+		for (int32 PointIndex = 0; PointIndex < InAttributes.PointMainTrunkGradient.Num(); ++PointIndex)
+		{
+			InAttributes.PointMainTrunkGradient[PointIndex] = FMath::GetMappedRangeValueClamped(
+				FVector2f(MinDist, MaxDist),
+				FVector2f(1.0f, 0.0f),
+				DistanceArray[PointIndex]
+			);
+		}
+	}
 }
 
 void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& InAttributes)
@@ -702,17 +897,31 @@ bool PV::AttributesHelper::SplitFusedPoints(FSplitFusedPointsAttributes InAttrib
 		InAttributes.PointPosition.ModifyAt(NewPointIndex) = InAttributes.PointPosition[PrevPointIndex];
 		InAttributes.PointLengthFromRoot.ModifyAt(NewPointIndex) = InAttributes.PointLengthFromRoot[PrevPointIndex];
 		InAttributes.PointLengthFromSeed.ModifyAt(NewPointIndex) = InAttributes.PointLengthFromSeed[PrevPointIndex];
-		InAttributes.PointScaleGradient.ModifyAt(NewPointIndex) = InAttributes.PointScaleGradient[PrevPointIndex];
-		InAttributes.PointHullGradient.ModifyAt(NewPointIndex) = InAttributes.PointHullGradient[PrevPointIndex];
-		InAttributes.PointMainTrunkGradient.ModifyAt(NewPointIndex) = InAttributes.PointMainTrunkGradient[PrevPointIndex];
-		InAttributes.PointGroundGradient.ModifyAt(NewPointIndex) = InAttributes.PointGroundGradient[PrevPointIndex];
+		if (InAttributes.PointScaleGradient.IsValid())
+		{
+			InAttributes.PointScaleGradient.ModifyAt(NewPointIndex) = InAttributes.PointScaleGradient[PrevPointIndex];
+		}
+		if (InAttributes.PointHullGradient.IsValid())
+		{
+			InAttributes.PointHullGradient.ModifyAt(NewPointIndex) = InAttributes.PointHullGradient[PrevPointIndex];
+		}
+		if (InAttributes.PointMainTrunkGradient.IsValid())
+		{
+			InAttributes.PointMainTrunkGradient.ModifyAt(NewPointIndex) = InAttributes.PointMainTrunkGradient[PrevPointIndex];
+		}
+		if (InAttributes.PointGroundGradient.IsValid())
+		{
+			InAttributes.PointGroundGradient.ModifyAt(NewPointIndex) = InAttributes.PointGroundGradient[PrevPointIndex];
+		}
 		InAttributes.PointScale.ModifyAt(NewPointIndex) = InAttributes.PointScale[PrevPointIndex];
 		InAttributes.BudDirection.ModifyAt(NewPointIndex).Array = InAttributes.BudDirection[PrevPointIndex].Array;
 		InAttributes.BudStatus.ModifyAt(NewPointIndex).Array = InAttributes.BudStatus[PrevPointIndex].Array;
 		InAttributes.BudLateralMeristem.ModifyAt(NewPointIndex).Array = InAttributes.BudLateralMeristem[PrevPointIndex].Array;
-		InAttributes.PointBranchGradient.ModifyAt(NewPointIndex) = InAttributes.PointBranchGradient[PrevPointIndex];
 		InAttributes.BudHormoneLevels.ModifyAt(NewPointIndex).Array = InAttributes.BudHormoneLevels[PrevPointIndex].Array;
-		InAttributes.PointPlantGradient.ModifyAt(NewPointIndex) = InAttributes.PointPlantGradient[PrevPointIndex];
+		if (InAttributes.PointPlantGradient.IsValid())
+		{
+			InAttributes.PointPlantGradient.ModifyAt(NewPointIndex) = InAttributes.PointPlantGradient[PrevPointIndex];
+		}
 		InAttributes.PointBudNumber.ModifyAt(NewPointIndex) = NewBudNumber;
 		InAttributes.PointNjordPixelIndex.ModifyAt(NewPointIndex) = InAttributes.PointNjordPixelIndex[PrevPointIndex];
 		InAttributes.BudLightDetected.ModifyAt(NewPointIndex).Array = InAttributes.BudLightDetected[PrevPointIndex].Array;
@@ -788,18 +997,56 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		InAttributes.BranchNumber
 	});
 
-	ComputeGradients({
-		InAttributes.PointGroundGradient,
-		InAttributes.PointScaleGradient,
+	ComputePointPlantGradient({
 		InAttributes.PointPlantGradient,
-		InAttributes.PointBranchGradient,
-		InAttributes.PointLengthFromRoot,
-		InAttributes.PointScale,
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchNumber,
 		InAttributes.BranchChildren
 	});
+
+
+	if (InAttributes.PointGroundGradient.IsValid() 
+		&& InAttributes.PointGroundGradient.Num() == InAttributes.PointPosition.Num())
+	{
+		ComputePointGroundGradient({ 
+			InAttributes.PointGroundGradient,
+			InAttributes.PointPosition
+		});
+	}
+
+	if (InAttributes.PointScaleGradient.IsValid()
+		&& InAttributes.PointScaleGradient.Num() == InAttributes.PointScale.Num())
+	{
+		ComputePointScaleGradient({ 
+			InAttributes.PointScaleGradient,
+			InAttributes.PointScale
+		});
+	}
+		
+	if (InAttributes.PointHullGradient.IsValid())
+	{
+		ComputePointHullGradient({
+			InAttributes.PointHullGradient,
+			InAttributes.PointPosition,
+			InAttributes.BranchPoints,
+			InAttributes.BranchParentNumber
+		});
+	}
+
+	if (InAttributes.PointMainTrunkGradient.IsValid()
+		&& InAttributes.PointMainTrunkGradient.Num() == InAttributes.PointPosition.Num())
+	{
+		ComputePointMainTrunkGradient({
+			InAttributes.PointMainTrunkGradient,
+			InAttributes.PointPosition,
+			InAttributes.BranchPoints,
+			InAttributes.BranchParentNumber,
+			InAttributes.BranchPlantNumber,
+			InAttributes.BranchNumber,
+			InAttributes.BudDevelopment
+		});
+	}
 
 	ComputeBudDevelopment({
 		InAttributes.BudDevelopment,

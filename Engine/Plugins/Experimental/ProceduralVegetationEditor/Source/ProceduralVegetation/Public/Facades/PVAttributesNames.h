@@ -77,7 +77,6 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR BudHormoneLevelsStr[] = TEXT("budHormoneLevels");
 	inline constexpr TCHAR BudDirectionStr[] = TEXT("budDirection");
 	inline constexpr TCHAR BudStatusStr[] = TEXT("budStatus");
-	inline constexpr TCHAR BranchGradientStr[] = TEXT("branchGradient");
 	inline constexpr TCHAR PlantGradientStr[] = TEXT("plantGradient");
 	inline constexpr TCHAR NjordPixelIndexStr[] = TEXT("njord_pixelIdx");
 
@@ -99,7 +98,6 @@ namespace PV::AttributeNames
 	inline static const FName BudHormoneLevels = FName(BudHormoneLevelsStr);
 	inline static const FName BudDirection = FName(BudDirectionStr);
 	inline static const FName BudStatus = FName(BudStatusStr);
-	inline static const FName BranchGradient = FName(BranchGradientStr);
 	inline static const FName PlantGradient = FName(PlantGradientStr);
 	inline static const FName NjordPixelIndex = FName(NjordPixelIndexStr);
 

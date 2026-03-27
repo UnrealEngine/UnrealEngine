@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Chaos",
+					"ChaosCore",
 					"Core",
 					"CoreUObject",
 					"Engine",

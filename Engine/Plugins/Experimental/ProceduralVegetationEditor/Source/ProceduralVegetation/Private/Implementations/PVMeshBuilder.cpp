@@ -72,7 +72,11 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	
 	AddPointsToSkeleton(OutGeometryCollection);
 	
-	PV::AttributesHelper::ComputeGradients(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointPlantGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointGroundGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointScaleGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointHullGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointMainTrunkGradient(OutGeometryCollection);
 
 	MeshBuilderParams.MaterialSettings.ApplyMaterialSettings(OutGeometryCollection);
 	GetLocalDynamicMeshData(OutGeometryCollection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
@@ -464,21 +468,24 @@ TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& 
 	return HardPoints;
 }
 
-TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacade& PointFacade,
+TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttributeConstView HullGradientAttribute,
+                                                  PV::FPointMainTrunkGradientAttributeConstView MainTrunkGradientAttribute,
+                                                  PV::FPointGroundGradientAttributeConstView GroundGradientAttribute,
+                                                  PV::FPointScaleGradientAttributeConstView ScaleGradientAttribute,
                                                   const FPVMeshBuilderParams& MeshBuilderParams, const TSet<int32>& HardPoints,
                                                   const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
                                                   TArray<float>& OutDeltaModifiers)
 {
 	TSet<int32> PointsToRemove;
-	OutMeshDivisionsGradients.Reserve(PointFacade.GetElementCount());
-	OutDeltaModifiers.Reserve(PointFacade.GetElementCount());
+	OutMeshDivisionsGradients.Reserve(HullGradientAttribute.Num());
+	OutDeltaModifiers.Reserve(HullGradientAttribute.Num());
 
-	for (int32 PointIndex = 0; PointIndex < PointFacade.GetElementCount(); ++PointIndex)
+	for (int32 PointIndex = 0; PointIndex < HullGradientAttribute.Num(); ++PointIndex)
 	{
-		const float HullGradient = PointFacade.GetHullGradient(PointIndex);
-		const float MainTrunkGradient = PointFacade.GetMainTrunkGradient(PointIndex);
-		const float GroundGradient = PointFacade.GetGroundGradient(PointIndex);
-		const float ScaleGradient = PointFacade.GetPointScaleGradient(PointIndex);
+		const float HullGradient = HullGradientAttribute[PointIndex];
+		const float MainTrunkGradient = MainTrunkGradientAttribute[PointIndex];
+		const float GroundGradient = GroundGradientAttribute[PointIndex];
+		const float ScaleGradient = ScaleGradientAttribute[PointIndex];
 
 		// Compute scale removal gradient
 		const float PointHullGradient =
@@ -866,7 +873,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
 	const TManagedArray<TArray<FVector3f>>& PointBudDirections = BudVectorFacade.GetBudDirections();
 	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
-	
+
 	const float MaxPointScale = *Algo::MaxElement(PointScales);
 	const float MaxScaleRatio = 1.0f / (MaxPointScale * UE_TWO_PI);
 	int32 PolyGroupIndex = 0;
@@ -888,13 +895,16 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	{
 		return FMath::IsNearlyZero(InDenominator) ? InNumerator : (InNumerator / InDenominator);
 	};
-	
+
+	const float BaseLengthFromRoot = PointFacade.GetLengthFromRoot(PrimitivePoints[0]);
+	const float TipLengthFromRoot = PointFacade.GetLengthFromRoot(PrimitivePoints.Last());
+
 	FVector3f TangentVector = FVector3f::UpVector;
 	for (int32 Index = 0; Index < PrimitivePoints.Num(); ++Index)
 	{
 		const int32& PointIndex = PrimitivePoints[Index];
 		const float NjordPixelId = PointIndex;
-		
+
 		const float LengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
 
 		float TextureCoordV = PointFacade.GetTextureCoordV(PointIndex);
@@ -984,7 +994,11 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		const FVector2f UV2 = FVector2f(LengthFromRoot * 0.01, SafeDivide(PointScale, MaxPointScale));
 		const float UVOGenerationOffset = GenerationNumber - 1;
 
-		const float BranchGradient = PointFacade.GetBranchGradient(PointIndex);
+		const float BranchGradient = FMath::GetMappedRangeValueClamped(
+			FVector2f(BaseLengthFromRoot, TipLengthFromRoot),
+			FVector2f(0.0f, 1.0f),
+			LengthFromRoot);
+
 		const float ProfileFallOff = MeshBuilderParams.PlantProfileFallOff.GetRichCurveConst()->Eval(BranchGradient);
 		if (PointScale == 0.0f)
 		[[unlikely]]
@@ -1285,21 +1299,59 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 	const PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
 
-	if (!BranchFacade.IsValid())
+	if (!BranchFacade.IsValid() || !PointFacade.IsValid() || !PlantFacade.IsValid())
 	{
 		UE_LOG(LogProceduralVegetation, Warning, TEXT("Fail to evaluate, InCollection dose not match the schema."));
 		return;
 	}
 
-	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
-	const float MaxPointScale = *Algo::MaxElement(PointScales);
+	PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
+	PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::FindAttribute(Collection);
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(Collection);
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+	PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute = PV::FBranchPlantNumberAttribute::FindAttribute(Collection);
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute = PV::FBranchNumberAttribute::FindAttribute(Collection);
+	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+	if (!PV::ValidateAttributeCollection(
+		PointPositionAttribute,
+		PointScaleAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchPlantNumberAttribute,
+		BranchNumberAttribute,
+		BudDevelopmentAttribute
+	))
+	{
+		return;
+	}
+
+	PV::FPointGroundGradientAttributeView GroundGradientAttribute = PV::FPointGroundGradientAttribute::AddAttribute(Collection);
+	PV::FPointScaleGradientAttributeView PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::AddAttribute(Collection);
+	PV::FPointHullGradientAttributeView HullGradientAttribute = PV::FPointHullGradientAttribute::AddAttribute(Collection);
+	PV::FPointMainTrunkGradientAttributeView MainTrunkGradientAttribute = PV::FPointMainTrunkGradientAttribute::AddAttribute(Collection);
+
+	PV::AttributesHelper::ComputePointGroundGradient({ GroundGradientAttribute, PointPositionAttribute });
+	PV::AttributesHelper::ComputePointScaleGradient({ PointScaleGradientAttribute, PointScaleAttribute });
+	PV::AttributesHelper::ComputePointHullGradient({ HullGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute });
+	PV::AttributesHelper::ComputePointMainTrunkGradient({ MainTrunkGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchPlantNumberAttribute, BranchNumberAttribute, BudDevelopmentAttribute });
+
+	const float MaxPointScale = *Algo::MaxElement(PointScaleAttribute);
 
 	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade);
 
 	TArray<float> MeshDivisionsGradientsForPoints;
 	TArray<float> DeltaModifiersForPoints;
-	TSet<int32> PointsToRemove = ComputePointGradients(PointFacade, MeshBuilderParams, HardPoints, MaxPointScale, MeshDivisionsGradientsForPoints,
-		DeltaModifiersForPoints);
+	TSet<int32> PointsToRemove = ComputePointGradients(
+		HullGradientAttribute, 
+		MainTrunkGradientAttribute, 
+		GroundGradientAttribute, 
+		PointScaleGradientAttribute, 
+		MeshBuilderParams, 
+		HardPoints, 
+		MaxPointScale, 
+		MeshDivisionsGradientsForPoints,
+		DeltaModifiersForPoints
+	);
 
 	PerformPathSimplification(BranchFacade, PointFacade, MeshBuilderParams, MaxPointScale, HardPoints, DeltaModifiersForPoints, PointsToRemove);
 

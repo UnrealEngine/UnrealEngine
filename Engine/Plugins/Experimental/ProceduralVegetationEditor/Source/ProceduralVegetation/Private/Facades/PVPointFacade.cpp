@@ -19,7 +19,6 @@ namespace PV::Facades
 		, BudDirections(InCollection, AttributeNames::BudDirection, GroupNames::PointGroup)
 		, BudStatus(InCollection, AttributeNames::BudStatus, GroupNames::PointGroup)
 		, BudLateralMeristem(InCollection, AttributeNames::BudLateralMeristem, GroupNames::PointGroup)
-		, BranchGradients(InCollection, AttributeNames::BranchGradient, GroupNames::PointGroup)
 		, BudHormoneLevels(InCollection, AttributeNames::BudHormoneLevels, GroupNames::PointGroup)
 		, PlantGradients(InCollection, AttributeNames::PlantGradient, GroupNames::PointGroup)
 		, LengthFromSeed(InCollection, AttributeNames::LengthFromSeed, GroupNames::PointGroup)
@@ -48,7 +47,6 @@ namespace PV::Facades
 		, BudDirections(InCollection, AttributeNames::BudDirection, GroupNames::PointGroup)
 		, BudStatus(InCollection, AttributeNames::BudStatus, GroupNames::PointGroup)
 		, BudLateralMeristem(InCollection, AttributeNames::BudLateralMeristem, GroupNames::PointGroup)
-		, BranchGradients(InCollection, AttributeNames::BranchGradient, GroupNames::PointGroup)
 		, BudHormoneLevels(InCollection, AttributeNames::BudHormoneLevels, GroupNames::PointGroup)
 		, PlantGradients(InCollection, AttributeNames::PlantGradient, GroupNames::PointGroup)
 		, LengthFromSeed(InCollection, AttributeNames::LengthFromSeed, GroupNames::PointGroup)
@@ -69,15 +67,9 @@ namespace PV::Facades
 		return Positions.IsValid()
 			&& LengthFromRoot.IsValid()
 			&& LengthFromSeed.IsValid()
-			&& PointScaleGradient.IsValid()
-			&& HullGradient.IsValid()
-			&& MainTrunkGradient.IsValid()
-			&& GroundGradient.IsValid()
 			&& PointScale.IsValid()
 			&& BudDirections.IsValid()
-			&& BranchGradients.IsValid()
 			&& BudHormoneLevels.IsValid()
-			&& PlantGradients.IsValid()
 			&& BudNumber.IsValid()
 			&& NjordPixelIndex.IsValid()
 			&& BudLightDetected.IsValid()
@@ -142,46 +134,6 @@ namespace PV::Facades
 		{
 			LengthFromSeed.ModifyAt(Index, InLength);
 		}
-	}
-
-	float FPointFacade::GetPointScaleGradient(int32 Index) const
-	{
-		if (PointScaleGradient.IsValid() && PointScaleGradient.IsValidIndex(Index))
-		{
-			return PointScaleGradient[Index];
-		}
-
-		return 0;
-	}
-
-	float FPointFacade::GetHullGradient(int32 Index) const
-	{
-		if (HullGradient.IsValid() && HullGradient.IsValidIndex(Index))
-		{
-			return HullGradient[Index];
-		}
-
-		return 0;
-	}
-
-	float FPointFacade::GetMainTrunkGradient(int32 Index) const
-	{
-		if (MainTrunkGradient.IsValid() && MainTrunkGradient.IsValidIndex(Index))
-		{
-			return MainTrunkGradient[Index];
-		}
-
-		return 0;
-	}
-
-	float FPointFacade::GetGroundGradient(int32 Index) const
-	{
-		if (GroundGradient.IsValid() && GroundGradient.IsValidIndex(Index))
-		{
-			return GroundGradient[Index];
-		}
-
-		return 0;
 	}
 
 	float FPointFacade::GetPointScale(int32 Index) const
@@ -389,42 +341,6 @@ namespace PV::Facades
 		}
 	}
 
-	float FPointFacade::GetBranchGradient(int32 Index) const
-	{
-		if (BranchGradients.IsValid() && BranchGradients.IsValidIndex(Index))
-		{
-			return BranchGradients[Index];
-		}
-
-		return 0;
-	}
-
-	void FPointFacade::SetBranchGradient(int32 Index, float InBranchGradient)
-	{
-		if (BranchGradients.IsValid() && BranchGradients.IsValidIndex(Index))
-		{
-			BranchGradients.ModifyAt(Index, InBranchGradient);
-		}
-	}
-
-	float FPointFacade::GetPlantGradient(int32 Index) const
-	{
-		if (PlantGradients.IsValid() && PlantGradients.IsValidIndex(Index))
-		{
-			return PlantGradients[Index];
-		}
-
-		return 0;
-	}
-
-	void FPointFacade::SetPlantGradient(int32 Index, float InPlantGradient)
-	{
-		if (PlantGradients.IsValid() && PlantGradients.IsValidIndex(Index))
-		{
-			PlantGradients.ModifyAt(Index, InPlantGradient);
-		}
-	}
-
 	float FPointFacade::GetNjordPixelIndex(int32 Index) const
 	{
 		if (NjordPixelIndex.IsValid() && NjordPixelIndex.IsValidIndex(Index))
@@ -566,15 +482,29 @@ namespace PV::Facades
 		{
 			Positions.ModifyAt(ToIndex, Positions[FromIndex]);
 			LengthFromRoot.ModifyAt(ToIndex, LengthFromRoot[FromIndex]);
-			PointScaleGradient.ModifyAt(ToIndex, PointScaleGradient[FromIndex]);
-			HullGradient.ModifyAt(ToIndex, HullGradient[FromIndex]);
-			MainTrunkGradient.ModifyAt(ToIndex, MainTrunkGradient[FromIndex]);
-			GroundGradient.ModifyAt(ToIndex, GroundGradient[FromIndex]);
+			if (PointScaleGradient.IsValid())
+			{
+				PointScaleGradient.ModifyAt(ToIndex, PointScaleGradient[FromIndex]);
+			}
+			if (HullGradient.IsValid())
+			{
+				HullGradient.ModifyAt(ToIndex, HullGradient[FromIndex]);
+			}
+			if (MainTrunkGradient.IsValid())
+			{
+				MainTrunkGradient.ModifyAt(ToIndex, MainTrunkGradient[FromIndex]);
+			}
+			if (GroundGradient.IsValid())
+			{
+				GroundGradient.ModifyAt(ToIndex, GroundGradient[FromIndex]);
+			}
 			PointScale.ModifyAt(ToIndex, PointScale[FromIndex]);
 			BudDirections.ModifyAt(ToIndex, BudDirections[FromIndex]);
-			BranchGradients.ModifyAt(ToIndex, BranchGradients[FromIndex]);
 			BudHormoneLevels.ModifyAt(ToIndex, BudHormoneLevels[FromIndex]);
-			PlantGradients.ModifyAt(ToIndex, PlantGradients[FromIndex]);
+			if (PlantGradients.IsValid())
+			{
+				PlantGradients.ModifyAt(ToIndex, PlantGradients[FromIndex]);
+			}
 			LengthFromSeed.ModifyAt(ToIndex, LengthFromSeed[FromIndex]);
 			BudNumber.ModifyAt(ToIndex, BudNumber[FromIndex]);
 			NjordPixelIndex.ModifyAt(ToIndex, NjordPixelIndex[FromIndex]);
@@ -643,26 +573,6 @@ namespace PV::Facades
 		FILL_COLLECTION_ATTRIBUTE(LengthFromRoot, InputArray);
 	}
 
-	void FPointFacade::FillPointScaleGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(PointScaleGradient, InputArray);
-	}
-
-	void FPointFacade::FillHullGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(HullGradient, InputArray);
-	}
-
-	void FPointFacade::FillMainTrunkGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(MainTrunkGradient, InputArray);
-	}
-
-	void FPointFacade::FillGroundGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(GroundGradient, InputArray);
-	}
-
 	void FPointFacade::FillPointScales(const TArray<float>& InputArray)
 	{
 		FILL_COLLECTION_ATTRIBUTE(PointScale, InputArray);
@@ -673,19 +583,9 @@ namespace PV::Facades
 		FILL_COLLECTION_ATTRIBUTE(BudDirections, InputArray);
 	}
 
-	void FPointFacade::FillBranchGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(BranchGradients, InputArray);
-	}
-
 	void FPointFacade::FillBudHormoneLevels(const  TArray<TArray<float>>& InputArray)
 	{
 		FILL_COLLECTION_ATTRIBUTE(BudHormoneLevels, InputArray);
-	}
-
-	void FPointFacade::FillPlantGradients(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(PlantGradients, InputArray);
 	}
 
 	void FPointFacade::FillLengthFromSeeds(const TArray<float>& InputArray)
@@ -738,26 +638,6 @@ namespace PV::Facades
 		GetValueFromAccessor<float>(LengthFromRoot, OutValue, Index, -1);
 	}
 
-	void FPointFacade::GetPointScaleGradient(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(PointScaleGradient, OutValue, Index, -1);
-	}
-
-	void FPointFacade::GetHullGradient(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(HullGradient, OutValue, Index, -1);
-	}
-
-	void FPointFacade::GetMainTrunkGradients(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(MainTrunkGradient, OutValue, Index, -1);
-	}
-
-	void FPointFacade::GetGroundGradients(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(GroundGradient, OutValue, Index, -1);
-	}
-
 	void FPointFacade::GetPointScales(int32 Index, float& OutValue) const
 	{
 		GetValueFromAccessor<float>(PointScale, OutValue, Index , -1);
@@ -768,19 +648,9 @@ namespace PV::Facades
 		GetValueFromAccessor<TArray<FVector3f>>(BudDirections, OutValue, Index, TArray<FVector3f>());
 	}
 
-	void FPointFacade::GetBranchGradients(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(BranchGradients, OutValue, Index, -1);
-	}
-
 	void FPointFacade::GetBudHormoneLevels(int32 Index, TArray<float>& OutValue) const
 	{
 		GetValueFromAccessor<TArray<float>>(BudHormoneLevels, OutValue, Index, TArray<float>());
-	}
-
-	void FPointFacade::GetPlantGradients(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(PlantGradients, OutValue, Index, -1);
 	}
 
 	void FPointFacade::GetBudNumbers(int32 Index, int32& OutValue) const

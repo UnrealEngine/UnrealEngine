@@ -51,14 +51,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void SetLengthFromSeed(int32 Index, float InLength);
 
-		float GetPointScaleGradient(int32 Index) const;
-
-		float GetHullGradient(int32 Index) const;
-
-		float GetMainTrunkGradient(int32 Index) const;
-
-		float GetGroundGradient(int32 Index) const;
-		
 		float GetPointScale(int32 Index) const;
 
 		void SetPointScale(int32 Index, float InPointScale);
@@ -101,14 +93,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void SetBudLateralMeristem(int32 Index, const TArray<float>& InBudLateralMeristem);
 
-		float GetBranchGradient(int32 Index) const;
-
-		void SetBranchGradient(int32 Index, float InBranchGradient);
-
-		float GetPlantGradient(int32 Index) const;
-
-		void SetPlantGradient(int32 Index, float InPlantGradient);
-	
 		float GetNjordPixelIndex(int32 Index) const;
 
 		void SetNjordPixelIndex(int32 Index, float InNjordPixelIndex);
@@ -152,24 +136,12 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void FillPositions(const TArray<FVector3f>& InputArray);
 
 		void FillLFR(const TArray<float>& InputArray);
-
-		void FillPointScaleGradients(const TArray<float>& InputArray);
-		
-		void FillHullGradients(const TArray<float>& InputArray);
-		
-		void FillMainTrunkGradients(const TArray<float>& InputArray);
-		
-		void FillGroundGradients(const TArray<float>& InputArray);
 		
 		void FillPointScales(const TArray<float>& InputArray);
 
 		void FillBudDirections(const TArray<TArray<FVector3f>>& InputArray);
 		
-		void FillBranchGradients(const TArray<float>& InputArray);
-		
 		void FillBudHormoneLevels(const TArray<TArray<float>>& InputArray);
-		
-		void FillPlantGradients(const TArray<float>& InputArray);
 		
 		void FillLengthFromSeeds(const TArray<float>& InputArray);
 		
@@ -218,23 +190,11 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void GetLFR(int32 Index, float& LFR) const;
 
-		void GetPointScaleGradient(int32 Index, float& OutPointScaleGradient) const;
-		
-		void GetHullGradient(int32 Index, float& OutHullGradient) const;
-
-		void GetMainTrunkGradients(int32 Index, float& OutValue) const;
-
-		void GetGroundGradients(int32 Index, float& OutValue) const;
-
 		void GetPointScales(int32 Index, float& OutValue) const;
 
 		void GetBudDirections(int32 Index, TArray<FVector3f>& OutValue) const;
 
-		void GetBranchGradients(int32 Index, float& OutValue) const;
-
 		void GetBudHormoneLevels(int32 Index, TArray<float>& OutValue) const;
-
-		void GetPlantGradients(int32 Index, float& OutValue) const;
 
 		void GetBudNumbers(int32 Index, int32& OutValue) const;
 		
@@ -277,7 +237,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		TManagedArrayAccessor<TArray<FVector3f>> BudDirections;
 		TManagedArrayAccessor<TArray<int>> BudStatus;
 		TManagedArrayAccessor<TArray<float>> BudLateralMeristem;
-		TManagedArrayAccessor<float> BranchGradients;
 		TManagedArrayAccessor<TArray<float>> BudHormoneLevels;
 		TManagedArrayAccessor<float> PlantGradients;
 		TManagedArrayAccessor<float> LengthFromSeed;

@@ -8,6 +8,7 @@
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
@@ -115,17 +116,11 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 
 	TArray<FVector3f> Points;
 	TArray<float> LengthFromRoots;
-	TArray<float> PointScaleGradients;
-	TArray<float> HullGradients;
-	TArray<float> MainTrunkGradients;
-	TArray<float> GroundGradients;
 	TArray<float> PointScales;
 	TArray<float> SeedPScales;
 	TArray<float> SeedPScaleRatios;
 	TArray<TArray<FVector3f>> BudDirections;
-	TArray<float> BranchGradients;
 	TArray<TArray<float>> BudHormoneLevels;
-	TArray<float> PlantGradients;
 	TArray<float> LengthFromSeeds;
 	TArray<int32> BudNumbers;
 	TArray<TArray<float>> BudLightDetected;
@@ -158,17 +153,11 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	PointFacade.AddElements(Points.Num());
 	PointFacade.FillPositions(Points);
 	PointFacade.FillLFR(LengthFromRoots);
-	PointFacade.FillPointScaleGradients(PointScaleGradients);
-	PointFacade.FillHullGradients(HullGradients);
-	PointFacade.FillMainTrunkGradients(MainTrunkGradients);
-	PointFacade.FillGroundGradients(GroundGradients);
 	PointFacade.FillPointScales(PointScales);
 	PointFacade.FillBudDirections(BudDirections);
 	PointFacade.FillBudStatus(BudStatus);
 	PointFacade.FillBudLateralMeristem(BudLateralMeristem);
-	PointFacade.FillBranchGradients(BranchGradients);
 	PointFacade.FillBudHormoneLevels(BudHormoneLevels);
-	PointFacade.FillPlantGradients(PlantGradients);
 	PointFacade.FillLengthFromSeeds(LengthFromSeeds);
 	PointFacade.FillBudNumbers(BudNumbers);
 	PointFacade.FillBudLightDetected(BudLightDetected);

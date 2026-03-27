@@ -15,6 +15,7 @@
 #include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVUtilities.h"
+#include "Helpers/PVAttributesHelper.h"
 
 using namespace PV::DistributionConditionUtils;
 using namespace PV::ParametricDistributionHelper;
@@ -57,36 +58,6 @@ FTransform FPVGrafter::GetPointTransform(const FVector3f AttachmentPoint, const 
 
 	const FQuat RotationQuat = FQuat(FRotationMatrix::MakeFromYZ(OrthogonalizedNormalVectorN, UpVectorN));
 	return FTransform(RotationQuat, FVector(AttachmentPoint), FVector(Scale));
-}
-
-
-void FPVGrafter::ComputeBranchGradientAttribute(
-	PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
-	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-	PV::FBranchPointsAttributeConstView BranchPointsAttribute)
-{
-	using namespace PV::PlantTraversalHelper;
-
-	RecursiveWalkBranches(
-		BranchParentNumberAttribute,
-		BranchChildrenAttribute,
-		BranchNumberAttribute,
-		[&](int32 BranchIndex)-> EForEachResult
-			{
-				const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-				check(BranchPoints.Num() > 1);
-
-				for (int32 i = 0; i < BranchPoints.Num(); ++i)
-				{
-					const float BranchAlpha = i / static_cast<float>(BranchPoints.Num() - 1);
-					PointBranchGradientAttribute[BranchPoints[i]] = 1.0 - BranchAlpha;
-				}
-
-				return EForEachResult::Continue;
-			}
-	);
 }
 
 void FPVGrafter::RescaleBranchForGraftingOnTip(FManagedArrayCollection& OutCollection, const int32 BranchIndex, const int32 BranchTipPointIndex,
@@ -767,24 +738,19 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
 
-	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
-	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
-	auto BranchChildrenAttribute = PV::FBranchChildrenAttribute::GetAttribute(OutCollection);
-	auto BranchNumberAttribute = PV::FBranchNumberAttribute::GetAttribute(OutCollection);
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+
+	if (!ValidateAttributeCollection(BranchPointsAttribute, PointLengthFromRootAttribute))
+	{
+		return;
+	}
 
 	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
 	// TODO: Remove this once support for legacy skeletons is dropped
 	PV::Facades::FBranchFacade BranchFacadeOut(OutCollection);
 	BranchFacadeOut.RecomputeBranchChildren();
 	BranchFacadeOut.RecomputeBranchParents();
-
-	ComputeBranchGradientAttribute(
-		PointBranchGradientAttribute,
-		BranchParentNumberAttribute,
-		BranchChildrenAttribute,
-		BranchNumberAttribute,
-		BranchPointsAttribute);
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
@@ -858,7 +824,6 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			}
 		};
 
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 	for (const auto& AttachmentPoint : AttachmentPoints)
 	{
 		const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);

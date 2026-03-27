@@ -435,7 +435,6 @@ bool FPVGrowthDataDiffElement::ExecuteInternal(FPCGContext* InContext) const
 		PV::FBudDirectionAttribute::ManagedType,
 		PV::FBudStatusAttribute::ManagedType,
 		PV::FBudLateralMeristemAttribute::ManagedType,
-		PV::FPointBranchGradientAttribute::ManagedType,
 		PV::FBudHormoneLevelsAttribute::ManagedType,
 		PV::FPointPlantGradientAttribute::ManagedType,
 		PV::FPointBudNumberAttribute::ManagedType,
