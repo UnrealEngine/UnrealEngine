@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Metadata/MetadataHandler.h"
 
 #include "Misc/Timecode.h"
 
@@ -11,7 +12,7 @@
 #define UE_API CAPTUREDATAEDITOR_API
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
-class UCameraCalibrationMetadata : public UObject
+class UCameraCalibrationMetadata : public UBaseCaptureMetadata
 {
 public:
 

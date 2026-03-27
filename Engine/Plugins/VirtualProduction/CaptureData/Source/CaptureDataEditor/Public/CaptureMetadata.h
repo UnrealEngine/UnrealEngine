@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Metadata/MetadataHandler.h"
 
 #include "CaptureMetadata.generated.h"
 
@@ -19,7 +20,7 @@ struct FCaptureMetadataWindowOptions
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UCaptureMetadata
-	: public UObject
+	: public UBaseCaptureMetadata
 {
 	GENERATED_BODY()
 
@@ -46,7 +47,6 @@ public:
 private:
 
 	bool bIsEditable = true;
-	FString OwnerName;
 };
 
 #undef UE_API

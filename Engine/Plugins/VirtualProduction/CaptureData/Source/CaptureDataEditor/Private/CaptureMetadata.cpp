@@ -14,13 +14,7 @@ void UCaptureMetadata::SetCaptureMetadata(UObject* InObject, const UCaptureMetad
 
 UCaptureMetadata* UCaptureMetadata::GetCaptureMetadata(const UObject* InObject)
 {
-	UCaptureMetadata* Metadata = UE::GetMetadataObject<UCaptureMetadata>(InObject);
-	if (Metadata)
-	{
-		Metadata->OwnerName = InObject->GetName();
-	}
-
-	return Metadata;
+	return UE::GetMetadataObject<UCaptureMetadata>(InObject);
 }
 
 void UCaptureMetadata::ClearCaptureMetadata(const UObject* InObject)
@@ -48,5 +42,5 @@ bool UCaptureMetadata::IsEditable() const
 
 FString UCaptureMetadata::GetOwnerName() const
 {
-	return OwnerName;
+	return OwnerName.ToString();
 }

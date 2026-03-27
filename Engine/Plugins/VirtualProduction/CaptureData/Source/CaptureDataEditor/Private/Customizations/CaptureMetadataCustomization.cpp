@@ -24,7 +24,7 @@ void FCaptureMetadataCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 	// We are setting the Category name for all properties to group them under a owner object name
 	// 
 	// When showing more then one Capture Metadata, Category Name can be used to search for the owner object
-	const FString NewCategoryName = CaptureMetadataPtr->GetOwnerName();
+	const FString NewCategoryName = CaptureMetadataPtr->OwnerName.ToString();
 	TArray<FName> CategoryNames;
 	InDetailBuilder.GetCategoryNames(CategoryNames);
 
@@ -34,18 +34,22 @@ void FCaptureMetadataCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 		CategoryBuilder.SetDisplayName(FText::FromString(NewCategoryName));
 	}
 
+	InDetailBuilder.HideProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UBaseCaptureMetadata, OwnerName), UBaseCaptureMetadata::StaticClass()));
+
 	if (!CaptureMetadataPtr->IsEditable())
 	{
 		TFieldIterator<FProperty> Iterator(InDetailBuilder.GetBaseClass());
 		while (Iterator)
 		{
 			FProperty* Property = *Iterator;
-			check(Property->IsA<FStrProperty>());
 
 			TSharedRef<IPropertyHandle> PropertyHandle = InDetailBuilder.GetProperty(Property->GetFName());
 			IDetailPropertyRow* PropertyRow = InDetailBuilder.EditDefaultProperty(PropertyHandle);
 
-			PropertyRow->IsEnabled(false);
+			if (PropertyRow)
+			{
+				PropertyRow->IsEnabled(false);
+			}
 
 			++Iterator;
 		}

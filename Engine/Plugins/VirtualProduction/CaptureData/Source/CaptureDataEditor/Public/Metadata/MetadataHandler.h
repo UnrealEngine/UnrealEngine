@@ -7,11 +7,24 @@
 
 #include "Concepts/DerivedFrom.h"
 
+#include "MetadataHandler.generated.h"
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UBaseCaptureMetadata : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Base Capture Metadata")
+	FName OwnerName;
+};
+
 namespace UE
 {
 
 template<typename T>
-	requires UE::CDerivedFrom<T, UObject>
+	requires UE::CDerivedFrom<T, UBaseCaptureMetadata>
 void SetMetadataObject(UObject* InObject, T* InMetadata)
 {
 	if (!IsValid(InObject))
@@ -35,22 +48,25 @@ void SetMetadataObject(UObject* InObject, T* InMetadata)
 	{
 		FProperty* Property = *It;
 
-		const void* ValueAddr = Property->ContainerPtrToValuePtr<void>(InMetadata);
-
-		FString Value;
-		Property->ExportText_Direct(Value, ValueAddr, nullptr, InMetadata, 0);
-
-		FString OldValue;
-		if (Metadata.HasValue(InObject, Property->GetFName()))
+		if (Property->GetFName() != GET_MEMBER_NAME_CHECKED(UBaseCaptureMetadata, OwnerName))
 		{
-			OldValue = Metadata.GetValue(InObject, Property->GetFName());
-		}
+			const void* ValueAddr = Property->ContainerPtrToValuePtr<void>(InMetadata);
 
-		if (Value != OldValue)
-		{
-			Metadata.SetValue(InObject, Property->GetFName(), *Value);
+			FString Value;
+			Property->ExportText_Direct(Value, ValueAddr, nullptr, InMetadata, 0);
 
-			bIsEdited = true;
+			FString OldValue;
+			if (Metadata.HasValue(InObject, Property->GetFName()))
+			{
+				OldValue = Metadata.GetValue(InObject, Property->GetFName());
+			}
+
+			if (Value != OldValue)
+			{
+				Metadata.SetValue(InObject, Property->GetFName(), *Value);
+
+				bIsEdited = true;
+			}
 		}
 
 		++It;
@@ -64,7 +80,7 @@ void SetMetadataObject(UObject* InObject, T* InMetadata)
 }
 
 template<typename T>
-	requires UE::CDerivedFrom<T, UObject>
+	requires UE::CDerivedFrom<T, UBaseCaptureMetadata>
 T* GetMetadataObject(const UObject* InObject)
 {
 	if (!IsValid(InObject))
@@ -81,10 +97,16 @@ T* GetMetadataObject(const UObject* InObject)
 		return nullptr;
 	}
 
-	T* MetadataObject = NewObject<T>(GetTransientPackage(), InObject->GetFName());
+	T* MetadataObject = NewObject<T>(GetTransientPackage());
+	MetadataObject->OwnerName = InObject->GetFName();
 
 	for (const TPair<FName, FString>& MetadataPair : *MetadataMap)
 	{
+		if (MetadataPair.Key == GET_MEMBER_NAME_CHECKED(UBaseCaptureMetadata, OwnerName))
+		{
+			continue;
+		}
+
 		FProperty* Property = MetadataObject->GetClass()->FindPropertyByName(MetadataPair.Key);
 
 		if (Property)
@@ -101,7 +123,7 @@ T* GetMetadataObject(const UObject* InObject)
 }
 
 template<typename T>
-	requires UE::CDerivedFrom<T, UObject>
+	requires UE::CDerivedFrom<T, UBaseCaptureMetadata>
 void ClearMetadataObject(const UObject* InObject)
 {
 	if (!IsValid(InObject))
