@@ -8472,13 +8472,16 @@ void UStaticMesh::CheckForMissingShaderModels()
 		{
 			bWarnedAboutMissingShaderModel = true;
 
-			auto DismissNotification = [this]()
+			auto DismissNotification = [This = TStrongObjectPtr(this)]
 			{
-				if (TSharedPtr<SNotificationItem> NotificationPin = ShaderModelNotificationPtr.Pin())
+				if (UStaticMesh* Mesh = This.Get())
 				{
-					NotificationPin->SetCompletionState(SNotificationItem::CS_None);
-					NotificationPin->ExpireAndFadeout();
-					ShaderModelNotificationPtr.Reset();
+					if (TSharedPtr<SNotificationItem> NotificationPin = Mesh->ShaderModelNotificationPtr.Pin())
+					{
+						NotificationPin->SetCompletionState(SNotificationItem::CS_None);
+						NotificationPin->ExpireAndFadeout();
+						Mesh->ShaderModelNotificationPtr.Reset();
+					}
 				}
 			};
 

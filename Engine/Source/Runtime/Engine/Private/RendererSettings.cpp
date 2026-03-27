@@ -553,13 +553,16 @@ void URendererSettings::CheckForMissingShaderModels()
 
 		if (bProjectMissingD3DSM6 || bProjectMissingWindowsVulkanSM6 || bProjectMissingLinuxVulkanSM6 || bProjectMissingMacSM6)
 		{
-			auto DismissNotification = [this]()
+			auto DismissNotification = [This = TStrongObjectPtr(this)]
 			{
-				if (TSharedPtr<SNotificationItem> NotificationPin = ShaderModelNotificationPtr.Pin())
+				if (URendererSettings* Settings = This.Get())
 				{
-					NotificationPin->SetCompletionState(SNotificationItem::CS_None);
-					NotificationPin->ExpireAndFadeout();
-					ShaderModelNotificationPtr.Reset();
+					if (TSharedPtr<SNotificationItem> NotificationPin = Settings->ShaderModelNotificationPtr.Pin())
+					{
+						NotificationPin->SetCompletionState(SNotificationItem::CS_None);
+						NotificationPin->ExpireAndFadeout();
+						Settings->ShaderModelNotificationPtr.Reset();
+					}
 				}
 			};
 
