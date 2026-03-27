@@ -120,6 +120,13 @@ namespace UE::GameplayEffect
 		true,
 		TEXT("Default: True.  When enabled we will prevent the Pending Gameplay Effect Head from pointing to itself through Next pointer during teardown to prevent a double call to delete."),
 		ECVF_Default);
+
+	TAutoConsoleVariable<bool> CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown(
+		TEXT("AbilitySystem.Fix.AllPendingGameplayEffectsHeadNextsAtTeardown"),
+		true,
+		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
+		ECVF_Default);
+
 #if WITH_EDITOR
 	namespace EditorOnly
 	{
@@ -2964,37 +2971,80 @@ FActiveGameplayEffectsContainer::~FActiveGameplayEffectsContainer()
 {
 	using namespace UE::GameplayEffect;
 
-	if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
+	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
+	{
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				DeletePendingActiveGameplayEffect();
+			}
+		}
+		else
+		{
+			DeletePendingActiveGameplayEffect();
+		}
+	}
+	else
+	{
+		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
+		{
+			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
+
+			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
+			{
+				// setting next to null so that we don't call delete on the same memory twice in the code below
+				PendingGameplayEffectHead->PendingNext = nullptr;
+			}
+		}
+
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+		else
+		{
+			if (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
+{
+	using namespace UE::GameplayEffect;
+
+	if (!PendingGameplayEffectHead)
+	{
+		return;
+	}
+
+	if (!ensureAlwaysMsgf(PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
 	{
 		ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
 
 		if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
 		{
+			UE_LOG(LogGameplayEffects, Warning, TEXT("Setting PendingNext to null for pointing to self on Pending ActiveGE: %s"), *PendingGameplayEffectHead->GetDebugString());
 			// setting next to null so that we don't call delete on the same memory twice in the code below
 			PendingGameplayEffectHead->PendingNext = nullptr;
 		}
 	}
 
-	if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-	{
-		while (PendingGameplayEffectHead)
-		{
-			FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-			delete PendingGameplayEffectHead;
-			PendingGameplayEffectHead = Next;
-		}
-	}
-	else
-	{
-		if (PendingGameplayEffectHead)
-		{
-			FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-			delete PendingGameplayEffectHead;
-			PendingGameplayEffectHead = Next;
-		}
-	}
+	FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+	delete PendingGameplayEffectHead;
+	PendingGameplayEffectHead = Next;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FActiveGameplayEffectsContainer::RegisterWithOwner(UAbilitySystemComponent* InOwner)
 {

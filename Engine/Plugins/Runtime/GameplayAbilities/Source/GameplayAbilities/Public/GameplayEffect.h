@@ -2002,6 +2002,8 @@ private:
 
 	UE_API bool ShouldUseMinimalReplication();
 
+	void DeletePendingActiveGameplayEffect();
+
 	mutable int32 ScopedLockCount;
 	int32 PendingRemoves;
 	uint32 NumConsecutiveUnmappedReferencesDebug = 0;
