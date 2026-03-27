@@ -2960,6 +2960,14 @@ public:
 			UpdatePerPriorityCompileCount(StatePriority, false /*Increment*/);
 		}
 
+		// Log this PSO to the pipeline file cache as 'Active' (precached, not yet seen at draw time).
+		// Whether it is actually stored is controlled by r.ShaderPipelineCache.IncludeAllPrecachedPSOs.
+		// The result will be upgraded to the real runtime outcome if the PSO is later needed for rendering.
+		if (bValid)
+		{
+			TPrecachePipelineCacheDerived::CacheToFileCache(Initializer);
+		}
+
 		// Mark as in memory now - if it's not cached then it was added to list for cleanup and will be subtracted there
 		if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
 		{
@@ -3324,6 +3332,11 @@ public:
 	{
 		return HashCombineFast(GetTypeHash(Key.ComputeShader->GetHash()), GetTypeHash(Key.SpecializationConstants));
 	}
+
+	static void CacheToFileCache(const FComputePipelineStateInitializer& Initializer)
+	{
+		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(Initializer), Initializer, EPSOPrecacheResult::Active, nullptr);
+	}
 };
 
 class FPrecacheGraphicsPipelineCache : public TPrecachePipelineCacheBase<FPrecacheGraphicsPipelineCache, FGraphicsPipelineStateInitializer, FGraphicsPipelineState>
@@ -3340,6 +3353,11 @@ public:
 	static FORCEINLINE uint64 PipelineStateInitializerHash(const FGraphicsPipelineStateInitializer& Key)
 	{
 		return RHIComputePrecachePSOHash(Key);
+	}
+
+	static void CacheToFileCache(const FGraphicsPipelineStateInitializer& Initializer)
+	{
+		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, EPSOPrecacheResult::Active, nullptr);
 	}
 
 	static const FName GetActiveCompileStatName()
