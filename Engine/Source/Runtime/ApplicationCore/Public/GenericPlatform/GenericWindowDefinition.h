@@ -25,8 +25,8 @@ enum class EWindowType
 	Notification,
 	/** Value indicating that this is a window used for a cursor decorator */
 	CursorDecorator,
-	/** Value indicating that this is a game window */
-	GameWindow
+
+	GameWindow UE_DEPRECATED(5.8, "There is no longer any meaningful distinction between game and normal window. Use Normal instead. Windows now opt in to the Slate Console Debugger using a boolean property.")
 };
 
 

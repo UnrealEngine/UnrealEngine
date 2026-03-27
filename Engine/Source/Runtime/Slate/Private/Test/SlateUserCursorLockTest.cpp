@@ -290,7 +290,6 @@ namespace
 	 */
 	bool TestCursorLockRounding(
 		FAutomationTestBase* Test,
-		EWindowType WindowType,
 		bool bUseOSWindowBorder,
 		const FCursorLockTestCase& TestCase,
 		const ANSICHAR* WindowDescription)
@@ -320,7 +319,6 @@ namespace
 
 		// Create the test window at integral coordinates
 		TSharedRef<SWindow> TestWindow = SNew(SWindow)
-			.Type(WindowType)
 			.UseOSWindowBorder(bUseOSWindowBorder)
 			.ClientSize(FVector2f(FMath::CeilToFloat(ClientWidth), FMath::CeilToFloat(ClientHeight)))
 			.ScreenPosition(FVector2f(WindowOriginX, WindowOriginY))
@@ -424,7 +422,6 @@ namespace
 	 */
 	bool RunCursorLockRoundingTestsForWindowConfig(
 		FAutomationTestBase* Test,
-		EWindowType WindowType,
 		bool bUseOSWindowBorder,
 		const ANSICHAR* WindowDescription)
 	{
@@ -474,7 +471,7 @@ namespace
 		bool bAllPassed = true;
 		for (const FCursorLockTestCase& TestCase : TestCases)
 		{
-			if (!TestCursorLockRounding(Test, WindowType, bUseOSWindowBorder, TestCase, WindowDescription))
+			if (!TestCursorLockRounding(Test, bUseOSWindowBorder, TestCase, WindowDescription))
 			{
 				bAllPassed = false;
 			}
@@ -490,48 +487,18 @@ namespace
 
 namespace UE::Slate::Test
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderlessGameWindowTest, "Slate.User.CursorLock.BorderlessGameWindow", SlateUserCursorLockTestFlags)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderlessTest, "Slate.User.CursorLock.Borderless", SlateUserCursorLockTestFlags)
 
-	bool FSlateUserCursorLockBorderlessGameWindowTest::RunTest(const FString& Parameters)
+	bool FSlateUserCursorLockBorderlessTest::RunTest(const FString& Parameters)
 	{
-		return RunCursorLockRoundingTestsForWindowConfig(
-			this,
-			EWindowType::GameWindow,
-			/*bUseOSWindowBorder*/ false,
-			"Borderless GameWindow");
+		return RunCursorLockRoundingTestsForWindowConfig(this, /*bUseOSWindowBorder*/ false, "Borderless");
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderlessNormalWindowTest, "Slate.User.CursorLock.BorderlessNormalWindow", SlateUserCursorLockTestFlags)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderedTest, "Slate.User.CursorLock.Bordered", SlateUserCursorLockTestFlags)
 
-	bool FSlateUserCursorLockBorderlessNormalWindowTest::RunTest(const FString& Parameters)
+	bool FSlateUserCursorLockBorderedTest::RunTest(const FString& Parameters)
 	{
-		return RunCursorLockRoundingTestsForWindowConfig(
-			this,
-			EWindowType::Normal,
-			/*bUseOSWindowBorder*/ false,
-			"Borderless Normal");
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderedGameWindowTest, "Slate.User.CursorLock.BorderedGameWindow", SlateUserCursorLockTestFlags)
-
-	bool FSlateUserCursorLockBorderedGameWindowTest::RunTest(const FString& Parameters)
-	{
-		return RunCursorLockRoundingTestsForWindowConfig(
-			this,
-			EWindowType::GameWindow,
-			/*bUseOSWindowBorder*/ true,
-			"Bordered GameWindow");
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateUserCursorLockBorderedNormalWindowTest, "Slate.User.CursorLock.BorderedNormalWindow", SlateUserCursorLockTestFlags)
-
-	bool FSlateUserCursorLockBorderedNormalWindowTest::RunTest(const FString& Parameters)
-	{
-		return RunCursorLockRoundingTestsForWindowConfig(
-			this,
-			EWindowType::Normal,
-			/*bUseOSWindowBorder*/ true,
-			"Bordered Normal");
+		return RunCursorLockRoundingTestsForWindowConfig(this, /*bUseOSWindowBorder*/ true, "Bordered");
 	}
 } // namespace UE::Slate::Test
 

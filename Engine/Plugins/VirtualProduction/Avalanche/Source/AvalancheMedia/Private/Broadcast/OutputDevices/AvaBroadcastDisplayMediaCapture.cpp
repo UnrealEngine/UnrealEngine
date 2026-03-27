@@ -56,9 +56,8 @@ public:
 		static FWindowStyle BackgroundlessStyle = FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window");
 		BackgroundlessStyle.SetBackgroundBrush(FSlateNoResource());
 
-		// Attempt at creating a borderless game window.
+		// Attempt at creating a borderless window.
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
-			.Type(EWindowType::GameWindow)
 			.Style(&BackgroundlessStyle)
 			.ScreenPosition(Position)
 			.ClientSize(Size)

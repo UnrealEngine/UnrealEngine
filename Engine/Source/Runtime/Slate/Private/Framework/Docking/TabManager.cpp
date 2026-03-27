@@ -118,7 +118,9 @@ namespace UE::Slate::Private
 		TSharedRef<SWindow> TopLevelWindow = InWindow;
 
 		EWindowType WindowType = TopLevelWindow->GetType();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		while (!(WindowType == EWindowType::Normal || WindowType == EWindowType::GameWindow))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// The window might be a menu or a tooltip if this the case check the parent window instead
 			if (TSharedPtr<SWindow> ParentWindow = TopLevelWindow->GetParentWindow())

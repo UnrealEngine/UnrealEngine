@@ -39,8 +39,10 @@ namespace UE::EditorPixelStreaming
 			case EWindowType::CursorDecorator:
 				return TEXT("CursorDecorator");
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			case EWindowType::GameWindow:
 				return TEXT("GameWindow");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			default:
 				return TEXT("Unknown Window Type!");

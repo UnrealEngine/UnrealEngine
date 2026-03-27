@@ -569,7 +569,9 @@ void SWindow::ConstructWindowInternals()
 	UpdateWindowContentVisibility();
 
 	// create window
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ((Type == EWindowType::Normal || Type == EWindowType::GameWindow) && !bHasOSWindowBorder && !bVirtualWindow)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// create window content slot
 		MainWindowArea->AddSlot()

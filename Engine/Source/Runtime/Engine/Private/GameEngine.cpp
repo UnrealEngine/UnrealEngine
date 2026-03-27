@@ -709,7 +709,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	}
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
-	.Type(EWindowType::GameWindow)
 	.Style(bUseBorderlessWindow ? &BorderlessStyle : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
 	.ClientSize(FVector2D(ResX, ResY))
 	.AdjustInitialSizeAndPositionForDPIScale(false)

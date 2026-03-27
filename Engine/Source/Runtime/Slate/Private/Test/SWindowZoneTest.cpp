@@ -113,13 +113,11 @@ namespace
 	};
 
 	TSharedRef<SWindow> CreateTestWindow(
-		EWindowType WindowType,
 		bool bUseOSWindowBorder,
 		ESizingRule SizingRule,
 		EWindowMode::Type WindowMode = EWindowMode::Windowed)
 	{
 		TSharedRef<SWindow> Result = SNew(SWindow)
-			.Type(WindowType)
 			.UseOSWindowBorder(bUseOSWindowBorder)
 			.ClientSize(FVector2D(WindowSize, WindowSize))
 			.ScreenPosition(FVector2f(256, 256))
@@ -132,7 +130,6 @@ namespace
 	}
 
 	TSharedRef<SWindow> CreateTestWindow_ZoneOverride(
-		EWindowType WindowType,
 		bool bUseOSWindowBorder,
 		ESizingRule SizingRule,
 		EWindowZone::Type ZoneOverride,
@@ -144,7 +141,6 @@ namespace
 		OutZoneWidget = ZoneWidget;
 
 		TSharedRef<SWindow> Result = SNew(SWindow)
-			.Type(WindowType)
 			.UseOSWindowBorder(bUseOSWindowBorder)
 			.ClientSize(FVector2D(WindowSize, WindowSize))
 			.ScreenPosition(FVector2f(100, 100))
@@ -183,43 +179,35 @@ namespace
 
 	/**
 	 * Test GetCurrentWindowZone returns NotInWindow for positions outside the window.
-	 * Tests all combinations of:
-	 * - Window types: GameWindow, Normal (2)
-	 * - Sizing rules: UserSized, FixedSize, Autosized (3)
-	 * Total: 6 combinations
+	 * Tests all sizing rules: UserSized, FixedSize, Autosized (3)
 	 */
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSWindowZoneNotInWindowTest, "Slate.Window.GetCurrentWindowZone.NotInWindow", SlateWindowZoneTestFlags)
 
 	bool FSWindowZoneNotInWindowTest::RunTest(const FString& Parameters)
 	{
 		FCursorModeScope CursorModeScope(*this);
-		for (EWindowType WindowType : { EWindowType::GameWindow, EWindowType::Normal })
+		for (ESizingRule SizingRule : { ESizingRule::UserSized, ESizingRule::FixedSize, ESizingRule::Autosized })
 		{
-			for (ESizingRule SizingRule : { ESizingRule::UserSized, ESizingRule::FixedSize, ESizingRule::Autosized })
+			TSharedRef<SWindow> Window = CreateTestWindow(/*bUseOSWindowBorder*/ true, SizingRule);
+			for (const FVector2D& OutsidePos : {
+				FTestPositions::Outside(),
+				FTestPositions::OutsideTopRight(),
+				FTestPositions::OutsideBottomLeft(),
+				FTestPositions::OutsideBottomRight(),
+				FTestPositions::OutsideTop(),
+				FTestPositions::OutsideBottom(),
+			})
 			{
-				TSharedRef<SWindow> Window = CreateTestWindow(WindowType, /*bUseOSWindowBorder*/ true, SizingRule);
-				for (const FVector2D& OutsidePos : {
-					FTestPositions::Outside(),
-					FTestPositions::OutsideTopRight(),
-					FTestPositions::OutsideBottomLeft(),
-					FTestPositions::OutsideBottomRight(),
-					FTestPositions::OutsideTop(),
-					FTestPositions::OutsideBottom(),
-				})
-				{
-					constexpr const ANSICHAR* SizingRuleNames[] = { "UserSized", "FixedSize", "Autosized" };
+				constexpr const ANSICHAR* SizingRuleNames[] = { "UserSized", "FixedSize", "Autosized" };
 
-					const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(OutsidePos);
-					TestEqual<int32>(
-						FString::Printf(TEXT("%S/%S at (%.0f,%.0f)"),
-							WindowType == EWindowType::Normal ? "Normal" : "GameWindow", SizingRuleNames[static_cast<int32>(SizingRule)],
-							OutsidePos.X, OutsidePos.Y),
-						ActualZone,
-						EWindowZone::NotInWindow);
-				}
-
-				FSlateApplication::Get().DestroyWindowImmediately(Window);
+				const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(OutsidePos);
+				TestEqual<int32>(
+					FString::Printf(TEXT("%S at (%.0f,%.0f)"), SizingRuleNames[static_cast<int32>(SizingRule)], OutsidePos.X, OutsidePos.Y),
+					ActualZone,
+					EWindowZone::NotInWindow);
 			}
+
+			FSlateApplication::Get().DestroyWindowImmediately(Window);
 		}
 
 		return true;
@@ -234,58 +222,52 @@ namespace
 	bool FSWindowZoneWindowedFullscreenTest::RunTest(const FString& Parameters)
 	{
 		FCursorModeScope CursorModeScope(*this);
-		for (EWindowType WindowType : { EWindowType::GameWindow, EWindowType::Normal })
+		for (bool bOsWindowBorder : { false, true })
 		{
-			for (bool bOsWindowBorder : { false, true })
+			// Test without widget override
 			{
-				// Test without widget override
+				TSharedRef<SWindow> Window = CreateTestWindow(bOsWindowBorder, ESizingRule::UserSized, EWindowMode::WindowedFullscreen);
+
+				for (const FVector2D& Pos : {
+					FTestPositions::TopLeft(),
+					FTestPositions::Top(),
+					FTestPositions::TopRight(),
+					FTestPositions::Left(),
+					FTestPositions::Center(),
+					FTestPositions::Right(),
+					FTestPositions::BottomLeft(),
+					FTestPositions::Bottom(),
+					FTestPositions::BottomRight(),
+				})
 				{
-					TSharedRef<SWindow> Window = CreateTestWindow(
-						WindowType, bOsWindowBorder, ESizingRule::UserSized, EWindowMode::WindowedFullscreen);
-
-					for (const FVector2D& Pos : {
-						FTestPositions::TopLeft(),
-						FTestPositions::Top(),
-						FTestPositions::TopRight(),
-						FTestPositions::Left(),
-						FTestPositions::Center(),
-						FTestPositions::Right(),
-						FTestPositions::BottomLeft(),
-						FTestPositions::Bottom(),
-						FTestPositions::BottomRight(),
-					})
-					{
-						const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(Pos);
-						TestEqual<int32>(
-							FString::Printf(TEXT("%S %S WindowedFullscreen at (%.0f,%.0f)"),
-								WindowType == EWindowType::Normal ? "Normal" : "GameWindow",
-								bOsWindowBorder ? "with OS window border" : "without OS window border",
-								Pos.X, Pos.Y),
-							ActualZone,
-							EWindowZone::ClientArea);
-					}
-
-					FSlateApplication::Get().DestroyWindowImmediately(Window);
-				}
-
-				// Test with widget zone override
-				{
-					TSharedPtr<SZoneOverrideWidget> ZoneWidget;
-					TSharedRef<SWindow> Window = CreateTestWindow_ZoneOverride(
-						WindowType, bOsWindowBorder, ESizingRule::UserSized, EWindowZone::TitleBar, ZoneWidget, EWindowMode::WindowedFullscreen);
-
-					FSlateApplication::Get().ForceRedrawWindow(Window);
-
-					const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(FTestPositions::Center());
+					const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(Pos);
 					TestEqual<int32>(
-						FString::Printf(TEXT("%S %S WindowedFullscreen respects widget override"),
-							WindowType == EWindowType::Normal ? "Normal" : "GameWindow",
-							bOsWindowBorder ? "with OS window border" : "without OS window border"),
+						FString::Printf(TEXT("WindowedFullscreen %S at (%.0f,%.0f)"),
+							bOsWindowBorder ? "with OS window border" : "without OS window border",
+							Pos.X, Pos.Y),
 						ActualZone,
-						EWindowZone::TitleBar);
-
-					FSlateApplication::Get().DestroyWindowImmediately(Window);
+						EWindowZone::ClientArea);
 				}
+
+				FSlateApplication::Get().DestroyWindowImmediately(Window);
+			}
+
+			// Test with widget zone override
+			{
+				TSharedPtr<SZoneOverrideWidget> ZoneWidget;
+				TSharedRef<SWindow> Window = CreateTestWindow_ZoneOverride(
+					bOsWindowBorder, ESizingRule::UserSized, EWindowZone::TitleBar, ZoneWidget, EWindowMode::WindowedFullscreen);
+
+				FSlateApplication::Get().ForceRedrawWindow(Window);
+
+				const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(FTestPositions::Center());
+				TestEqual<int32>(
+					FString::Printf(TEXT("%S WindowedFullscreen respects widget override"),
+						bOsWindowBorder ? "with OS window border" : "without OS window border"),
+					ActualZone,
+					EWindowZone::TitleBar);
+
+				FSlateApplication::Get().DestroyWindowImmediately(Window);
 			}
 		}
 
@@ -307,7 +289,7 @@ namespace
 		{
 			// Test: Edge positions should return ClientArea (no resize handles)
 			{
-				TSharedRef<SWindow> Window = CreateTestWindow(EWindowType::Normal, /*bUseOSWindowBorder*/ true, SizingRule);
+				TSharedRef<SWindow> Window = CreateTestWindow(/*bUseOSWindowBorder*/ true, SizingRule);
 
 				for (const FVector2D& EdgePos : {
 					FTestPositions::TopLeft(),
@@ -341,7 +323,6 @@ namespace
 			{
 				TSharedPtr<SZoneOverrideWidget> ZoneWidget;
 				TSharedRef<SWindow> Window = CreateTestWindow_ZoneOverride(
-					EWindowType::Normal,
 					/*bUseOSWindowBorder*/ true,
 					SizingRule,
 					EWindowZone::TitleBar,
@@ -389,25 +370,15 @@ namespace
 			{ FTestPositions::BottomRight(), EWindowZone::BottomRightBorder, "BottomRightBorder" },
 		};
 
-		for (EWindowType WindowType : { EWindowType::GameWindow, EWindowType::Normal })
+		TSharedRef<SWindow> Window = CreateTestWindow(/*bUseOSWindowBorder*/ true, ESizingRule::UserSized);
+
+		for (const FZoneTestCase& TestCase : TestCases)
 		{
-			TSharedRef<SWindow> Window = CreateTestWindow(
-				WindowType,
-				/*bUseOSWindowBorder*/ true,
-				ESizingRule::UserSized);
-
-			for (const FZoneTestCase& TestCase : TestCases)
-			{
-				const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(TestCase.Position);
-				TestEqual<int32>(
-					FString::Printf(TEXT("%S UserSized: %S"),
-						WindowType == EWindowType::GameWindow ? "GameWindow" : "Normal", TestCase.Name),
-					ActualZone,
-					TestCase.ExpectedZone);
-			}
-
-			FSlateApplication::Get().DestroyWindowImmediately(Window);
+			const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(TestCase.Position);
+			TestEqual<int32>(FString::Printf(TEXT("UserSized: %S"), TestCase.Name), ActualZone, TestCase.ExpectedZone);
 		}
+
+		FSlateApplication::Get().DestroyWindowImmediately(Window);
 
 		return true;
 	}
