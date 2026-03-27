@@ -396,11 +396,6 @@ public:
 	UE_API bool IntersectsAnyBounds(TConstArrayView<FBox> InBoundsToTest) const;
 
 	/**
-	* @return True if the provided type will be the first to be processed on the stack.
-	*/
-	static bool IsBase(const FName& InType) { return InType == MegaMeshModifierType::Base; }
-
-	/**
 	* @return True if this modifier shouldn't be splitted across multiple sections.
 	*/
 	virtual bool IsContiguous() const { return false; }
@@ -481,7 +476,7 @@ public:
 	* Allows to determine if this modifier will be used as a base.
 	* @return True if this modifier will be the first to be processed on the stack.
 	*/
-	virtual bool IsBase() const { return IsBase(Type); }
+	virtual bool IsBase() const { return false; }
 
 	/**
 	* Called when the parent AMeshPartition's UMeshPartitionDefinition changed.

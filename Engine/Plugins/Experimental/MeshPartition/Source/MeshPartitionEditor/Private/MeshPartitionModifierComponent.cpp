@@ -370,7 +370,7 @@ void UModifierComponent::OnRegister()
 	AActor* Owner = GetOwner();
 	AMeshPartition* MeshPartition = GetAffectedMeshPartition();
 	
-	if ((GetType() == MegaMeshModifierType::Base) && (Owner != nullptr) && (MeshPartition != nullptr))
+	if ((IsBase()) && (Owner != nullptr) && (MeshPartition != nullptr))
 	{
 		Owner->AttachToActor(MeshPartition, FAttachmentTransformRules::KeepRelativeTransform);
 

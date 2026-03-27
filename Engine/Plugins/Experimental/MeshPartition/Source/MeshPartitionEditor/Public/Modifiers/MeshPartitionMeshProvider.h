@@ -65,6 +65,7 @@ public:
 	UE_API virtual double GetComplexity() const override;
 	UE_API virtual void SetIsTemporarilyHiddenInEditor(const bool bInIsHidden) override;
 	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
+	virtual bool IsBase() const override { return true; }
 	// End MeshPartition::UModifierComponent Implementation
 	
 	/** Used to forward SetMaterial to the internal dynamic mesh. */

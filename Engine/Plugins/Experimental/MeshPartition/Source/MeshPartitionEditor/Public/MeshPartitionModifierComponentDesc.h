@@ -40,6 +40,7 @@ public:
 	float ComplexityMultiplier;
 	bool bIsContiguous;
 	bool bIsDisabled;
+	bool bIsBase;
 };
 
 } // namespace UE::MeshPartition

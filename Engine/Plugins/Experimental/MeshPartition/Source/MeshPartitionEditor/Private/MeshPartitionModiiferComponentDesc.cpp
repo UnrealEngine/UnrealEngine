@@ -3,6 +3,7 @@
 #include "MeshPartitionModifierComponentDesc.h"
 #include "MeshPartitionModifierComponent.h"
 #include "WorldPartition/WorldPartitionActorDescArchive.h"
+#include "MeshPartitionModule.h"
 
 namespace UE::MeshPartition
 {
@@ -34,12 +35,14 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	ComplexityMultiplier = Desc.ComplexityMultiplier;
 	bIsContiguous = Desc.bIsContiguous;
 	bIsDisabled = Desc.bIsDisabled;
-
+	bIsBase = Desc.bIsBase;
 }
 
 void FWorldPartitionModifierComponentDesc::Serialize(FArchive& Ar)
 {
 	FWorldPartitionComponentDesc::Serialize(Ar);
+
+	Ar.UsingCustomVersion(MeshPartition::FCustomVersion::GUID);
 
 	Ar << ComponentTransform;
 	Ar << ModifierPath; // modifier path is technically serializable from the parent actor desc + component desc but there are edge cases and this is far simpler.
@@ -53,6 +56,19 @@ void FWorldPartitionModifierComponentDesc::Serialize(FArchive& Ar)
 	Ar << TDeltaSerialize<float>(ComplexityMultiplier);
 	Ar << TDeltaSerialize<bool>(bIsContiguous);
 	Ar << TDeltaSerialize<bool>(bIsDisabled);
+		
+	// Before this version, modifier "base-ness" was defined by having a Type == "Base".
+	if (Ar.CustomVer(MeshPartition::FCustomVersion::GUID) >= MeshPartition::FCustomVersion::VirtualIsBaseModifier)
+	{
+		Ar << TDeltaSerialize<bool>(bIsBase);
+	}
+	else
+	{
+		if (Ar.IsLoading())
+		{
+			bIsBase = Type == TEXT("Base");
+		}
+	}
 }
 
 } // namespace UE::MeshPartition

@@ -231,7 +231,7 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 		UpdateMaterial();
 	}
 	
-	SetHiddenModifierTypes({MegaMeshModifierType::Base});
+	SetBaseModifiersHidden(true);
 	SetPreviewSectionsVisibility(true);
 
 	USelection::SelectionChangedEvent.AddUObject(this, &UMeshPartitionEditorComponent::OnSelectionChanged);
@@ -688,14 +688,13 @@ AActor* UMeshPartitionEditorComponent::SpawnBaseModifier(FDynamicMesh3&& InMesh,
 
 	MeshProvider->SetAffectedMeshPartition(MeshPartition);
 	MeshProvider->SetMesh(Forward<FDynamicMesh3&&>(InMesh));
-	MeshProvider->SetType(MegaMeshModifierType::Base);
 
 	for (int MaterialIndex = 0; MaterialIndex < InMaterials.Num(); ++MaterialIndex)
 	{
 		MeshProvider->SetMaterial(MaterialIndex, InMaterials[MaterialIndex]);
 	}
 
-	MeshProvider->SetIsTemporarilyHiddenInEditor(IsModifierHidden(MeshProvider));
+	MeshProvider->SetIsTemporarilyHiddenInEditor(ShouldHideBaseModifiers());
 	MeshProvider->SetIgnoreChanged(false);
 
 	NewActor->SetRootComponent(MeshProvider);
@@ -913,29 +912,18 @@ void UMeshPartitionEditorComponent::ForAllPreviewSections(TFunctionRef<bool(Mesh
 	}
 }
 
-void UMeshPartitionEditorComponent::SetHiddenModifierTypes(const TArray<FName>& InHiddenModifierTypes)
+void UMeshPartitionEditorComponent::SetBaseModifiersHidden(bool bInHideBaseModifiers)
 {
-	HiddenModifierTypes = InHiddenModifierTypes;
-	
-	for (MeshPartition::UModifierComponent* Modifier : CurrentModifiers)
+	bHideBaseModifiers = bInHideBaseModifiers;
+
+	ForAllCurrentModifiers([&](MeshPartition::UModifierComponent* Modifier)
 	{
-		if (Modifier == nullptr)
+		if (Modifier->IsBase())
 		{
-			continue;
+			Modifier->SetIsTemporarilyHiddenInEditor(ShouldHideBaseModifiers());
 		}
-
-		Modifier->SetIsTemporarilyHiddenInEditor(IsModifierHidden(Modifier));
-	}
-}
-
-bool UMeshPartitionEditorComponent::IsModifierHidden(const MeshPartition::UModifierComponent* InModifier) const
-{
-	if (InModifier == nullptr)
-	{
-		return false;
-	}
-	
-	return HiddenModifierTypes.Contains(InModifier->GetType());
+		return true;
+	});
 }
 
 uint32 UMeshPartitionEditorComponent::GetModifierLayerIndex(const FName& InModifierLayer) const
@@ -1045,7 +1033,10 @@ void UMeshPartitionEditorComponent::OnModifierLoaded(MeshPartition::UModifierCom
 	}
 
 	InModifier->InitializeModifier();
-	InModifier->SetIsTemporarilyHiddenInEditor(IsModifierHidden(InModifier));
+	if (InModifier->IsBase())
+	{
+		InModifier->SetIsTemporarilyHiddenInEditor(ShouldHideBaseModifiers());
+	}
 
 	if (IsInteractiveModeReady() && (LastActorSelected != nullptr))
 	{

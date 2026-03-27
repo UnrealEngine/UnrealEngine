@@ -33,6 +33,8 @@ struct FCustomVersion
 		AddedChecksumsToBuildInfo = 5,
 		// Added GridCellCoord (FIntVector) and ResolvedGridCellSize to FCompiledSectionBuildInfo for WP-grid-aligned sections
 		AddedGridCellCoordToBuildInfo = 6,
+		// Added a virtual method to identify modifiers as bases instead of relying on a named "Base" priority layer.
+		VirtualIsBaseModifier = 7,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

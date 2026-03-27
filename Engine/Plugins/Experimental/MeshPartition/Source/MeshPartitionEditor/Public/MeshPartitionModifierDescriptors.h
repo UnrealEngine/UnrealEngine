@@ -110,6 +110,7 @@ struct FModifierDesc
 	float ComplexityMultiplier;
 	bool bIsContiguous;
 	bool bIsDisabled;
+	bool bIsBase;
 
 	// construct an empty / default descriptor
 	FModifierDesc();
@@ -125,7 +126,7 @@ struct FModifierDesc
 	bool operator==(const FModifierDesc&) const = default;
 
 	MESHPARTITIONEDITOR_API bool IsValid() const;
-	MESHPARTITIONEDITOR_API bool IsBase() const;
+	bool IsBase() const { return bIsBase; }
 };
 
 /** Typesafe wrapper for identifying and indexing modifier component data inside Modifier Groups */

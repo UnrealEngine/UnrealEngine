@@ -69,6 +69,7 @@ FModifierDesc::FModifierDesc()
 	, ComplexityMultiplier(1.f)
 	, bIsContiguous(false)
 	, bIsDisabled(false)
+	, bIsBase(false)
 {
 }
 
@@ -86,6 +87,7 @@ FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier
 	, ComplexityMultiplier(InModifier.GetComplexityMultiplier())
 	, bIsContiguous(InModifier.IsContiguous())
 	, bIsDisabled(InModifier.IsDisabled())
+	, bIsBase(InModifier.IsBase())
 {
 	if (const AActor* Owner = InModifier.GetOwner())
 	{
@@ -100,11 +102,6 @@ FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier
 bool FModifierDesc::IsValid() const
 {
 	return ModifierPath.IsValid();
-}
-
-bool FModifierDesc::IsBase() const
-{
-	return MeshPartition::UModifierComponent::IsBase(Type);
 }
 
 FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDescInstance, int32 InModifierIndex)
@@ -279,6 +276,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDesc& InActorDesc, const 
 	ComplexityMultiplier = InComponentDesc.ComplexityMultiplier;
 	bIsContiguous = InComponentDesc.bIsContiguous;
 	bIsDisabled = InComponentDesc.bIsDisabled;
+	bIsBase = InComponentDesc.bIsBase;
 }
 
 MeshPartition::FModifierGroup BuildModifierGroupForBase(TConstArrayView<MeshPartition::FModifierDesc> InBase, TConstArrayView<MeshPartition::FModifierDesc> InModifiers)

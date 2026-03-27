@@ -289,19 +289,8 @@ public:
 
 	UE_API const MeshPartition::FCommonBuildVariant& GetPreviewBuildVariant() const;
 
-	/**
-	* Gets the types that should currently be hidden.
-	* @return An array containing the names of the hidden modifier types. 
-	*/
-	const TArray<FName>& GetHiddenModifierTypes() const { return HiddenModifierTypes; }
-	UE_API void SetHiddenModifierTypes(const TArray<FName>& InHiddenModifierTypes);
-
-	/**
-	* Returns true if the provided modifier is hidden.
-	* @param InModifier The modifier to test.
-	* @return True if the modifier is hidden.
-	*/
-	UE_API bool IsModifierHidden(const MeshPartition::UModifierComponent* InModifier) const;
+	UE_API void SetBaseModifiersHidden(bool bInHideBaseModifiers);
+	bool ShouldHideBaseModifiers() const { return bHideBaseModifiers; }
 
 	/**
 	* Returns the effective layer stack ordering index for a modifier's layer name, depending on if a definition is available or not.
@@ -488,9 +477,6 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<MeshPartition::APreviewSection>> InteractivePreviewSections;
 
-	UPROPERTY(Transient)
-	TArray<FName> HiddenModifierTypes;
-
 	// As FTransformerContext can be passed to async thread and the array entry can be relocated, better allocate it.
 	TArray<TUniquePtr<MeshPartition::FTransformerContext>> PreviewSectionTransformerContexts;
 
@@ -501,6 +487,9 @@ private:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> LastActorSelected = nullptr;
+
+	UPROPERTY(Transient)
+	bool bHideBaseModifiers = true;
 
 	UPROPERTY(Transient)
 	bool bArePreviewSectionsVisible = true;
