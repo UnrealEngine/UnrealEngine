@@ -65,6 +65,8 @@ public:
 	TSoftObjectPtr<ULandscapeLayerInfoObject> GetDefaultLayerInfoObject() const { return DefaultLayerInfoObject; }
 
 	bool GetShouldUpdateEditLayersDuringInteractiveChanges() const { return bShouldUpdateEditLayersDuringInteractiveChanges; }
+
+	bool ShouldUseLegacyFoliageSnapUpdates() const { return bUseLegacyFoliageSnapUpdates; }
  
 	bool ShouldDisplayTargetLayerThumbnails() const { return bDisplayTargetLayerThumbnails; }
 
@@ -125,7 +127,15 @@ protected:
 	/** For landscape layers-affecting changes, allows the landscape to be updated when performing an interactive change (e.g. when changing an edit layer's alpha). Set to false if the performance when editing gets too bad (the landscape will be properly updated when the dragging operation is done). */
 	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
 	bool bShouldUpdateEditLayersDuringInteractiveChanges = false;
- 
+
+	/**
+	 * When enabled, foliage snapping uses the legacy non-edit layer behavior: snapping is performed
+	 * synchronously during the sculpt stroke, limited to the brush affected collision component
+	 * bounds. The per-landscape component snap that normally runs during the edit layers merge is disabled.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
+	bool bUseLegacyFoliageSnapUpdates = false;
+
 	UPROPERTY(transient)
 	bool bRestrictiveMode = false;
 

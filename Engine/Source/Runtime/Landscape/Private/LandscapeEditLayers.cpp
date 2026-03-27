@@ -7503,7 +7503,10 @@ uint32 ALandscape::UpdateCollisionAndClients(const TArrayView<FLandscapeEditLaye
 				if (ULandscapeHeightfieldCollisionComponent* CollisionComp = LandscapeComponent->GetCollisionComponent())
 				{
 					FNavigationSystem::UpdateComponentData(*CollisionComp);
-					CollisionComp->SnapFoliageInstances();
+					if (!GetDefault<ULandscapeSettings>()->ShouldUseLegacyFoliageSnapUpdates())
+					{
+						CollisionComp->SnapFoliageInstances();
+					}
 				}
 			}
 			else
