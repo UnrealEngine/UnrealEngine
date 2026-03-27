@@ -482,7 +482,7 @@ void FDynamicResolutionHeuristicProxy::RefreshHeuristicStats_RenderThread()
 			// MeasuredMs is set in RefreshCurrentFrameResolutionFraction_RenderThread()
 			SET_FLOAT_STAT_FName(Budget.GetStatId_MinScaling().GetName(), HeuristicSettings.MinResolutionFraction);
 			SET_FLOAT_STAT_FName(Budget.GetStatId_MaxScaling().GetName(), HeuristicSettings.MaxResolutionFraction);
-			SET_FLOAT_STAT_FName(Budget.GetStatId_CurrentScaling().GetName(), CurrentFrameMaxResolutionFractions[Budget]);
+			SET_FLOAT_STAT_FName(Budget.GetStatId_CurrentScaling().GetName(), CurrentFrameResolutionFractions[Budget]);
 		}
 		else
 		{

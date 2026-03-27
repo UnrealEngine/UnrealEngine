@@ -898,6 +898,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 					DisplayName.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
 					DisplayName.ReplaceInline(TEXT("Resolution"), TEXT("Res"));
 
+					ResolutionFraction = DynamicResolutionStateInfos.ResolutionFractionApproximations[Budget];
+					ScreenPercentage = ResolutionFraction * 100.0f;
+
 					FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
 
 					DrawTitleString(*DisplayName, /* UnitGraphColor = */ FColor::White);
