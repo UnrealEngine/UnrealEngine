@@ -2383,6 +2383,17 @@ void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode Prec
 		bHasStaticPermutationResource = Parent && (HasStaticParameters() || HasOverridenBaseProperties());
 		ValidateStaticPermutationAllowed();
 	}
+#else
+	// Discard the MI's cooked shadermap - it was compiled against a parent that is no longer available, so its uniform buffer layout is incompatible with WorldGridMaterial's shaders.
+	// Even though we already set BlendMode to BLEND_Opaque, GetMaterialResource() would still serve up the MIC's own StaticPermutationMaterialResources (compiled against the missing parent) 
+	// while the render proxy uses WorldGridMaterial's uniform buffers.
+	// This produces at draw-time a 'FOpaqueBasePassUniformParameters vs TranslucentBasePass' check failure because the two were compiled against different parents. 
+	// Clearing the flag makes GetMaterialResource() delegate entirely to Parent (WorldGridMaterial), so shadermap and uniform buffers come from the same source and stay consistent.
+	if (!Parent && bHasStaticPermutationResource)
+	{
+		UE_LOGF(LogMaterial, Error, "MaterialInstance [%ls] clearing bHasStaticPermutationResource to avoid shadermap/blendmode mismatch with default material.", *GetName());
+		bHasStaticPermutationResource = false;
+	}
 #endif // WITH_EDITORONLY_DATA
 
 	FMaterialResourceDeferredDeletionArray ResourcesToFree;
