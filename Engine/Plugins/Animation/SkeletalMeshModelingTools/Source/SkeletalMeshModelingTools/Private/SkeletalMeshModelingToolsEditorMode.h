@@ -159,7 +159,7 @@ public:
 	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
 	
-	FName GetEditingMorphTarget();
+	FName GetEditingMorphTarget() const;
 	void HandleSetEditingMorphTarget(FName InMorphTarget);
 
 	TArray<FName> GetMorphTargets();

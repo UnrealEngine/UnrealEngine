@@ -183,6 +183,12 @@ public:
 };
 #endif // ENABLE_STYLUS_SUPPORT
 
+bool bAllowEditingBaseMeshViaGeometrySelection = false;
+static FAutoConsoleVariableRef CVarAllowEditingBaseMeshViaGeometrySelection(
+	TEXT("SkeletalMeshModelingTools.AllowEditingBaseMeshViaGeometrySelection"),
+	bAllowEditingBaseMeshViaGeometrySelection,
+	TEXT("If false, base mesh can no longer be edited via geometry selection"));
+
 static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& InMessage)
 {
 	FNotificationInfo Notification(InMessage);
@@ -616,7 +622,7 @@ TArray<FName> USkeletalMeshModelingToolsEditorMode::GetSelectedBones() const
 	return SelectedBones;
 }
 
-FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget()
+FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget() const
 {
 	if (!GetCurrentEditingCache())
 	{
@@ -1497,6 +1503,11 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldDrawWidget() const
 {
 	if (HasActiveGeometrySelection())
 	{
+		if (GetEditingMorphTarget() == NAME_None)
+		{
+			return bAllowEditingBaseMeshViaGeometrySelection;
+		}
+			
 		return true;
 	}
 	

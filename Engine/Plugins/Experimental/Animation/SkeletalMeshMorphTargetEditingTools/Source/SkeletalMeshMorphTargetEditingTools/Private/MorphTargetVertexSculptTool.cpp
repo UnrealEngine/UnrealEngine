@@ -29,6 +29,7 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "Sculpting/MeshSmoothingBrushOps.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MorphTargetVertexSculptTool)
 
@@ -182,6 +183,13 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
 		NewObject<UEraseMorphTargetBrushOpProps>(this));
+	
+	USecondarySmoothBrushOpProps* SecondarySmoothProps = Cast<USecondarySmoothBrushOpProps>(SecondaryBrushOpPropSets.FindChecked(0));
+	SecondarySmoothProps->bPreserveUVFlow = true;
+	USmoothBrushOpProps* SmoothProps = Cast<USmoothBrushOpProps>(BrushOpPropSets.FindChecked((int32)EMeshVertexSculptBrushType::Smooth));
+	SmoothProps->bPreserveUVFlow = true;
+	USmoothFillBrushOpProps* SmoothFillProps = Cast<USmoothFillBrushOpProps>(BrushOpPropSets.FindChecked((int32)EMeshVertexSculptBrushType::SmoothFill));
+	SmoothFillProps->bPreserveUVFlow = true;
 }
 
 void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
