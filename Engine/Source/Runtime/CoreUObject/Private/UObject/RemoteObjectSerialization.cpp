@@ -23,6 +23,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include <atomic>
 
 int32 GRemoteObjectsMigrateFullHierarchy = 1;
 static FAutoConsoleVariableRef CVarRemoteObjectsMigrateFullHierarchy(
@@ -79,6 +80,25 @@ FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
 	return Ar;
 }
 
+namespace UE::RemoteObject::Serialization::Private
+{
+	std::atomic<uint64> MigrationSerialNumber(1);
+
+	FRemoteObjectId GetNextMigrationId()
+	{
+		uint64 SerialNumber = 0;
+		UE_AUTORTFM_OPEN
+		{
+			uint64 CurrentSerialNumber = MigrationSerialNumber.load(std::memory_order_relaxed);
+			do
+			{
+				SerialNumber = (CurrentSerialNumber <= MAX_REMOTE_OBJECT_SERIAL_NUMBER) ? CurrentSerialNumber : 1;
+			} while (!MigrationSerialNumber.compare_exchange_weak(CurrentSerialNumber, SerialNumber + 1, std::memory_order_relaxed));
+		};
+		return FRemoteObjectId(FRemoteServerId::GetLocalServerId(), SerialNumber);		
+	}
+}
+
 namespace UE::RemoteObject::Serialization::Disk
 {
 
@@ -117,6 +137,9 @@ void DeserializeFileHeader(FArchive& Ar, FRemoteObjectFileHeader& OutHeader)
 
 void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 {
+	FRemoteObjectId MigrationId = InObjectData.MigrationId;
+	Ar << MigrationId;
+
 	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Tables.Names.Num());
 	Ar << NumNames;
 	for (const FName& Name : InObjectData.Tables.Names)
@@ -131,6 +154,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 
 void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 {
+	Ar << OutObjectData.MigrationId;
 	OutObjectData.Tables.Names.Reset();
 	FNameIndexType NumNames = 0;
 	Ar << NumNames;
@@ -1400,6 +1424,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	}
 
 	FRemoteObjectData ObjectData;
+	ObjectData.MigrationId = UE::RemoteObject::Serialization::Private::GetNextMigrationId();
 	FRemoteObjectId RequestedObjectId(InObject);
 
 	{

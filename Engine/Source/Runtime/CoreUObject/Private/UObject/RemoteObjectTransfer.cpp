@@ -899,6 +899,12 @@ public:
 	void SendRemoteObject(const FMigrateSendParams& Params)
 	{
 		check(!AutoRTFM::IsClosed());
+
+		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue(%s) SendRemoteObject %s (mid: %s)"),
+			*FRemoteServerId::GetLocalServerId().ToString(),
+			*Params.MigrationContext.ObjectId.ToString(),
+			*Params.ObjectData.MigrationId.ToString(ERemoteIdToStringVerbosity::Id));
+
 		RemoteObjectTransferDelegate.Execute(Params);
 	}
 
@@ -930,9 +936,12 @@ public:
 
 		const bool bFoundRequest = (FoundPendingRequestIndex != INDEX_NONE);
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue(%s): FulfillReceiveRequest %s (was requested: %s, owner server id: %s, transferring ownership: %s)"),
+		checkf(ObjectData.MigrationId.IsValid(), TEXT("Received RemoteObjectData with an invalid migration id"));
+
+		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue(%s): FulfillReceiveRequest %s (mid: %s, was requested: %s, owner server id: %s, transferring ownership: %s)"),
 			*FRemoteServerId::GetLocalServerId().ToString(),
-			*MigrationContext.ObjectId.ToString(), 
+			*MigrationContext.ObjectId.ToString(),
+			*ObjectData.MigrationId.ToString(ERemoteIdToStringVerbosity::Id),
 			bFoundRequest ? TEXT("yes") : TEXT("no"),
 			*MigrationContext.OwnerServerId.ToString(),
 			(MigrationContext.GetObjectMigrationRecvType(MigrationContext.ObjectId) == EObjectMigrationRecvType::AssignedOwnership) ? TEXT("yes") : TEXT("no"));
@@ -941,20 +950,27 @@ public:
 		if (FRemoteObjectId::RemoteObjectSupportCompiledIn && GTransactionalMigration)
 		{
 			TRefCountPtr<FTransactionalMigrationData> StoredData = StoreMigratedObjectData(ObjectData, MigrationContext);
-	
-			if (!GTransactionalDeserialization)
+			if (StoredData)
 			{
-				DeserializeObjectsFromMigratedData(*StoredData);
-				// Deserialization sets the residence of the deserialized objects to Local as soon as they are created to avoid re-resolving the deserialized objects when accessing them as outers
-				// or in Serialize() function overrides. Since we queue the PostMigrate step to be transactional we need to mark the objects as LocalNotReady again so that if something else attempts
-				// to access the deserialized objects BEFORE the transactional PostMigrate runs the engine will attempt to resolve (PostMigrate) the deserialized objects
-				StoredData->SetReceivedObjectsResidence(EResidence::LocalNotReady);
-			}
-			static FName TransactionalWorkName("TransactionallyMigrateObjects");
-			UE::RemoteExecutor::EnqueueMigrationWork(TransactionalWorkName, [StoredData]()
+				if (!GTransactionalDeserialization)
 				{
-					TransactionallyMigrateObjects(StoredData);
-				});
+					DeserializeObjectsFromMigratedData(*StoredData);
+					// Deserialization sets the residence of the deserialized objects to Local as soon as they are created to avoid re-resolving the deserialized objects when accessing them as outers
+					// or in Serialize() function overrides. Since we queue the PostMigrate step to be transactional we need to mark the objects as LocalNotReady again so that if something else attempts
+					// to access the deserialized objects BEFORE the transactional PostMigrate runs the engine will attempt to resolve (PostMigrate) the deserialized objects
+					StoredData->SetReceivedObjectsResidence(EResidence::LocalNotReady);
+				}
+				static FName TransactionalWorkName("TransactionallyMigrateObjects");
+				UE::RemoteExecutor::EnqueueMigrationWork(TransactionalWorkName, [StoredData]()
+					{
+						TransactionallyMigrateObjects(StoredData);
+					});
+			}
+			else
+			{
+				// We received a dupicate data so exit early without removing the request (this is a re-entry and the request will be removed from the function that migrated this data first)
+				return;
+			}
 		}
 		else
 #endif
@@ -1014,18 +1030,29 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 		FRemoteObjectId SerializedId = It.GetId();
 		FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(SerializedId, FRemoteServerId::GetLocalServerId());
 
-		checkf(!Stub->MigratedData, TEXT("Received remote object %s (%s) from server %s bundled with %s (%s) but the latter object's data already exists locally (received from server %s and bundled with %s %s, state: %s, data %s identical)"),
-			*MigratedData->Context.ObjectId.ToString(),
-			*MigratedData->Data.GetName(MigratedData->Context.ObjectId).ToString(),
-			*MigratedData->Context.RemoteServerId.ToString(),
-			*SerializedId.ToString(),
-			*MigratedData->Data.GetName(SerializedId).ToString(),
-			*Stub->MigratedData->Context.RemoteServerId.ToString(),
-			*Stub->MigratedData->Context.ObjectId.ToString(),
-			*Stub->MigratedData->Data.GetName(Stub->MigratedData->Context.ObjectId).ToString(),
-			EnumToString(Stub->MigratedData->State),
-			Stub->MigratedData->Data.Compare(MigratedData->Data) ? TEXT("is") : TEXT("is NOT")
-		);
+		if (Stub->MigratedData)
+		{			
+			// This can happen on re-entry from within the same callstack as the first store in which case both data structures should contain identical migrated object data
+			UE_CLOGF(Stub->MigratedData->Data.MigrationId != MigratedData->Data.MigrationId, LogRemoteObject, Fatal, 
+				"Received remote object %ls (%ls) from server %ls in mid: %ls bundled with %ls (%ls) but the latter object's data already exists locally (received from server %ls and bundled with %ls %ls, state: %ls, mid: %ls)",
+				*MigratedData->Context.ObjectId.ToString(),
+				*MigratedData->Data.GetName(MigratedData->Context.ObjectId).ToString(),
+				*MigratedData->Context.RemoteServerId.ToString(),
+				*MigratedData->Data.MigrationId.ToString(ERemoteIdToStringVerbosity::Id),
+				*SerializedId.ToString(),
+				*MigratedData->Data.GetName(SerializedId).ToString(),
+				*Stub->MigratedData->Context.RemoteServerId.ToString(),
+				*Stub->MigratedData->Context.ObjectId.ToString(),
+				*Stub->MigratedData->Data.GetName(Stub->MigratedData->Context.ObjectId).ToString(),
+				EnumToString(Stub->MigratedData->State),
+				*Stub->MigratedData->Data.MigrationId.ToString(ERemoteIdToStringVerbosity::Id)
+			);
+		
+			UE_LOGF(LogRemoteObject, Warning, "Received duplicate remote object data (mid: %ls) for the same object (%ls bundled with %ls).",
+				*MigratedData->Data.MigrationId.ToString(ERemoteIdToStringVerbosity::Id), *SerializedId.ToString(), *MigratedData->Context.ObjectId.ToString());
+
+			return nullptr;
+		}		
 
 		Stub->OwningServerId = MigratedData->Context.OwnerServerId;
 		Stub->MigratedData = MigratedData;

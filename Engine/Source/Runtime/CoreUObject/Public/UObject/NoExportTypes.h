@@ -2869,6 +2869,9 @@ struct FRemoteObjectData
 	GENERATED_BODY()
 
 	UPROPERTY()
+	FRemoteObjectId MigrationId;
+
+	UPROPERTY()
 	FRemoteObjectTables Tables;
 
 	UPROPERTY()

@@ -90,6 +90,8 @@ public:
 */
 struct FRemoteObjectData
 {
+	/** Contains a unique id of the migration this data was created for. ServerId represents the sending side */
+	FRemoteObjectId MigrationId;
 	/** Tables containing lists of unique remote ids and FNames */
 	FRemoteObjectTables Tables;
 	/** List of unique pathnames (stored as a list of indices of unique FNames) */
