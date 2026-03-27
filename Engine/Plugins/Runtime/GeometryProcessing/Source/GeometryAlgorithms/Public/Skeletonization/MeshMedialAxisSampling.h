@@ -265,7 +265,7 @@ namespace MedialAxis
 		GEOMETRYALGORITHMS_API bool CheckValidity(EValidityCheckFailMode FailMode = EValidityCheckFailMode::Ensure) const;
 
 		template<typename TriangleMeshType>
-		bool IsCompatibleWithMesh(const TriangleMeshType& Mesh)
+		bool IsCompatibleWithMesh(const TriangleMeshType& Mesh) const
 		{
 			if (Mesh.MaxVertexID() != VIDtoClusterIndex.Num())
 			{
