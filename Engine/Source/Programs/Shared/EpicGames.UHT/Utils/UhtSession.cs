@@ -3101,10 +3101,7 @@ namespace EpicGames.UHT.Utils
 						}
 						if (pluginModule == null)
 						{
-							// Downgraded from a warning, due to the inability to override
-							// the exporter via .ini per build configuration, and due to FN Cook 
-							// Process this has been downgraded from warn to info.
-							Logger.LogInformation("Exporter \"{ExporterName}\" skipped because module \"{ModuleName}\" was not found in manifest", exporter.Name, exporter.ModuleName);
+							Logger.LogWarning("Exporter \"{ExporterName}\" skipped because module \"{ModuleName}\" was not found in manifest", exporter.Name, exporter.ModuleName);
 							continue;
 						}
 					}
