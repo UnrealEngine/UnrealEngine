@@ -2,8 +2,9 @@
 
 #include "LinkedFilterFactoryViewModel.h"
 
-#include "LinkedFilterViewModel.h"
+#include "Algo/Count.h"
 #include "Filters/Linking/Mode/MakeLinkedFilterViewModelArgs.h"
+#include "LinkedFilterViewModel.h"
 
 namespace UE::Sequencer
 {
@@ -17,12 +18,22 @@ FLinkedFilterFactoryViewModel::FLinkedFilterFactoryViewModel(
 	, FilterEvaluator(InFilterEvaluator)
 {}
 
-TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs) const
+int32 FLinkedFilterFactoryViewModel::GetFilterFeatureUseCount() const
+{
+	return Algo::CountIf(FeatureUsers, [](const TWeakPtr<FLinkedFilterViewModel>& ViewModel)
+	{
+		return ViewModel.IsValid();
+	});
+}
+
+TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs)
 {
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = FSequencerFilterBar::Make(
 		FFilterBarInitArgs(Sequencer, InArgs.ConfigSubIdentifier, InArgs.UnlinkedFilterFlags)
 		);
-	return MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar, FilterEvaluator);
+	const TSharedRef<FLinkedFilterViewModel> ViewModel = MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar, FilterEvaluator);
+	FeatureUsers.Emplace(ViewModel.ToWeakPtr());
+	return ViewModel;
 }
 
 TSharedRef<ILinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModel(const FMakeLinkedFilterViewModelArgs& InArgs)

@@ -160,6 +160,8 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Filters/FilterConfigIdentifiers.h"
+#include "Filters/Linking/Mode/LinkedFilterFactoryViewModel.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
 #include "MVVM/ViewModels/OutlinerFilterAreaManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
@@ -366,9 +368,25 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
 
+	const TSharedRef<FSequencerEditorViewModelImpl> RootViewModel = SequencerRef->GetViewModelImpl();
+	const auto IsLinkedToggleButtonVisible = [WeakRootViewModel = RootViewModel.ToWeakPtr()]()
+	{
+		const bool bIsFeatureEnabled = IsLinkedFilteringFeatureEnabled();
+			
+		// The linked filtering toggle button should only be displayed if there is another UI system that can link... if not, the feature is pointless
+		const TSharedPtr<FSequencerEditorViewModelImpl> RootViewModel = WeakRootViewModel.Pin();
+		const TSharedPtr<FLinkedFilterFactoryViewModel> Factory = RootViewModel ? RootViewModel->GetLinkedFilterViewModelFactoryImpl() : nullptr;
+		// Check for more than 1 because Sequencer's instance counts as a user (@see FSequencerEditorViewModelImpl::SequenceFilterInstanceViewModel)
+		const bool bIsAnySystemUsingLinkedFiltering = Factory && Factory->GetFilterFeatureUseCount() > 1;
+			
+		const bool bShouldBeVisible = bIsFeatureEnabled && bIsAnySystemUsingLinkedFiltering;
+		return bShouldBeVisible ? EVisibility::Visible : EVisibility::Collapsed;
+	};
+	
 	FilterRow = SNew(SSequencerSearchAndFilterRow)
 		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
-		.FilterViewModel(SequencerRef->GetViewModelImpl()->GetLinkedFilterViewModelImpl())
+		.FilterViewModel(RootViewModel->GetLinkedFilterViewModelImpl())
+		.FilterToggleButtonVisibility_Lambda(IsLinkedToggleButtonVisible)
 		.Sequencer(SequencerPtr);
 
 	ChildSlot

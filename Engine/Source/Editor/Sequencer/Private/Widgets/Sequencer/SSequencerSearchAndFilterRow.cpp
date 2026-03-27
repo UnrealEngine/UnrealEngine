@@ -126,7 +126,7 @@ TSharedPtr<SSequencerSearchBox> SSequencerSearchAndFilterRow::GetActiveSearchBox
 TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArguments& InArgs)
 {
 	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._FilterViewModel;
-	const auto MakeWidget = [this, &LinkedFilterViewModel](const TSharedRef<FSequencerFilterBar>& InFilterBar)
+	const auto MakeWidget = [this, &LinkedFilterViewModel, &InArgs](const TSharedRef<FSequencerFilterBar>& InFilterBar)
 	{
 		const TSharedRef<FSequencer> SequencerPin = WeakSequencer.Pin().ToSharedRef();
 		const TSharedRef<FHideIsolateShowViewModel> IsolateViewModel = MakeShared<FHideIsolateShowViewModel>(
@@ -145,10 +145,7 @@ TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArgum
 			.BeforeSearchBox()
 			[
 				SNew(SLinkedFilteringToggleButton, LinkedFilterViewModel.ToSharedRef())
-				.Visibility_Lambda([]
-				{
-					return IsLinkedFilteringFeatureEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
+				.Visibility(InArgs._FilterToggleButtonVisibility)
 			];
 	};
 	

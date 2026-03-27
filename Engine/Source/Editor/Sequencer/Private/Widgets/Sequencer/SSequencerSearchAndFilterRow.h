@@ -33,6 +33,9 @@ public:
 		 * Some widgets are stateful, e.g. the search box keeps a search history that should be different between the modes.
 		 */
 		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, FilterViewModel)
+
+		/** The visibility of the toggle button that switches between linked and instanced modes.. */
+		SLATE_ATTRIBUTE(EVisibility, FilterToggleButtonVisibility)
 		
 		/** External extenders for the add button menu. */
 		SLATE_ATTRIBUTE(TSharedPtr<FExtender>, ExtenderForAddMenu)
