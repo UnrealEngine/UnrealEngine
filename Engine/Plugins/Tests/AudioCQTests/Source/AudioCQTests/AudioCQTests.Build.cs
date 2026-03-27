@@ -12,6 +12,7 @@ public class AudioCQTests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+					"AudioExtensions",
 					"AudioLinkEngine",
 					"AudioMixer",
 					"Core",
@@ -19,6 +20,7 @@ public class AudioCQTests : ModuleRules
 					"CQTest",
 					"Engine",
 					"SignalProcessing",
+					"SoundFieldRendering",
 				 }
 			);
 	}

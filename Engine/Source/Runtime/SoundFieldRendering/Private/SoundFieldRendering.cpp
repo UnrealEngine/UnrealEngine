@@ -136,6 +136,9 @@ void FSoundFieldDecoder::DecodeAudioDirectlyToDeviceOutputPositions(const FAmbis
 	float* RESTRICT OutputBufferPtrBuffer = OutputData.GetData();
 	const float* RESTRICT pAmbiFrame = InputData.AudioBuffer.GetData();
 
+	// Zero output audio before summing into it
+	FMemory::Memzero(OutputData.GetData(), sizeof(float) * OutputData.Num());
+
 	// gain normalization factor
 	const float G = FMath::Sqrt(1.0f / static_cast<float>(NumOutputChannels));
 
@@ -205,6 +208,8 @@ void FSoundFieldDecoder::FirstOrderDecodeLoop(const int32 NumFrames, const int32
 
 	for (int32 OutFrame = 0; OutFrame < NumFrames; ++OutFrame)
 	{
+		CurrAmbiFrame = VectorLoadAligned(pAmbiFrame + OutFrame * NumAmbiChannels);
+
 		// for each output frame...
 		for (int32 OutChannel = 0; OutChannel < NumOutputChannels; ++OutChannel)
 		{
@@ -247,13 +252,14 @@ void FSoundFieldDecoder::EvenOrderDecodeLoop(const int32 NumFrames, const int32 
 	VectorRegister CurrAmbiVector = VectorRegister();
 
 	const int32 NumAmbiVectors = NumAmbiChannels / 4;
+	const int32 VectorizedAmbiChannels = NumAmbiVectors * 4;
 
 	for (int32 OutFrame = 0; OutFrame < NumFrames; ++OutFrame)
 	{
 		const int32 FrameOffset = OutFrame * NumOutputChannels;
 		const int32 AmbiFrameOffset = (OutFrame * NumAmbiChannels);
 
-		for (int32 AmbiVectorOffset = 0; AmbiVectorOffset < NumAmbiChannels; AmbiVectorOffset += 4)
+		for (int32 AmbiVectorOffset = 0; AmbiVectorOffset < VectorizedAmbiChannels; AmbiVectorOffset += 4)
 		{
 			CurrAmbiVector = VectorLoad(pAmbiFrame + AmbiFrameOffset + AmbiVectorOffset);
 
@@ -265,15 +271,16 @@ void FSoundFieldDecoder::EvenOrderDecodeLoop(const int32 NumFrames, const int32 
 			}
 		}
 
-		// Handle the last ambi channel.
-		const int32 LastAmbiOffset = AmbiFrameOffset + NumAmbiChannels - 1;
-		const float& LastAmbiSample = pAmbiFrame[LastAmbiOffset];
-
-		for (int32 Channel = 0; Channel < NumOutputChannels; ++Channel)
+		// Handle the remaining ambi channel(s) that don't fill a full vector.
+		for (int32 AmbiCh = VectorizedAmbiChannels; AmbiCh < NumAmbiChannels; ++AmbiCh)
 		{
-			const int32 SpeakerGainOffset = (Channel * NumAmbiChannels) - 1;
-			const float& SpeakerGain = SpeakerGainsPtr[SpeakerGainOffset];
-			OutputBufferPtrBuffer[FrameOffset + Channel] += SpeakerGain * LastAmbiSample;
+			const float AmbiSample = pAmbiFrame[AmbiFrameOffset + AmbiCh];
+
+			for (int32 Channel = 0; Channel < NumOutputChannels; ++Channel)
+			{
+				const float SpeakerGain = SpeakerGainsPtr[(Channel * NumAmbiChannels) + AmbiCh];
+				OutputBufferPtrBuffer[FrameOffset + Channel] += SpeakerGain * AmbiSample;
+			}
 		}
 	}
 }
@@ -410,36 +417,12 @@ void FSoundFieldDecoder::DecodeAudioToSevenOneAndDownmixToDevice(const FAmbisoni
 		}
 	}
 
-	/**
-	 * In the future, this can be used to decode arbitrary orders of ambisonics:
-	
-	if (NumAmbiChannels == 4)
-	{
-		FirstOrderToSevenOneLoop(NumFrames, NumOutputChannels, AmbiInputBufferPtr, NumAmbiChannels, SpeakerGainsPtr, OutputBufferPtr);
-	}
-	else if (NumAmbiChannels % 4 == 0)
-	{
-		// All odd-ordered ambisonics has a channel count divisible by 4, and thus can be fully vectorized.
-		OddOrderToSevenOneLoop(NumFrames, NumOutputChannels, AmbiInputBufferPtr, NumAmbiChannels, SpeakerGainsPtr, OutputBufferPtr);
-	}
-	else
-	{
-		EvenOrderToSevenOneLoop(NumFrames, NumOutputChannels, AmbiInputBufferPtr, NumAmbiChannels, SpeakerGainsPtr, OutputBufferPtr);
-	}
-	 */
-
 	// downmix to output format if it is not 7.1
 	if (!bDecodeDirectToOutBuffer)
 	{
+		FMemory::Memzero(OutputData.GetData(), OutputData.Num() * sizeof(float));
 		Audio::FMixerDevice::Get2DChannelMap(false, 8, NumOutputChannels, false, MixdownGainsMap);
 		Audio::DownmixAndSumIntoBuffer(8, NumOutputChannels, VirtualSpeakerScratchBuffers, OutputData, MixdownGainsMap.GetData());
-	}
-
-	// down mix to output format if it is not 7.1
-	if (!bDecodeDirectToOutBuffer)
-	{
-		Audio::FMixerDevice::Get2DChannelMap(false, 8, NumOutputChannels, false, MixdownGainsMap);
-		Audio::DownmixBuffer(8, NumOutputChannels, VirtualSpeakerScratchBuffers, OutputData, MixdownGainsMap.GetData());
 	}
 
 	LastListenerRotationSphericalCoord = ListenerRotationSphericalCoord;
@@ -544,96 +527,6 @@ void FSoundFieldDecoder::RotateFirstOrderAmbisonicsBed(const FAmbisonicsSoundfie
 	}
 }
 
-
-void FSoundFieldDecoder::FirstOrderToSevenOneLoop(const int32 NumFrames, const int32 NumOutputChannels, const float* AmbiInputBufferPtr, const int32 NumAmbiChannels, float* SpeakerGainsPtr, float* OutputBufferPtr)
-{
-	VectorRegister CurrSpeakerGain = VectorRegister();
-	VectorRegister CurrAmbiFrame = VectorRegister();
-
-	const int32 NumVirtualOutputSamples = NumFrames * 8;
-	constexpr const int32 OutputChannelIndexWrapMask = 0x00000007; // 0111b
-	constexpr const int32 AmbiChannelIndexWrapMask = ~0x3; // 8 virtual output channels, so to mod we clear out all but the 2 LS bits 111111100b
-
-	// for each output frame...
-	for (uint64 OutSample = 0; OutSample < NumVirtualOutputSamples; ++OutSample)
-	{
-		const uint64 ChannelOffset = OutSample & OutputChannelIndexWrapMask;
-
-		// (non bit-shift versions:)
-		// CurrAmbiFrame = VectorLoadAligned(AmbiInputBufferPtr + OutSample / 8 * NumAmbiChannels);
-		// CurrSpeakerGain = VectorLoadAligned(SpeakerGainsPtr + ChannelOffset * NumAmbiChannels);
-
-		CurrAmbiFrame = VectorLoadAligned(AmbiInputBufferPtr + ((OutSample >> 1) & AmbiChannelIndexWrapMask));
-		CurrSpeakerGain = VectorLoadAligned(SpeakerGainsPtr + (ChannelOffset << 2));
-		OutputBufferPtr[OutSample] += VectorGetComponent(VectorDot4(CurrAmbiFrame, CurrSpeakerGain), 0);
-	}
-}
-
-void FSoundFieldDecoder::OddOrderToSevenOneLoop(const int32 NumFrames, const int32 NumOutputChannels, const float* AmbiInputBufferPtr, const int32 NumAmbiChannels, float* SpeakerGainsPtr, float* OutputBufferPtr)
-{
-	VectorRegister CurrSpeakerGain = VectorRegister();
-	VectorRegister CurrAmbiFrame = VectorRegister();
-
-	const int32 NumVirtualOutputSamples = NumFrames * 8;
-	constexpr const int32 OutputChannelIndexWrapMask = 0x00000007; // 0111b
-	constexpr const int32 AmbiChannelIndexWrapMask = ~0x3; // 8 virtual output channels, so to mod we clear out all but the 2 LS bits 111111100b
-
-	// for each output frame...
-	for (int32 OutSample = 0; OutSample < NumVirtualOutputSamples; ++OutSample)
-	{
-		const int32 ChannelOffset = OutSample & OutputChannelIndexWrapMask;
-
-		const int32 AmbiFrameOffset = OutSample / 8 * NumAmbiChannels;
-		const int32 OutputFrameOffset = ChannelOffset * NumAmbiChannels;
-
-		for (int32 AmbiVectorOffset = 0; AmbiVectorOffset < NumAmbiChannels; AmbiVectorOffset += 4)
-		{
-			CurrAmbiFrame = VectorLoadAligned(AmbiInputBufferPtr + AmbiFrameOffset + AmbiVectorOffset);
-			CurrSpeakerGain = VectorLoadAligned(SpeakerGainsPtr + OutputFrameOffset + AmbiVectorOffset);
-
-			OutputBufferPtr[OutSample] = VectorGetComponent(VectorDot4(CurrAmbiFrame, CurrSpeakerGain), 0);
-		}
-	}
-}
-
-void FSoundFieldDecoder::EvenOrderToSevenOneLoop(const int32 NumFrames, const int32 NumOutputChannels, const float* AmbiInputBufferPtr, const int32 NumAmbiChannels, float* SpeakerGainsPtr, float* OutputBufferPtr)
-{
-	VectorRegister CurrSpeakerGain = VectorRegister();
-	VectorRegister CurrAmbiVector = VectorRegister();
-
-	const int32 NumVirtualOutputSamples = NumFrames * 8;
-	constexpr const int32 OutputChannelIndexWrapMask = 0x00000007; // 0111b
-	constexpr const int32 AmbiChannelIndexWrapMask = ~0x3; // 8 virtual output channels, so to mod we clear out all but the 2 LS bits 111111100b
-
-	// for each output frame...
-	for (int32 OutSample = 0; OutSample < NumVirtualOutputSamples; ++OutSample)
-	{
-		const int32 ChannelOffset = OutSample & OutputChannelIndexWrapMask;
-
-		const int32 AmbiFrameOffset = OutSample / 8 * NumAmbiChannels;
-		const int32 OutputFrameOffset = ChannelOffset * NumAmbiChannels;
-
-		for (int32 AmbiVectorOffset = 0; AmbiVectorOffset < NumAmbiChannels; AmbiVectorOffset += 4)
-		{
-			CurrAmbiVector = VectorLoad(AmbiInputBufferPtr + AmbiFrameOffset + AmbiVectorOffset);
-			CurrSpeakerGain = VectorLoad(SpeakerGainsPtr + OutputFrameOffset + AmbiVectorOffset);
-
-			OutputBufferPtr[OutSample] = VectorGetComponent(VectorDot4(CurrAmbiVector, CurrSpeakerGain), 0);
-		}
-
-		// Handle the last channel.
-		const int32 LastAmbiOffset = AmbiFrameOffset + NumAmbiChannels - 1;
-		const float& LastAmbiSample = AmbiInputBufferPtr[LastAmbiOffset];
-
-		for (int32 Channel = 0; Channel < NumOutputChannels; ++Channel)
-		{
-			const int32 SpeakerGainOffset = (Channel * NumAmbiChannels) - 1;
-			const float& SpeakerGain = SpeakerGainsPtr[SpeakerGainOffset];
-			OutputBufferPtr[OutSample] += SpeakerGain * LastAmbiSample;
-		}
-	}
-}
-
 TArray<Audio::FChannelPositionInfo>* FSoundFieldDecoder::GetDefaultChannelPositions(int32 InNumChannels)
 {
 	// TODO: Make default channel positions available through a static function. currently we have to retrieve the channel positions from the audio device.
@@ -727,6 +620,7 @@ void FSoundFieldEncoder::EncodeAudioDirectlyFromOutputPositions(const Audio::FAl
 
 	// obtain listener orientation in spherical coordinates
 	FVector2D ListenerRotationSphericalCoord = InputPositions.Rotation.Vector().UnitCartesianToSpherical();
+	FSphericalHarmonicCalculator::AdjustUESphericalCoordinatesForAmbisonics(ListenerRotationSphericalCoord);
 
 	check(InputPositions.ChannelPositions);
 
@@ -747,7 +641,7 @@ void FSoundFieldEncoder::EncodeAudioDirectlyFromOutputPositions(const Audio::FAl
 			continue;
 		}
 
-		const float Theta = -(ListenerRotationSphericalCoord.Y + (float)CurrSpeakerPos.Azimuth * DEG_2_RAD + HALF_PI);
+		const float Theta = -(ListenerRotationSphericalCoord.Y + (float)CurrSpeakerPos.Azimuth * DEG_2_RAD);
 		const float Phi = -(ListenerRotationSphericalCoord.X + (float)CurrSpeakerPos.Elevation * DEG_2_RAD);
 
 		// SpeakerGainsPtr is assumed to be a pointer to a NumAmbiChannels-element array
