@@ -12,6 +12,12 @@
 
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
+namespace UE::Chaos::ClothAsset
+{
+	class FCollectionClothFacade;
+	class FCollectionClothConstFacade;
+}
+
 /** Which mesh to update with the node's weight map */
 UENUM()
 enum class EChaosClothAssetWeightMapMeshTarget : uint8
@@ -74,10 +80,9 @@ private:
 	friend class UClothEditorWeightMapPaintTool;
 
 	class FWeightMapNodeChange;
-	static TUniquePtr<class FToolCommandChange> CHAOSCLOTHASSETDATAFLOWNODES_API MakeWeightMapNodeChange(const FChaosClothAssetWeightMapNode& Node);
+	static TUniquePtr<class FToolCommandChange> CHAOSCLOTHASSETDATAFLOWNODES_API MakeWeightMapNodeChange(FChaosClothAssetWeightMapNode& Node);
 
-	const TArray<float>& GetVertexWeights() const { return VertexWeights; }
-	TArray<float>& GetVertexWeights() { return VertexWeights; }
+	const TArray<float>& GetLegacyVertexWeights() const { return VertexWeights; }
 
 	// These methods are exported for UClothEditorWeightMapPaintTool which lives in a different module.
 	FName CHAOSCLOTHASSETDATAFLOWNODES_API GetInputName(UE::Dataflow::FContext& Context) const;
@@ -98,12 +103,26 @@ private:
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
 	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices) override;
 	virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const override;
-	virtual const TArray<float>& GetStoredAttributeValues() const override { return VertexWeights; }
-	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) override;
 	//~ End - FDataflowVertexAttributeEditableNode API
 
 	void OnTransfer(UE::Dataflow::FContext& Context);
 
+	/** 
+	* Get weights values from a specific snaphot
+	* If there's data in the snapshot, the original topology wioll be compared to the one in the optional ClothFacade, 
+	* and data will be projected to match the new topology if needed
+	*/
+	void GetWeightsFromSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const FDataflowToolNodeSnapshot& Snapshot, TArray<float>& OutValues) const;
+	void GetWeightsFromActiveSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, TArray<float>& OutValues) const;
+
+	/**
+	* store weights values in a specific snapshot 
+	* if the cloth facade is available, the topology information will be also stored in the snapshot
+	*/
+	void StoreWeightsInSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const TArray<float>& InValues, FDataflowToolNodeSnapshot& OutSnapshot) const;
+
+	// This property should be technically deprecated but we need to keep it because we cannot post serialize fix it as we need a dataflow Context to create a snapshot 
+	// deprecated methods are still using it and we still use it to load the data when there's no pre-existing snapshot 
 	UPROPERTY()
 	TArray<float> VertexWeights;
 

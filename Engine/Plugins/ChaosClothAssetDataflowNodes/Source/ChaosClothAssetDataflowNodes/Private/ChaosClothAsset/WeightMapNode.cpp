@@ -204,8 +204,11 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 				}
 				else
 				{
+					TArray<float> WeightMapValues;
+					GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+
 					constexpr bool bIsSim = true;
-					CheckSourceVertexWeights(ClothSimWeights, GetVertexWeights(), bIsSim);
+					CheckSourceVertexWeights(ClothSimWeights, WeightMapValues, bIsSim);
 					CalculateFinalVertexWeightValues(ClothFacade.GetWeightMap(InInputName), ClothSimWeights);
 				}
 			}
@@ -227,8 +230,11 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 				}
 				else
 				{
+					TArray<float> WeightMapValues;
+					GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+
 					constexpr bool bIsSim = false;
-					CheckSourceVertexWeights(ClothRenderWeights, GetVertexWeights(), bIsSim);
+					CheckSourceVertexWeights(ClothRenderWeights, WeightMapValues, bIsSim);
 					CalculateFinalVertexWeightValues(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), ClothRenderWeights);
 				}
 			}
@@ -318,8 +324,13 @@ void FChaosClothAssetWeightMapNode::GetVertexAttributeValues(UE::Dataflow::FCont
 			FallbackInputValues.Init(0, NumValues);
 			InputAttributeValues = FallbackInputValues;
 		}
+
+		// This keeps backward compatibility to load what's on the node 
+		TArray<float> WeightMapValues;
+		GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+
 		OutValues.Init(0, NumValues);
-		UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputAttributeValues, OutValues, MapOverrideType, GetVertexWeights());
+		UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputAttributeValues, OutValues, MapOverrideType, WeightMapValues);
 	}
 }
 
@@ -358,20 +369,27 @@ void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FCont
 			NumFinalWeights = ClothFacade.GetNumRenderVertices();
 		}
 
+		TArray<float> ValuesToStore;
 		if (InWeightIndices.Num() == InValues.Num())
 		{
 			TArray<float> ValuesToApply;
 			ValuesToApply.Init(0.f, NumFinalWeights);
 			for (int32 Index = 0; Index < InWeightIndices.Num(); ++Index)
 			{
-				ValuesToApply[InWeightIndices[Index]] = InValues[Index];
+				const int32 WeightIndex = InWeightIndices[Index];
+				if (ValuesToApply.IsValidIndex(WeightIndex))
+				{
+					ValuesToApply[InWeightIndices[Index]] = InValues[Index];
+				}
 			}
-			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, ValuesToApply, MapOverrideType, GetVertexWeights());
+			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, ValuesToApply, MapOverrideType, ValuesToStore);
 		}
 		else
 		{
-			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, GetVertexWeights());
+			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, ValuesToStore);
 		}
+
+		StoreWeightsInSnapshot(&ClothFacade, ValuesToStore, AddSnapshot());
 	}
 }
 
@@ -397,39 +415,196 @@ void FChaosClothAssetWeightMapNode::GetExtraVertexMapping(UE::Dataflow::FContext
 	}
 }
 
-void FChaosClothAssetWeightMapNode::SwapStoredAttributeValuesWith(TArray<float>& OtherValues)
-{
-	Swap(VertexWeights, OtherValues);
-}
-
 void FChaosClothAssetWeightMapNode::SetVertexWeights(const TConstArrayView<float> InputMap, const TArray<float>& FinalValues)
 {
-	UE::Chaos::ClothAsset::Private::SetVertexWeights(InputMap, FinalValues, MapOverrideType, GetVertexWeights());
+	TArray<float> WeightsToStore;
+	UE::Chaos::ClothAsset::Private::SetVertexWeights(InputMap, FinalValues, MapOverrideType, WeightsToStore);
+
+	StoreWeightsInSnapshot(/*ClothFacade*/nullptr, WeightsToStore, AddSnapshot());
 }
 
 void FChaosClothAssetWeightMapNode::CalculateFinalVertexWeightValues(const TConstArrayView<float> InputMap, TArrayView<float> FinalOutputMap) const
 {
-	UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputMap, FinalOutputMap, MapOverrideType, GetVertexWeights());
+	TArray<float> WeightMapValues;
+	GetWeightsFromActiveSnapshot(/*ClothFacade*/nullptr, WeightMapValues);
+
+	UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputMap, FinalOutputMap, MapOverrideType, WeightMapValues);
 }
 
-// Object encapsulating a change to the WeightMap node's values. Used for Undo/Redo.
-class FChaosClothAssetWeightMapNode::FWeightMapNodeChange final : public FToolCommandChange
+namespace ChaosClothAssetWeightMapNode::Private
 {
+	static FName VertexGroupName = TEXT("Vertices");
+	static FName VertexPositionsAttributeName = TEXT("Positions");
+	static FName VertexWeightsAttributeName = TEXT("Weights");
 
+	static FName FaceGroupName = TEXT("Faces");
+	static FName FaceIndicesAttributeName = TEXT("Indices");
+
+	template<typename T>
+	void CopyData(TConstArrayView<T> From, TManagedArray<T>& To)
+	{
+		if (ensure(From.Num() == To.Num()))
+		{
+			for (int32 Index = 0; Index < From.Num(); ++Index)
+			{
+				To[Index] = From[Index];
+			}
+		}
+	};
+}
+
+void FChaosClothAssetWeightMapNode::GetWeightsFromActiveSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, TArray<float>& OutValues) const
+{
+	if (const FDataflowToolNodeSnapshot* ActiveSnapshot = GetActiveSnapshot())
+	{
+		GetWeightsFromSnapshot(ClothFacade, *ActiveSnapshot, OutValues);
+	}
+	else
+	{
+		// This keeps backward compatibility to load what's on the node before we add snapshots
+		OutValues = GetLegacyVertexWeights();
+	}
+}
+
+void FChaosClothAssetWeightMapNode::GetWeightsFromSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const FDataflowToolNodeSnapshot& Snapshot, TArray<float>& OutValues) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	OutValues.Reset();
+
+	int32 InVertexCount = 0;
+	int32 InFaceCount = 0;
+	if (ClothFacade && ClothFacade->IsValid())
+	{
+		if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
+		{
+			InVertexCount = ClothFacade->GetNumSimVertices3D();
+			InFaceCount = ClothFacade->GetNumSimFaces();
+		}
+		else if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render)
+		{
+			InVertexCount = ClothFacade->GetNumRenderVertices();
+			InFaceCount = ClothFacade->GetNumRenderFaces();
+		}
+	}
+
+	const TManagedArray<float>* VtxWeights = Snapshot.Data.FindAttribute<float>(ChaosClothAssetWeightMapNode::Private::VertexWeightsAttributeName, ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+	if (VtxWeights)
+	{
+		bool bMatchOriginalTopology = true;
+		bMatchOriginalTopology &= (Snapshot.Data.NumElements(ChaosClothAssetWeightMapNode::Private::VertexGroupName) == InVertexCount);
+		bMatchOriginalTopology &= (Snapshot.Data.NumElements(ChaosClothAssetWeightMapNode::Private::FaceGroupName) == InFaceCount);
+		// todo : add more checks
+
+		const TManagedArray<FVector3f>* VtxPositions = Snapshot.Data.FindAttribute<FVector3f>(ChaosClothAssetWeightMapNode::Private::VertexPositionsAttributeName, ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+		const TManagedArray<FIntVector>* FaceIndices = Snapshot.Data.FindAttribute<FIntVector>(ChaosClothAssetWeightMapNode::Private::FaceIndicesAttributeName, ChaosClothAssetWeightMapNode::Private::FaceGroupName);
+		const bool bIsValidSourceMesh = (VtxPositions && FaceIndices);
+
+		const bool bIsValidTargetMesh = (InVertexCount > 0 && InFaceCount > 0);
+
+		if (!bMatchOriginalTopology)
+		{
+			if (bIsValidSourceMesh && bIsValidTargetMesh)
+			{
+				// We need to transfer the transfer the data over to the new topology 
+				if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
+				{
+					// Remap the weights
+					OutValues.SetNumZeroed(ClothFacade->GetNumSimVertices3D());
+
+					// in this automatic mode we only transfer on 3D model because the patterns may have changed and be in different place
+					// we also only store the original 3D Mesh 
+					FClothGeometryTools::TransferWeightMap(
+						VtxPositions->GetConstArray(),
+						FaceIndices->GetConstArray(),
+						VtxWeights->GetConstArray(),
+						ClothFacade->GetSimPosition3D(),
+						ClothFacade->GetSimNormal(),
+						ClothFacade->GetSimIndices3D(),
+						MakeArrayView(OutValues));
+				}
+				else if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render)
+				{
+					OutValues.SetNumZeroed(ClothFacade->GetNumRenderVertices());
+
+					FClothGeometryTools::TransferWeightMap(
+						VtxPositions->GetConstArray(),
+						FaceIndices->GetConstArray(),
+						VtxWeights->GetConstArray(),
+						ClothFacade->GetRenderPosition(),
+						ClothFacade->GetRenderNormal(),
+						ClothFacade->GetRenderIndices(),
+						MakeArrayView(OutValues));
+				}
+			}
+		}
+		else 
+		{
+			// we simply read the weights as they are 
+			OutValues.Append(VtxWeights->GetConstArray());
+		}
+	}
+}
+
+void FChaosClothAssetWeightMapNode::StoreWeightsInSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const TArray<float>& InValues, FDataflowToolNodeSnapshot& OutSnapshot) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	OutSnapshot.Data.Reset();
+
+	if (InValues.Num())
+	{
+		TManagedArray<float>& VtxWeights = OutSnapshot.Data.AddAttribute<float>(ChaosClothAssetWeightMapNode::Private::VertexWeightsAttributeName, ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+
+		// for backward compatibility with cloth tools, we need to support case where the Cloth facade is not available 
+		// all new Dataflow workflow should have a valid cloth collection though
+		if (ClothFacade && ClothFacade->IsValid())
+		{
+			TManagedArray<FVector3f>& VtxPositions = OutSnapshot.Data.AddAttribute<FVector3f>(ChaosClothAssetWeightMapNode::Private::VertexPositionsAttributeName, ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+			TManagedArray<FIntVector>& FaceIndices = OutSnapshot.Data.AddAttribute<FIntVector>(ChaosClothAssetWeightMapNode::Private::FaceIndicesAttributeName, ChaosClothAssetWeightMapNode::Private::FaceGroupName);
+
+			if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
+			{
+				OutSnapshot.Data.Resize(ClothFacade->GetNumSimVertices3D(), ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+				OutSnapshot.Data.Resize(ClothFacade->GetNumSimFaces(), ChaosClothAssetWeightMapNode::Private::FaceGroupName);
+
+				ChaosClothAssetWeightMapNode::Private::CopyData(ClothFacade->GetSimPosition3D(), VtxPositions);
+				ChaosClothAssetWeightMapNode::Private::CopyData(MakeArrayView(InValues), VtxWeights);
+				ChaosClothAssetWeightMapNode::Private::CopyData(ClothFacade->GetSimIndices3D(), FaceIndices);
+			}
+			else if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render)
+			{
+				OutSnapshot.Data.Resize(ClothFacade->GetNumRenderVertices(), ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+				OutSnapshot.Data.Resize(ClothFacade->GetNumRenderFaces(), ChaosClothAssetWeightMapNode::Private::FaceGroupName);
+
+				ChaosClothAssetWeightMapNode::Private::CopyData(ClothFacade->GetRenderPosition(), VtxPositions);
+				ChaosClothAssetWeightMapNode::Private::CopyData(MakeArrayView(InValues), VtxWeights);
+				ChaosClothAssetWeightMapNode::Private::CopyData(ClothFacade->GetRenderIndices(), FaceIndices);
+			}
+		}
+		else
+		{
+			// backward compatibility path , we only store the weights
+			OutSnapshot.Data.Resize(InValues.Num(), ChaosClothAssetWeightMapNode::Private::VertexGroupName);
+			ChaosClothAssetWeightMapNode::Private::CopyData(MakeArrayView(InValues), VtxWeights);
+		}
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Object encapsulating a change to the WeightMap node's values. Used for Undo/Redo.
+class FChaosClothAssetWeightMapNode::FWeightMapNodeChange final 
+	: public FDataflowToolNode::FSnapshotToolChange
+{
 public:
-
-	FWeightMapNodeChange(const FChaosClothAssetWeightMapNode& Node) :
-		NodeGuid(Node.GetGuid()),
-		SavedWeights(Node.GetVertexWeights()),
-		SavedMapOverrideType(Node.MapOverrideType),
-		SavedWeightMapName(Node.OutputName.StringValue)
+	FWeightMapNodeChange(FChaosClothAssetWeightMapNode& Node) 
+		: FSnapshotToolChange(Node)
+		, SavedMapOverrideType(Node.MapOverrideType)
+		, SavedWeightMapName(Node.OutputName.StringValue)
 	{}
 
 private:
-
-	FGuid NodeGuid;
-	TArray<float> SavedWeights;
-
 	EChaosClothAssetWeightMapOverrideType SavedMapOverrideType;
 	FString SavedWeightMapName;
 
@@ -438,36 +613,18 @@ private:
 		return TEXT("FChaosClothAssetWeightMapNode::FWeightMapNodeChange");
 	}
 
-	virtual void Apply(UObject* Object) final
+	virtual void SwapApplyRevert(UObject* Object, FDataflowToolNode& Node) override final
 	{
-		SwapApplyRevert(Object);
-	}
-
-	virtual void Revert(UObject* Object) final
-	{
-		SwapApplyRevert(Object);
-	}
-
-	void SwapApplyRevert(UObject* Object)
-	{
-		if (UDataflow* const Dataflow = Cast<UDataflow>(Object))
+		if (FChaosClothAssetWeightMapNode* TypedNode = Node.AsType<FChaosClothAssetWeightMapNode>())
 		{
-			if (const TSharedPtr<FDataflowNode> BaseNode = Dataflow->GetDataflow()->FindBaseNode(NodeGuid))
-			{
-				if (FChaosClothAssetWeightMapNode* const Node = BaseNode->AsType<FChaosClothAssetWeightMapNode>())
-				{
-					Swap(Node->GetVertexWeights(), SavedWeights);
-					Swap(Node->MapOverrideType, SavedMapOverrideType);
-					Swap(Node->OutputName.StringValue, SavedWeightMapName);
-
-					Node->Invalidate();
-				}
-			}
+			Swap(TypedNode->MapOverrideType, SavedMapOverrideType);
+			Swap(TypedNode->OutputName.StringValue, SavedWeightMapName);
 		}
+		FDataflowToolNode::FSnapshotToolChange::SwapApplyRevert(Object, Node);
 	}
 };
 
-TUniquePtr<FToolCommandChange> FChaosClothAssetWeightMapNode::MakeWeightMapNodeChange(const FChaosClothAssetWeightMapNode& Node)
+TUniquePtr<FToolCommandChange> FChaosClothAssetWeightMapNode::MakeWeightMapNodeChange(FChaosClothAssetWeightMapNode& Node)
 {
 	return MakeUnique<FChaosClothAssetWeightMapNode::FWeightMapNodeChange>(Node);
 }

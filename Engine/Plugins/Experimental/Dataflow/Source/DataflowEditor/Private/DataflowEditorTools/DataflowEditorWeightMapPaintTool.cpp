@@ -428,15 +428,19 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 			FCollectionAttributeKey AttributeKey = WeightMapNodeToUpdate->GetWeightAttributeKey(*DataflowContext);
 
 			// Fill the attribute values
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			WeightMapNodeToUpdate->FillAttributeWeights(DataflowEditorContextObject->GetSelectedCollection(), AttributeKey, SetupWeights);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
 	// Copy weights from selected node to the preview mesh
 	TArray<float> CurrentWeights;
 	CurrentWeights.SetNumZeroed(NumExpectedWeights);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	WeightMapNodeToUpdate->ExtractVertexWeights(SetupWeights, TArrayView<float>(CurrentWeights));
-	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (bHaveDynamicMeshToWeightConversion)
 	{
 		if (WeightToDynamicMesh.Num() == CurrentWeights.Num())	// Only copy node weights if they match the number of mesh vertices
@@ -1830,6 +1834,7 @@ void UDataflowEditorWeightMapPaintTool::UpdateSelectedNode()
 
 	check(WeightMapNodeToUpdate);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bHaveDynamicMeshToWeightConversion)
 	{
 		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights, DynamicMeshToWeight);
@@ -1838,6 +1843,7 @@ void UDataflowEditorWeightMapPaintTool::UpdateSelectedNode()
 	{
 		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights, {});
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	WeightMapNodeToUpdate->Name = UpdateWeightMapProperties->Name;
 

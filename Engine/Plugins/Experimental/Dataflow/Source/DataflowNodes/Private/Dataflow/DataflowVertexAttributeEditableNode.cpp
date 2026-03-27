@@ -10,15 +10,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowVertexAttributeEditableNode)
 
 FDataflowVertexAttributeEditableNode::FDataflowVertexAttributeEditableNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
+	: FDataflowToolNode(InParam, InGuid)
 {}
-
-const TArray<float>& FDataflowVertexAttributeEditableNode::GetStoredAttributeValues() const 
-{ 
-	static const TArray<float> ConstEmptyArray;
-	ensure(false);
-	return ConstEmptyArray;
-}
 
 void FDataflowVertexAttributeEditableNode::GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const
 {
@@ -26,3 +19,19 @@ void FDataflowVertexAttributeEditableNode::GetExtraVertexMapping(UE::Dataflow::F
 	OutMappingFromWeight.Reset();
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// 
+// Object encapsulating a change to the vertex attribute node's values. Used for Undo/Redo.
+class FDataflowVertexAttributeEditableNode::FEditNodeToolChange final : public FDataflowToolNode::FSnapshotToolChange
+{
+public:
+	FEditNodeToolChange(FDataflowVertexAttributeEditableNode& Node)
+		: FDataflowToolNode::FSnapshotToolChange(Node)
+	{
+	}
+};
+
+TUniquePtr<FToolCommandChange> FDataflowVertexAttributeEditableNode::MakeEditNodeToolChange()
+{
+	return MakeUnique<FDataflowVertexAttributeEditableNode::FEditNodeToolChange>(*this);
+}

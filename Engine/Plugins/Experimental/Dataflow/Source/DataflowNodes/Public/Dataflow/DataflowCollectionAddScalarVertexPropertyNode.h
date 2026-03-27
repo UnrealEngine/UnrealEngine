@@ -37,7 +37,6 @@ struct FDataflowCollectionAddScalarVertexPropertyNode : public FDataflowVertexAt
 
 	
 public:
-
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
@@ -48,8 +47,10 @@ public:
 	UPROPERTY(meta = (DisplayName = "Attribute Key", DataflowInput, DataflowOutput, DataflowPassthrough = "AttributeKey"))
 	FCollectionAttributeKey AttributeKey;
 
+	// This property should be technically deprecated but we need to keep it because we cannot post serialize fix it as we need a dataflow Context to create a snapshot 
+	// deprecated methods are still using it and we still use it to load the data when there's no pre-existing snapshot 
 	UPROPERTY()
-	TArray<float> VertexWeights;
+	TArray<float> VertexWeights; 
 
 	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Vertex Group"))
 	FScalarVertexPropertyGroup TargetGroup;
@@ -61,12 +62,15 @@ public:
 	UE_API FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	/** Report the vertex weights back onto the property ones */
+	UE_DEPRECATED(5.8, "ReportVertexWeights is now deprecated, use the FDataflowVertexAttributeEditableNode API instead")
 	UE_API void ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights, const TArray<int32>& WeightIndices);
 
 	/** Extract the vertex weights back from the property ones */
+	UE_DEPRECATED(5.8, "ExtractVertexWeights is now deprecated, use the FDataflowVertexAttributeEditableNode API instead")
 	UE_API void ExtractVertexWeights(const TArray<float>& SetupWeights, TArrayView<float> FinalWeights) const;
 
 	/** Fill the weight attribute values from the collection */
+	UE_DEPRECATED(5.8, "FillAttributeWeights is now deprecated, use the FDataflowVertexAttributeEditableNode API instead")
 	UE_API bool FillAttributeWeights(const TSharedPtr<const FManagedArrayCollection> SelectedCollection, const FCollectionAttributeKey& InAttributeKey, TArray<float>& OutAttributeValues) const;
 
 	/** Get the weights attribute key to retrieve/set the weight values*/
@@ -84,9 +88,23 @@ private:
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const override;
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
 	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices) override;
-	virtual const TArray<float>& GetStoredAttributeValues() const override { return VertexWeights; }
-	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) override;
+	virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const override;
 	//~ End - FDataflowVertexAttributeEditableNode API
+
+	void GetWeightsFromActiveSnapshot(const FManagedArrayCollection& Collection, FName TargetGroupName, TArrayView<float> OutValues) const;
+	void GetWeightsFromSnapshot(const FManagedArrayCollection& Collection, const FDataflowToolNodeSnapshot& Snapshot, FName TargetGroupName, TArrayView<float> OutValues) const;
+	void StoreWeightsInSnapshot(const FManagedArrayCollection& Collection, TConstArrayView<float> InValues, FName TargetGroupName, FDataflowToolNodeSnapshot& OutSnapshot) const;
+
+	/** use the input and stored weights and process final weights based on the selected override type */
+	void ComputeFinalWeights(TConstArrayView<float> InputWeights, TConstArrayView<float> StoredWeights, TArrayView<float> FinalWeights) const;
+
+	/** 
+	* Compute weights to store from the final weights, input weights and the selected override type
+	* Only processed the indices contained in WeightIndices, if non-empty
+	*/
+	void ComputeWeightsToStore(TConstArrayView<float> InputWeights, TConstArrayView<float> FinalWeights, TConstArrayView<int32> WeightIndices, TArrayView<float> WeightsToStore);
+
+
 };
 
 #undef UE_API

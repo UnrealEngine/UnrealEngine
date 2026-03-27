@@ -2,7 +2,7 @@
 
 #pragma once 
 
-#include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowToolNode.h"
 
 #include "DataflowVertexAttributeEditableNode.generated.h"
 
@@ -12,7 +12,7 @@
 * Base class for node using the vertex attribute paint tool
 */
 USTRUCT()
-struct FDataflowVertexAttributeEditableNode : public FDataflowNode
+struct FDataflowVertexAttributeEditableNode : public FDataflowToolNode
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -35,10 +35,6 @@ public:
 
 	/** Provide a extra indirection vertex mapping - optional will return empty by default */
 	UE_API virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const;
-
-private:
-	UE_API virtual const TArray<float>& GetStoredAttributeValues() const;
-	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) { ensure(false); }
 };
 
 #undef UE_API
