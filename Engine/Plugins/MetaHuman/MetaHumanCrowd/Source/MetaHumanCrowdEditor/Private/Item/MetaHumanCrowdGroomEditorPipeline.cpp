@@ -215,7 +215,7 @@ namespace UE::MetaHuman::Private
 	 * @return True if successful, false otherwise
 	 */
 	bool CopySkinWeightsStrandBased(
-		TNotNull<USkeletalMesh*> InSourceSkelMesh,
+		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		TNotNull<USkeletalMesh*> InTargetSkelMesh,
 		const FGroomCardConversionParams& InParams)
 	{
@@ -514,7 +514,7 @@ namespace UE::MetaHuman::Private
 	 * @return True if successful, false otherwise
 	 */
 	bool CopySkinWeightsFromMesh(
-		TNotNull<USkeletalMesh*> InSourceSkelMesh,
+		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		TNotNull<USkeletalMesh*> InTargetSkelMesh,
 		const FGroomCardConversionParams& InParams)
 	{
@@ -531,27 +531,22 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * Merges multiple static meshes into a single static mesh.
+	 * Merges mesh descriptions from multiple static meshes into a single mesh description.
 	 * Used to combine card meshes belonging to the same LOD level.
-	 * The resulting mesh is transient - only used for conversion to skeletal mesh.
+	 * Works directly with mesh descriptions to avoid building static mesh render data.
 	 *
-	 * @param InStaticMeshes Array of static meshes to merge
-	 * @param InMergedMeshName Name for the resulting merged mesh
-	 * @return Merged static mesh, or nullptr if merge fails
+	 * @param InStaticMeshes Array of static meshes whose mesh descriptions will be merged
+	 * @param InOutMaterials Output array of skeletal materials. New materials from the source meshes
+	 *        are added only if they don't already exist (matched by MaterialSlotName).
+	 * @return Merged mesh description, or nullptr if merge fails
 	 */
-	UStaticMesh* MergeStaticMeshes(
+	TUniquePtr<FMeshDescription> MergeMeshDescriptions(
 		const TArray<UStaticMesh*>& InStaticMeshes,
-		const FString& InMergedMeshName)
+		TArray<FSkeletalMaterial>& InOutMaterials)
 	{
 		if (InStaticMeshes.IsEmpty())
 		{
 			return nullptr;
-		}
-
-		// Single mesh - no need to merge
-		if (InStaticMeshes.Num() == 1)
-		{
-			return InStaticMeshes[0];
 		}
 
 		// Collect source mesh descriptions
@@ -569,11 +564,39 @@ namespace UE::MetaHuman::Private
 			return nullptr;
 		}
 
-		UStaticMesh* MergedStaticMesh = NewObject<UStaticMesh>(GetTransientPackage(), *InMergedMeshName, RF_Transient);
+		// Build a set of existing material slot names for fast lookup
+		TSet<FName> ExistingSlotNames;
+		for (const FSkeletalMaterial& ExistingMaterial : InOutMaterials)
+		{
+			ExistingSlotNames.Add(ExistingMaterial.MaterialSlotName);
+		}
 
-		// Set up source model and get the mesh description owned by the static mesh
-		MergedStaticMesh->SetNumSourceModels(1);
-		FMeshDescription* MergedMeshDesc = MergedStaticMesh->GetSourceModel(0).CreateMeshDescription();
+		// Add materials from first mesh, skipping any that already exist
+		if (InStaticMeshes[0])
+		{
+			for (const FStaticMaterial& StaticMaterial : InStaticMeshes[0]->GetStaticMaterials())
+			{
+				if (!ExistingSlotNames.Contains(StaticMaterial.MaterialSlotName))
+				{
+					FSkeletalMaterial& SkelMaterial = InOutMaterials.AddDefaulted_GetRef();
+					SkelMaterial.MaterialInterface = StaticMaterial.MaterialInterface;
+					SkelMaterial.MaterialSlotName = StaticMaterial.MaterialSlotName;
+					SkelMaterial.ImportedMaterialSlotName = StaticMaterial.ImportedMaterialSlotName;
+					SkelMaterial.UVChannelData = StaticMaterial.UVChannelData;
+
+					ExistingSlotNames.Add(StaticMaterial.MaterialSlotName);
+				}
+			}
+		}
+
+		// Single mesh - clone its description directly
+		if (SourceMeshDescs.Num() == 1)
+		{
+			return MakeUnique<FMeshDescription>(*SourceMeshDescs[0]);
+		}
+
+		// Merge multiple mesh descriptions
+		TUniquePtr<FMeshDescription> MergedMeshDesc = MakeUnique<FMeshDescription>();
 
 		// Determine max UV channels from source meshes before registering attributes
 		int32 MaxUVChannels = 0;
@@ -600,50 +623,113 @@ namespace UE::MetaHuman::Private
 
 		FStaticMeshOperations::AppendMeshDescriptions(SourceMeshDescs, *MergedMeshDesc, AppendSettings);
 
-		// Commit the mesh description to the static mesh
-		MergedStaticMesh->CommitMeshDescription(0);
-
-		// Copy materials from first mesh (cards in same LOD share same material)
-		if (InStaticMeshes[0])
-		{
-			MergedStaticMesh->SetStaticMaterials(InStaticMeshes[0]->GetStaticMaterials());
-		}
-
-		MergedStaticMesh->Build();
-
-		return MergedStaticMesh;
+		return MergedMeshDesc;
 	}
 
 	/**
-	 * Converts static mesh to skeletal mesh and copies skin weights from source mesh.
+	 * Prepares a mesh description for skeletal mesh conversion by adding bone and skin weight data.
+	 * Registers skeletal mesh attributes, populates bone hierarchy from the reference skeleton,
+	 * and assigns rigid skin weights (all vertices bound to root bone) as a starting point.
+	 * The caller is expected to overwrite skin weights afterwards via CopySkinWeightsFromMesh.
 	 *
-	 * @param InStaticMesh Static mesh to convert
+	 * @param InOutMeshDesc Mesh description to prepare (modified in-place)
+	 * @param InReferenceSkeleton Reference skeleton providing bone hierarchy
+	 */
+	void PrepareMeshDescriptionForSkeletalMesh(
+		FMeshDescription& InOutMeshDesc,
+		const FReferenceSkeleton& InReferenceSkeleton)
+	{
+		FSkeletalMeshAttributes SkeletalMeshAttributes(InOutMeshDesc);
+		SkeletalMeshAttributes.Register();
+
+		// Fill bone data from reference skeleton
+		const int32 NumRefBones = InReferenceSkeleton.GetRawBoneNum();
+
+		FSkeletalMeshAttributes::FBoneArray& Bones = SkeletalMeshAttributes.Bones();
+		Bones.Reset(NumRefBones);
+
+		FSkeletalMeshAttributes::FBoneNameAttributesRef BoneNames = SkeletalMeshAttributes.GetBoneNames();
+		FSkeletalMeshAttributes::FBoneParentIndexAttributesRef BoneParentIndices = SkeletalMeshAttributes.GetBoneParentIndices();
+		FSkeletalMeshAttributes::FBonePoseAttributesRef BonePoses = SkeletalMeshAttributes.GetBonePoses();
+
+		for (int32 Index = 0; Index < NumRefBones; ++Index)
+		{
+			const FMeshBoneInfo& BoneInfo = InReferenceSkeleton.GetRawRefBoneInfo()[Index];
+			const FTransform& BoneTransform = InReferenceSkeleton.GetRawRefBonePose()[Index];
+
+			const FBoneID BoneID = SkeletalMeshAttributes.CreateBone();
+
+			BoneNames.Set(BoneID, BoneInfo.Name);
+			BoneParentIndices.Set(BoneID, BoneInfo.ParentIndex);
+			BonePoses.Set(BoneID, BoneTransform);
+		}
+
+		// Assign rigid binding to root bone (will be overwritten by CopySkinWeightsFromMesh)
+		FSkinWeightsVertexAttributesRef SkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
+		UE::AnimationCore::FBoneWeight RootInfluence(0, 1.0f);
+		UE::AnimationCore::FBoneWeights RootBinding = UE::AnimationCore::FBoneWeights::Create({RootInfluence});
+
+		for (const FVertexID VertexID : InOutMeshDesc.Vertices().GetElementIDs())
+		{
+			SkinWeights.Set(VertexID, RootBinding);
+		}
+	}
+
+	/**
+	 * Converts multiple mesh descriptions (one per LOD) to a skeletal mesh and copies skin weights from source mesh.
+	 * Works directly with mesh descriptions to avoid building static mesh render data.
+	 * Empty mesh descriptions in the array are skipped, allowing sparse LOD levels.
+	 *
+	 * @param InMeshDescriptions Array of mesh descriptions, one per LOD (will be modified to add skeletal data)
+	 * @param InMaterials Materials to apply to the skeletal mesh
 	 * @param InSourceSkelMesh Source skeletal mesh for skeleton and skin weights
 	 * @param InParams Parameters controlling the weight transfer
 	 * @param InOuter Outer object for the new skeletal mesh
 	 * @param InName Name for the new skeletal mesh
 	 * @return Skeletal mesh if conversion is successful, nullptr otherwise
 	 */
-	USkeletalMesh* ConvertStaticToSkeletalMesh(
-		TNotNull<UStaticMesh*> InStaticMesh,
-		TNotNull<USkeletalMesh*> InSourceSkelMesh,
+	USkeletalMesh* ConvertMeshDescriptionsToSkeletalMesh(
+		TArray<FMeshDescription>&& InMeshDescriptions,
+		TConstArrayView<FSkeletalMaterial> InMaterials,
+		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		const FGroomCardConversionParams& InParams,
 		UObject* InOuter,
 		const FString& InName)
 	{
-		USkeleton* Skeleton = InSourceSkelMesh->GetSkeleton();
+		const USkeleton* Skeleton = InSourceSkelMesh->GetSkeleton();
 
 		if (!Skeleton)
 		{
 			return nullptr;
 		}
 
+		// Prepare each non-empty mesh description with bone hierarchy and initial skin weights,
+		// and collect pointers for the converter API
+		TArray<const FMeshDescription*> MeshDescPtrs;
+		for (FMeshDescription& MeshDesc : InMeshDescriptions)
+		{
+			if (MeshDesc.Vertices().Num() > 0)
+			{
+				PrepareMeshDescriptionForSkeletalMesh(MeshDesc, InSourceSkelMesh->GetRefSkeleton());
+				MeshDescPtrs.Add(&MeshDesc);
+			}
+		}
+
+		if (MeshDescPtrs.IsEmpty())
+		{
+			return nullptr;
+		}
+
 		USkeletalMesh* NewSkeletalMesh = NewObject<USkeletalMesh>(InOuter, *InName, RF_Transient);
 
-		const bool bConvertSuccess = FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromStaticMesh(
+		FStaticToSkeletalMeshConverter::FInitializationParams InitParams;
+		InitParams.Materials = InMaterials;
+
+		const bool bConvertSuccess = FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			NewSkeletalMesh,
-			InStaticMesh,
-			InSourceSkelMesh->GetRefSkeleton()
+			MeshDescPtrs,
+			InSourceSkelMesh->GetRefSkeleton(),
+			InitParams
 		);
 
 		if (!bConvertSuccess)
@@ -651,7 +737,10 @@ namespace UE::MetaHuman::Private
 			return nullptr;
 		}
 
-		NewSkeletalMesh->SetSkeleton(Skeleton);
+		// Const cast needed here because SetSkeleton requires a non-const Skeleton.
+		//
+		// The Skeleton will not be modified.
+		NewSkeletalMesh->SetSkeleton(const_cast<USkeleton*>(Skeleton));
 
 		// Copy skin weights from source skeletal mesh
 		if (!CopySkinWeightsFromMesh(InSourceSkelMesh, NewSkeletalMesh, InParams))
@@ -663,26 +752,25 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * Creates material instances for a converted hair card skeletal mesh.
-	 * Applies groom card textures to the parent material's parameters and assigns
-	 * the resulting materials to the skeletal mesh.
+	 * Creates material instances for hair card materials.
+	 * Applies groom card textures to the parent material's parameters and replaces
+	 * the MaterialInterface on each entry in the materials array.
 	 *
-	 * @param InSkelMesh Target skeletal mesh to assign materials to
 	 * @param InCardDesc Card source description containing the groom textures
-	 * @param InParentMaterial Parent material to create instances from.
+	 * @param InParentMaterial Parent material to create instances from
+	 * @param InOuter Outer object for the created material instances
+	 * @param InOutMaterials Materials array to update in-place
 	 *
 	 * @note Currently only supports compact layouts (Layout2, Layout3).
 	 *       Layout0/Layout1 with separate textures are not supported.
 	 */
-	void UpdateCardMaterial(
-		TNotNull<USkeletalMesh*> InSkelMesh,
+	void CreateCardMaterialInstances(
 		const FHairGroupsCardsSourceDescription& InCardDesc,
 		TNotNull<UMaterialInterface*> InParentMaterial,
-		UObject* InOuter)
+		UObject* InOuter,
+		TArray<FSkeletalMaterial>& InOutMaterials)
 	{
-		UStaticMesh* CardMesh = InCardDesc.GetMesh();
-
-		if (!CardMesh)
+		if (!InCardDesc.GetMesh())
 		{
 			return;
 		}
@@ -701,17 +789,8 @@ namespace UE::MetaHuman::Private
 		UTexture2D* TangentCoordUTexture = CardTextures.Textures[0];
 		UTexture2D* SecondaryTexture = CardTextures.Textures[1];
 
-		const TArray<FStaticMaterial> StaticMeshMaterials = CardMesh->GetStaticMaterials();
-		const int32 MaterialsNum = StaticMeshMaterials.Num();
-
-		TArray<FSkeletalMaterial> Materials;
-		Materials.AddDefaulted(MaterialsNum);
-
-		for (int32 i = 0; i < MaterialsNum; ++i)
+		for (FSkeletalMaterial& Material : InOutMaterials)
 		{
-			FSkeletalMaterial& Material = Materials[i];
-
-			// Create persistent UMaterialInstanceConstant for asset storage
 			UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(InOuter);
 			if (MaterialInstance)
 			{
@@ -721,12 +800,7 @@ namespace UE::MetaHuman::Private
 			}
 
 			Material.MaterialInterface = MaterialInstance;
-			Material.MaterialSlotName = StaticMeshMaterials[i].MaterialSlotName;
-			Material.ImportedMaterialSlotName = StaticMeshMaterials[i].ImportedMaterialSlotName;
-			Material.UVChannelData = StaticMeshMaterials[i].UVChannelData;
 		}
-
-		InSkelMesh->SetMaterials(Materials);
 	}
 }
 
@@ -773,44 +847,53 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
 
-	for (const FMetaHumanCrowdGroomMeshesToBind& BindingMesh : GroomBuildInput.BindingMeshes)
+	struct FGroomFitJob
 	{
-		if (!BindingMesh.OptionalCharacter.IsNull() 
+		FMetaHumanPaletteItemKey TargetItemKey;
+		USkeletalMesh* TargetMesh = nullptr;
+		UGroomBindingAsset* NewGroomBinding = nullptr;
+		UGroomAsset* NewGroom = nullptr;
+	};
+
+	TArray<FGroomFitJob> GroomFitJobs;
+
+	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& FitPair : GroomBuildInput.FitTargets)
+	{
+		if (!FitPair.Value.OptionalCharacter.IsNull() 
 			&& CompatibleHeads.Num() > 0 
-			&& !CompatibleHeads.Contains(BindingMesh.OptionalCharacter))
+			&& !CompatibleHeads.Contains(FitPair.Value.OptionalCharacter))
 		{
 			continue;
 		}
 
-		UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, Params.OuterForGeneratedObjects);
-		CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
-		GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
+		UGroomBindingAsset* NewGroomBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, GetTransientPackage());
+		NewGroomBinding->ClearFlags(RF_Public | RF_Standalone);
 
-		CharacterBinding->SetTargetSkeletalMesh(BindingMesh.MeshToBind);
+		NewGroomBinding->SetTargetSkeletalMesh(FitPair.Value.TargetMesh);
 
 		// This asset is only used for RBF deformer, it is not meant to be saved.
 		UGroomAsset* NewGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), GetTransientPackage());
 
 		// Bake RBF transforms. This needs to happen before decimation to match the mesh vertices
+			
+		// The RBF deformer doesn't support decimation in the interpolation data
+		// (decimation in FHairLODSettings doesn't affect it), so we need to remove any
+		// decimation first and then restore it afterwards.
+		TArray<FHairGroupsInterpolation>& NewGroomInterpolationData = NewGroom->GetHairGroupsInterpolation();
+
+		bool bSourceGroomHasDecimation = false;
+		for (FHairGroupsInterpolation& Interpolation : NewGroomInterpolationData)
 		{
-			// The RBF deformer doesn't support decimation in the interpolation data
-			// (decimation in FHairLODSettings doesn't affect it), so we need to remove any
-			// decimation first and then restore it afterwards.
-			TArray<FHairGroupsInterpolation>& NewGroomInterpolationData = NewGroom->GetHairGroupsInterpolation();
-			const TArray<FHairGroupsInterpolation> OriginalInterpolationData = NewGroomInterpolationData;
-
-			bool bSourceGroomHasDecimation = false;
-			for (FHairGroupsInterpolation& Interpolation : NewGroomInterpolationData)
+			if (Interpolation.DecimationSettings.CurveDecimation < 1.0f
+				|| Interpolation.DecimationSettings.VertexDecimation < 1.0f)
 			{
-				if (Interpolation.DecimationSettings.CurveDecimation < 1.0f
-					|| Interpolation.DecimationSettings.VertexDecimation < 1.0f)
-				{
-					Interpolation.DecimationSettings.CurveDecimation = 1.0f;
-					Interpolation.DecimationSettings.VertexDecimation = 1.0f;
-					bSourceGroomHasDecimation = true;
-				}
+				Interpolation.DecimationSettings.CurveDecimation = 1.0f;
+				Interpolation.DecimationSettings.VertexDecimation = 1.0f;
+				bSourceGroomHasDecimation = true;
 			}
+		}
 
+		{
 			// Duplicate card static meshes so they can be deformed by RBF
 			// These are transient - only the final skeletal meshes are stored
 			TArray<FHairGroupsCardsSourceDescription>& CardsArray = NewGroom->GetHairGroupsCards();
@@ -824,154 +907,153 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 					// Assign the duplicated mesh back to the card description
 					CardDesc.ImportedMesh = DuplicatedCardMesh;
+
+					// Make sure any async compilation is finished and the static mesh code is 
+					// expecting us to to modify the meshes.
+					DuplicatedCardMesh->ConditionalPostLoad();
+					DuplicatedCardMesh->PreEditChange(nullptr);
 				}
 			}
+		}
 
-			// Clear helmets to avoid marking original assets dirty
-			NewGroom->GetHairGroupsMeshes().Empty();
+		// Clear helmets to avoid marking original assets dirty
+		NewGroom->GetHairGroupsMeshes().Empty();
 
-			if (bSourceGroomHasDecimation)
-			{
-				// GetRBFDeformedGroomAsset expects the binding to be set to the source
-				// groom, so this is set here instead of passing NewGroom directly into
-				// GetRBFDeformedGroomAsset.
-				CharacterBinding->SetGroom(NewGroom);
+		if (bSourceGroomHasDecimation)
+		{
+			// GetRBFDeformedGroomAsset expects the binding to be set to the source
+			// groom, so this is set here instead of passing NewGroom directly into
+			// GetRBFDeformedGroomAsset.
+			NewGroomBinding->SetGroom(NewGroom);
 
-				// NewGroom will be used as the source groom, so we need to fire a post
-				// edit change event to rebuild the derived data without decimation.
-				FPropertyChangedEvent Event(FHairDecimationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, CurveDecimation)));
-				NewGroom->PostEditChangeProperty(Event);
-			}
+			// NewGroom will be used as the source groom, so we need to fire a post
+			// edit change event to rebuild the derived data without decimation.
+			FPropertyChangedEvent Event(FHairDecimationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, CurveDecimation)));
+			NewGroom->PostEditChangeProperty(Event);
+		}
 
-			// Ensure that groom binding skelmeshes are up to date
-			if (CharacterBinding->GetSourceSkeletalMesh())
-			{
-				CharacterBinding->GetSourceSkeletalMesh()->Build();
-			}
+		// Null pointers are allowed here, so this will work even if there is no source mesh
+		FAssetCompilingManager::Get().FinishCompilationForObjects({ NewGroomBinding->GetSourceSkeletalMesh(), NewGroomBinding->GetTargetSkeletalMesh() });
 
-			if (CharacterBinding->GetTargetSkeletalMesh())
-			{
-				CharacterBinding->GetTargetSkeletalMesh()->Build();
-			}
+		FGroomFitJob& Job = GroomFitJobs.AddDefaulted_GetRef();
+		Job.TargetItemKey = FitPair.Key;
+		Job.TargetMesh = FitPair.Value.TargetMesh;
+		Job.NewGroomBinding = NewGroomBinding;
+		Job.NewGroom = NewGroom;
+	}
 
-			// Null pointers are allowed here, so this will work even if there is no source mesh
-			FAssetCompilingManager::Get().FinishCompilationForObjects({ CharacterBinding->GetSourceSkeletalMesh(), CharacterBinding->GetTargetSkeletalMesh() });
-
+	ParallelFor(TEXT("MetaHuman Crowd Groom Fitting"), GroomFitJobs.Num(), 1, 
+		[&GroomFitJobs, TargetPlatform, &Params](int32 JobIndex)
+		{
 			// Mask modulation not used atm
 			FTextureSource* MaskSource = nullptr;
 			float MaskScale = 0.0f;
 
 			// Bake the RBF transformation within the groom asset
 			FGroomRBFDeformer().GetRBFDeformedGroomAsset(
-				CharacterBinding->GetGroom(),
-				CharacterBinding,
+				GroomFitJobs[JobIndex].NewGroomBinding->GetGroom(),
+				GroomFitJobs[JobIndex].NewGroomBinding,
 				MaskSource,
 				MaskScale,
-				NewGroom,
-				TargetPlatform);
+				GroomFitJobs[JobIndex].NewGroom,
+				TargetPlatform,
+				/* bShouldBuildStaticMeshes */ false);
+		});
 
-			// Restore original decimation settings
-			if (bSourceGroomHasDecimation)
+	for (FGroomFitJob& Job : GroomFitJobs)
+	{
+		using namespace UE::MetaHuman::Private;
+
+		FGroomCardConversionParams ConversionParams;
+		ConversionParams.SkinWeightMethod = SkinCopyMethod;
+		ConversionParams.TargetBoneName = TargetBoneName;
+		ConversionParams.ExcludedMaterialSlotNames = ExcludedMaterialSlotNames;
+
+		const TArray<FHairGroupsCardsSourceDescription>& CardsArray = Job.NewGroom->GetHairGroupsCards();
+
+		// Group cards by LODIndex - cards from different groom groups but same LOD get merged
+		TMap<int32, TArray<int32>> LODToCardIndices;
+		for (int32 CardDescIndex = 0; CardDescIndex < CardsArray.Num(); ++CardDescIndex)
+		{
+			if (CardsArray[CardDescIndex].GetMesh())
 			{
-				NewGroomInterpolationData = OriginalInterpolationData;
-
-				// Apply the decimation change
-				FPropertyChangedEvent Event(FHairDecimationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, CurveDecimation)));
-				NewGroom->PostEditChangeProperty(Event);
+				LODToCardIndices.FindOrAdd(CardsArray[CardDescIndex].LODIndex).Add(CardDescIndex);
 			}
 		}
 
-		// Need to call PostEditChangeProperty for the hair cards after any changes
-		FPropertyChangedEvent HairGroupCardsChanged(UGroomAsset::StaticClass()->FindPropertyByName(UGroomAsset::GetHairGroupsCardsMemberName()));
-		NewGroom->PostEditChangeProperty(HairGroupCardsChanged);
+		TArray<FMeshDescription> MergedMeshLODs;
+		TArray<FSkeletalMaterial> MergedMaterials;
+		MergedMeshLODs.AddDefaulted(GroomBuildInput.GroomLODsToUse.Num());
 
-		// Revert the groom back
-		CharacterBinding->SetGroom(GroomBinding->GetGroom());
-
-		// Need to reset the source mesh now that the groom was baked into the target mesh
-		// NOTE: we encountered issues with the UEFN cooker hanging when the source mesh was set
-		CharacterBinding->SetSourceSkeletalMesh(nullptr);
-
-		// Kick off the async binding build for preview builds
-		//
-		// Currently there's no reason to wait until this completes, as the
-		// binding asset can still be set on a Groom Component while it's
-		// building. The groom just won't appear on any actors using it until
-		// the build is finished.
-		CharacterBinding->Build();
-
-		TArray<TObjectPtr<USkeletalMesh>> CardSkeletalMeshes;
+		// Process each LOD level
+		for (int32 MeshLODIndex = 0; MeshLODIndex < MergedMeshLODs.Num(); MeshLODIndex++)
 		{
-			using namespace UE::MetaHuman::Private;
+			const int32 GroomLODIndex = GroomBuildInput.GroomLODsToUse[MeshLODIndex];
 
-			FGroomCardConversionParams ConversionParams;
-			ConversionParams.SkinWeightMethod = EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased;
-			ConversionParams.TargetBoneName = TargetBoneName;
-			ConversionParams.ExcludedMaterialSlotNames = ExcludedMaterialSlotNames;
-
-			const TArray<FHairGroupsCardsSourceDescription>& CardsArray = NewGroom->GetHairGroupsCards();
-
-			// Group cards by LODIndex - cards from different groom groups but same LOD get merged
-			TMap<int32, TArray<int32>> LODToCardIndices;
-			for (int32 CardDescIndex = 0; CardDescIndex < CardsArray.Num(); ++CardDescIndex)
+			const TArray<int32>* CardsArrayIndicesPtr = LODToCardIndices.Find(GroomLODIndex);
+			if (!CardsArrayIndicesPtr)
 			{
-				if (CardsArray[CardDescIndex].GetMesh())
-				{
-					LODToCardIndices.FindOrAdd(CardsArray[CardDescIndex].LODIndex).Add(CardDescIndex);
-				}
+				continue;
 			}
 
-			// Process each LOD level
+			const TArray<int32>& CardIndices = *CardsArrayIndicesPtr;
+
+			// Collect static meshes for this LOD
+			TArray<UStaticMesh*> LODCardMeshes;
+			for (int32 CardDescIndex : CardIndices)
+			{
+				LODCardMeshes.Add(CardsArray[CardDescIndex].GetMesh());
+			}
+
+			// Merge mesh descriptions directly - avoids building static mesh render data for a merged mesh
+			TUniquePtr<FMeshDescription> MergedMeshDesc = MergeMeshDescriptions(LODCardMeshes, MergedMaterials);
+
+			if (!MergedMeshDesc)
+			{
+				continue;
+			}
+
+			MergedMeshLODs[MeshLODIndex] = MoveTemp(*MergedMeshDesc);
+		}
+		
+		const FString SkelMeshName = FString::Format(TEXT("SKM_{0}"), { Job.NewGroom->GetName() });
+
+		// Create material instances from the first available card description's textures
+		if (UMaterialInterface* ParentMaterial = CardsMaterial.LoadSynchronous())
+		{
 			for (const TPair<int32, TArray<int32>>& LODPair : LODToCardIndices)
 			{
-				const int32 LODIndex = LODPair.Key;
-				const TArray<int32>& CardIndices = LODPair.Value;
-
-				// Collect static meshes for this LOD
-				TArray<UStaticMesh*> LODCardMeshes;
-				for (int32 CardDescIndex : CardIndices)
+				if (!LODPair.Value.IsEmpty())
 				{
-					LODCardMeshes.Add(CardsArray[CardDescIndex].GetMesh());
-				}
-
-				// Merge meshes if multiple in LOD, otherwise use single mesh
-				const FString MergedMeshName = FString::Printf(TEXT("MergedCards_LOD%d"), LODIndex);
-				UStaticMesh* CardMesh = MergeStaticMeshes(LODCardMeshes, MergedMeshName);
-
-				if (!CardMesh)
-				{
-					continue;
-				}
-
-				const FString SkelMeshName = FString::Format(TEXT("SKM_{0}_LOD{1}"), { NewGroom->GetName(), LODIndex });
-
-				if (USkeletalMesh* SkelMesh = ConvertStaticToSkeletalMesh(CardMesh, BindingMesh.MeshToBind, ConversionParams, Params.OuterForGeneratedObjects, SkelMeshName))
-				{
-					// Rebuild to recalculate bounds
-					SkelMesh->Build();
-
-					// Use the first card description in the LOD for material setup
-					if (UMaterialInterface* MaterialInstance = CardsMaterial.LoadSynchronous())
-					{
-						UpdateCardMaterial(SkelMesh, CardsArray[CardIndices[0]], MaterialInstance, Params.OuterForGeneratedObjects);
-
-						// Store materials in metadata
-						for (const FSkeletalMaterial& Material : SkelMesh->GetMaterials())
-						{
-							if (Material.MaterialInterface)
-							{
-								GroomBuiltData.Metadata.Emplace(Material.MaterialInterface, TEXT("Grooms"), Material.MaterialInterface->GetName());
-							}
-						}
-					}
-
-					CardSkeletalMeshes.Add(SkelMesh);
-					GroomBuiltData.Metadata.Emplace(SkelMesh, TEXT("Grooms"), SkelMesh->GetName());
+					CreateCardMaterialInstances(CardsArray[LODPair.Value[0]], ParentMaterial, Params.OuterForGeneratedObjects, MergedMaterials);
+					break;
 				}
 			}
 		}
 
-		GroomBuildOutput.Items.Emplace(CharacterBinding, CardSkeletalMeshes);
+		if (USkeletalMesh* CardSkelMesh = ConvertMeshDescriptionsToSkeletalMesh(
+			MoveTemp(MergedMeshLODs), 
+			MergedMaterials, 
+			Job.TargetMesh, 
+			ConversionParams, 
+			Params.OuterForGeneratedObjects, 
+			SkelMeshName))
+		{
+			// Rebuild to recalculate bounds
+			CardSkelMesh->Build();
+
+			// Store materials in metadata
+			for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
+			{
+				if (Material.MaterialInterface)
+				{
+					GroomBuiltData.Metadata.Emplace(Material.MaterialInterface, TEXT("Grooms"), Material.MaterialInterface->GetName());
+				}
+			}
+
+			GroomBuildOutput.ItemToGroomData.Emplace(Job.TargetItemKey, CardSkelMesh);
+			GroomBuiltData.Metadata.Emplace(CardSkelMesh, TEXT("Grooms"), CardSkelMesh->GetName());
+		}
 	}
 
 	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));

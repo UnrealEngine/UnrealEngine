@@ -306,7 +306,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 
 	// Hair
 	auto AssembleGroomSlot = 
-		[&BuildOutput, &AssemblyOutput, &Result, &Params](const FMetaHumanPaletteItemKey& ItemKey)
+		[&BuildOutput, &AssemblyOutput, &Result, &Params, &HeadItemKey](const FMetaHumanPaletteItemKey& ItemKey)
 		{
 			const FMetaHumanPaletteItemPath GroomItemPath(ItemKey);
 			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(GroomItemPath);
@@ -324,7 +324,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 
 				FInstancedStruct ItemAssemblyInput;
 				FMetaHumanCrowdGroomAssemblyInput& GroomAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanCrowdGroomAssemblyInput>();
-				GroomAssemblyInput.TargetMesh = AssemblyOutput.FaceMesh;
+				GroomAssemblyInput.TargetItem = HeadItemKey;
 
 				const UMetaHumanItemPipeline::FAssembleItemParams ItemParams
 				{
@@ -350,7 +350,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 			}
 		};
 
-	if (AssemblyOutput.FaceMesh)
+	if (!HeadItemKey.IsNull())
 	{
 		FMetaHumanPaletteItemKey GroomItemKey;
 

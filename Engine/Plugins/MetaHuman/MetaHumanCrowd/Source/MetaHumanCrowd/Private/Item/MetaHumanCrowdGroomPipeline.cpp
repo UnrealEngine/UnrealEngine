@@ -85,21 +85,16 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanCrowdGroomAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdGroomAssemblyOutput>();
 	
-	const FMetaHumanCrowdGroomBuildData* GroomBindingPtr = GroomBuildOutput.Items.FindByPredicate(
-	[TargetMesh = GroomAssemblyInput.TargetMesh](const FMetaHumanCrowdGroomBuildData& Item)
-	{
-		return Item.Binding
-			&& TargetMesh == Item.Binding->GetTargetSkeletalMesh();
-	});
+	const FMetaHumanCrowdGroomBuildData* GroomBindingPtr = GroomBuildOutput.ItemToGroomData.Find(GroomAssemblyInput.TargetItem);
 
 	if (!GroomBindingPtr)
 	{
-		UE_LOGFMT(LogMetaHumanCrowd, Error, "The requested skeletal mesh ({Mesh}) was not found in the Groom pipeline's build output", GetPathNameSafe(GroomAssemblyInput.TargetMesh));
+		UE_LOGFMT(LogMetaHumanCrowd, Error, "The requested item ({ItemKey}) was not found in the Groom pipeline's build output", GroomAssemblyInput.TargetItem.ToDebugString());
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	GroomAssemblyOutput.Data = *GroomBindingPtr;
+	GroomAssemblyOutput.CardsMesh = GroomBindingPtr->CardsMesh;
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }

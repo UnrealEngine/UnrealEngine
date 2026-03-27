@@ -11,7 +11,7 @@ class USkeletalMesh;
 class UMaterialInterface;
 
 USTRUCT()
-struct FMetaHumanCrowdGroomMeshesToBind
+struct FMetaHumanCrowdGroomFitTarget
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,7 @@ struct FMetaHumanCrowdGroomMeshesToBind
 	TSoftObjectPtr<UMetaHumanCharacter> OptionalCharacter;
 	
 	UPROPERTY()
-	TObjectPtr<USkeletalMesh> MeshToBind;
+	TObjectPtr<USkeletalMesh> TargetMesh;
 };
 
 USTRUCT()
@@ -29,7 +29,10 @@ struct FMetaHumanCrowdGroomBuildInput
 
 public:
 	UPROPERTY()
-	TArray<FMetaHumanCrowdGroomMeshesToBind> BindingMeshes;
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget> FitTargets;
+
+	UPROPERTY()
+	TArray<int32> GroomLODsToUse;
 
 	UPROPERTY()
 	bool bGenerateNaniteMeshes = false;

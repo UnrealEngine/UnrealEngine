@@ -113,9 +113,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				{
 					if (HeadOutput->HeadMesh)
 					{
-						FMetaHumanCrowdGroomMeshesToBind& BindingMesh = Locals.HeadMeshes.AddDefaulted_GetRef();
-						BindingMesh.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
-						BindingMesh.MeshToBind = HeadOutput->HeadMesh;
+						FMetaHumanCrowdGroomFitTarget& GroomFitTarget = Locals.HeadGroomFitTargets.Add(ItemKey);
+						GroomFitTarget.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
+						GroomFitTarget.TargetMesh = HeadOutput->HeadMesh;
 					}
 				}
 
@@ -283,7 +283,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
-			GroomBuildInput.BindingMeshes = Locals.HeadMeshes;
+			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
+			GroomBuildInput.GroomLODsToUse = FaceLODsToKeep;
 			GroomBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -307,9 +308,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	}
 
 	// Apply post pipeline steps to head meshes
-	for (const FMetaHumanCrowdGroomMeshesToBind& MeshBinding : Locals.HeadMeshes)
+	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
 	{
-		if (USkeletalMesh* HeadMesh = MeshBinding.MeshToBind)
+		if (USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh)
 		{
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(HeadMesh);
 

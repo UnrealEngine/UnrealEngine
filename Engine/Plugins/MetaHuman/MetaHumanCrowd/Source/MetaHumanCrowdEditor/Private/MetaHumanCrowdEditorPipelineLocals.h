@@ -21,5 +21,5 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> OutfitFitTargets;
 
 	UPROPERTY()
-	TArray<FMetaHumanCrowdGroomMeshesToBind> HeadMeshes;
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget> HeadGroomFitTargets;
 };
