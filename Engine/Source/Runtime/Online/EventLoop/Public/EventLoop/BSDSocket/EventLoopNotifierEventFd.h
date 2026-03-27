@@ -23,7 +23,7 @@ public:
 
 private:
 	int32 FileDescriptorRead = INVALID_SOCKET;
-	static std::atomic<bool> bNotified;
+	std::atomic<bool> bNotified = false;
 };
 
 /* UE::EventLoop */ }
