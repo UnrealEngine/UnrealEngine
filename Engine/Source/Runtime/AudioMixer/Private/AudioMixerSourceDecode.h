@@ -4,8 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
-#include "Sound/SoundWaveProcedural.h"
-#include "Sound/SoundGenerator.h"
 #include "AudioDecompress.h"
 #include "AudioMixerBuffer.h"
 
@@ -14,33 +12,6 @@ class USoundWave;
 namespace Audio
 {
 	class FMixerBuffer;
-	class FMixerSourceBuffer;
-
-	// Data needed for a procedural audio task
-	struct FProceduralAudioTaskData
-	{
-		// The source which owns this decoding task
-		FMixerSourceBuffer* SourceBuffer;
-
-		// The sound generator to use to generate audio
-		ISoundGeneratorPtr SoundGenerator;
-
-		// The audio buffer to fill from the results of the generation
-		float* AudioData;
-
-		// The size of the audio buffer
-		int32 NumSamples;
-
-		// Force decodes to execute synchronously
-		bool bForceSyncDecode;
-
-		FProceduralAudioTaskData()
-			: SourceBuffer(nullptr)
-			, AudioData(nullptr)
-			, NumSamples(0)
-			, bForceSyncDecode(false)
-		{}
-	};
 
 	// Data needed for a decode audio task
 	struct FDecodeAudioTaskData
@@ -101,23 +72,6 @@ namespace Audio
 		{}
 	};
 
-	// Results from procedural audio task
-	struct FProceduralAudioTaskResults
-	{
-		int32 NumSamplesWritten;
-		bool bIsFinished;
-		float RelativeRenderCost = 1.f;
-
-#if ENABLE_AUDIO_DEBUG
-		double CPUDuration = 0.0;
-#endif // if ENABLE_AUDIO_DEBUG
-
-		FProceduralAudioTaskResults()
-			: NumSamplesWritten(0)
-			, bIsFinished(false)
-		{}
-	};
-
 	// Results from decode audio task
 	struct FDecodeAudioTaskResults
 	{
@@ -138,9 +92,6 @@ namespace Audio
 	// The types of audio tasks
 	enum class EAudioTaskType
 	{
-		// The job is a procedural sound wave job to generate more audio
-		Procedural,
-
 		// The job is a header decode job
 		Header,
 
@@ -169,18 +120,12 @@ namespace Audio
 		// Cancel the decode operation
 		virtual void CancelTask() = 0;
 
-		// Returns the result of a procedural sound generate job
-		virtual void GetResult(FProceduralAudioTaskResults& OutResult) {};
-
 		// Returns the result of a decode job
 		virtual void GetResult(FDecodeAudioTaskResults& OutResult) {};
 	};
 
 	// Creates a task to decode a decoded file header
 	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FHeaderParseAudioTaskData& InJobData);
-
-	// Creates a task for a procedural sound wave generation
-	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FProceduralAudioTaskData& InJobData);
 
 	// Creates a task to decode a chunk of audio
 	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FDecodeAudioTaskData& InJobData);
@@ -206,19 +151,5 @@ namespace Audio
 		uint64 StartCycle = 0;
 	};
 #endif // if ENABLE_AUDIO_DEBUG
-
-	// Creates a queue for audio decode requests with a specific Id. Tasks
-	// created with this Id will not be started immediately upon creation,
-	// but will instead be queued up to await a start "kick" later. NOTE:
-	// "kicking" the queue is the responsibility of the system that creates 
-	// the queue, typically someplace like in a FOnAudioDevicePostRender delegate! 
-	void CreateSynchronizedAudioTaskQueue(AudioTaskQueueId QueueId);
-
-	// Destroys an audio decode task queue. Tasks currently queued up are 
-	// optionally started.
-	void DestroySynchronizedAudioTaskQueue(AudioTaskQueueId QueueId, bool RunCurrentQueue = false);
-
-	// "Kicks" all of the audio decode tasks currentlyt in the specified queue.
-	int KickQueuedTasks(AudioTaskQueueId QueueId);
 
 }

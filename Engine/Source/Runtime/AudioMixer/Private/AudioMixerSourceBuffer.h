@@ -12,7 +12,6 @@ namespace Audio
 {
 	static const int32 MAX_BUFFERS_QUEUED = 3;
 	static const int32 LOOP_FOREVER = -1;
-	extern int32 DirectProceduralRenderingCVar;
 
 	struct FProceduralAudioTaskData;
 	struct FProceduralAudioTaskResults;
@@ -153,7 +152,7 @@ namespace Audio
 		void DeleteDecoder();
 		void ConnectToBuses();
 
-		int32 NumBuffersQeueued;
+		int32 NumBuffersQueued;
 		FRawPCMDataBuffer RawPCMDataBuffer;
 
 		TArray<TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe>> SourceVoiceBuffers;
@@ -195,7 +194,6 @@ namespace Audio
 		uint32 bIsBus : 1;
 		uint32 bForceSyncDecode : 1;
 		uint32 bHasError : 1;
-		uint32 bDirectRendering : 1;
 		
 		virtual bool OnBeginDestroy(class USoundWave* Wave) override;
 		virtual bool OnIsReadyForFinishDestroy(class USoundWave* Wave) const override;

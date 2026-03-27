@@ -1026,10 +1026,10 @@ namespace Audio
 				{
 					// Now check to see if we need to kick off a decode the first chunk of audio
 					const EBufferType::Type BufferType = MixerBuffer->GetType();
-					if ((BufferType == EBufferType::PCMRealTime || BufferType == EBufferType::Streaming) && WaveInstance->WaveData && !(WaveInstance->WaveData->bProcedural && DirectProceduralRenderingCVar))
+					if ((BufferType == EBufferType::PCMRealTime || BufferType == EBufferType::Streaming) && WaveInstance->WaveData && !WaveInstance->WaveData->bProcedural)
 					{
 						// If any of these conditions meet, we need to do an initial async decode before we're ready to start playing the sound
-						if (WaveInstance->StartTime > 0.0f || WaveInstance->WaveData->bProcedural || WaveInstance->WaveData->bIsSourceBus || !WaveInstance->WaveData->CachedRealtimeFirstBuffer)
+						if (WaveInstance->StartTime > 0.0f || WaveInstance->WaveData->bIsSourceBus || !WaveInstance->WaveData->CachedRealtimeFirstBuffer)
 						{
 							// Before reading more PCMRT data, we first need to seek the buffer
 							if (WaveInstance->IsSeekable())

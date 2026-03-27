@@ -10,7 +10,6 @@
 #include "AudioMixerGeneratorSource.h"
 #include "AudioMixerSource.h"
 #include "AudioMixerSourceManager.h"
-#include "AudioMixerSourceDecode.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioPluginUtilities.h"
@@ -1205,9 +1204,6 @@ namespace Audio
 				AudioThreadTimingData.AudioThreadTime = 0.0;
 				AudioThreadTimingData.AudioRenderThreadTime = 0.0;
 
-				// Create synchronized Audio Task Queue for this device...
-				CreateSynchronizedAudioTaskQueue((Audio::AudioTaskQueueId)DeviceID);
-
 				Audio::Analytics::RecordEvent_Usage(TEXT("ProjectSettings"), MakeAnalyticsEventAttributeArray(
 					TEXT("SampleRate"), PlatformSettings.SampleRate,
 					TEXT("BufferSize"), PlatformSettings.CallbackBufferFrameSize,
@@ -1258,8 +1254,6 @@ namespace Audio
 				UnregisterSoundSubmix(*It, true);
 			}
 			
-			// Destroy the synchronized Audio Task Queue for this device
-			DestroySynchronizedAudioTaskQueue((Audio::AudioTaskQueueId)DeviceID);
 		}
 		
 		// reset all the sound effect presets loaded
@@ -1613,9 +1607,6 @@ namespace Audio
 
 		// notify interested parties
 		NotifyAudioDevicePostRender(RenderInfo);
-
-		KickQueuedTasks((Audio::AudioTaskQueueId)DeviceID);
-
 
 		// Related to earlier mention of UE-209237
 		UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
@@ -3606,17 +3597,18 @@ namespace Audio
 
 	void FMixerDevice::CreateSynchronizedAudioTaskQueue(AudioTaskQueueId QueueId)
 	{
-		Audio::CreateSynchronizedAudioTaskQueue(QueueId);
+		// No-op: procedural sources now render directly on the audio render thread.
 	}
 
 	void FMixerDevice::DestroySynchronizedAudioTaskQueue(AudioTaskQueueId QueueId, bool RunCurrentQueue)
 	{
-		Audio::DestroySynchronizedAudioTaskQueue(QueueId, RunCurrentQueue);
+		// No-op: procedural sources now render directly on the audio render thread.
 	}
 
 	int FMixerDevice::KickQueuedTasks(AudioTaskQueueId QueueId)
 	{
-		return Audio::KickQueuedTasks(QueueId);
+		// No-op: procedural sources now render directly on the audio render thread.
+		return 0;
 	}
 
 	TUniquePtr<IAudioMixerGeneratorSource> FMixerDevice::CreateGeneratorSource(ISoundGeneratorRef InGenerator)

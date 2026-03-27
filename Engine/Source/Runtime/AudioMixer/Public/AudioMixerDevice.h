@@ -558,16 +558,13 @@ namespace Audio
 
 	public:
 
-		// Creates a queue for audio decode requests with a specific Id. Tasks
-		// created with this Id will not be started immediately upon creation,
-		// but will instead be queued up to await a start "kick" later.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static void CreateSynchronizedAudioTaskQueue(AudioTaskQueueId QueueId);
 
-		// Destroys an audio decode task queue. Tasks currently queued up are 
-		// optionally started.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static void DestroySynchronizedAudioTaskQueue(AudioTaskQueueId QueueId, bool RunCurrentQueue = false);
 
-		// "Kicks" all of the audio decode tasks currentlyt in the queue.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static int KickQueuedTasks(AudioTaskQueueId QueueId);
 	};
 }

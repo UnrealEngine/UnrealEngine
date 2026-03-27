@@ -194,15 +194,6 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 	)
 );
 
-static int32 PerSourceResampling = 1;
-FAutoConsoleVariableRef CVarAudioMixerPerSourceResampling(
-	TEXT("au.PerSourceResampling"),
-	PerSourceResampling,
-	TEXT("Use new source rendering code path, with each source getting a dedicated resampler if needed.\n")
-	TEXT("0: Disabled, 1: Enabled"),
-	ECVF_Default);
-
-
 
 #define ENVELOPE_TAIL_THRESHOLD (1.58489e-5f) // -96 dB
 
@@ -706,8 +697,7 @@ namespace Audio
 			SourceInfo.HighPassFreq = MIN_FILTER_FREQUENCY;
 
 			SourceInfo.SourceListener = nullptr;
-			SourceInfo.CurrentPCMBuffer = nullptr;	
-			SourceInfo.CurrentFrameAlpha = 0.0f;
+			SourceInfo.CurrentPCMBuffer = nullptr;
 			SourceInfo.CurrentFrameIndex = 0;
 			SourceInfo.NumFramesPlayed = 0;
 			SourceInfo.SubmixSends.Reset();
@@ -1110,9 +1100,6 @@ namespace Audio
 		SourceInfo.PostDistanceAttenuationBuffer.Empty();
 		SourceInfo.SourceEffectScratchBuffer.Reset();
 		SourceInfo.AudioPluginOutputData.AudioBuffer.Reset();
-		SourceInfo.CurrentFrameValues.Reset();
-		SourceInfo.NextFrameValues.Reset();
-		SourceInfo.CurrentFrameAlpha = 0.0f;
 		SourceInfo.CurrentFrameIndex = 0;
 		SourceInfo.NumFramesPlayed = 0;
 		SourceInfo.bIs3D = false;
@@ -1497,9 +1484,6 @@ namespace Audio
 					SourceInfo.AudioBusSends[BusSendType].Add(AudioBusSend.AudioBusId);
 				}
 			}
-
-			SourceInfo.CurrentFrameValues.Init(0.0f, InitParams.NumInputChannels);
-			SourceInfo.NextFrameValues.Init(0.0f, InitParams.NumInputChannels);
 
 			AUDIO_MIXER_CHECK(MixerSources[SourceId] == nullptr);
 			MixerSources[SourceId] = InitParams.SourceVoice;
@@ -2377,125 +2361,6 @@ namespace Audio
 		return GameThreadInfo.bNeedsSpeakerMap[SourceId];
 	}
 
-	void FMixerSourceManager::ReadSourceFrame(const int32 SourceId)
-	{
-		FSourceInfo& SourceInfo = SourceInfos[SourceId];
-
-		const int32 NumChannels = SourceInfo.NumInputChannels;
-
-		// Number of frames in the current PCM buffer. Gets updated when we fetch a new buffer.
-		int32 CurrentAudioChunkNumFrames = SourceInfo.GetCurrentAudioChunkNumFrames();
-
-		// Check if the next frame index is out of range of the total number of frames we have in our current audio buffer
-		bool bNextFrameOutOfRange = (SourceInfo.CurrentFrameIndex + 1) >= CurrentAudioChunkNumFrames;
-		bool bCurrentFrameOutOfRange = SourceInfo.CurrentFrameIndex >= CurrentAudioChunkNumFrames;
-
-		bool bReadCurrentFrame = true;
-
-		// Check the boolean conditions that determine if we need to pop buffers from our queue (in PCMRT case) *OR* loop back (looping PCM data)
-		while (bNextFrameOutOfRange || bCurrentFrameOutOfRange)
-		{
-			// If our current frame is in range, but next frame isn't, read the current frame now to avoid pops when transitioning between buffers
-			if (bNextFrameOutOfRange && !bCurrentFrameOutOfRange)
-			{
-				// Don't need to read the current frame audio after reading new audio chunk
-				bReadCurrentFrame = false;
-
-				AUDIO_MIXER_CHECK(SourceInfo.CurrentPCMBuffer.IsValid());
-				const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
-				const int32 CurrentSampleIndex = SourceInfo.CurrentFrameIndex * NumChannels;
-
-				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-				{
-					SourceInfo.CurrentFrameValues[Channel] = AudioData[CurrentSampleIndex + Channel];
-				}
-			}
-
-			// If this is our first PCM buffer, we don't need to do a callback to get more audio
-			if (SourceInfo.CurrentPCMBuffer.IsValid())
-			{
-				if (ensure(SourceInfo.MixerSourceBuffer.IsValid()))
-				{
-#if ENABLE_AUDIO_DEBUG
-					// Writing to this value is a read/write race condition on the CPUCoreUtilization value. Calling this
-					// out as an acceptable race condition given that it is utilized for debug purposes only. 
-					GameThreadInfo.CPUCoreUtilization[SourceId] = SourceInfo.MixerSourceBuffer->GetCPUCoreUtilization();
-#endif // if ENABLE_AUDIO_DEBUG
-
-					GameThreadInfo.RelativeRenderCost[SourceId] = SourceInfo.MixerSourceBuffer->GetRelativeRenderCost();
-
-					SourceInfo.MixerSourceBuffer->OnBufferEnd();
-				}
-			}
-
-			// If we have audio in our queue, we're still playing
-			if (ensure(SourceInfo.MixerSourceBuffer.IsValid()) && SourceInfo.MixerSourceBuffer->GetNumBuffersQueued() > 0 && NumChannels > 0)
-			{
-				SourceInfo.CurrentPCMBuffer = SourceInfo.MixerSourceBuffer->GetNextBuffer();
-				CurrentAudioChunkNumFrames = SourceInfo.GetCurrentAudioChunkNumFrames();
-
-				// Subtract the number of frames in the current buffer from our frame index.
-				// Note: if this is the first time we're playing, CurrentFrameIndex will be 0
-				if (bReadCurrentFrame)
-				{
-					SourceInfo.CurrentFrameIndex = FMath::Max(SourceInfo.CurrentFrameIndex - CurrentAudioChunkNumFrames, 0);
-				}
-				else
-				{
-					// Since we're not reading the current frame, we allow the current frame index to be negative (NextFrameIndex will then be 0)
-					// This prevents dropping a frame of audio on the buffer boundary
-					SourceInfo.CurrentFrameIndex = -1;
-				}
-			}
-			else
-			{
-				SourceInfo.bIsLastBuffer = true;
-				return;
-			}
-
-			bNextFrameOutOfRange = (SourceInfo.CurrentFrameIndex + 1) >= CurrentAudioChunkNumFrames;
-			bCurrentFrameOutOfRange = SourceInfo.CurrentFrameIndex >= CurrentAudioChunkNumFrames;
-		}
-
-		if (SourceInfo.CurrentPCMBuffer.IsValid())
-		{
-			// Grab the float PCM audio data (which could be a new audio chunk from previous ReadSourceFrame call)
-			const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
-			const int32 CurrentSampleIndex = SourceInfo.CurrentFrameIndex * NumChannels;
-			const int32 NextSampleIndex = (SourceInfo.CurrentFrameIndex + 1)  * NumChannels;
-			const int32 AudioDataNum = SourceInfo.CurrentPCMBuffer->Num();
-
-			if(ensureAlwaysMsgf(AudioDataNum >= NextSampleIndex + NumChannels
-				, TEXT("Bailing due to bad CurrentPCMBuffer:  AudioData.Num() = %i, NextSampleIndex = %i, NumChannels = %i"), AudioDataNum, NextSampleIndex, NumChannels))
-			{
-				if (bReadCurrentFrame)
-				{
-					for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-					{
-						SourceInfo.CurrentFrameValues[Channel] = AudioData[CurrentSampleIndex + Channel];
-						SourceInfo.NextFrameValues[Channel] = AudioData[NextSampleIndex + Channel];
-					}
-				}
-				else if (NextSampleIndex != SourceInfo.CurrentPCMBuffer->Num())
-				{
-					for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-					{
-						SourceInfo.NextFrameValues[Channel] = AudioData[NextSampleIndex + Channel];
-					}
-				}
-			}
-			else
-			{
-				// fill w/ silence instead of the bad access
-				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-				{
-					SourceInfo.CurrentFrameValues[Channel] = 0.f;
-					SourceInfo.NextFrameValues[Channel] = 0.f;
-				}
-			}
-		}
-	}
-
 	void FMixerSourceManager::ComputeSourceBuffer(const bool bGenerateBuses, const int32 SourceId)
 	{
 		CSV_SCOPED_TIMING_STAT(Audio, SourceBuffers);
@@ -2536,13 +2401,6 @@ namespace Audio
 		if (SourceInfo.bIsDone)
 		{
 			return;
-		}
-
-		if (SourceInfo.SubCallbackDelayLengthInFrames && !SourceInfo.bDelayLineSet && !PerSourceResampling)
-		{
-			SourceInfo.SourceBufferDelayLine.SetCapacity(SourceInfo.SubCallbackDelayLengthInFrames * SourceInfo.NumInputChannels + SourceInfo.NumInputChannels);
-			SourceInfo.SourceBufferDelayLine.PushZeros(SourceInfo.SubCallbackDelayLengthInFrames * SourceInfo.NumInputChannels);
-			SourceInfo.bDelayLineSet = true;
 		}
 
 		float* PreDistanceAttenBufferPtr = SourceInfo.PreDistanceAttenuationBuffer.GetData();
@@ -2646,83 +2504,7 @@ namespace Audio
 				SourceInfo.CurrentFrameIndex += TotalSamplesGenerated / SourceInfo.NumInputChannels;
 				SourceInfo.NumFramesPlayed += TotalSamplesGenerated / SourceInfo.NumInputChannels;
 			}
-			else if (!PerSourceResampling)
-			{
-				int32 SampleIndex = 0;
-				float CurrentAlpha = SourceInfo.CurrentFrameAlpha;
-
-				for (int32 Frame = 0; Frame < NumOutputFrames; ++Frame)
-				{
-					// If we've read our last buffer, we're done
-					if (SourceInfo.bIsLastBuffer)
-					{
-						break;
-					}
-
-					// Whether or not we need to read another sample from the source buffers
-					// If we haven't yet played any frames, then we will need to read the first source samples no matter what
-					bool bReadNextSample = !SourceInfo.bHasStarted;
-
-					// Reset that we've started generating audio
-					SourceInfo.bHasStarted = true;
-
-					// Update the PrevFrameIndex value for the source based on alpha value
-					if (CurrentAlpha >= 1.0f)
-					{
-						// Our inter-frame alpha lerping value is causing us to read new source frames
-						bReadNextSample = true;
-
-						const float Delta = FMath::FloorToFloat(CurrentAlpha);
-						const int DeltaInt = (int)Delta;
-
-						// Bump up the current frame index
-						SourceInfo.CurrentFrameIndex += DeltaInt;
-
-						// Bump up the frames played -- this is tracking the total frames in source file played
-						// CurrentFrameIndex can wrap for looping sounds so won't be accurate in that case
-						SourceInfo.NumFramesPlayed += DeltaInt;
-
-						CurrentAlpha -= Delta;
-					}
-
-					// If our alpha parameter caused us to jump to a new source frame, we need
-					// read new samples into our prev and next frame sample data
-					if (bReadNextSample)
-					{
-						ReadSourceFrame(SourceId);
-					}
-
-					// perform linear SRC to get the next sample value from the decoded buffer
-					if (SourceInfo.SubCallbackDelayLengthInFrames == 0)
-					{
-						for (int32 Channel = 0; Channel < SourceInfo.NumInputChannels; ++Channel)
-						{
-							const float CurrFrameValue = SourceInfo.CurrentFrameValues[Channel];
-							const float NextFrameValue = SourceInfo.NextFrameValues[Channel];
-							PreDistanceAttenBufferPtr[SampleIndex++] = FMath::Lerp(CurrFrameValue, NextFrameValue, CurrentAlpha);
-						}
-					}
-					else
-					{
-						for (int32 Channel = 0; Channel < SourceInfo.NumInputChannels; ++Channel)
-						{
-							const float CurrFrameValue = SourceInfo.CurrentFrameValues[Channel];
-							const float NextFrameValue = SourceInfo.NextFrameValues[Channel];
-
-							const float CurrentSample = FMath::Lerp(CurrFrameValue, NextFrameValue, CurrentAlpha);
-
-							SourceInfo.SourceBufferDelayLine.Push(&CurrentSample, 1);
-							SourceInfo.SourceBufferDelayLine.Pop(&PreDistanceAttenBufferPtr[SampleIndex++], 1);
-						}
-					}
-
-					const float CurrentPitchScale = SourceInfo.PitchSourceParam.Update();
-					CurrentAlpha += CurrentPitchScale;
-				}
-
-				SourceInfo.CurrentFrameAlpha = CurrentAlpha;
-			}
-			else // PerSourceResampling
+			else
 			{
 				const bool bIsFirstRun = !SourceInfo.bHasStarted;
 				SourceInfo.bHasStarted = true;
@@ -3586,8 +3368,6 @@ namespace Audio
 		if (SourceInfo.bIsLastBuffer && SourceInfo.bEffectTailsDone)
 		{
 			// If we're done and our tails our done, clear everything out
-			SourceInfo.CurrentFrameValues.Reset();
-			SourceInfo.NextFrameValues.Reset();
 			SourceInfo.CurrentPCMBuffer = nullptr;
 		}
 	}

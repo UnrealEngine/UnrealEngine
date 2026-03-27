@@ -359,7 +359,6 @@ namespace Audio
 		void ReleaseSource(const int32 SourceId);
 		void BuildSourceEffectChain(const int32 SourceId, FSoundEffectSourceInitData& InitData, const TArray<FSourceEffectChainEntry>& SourceEffectChain, TArray<TSoundEffectSourcePtr>& OutSourceEffects);
 		void ResetSourceEffectChain(const int32 SourceId);
-		void ReadSourceFrame(const int32 SourceId);
 		void SetSourceDone(const int32 SourceId);
 
 		void GenerateSourceAudio(const bool bGenerateBuses);
@@ -465,11 +464,6 @@ namespace Audio
 
 			// Data used for delaying the rendering of source audio for sample-accurate quantization
 			int32 SubCallbackDelayLengthInFrames{ 0 };
-			Audio::TCircularAudioBuffer<float> SourceBufferDelayLine;
-
-			TArray<float> CurrentFrameValues;
-			TArray<float> NextFrameValues;
-			float CurrentFrameAlpha;
 			int32 CurrentFrameIndex;
 			int64 NumFramesPlayed;
 
