@@ -198,8 +198,15 @@ void FAIAssistantModule::OnSlateQuery()
 	FWidgetPath WidgetPath = UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor();
 	if (WidgetPath.IsValid())
 	{
-		// ..idempotent, call before query to ensure tab is open and guarantee a valid AIAssistantWebBrowserWidget
 		OnOpenPluginTab(WidgetPath);
+		// OnOpenPluginTab can silently fail in contexts that don't support the AI Assistant tab
+		// (e.g. the UEFN widget editor). Guard against proceeding with a null browser widget.
+		if (!GetAIAssistantWebBrowserWidget().IsValid())
+		{
+			UE_LOG(
+				LogAIAssistant, Warning, TEXT("Cannot query UI: AI Assistant tab failed to open."));
+			return;
+		}
 		UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(WidgetPath);
 	}
 }

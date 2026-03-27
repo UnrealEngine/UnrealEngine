@@ -282,6 +282,13 @@ void FSlateQuerier::SendQuery()
 {
 	TSharedPtr<SAIAssistantWebBrowser> WebBrowser =
 		UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
+	if (!WebBrowser.IsValid())
+	{
+		UE_LOG(
+			LogAIAssistant, Warning,
+			TEXT("Cannot send query: AI Assistant web browser widget is not available."));
+		return;
+	}
 	WebBrowser->CreateConversation();
 
 	const FString VisiblePromptString =
