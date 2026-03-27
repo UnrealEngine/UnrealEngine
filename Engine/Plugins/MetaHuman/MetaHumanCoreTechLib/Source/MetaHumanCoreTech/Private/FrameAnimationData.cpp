@@ -8,7 +8,24 @@
 
 bool FFrameAnimationData::ContainsData() const
 {
-	return !AnimationData.IsEmpty();
+	return ContainsData(EFrameAnimationDataType::Face);
+}
+
+bool FFrameAnimationData::ContainsData(EFrameAnimationDataType InDataType) const
+{
+	bool bContainsData = false;
+
+	if (EnumHasAnyFlags(InDataType, EFrameAnimationDataType::Face))
+	{
+		bContainsData |= !AnimationData.IsEmpty();
+	}
+
+	if (EnumHasAnyFlags(InDataType, EFrameAnimationDataType::Body))
+	{
+		bContainsData |= !BodyAnimationData.IsEmpty();
+	}
+
+	return bContainsData;
 }
 
 void FFrameAnimationData::Serialize(FArchive& Ar)

@@ -27,6 +27,17 @@ enum class EAudioProcessingMode : uint8
 	MouthOnly
 };
 
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EFrameAnimationDataType : uint8
+{
+	Face = 1 << 0,
+	Body = 1 << 1,
+
+	Any = Face | Body,
+};
+
+ENUM_CLASS_FLAGS(EFrameAnimationDataType)
+
 USTRUCT(BlueprintType)
 struct FFrameAnimationData
 {
@@ -68,7 +79,10 @@ struct FFrameAnimationData
 	UPROPERTY()
 	EAudioProcessingMode AudioProcessingMode = EAudioProcessingMode::Undefined;
 
+	UE_DEPRECATED(5.8, "ContainsData() is deprecated. Use new ContainsData function which takes the data type as a parameter")
 	UE_API bool ContainsData() const;
+
+	UE_API bool ContainsData(EFrameAnimationDataType InDataType) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FFrameAnimationData& P)
 	{

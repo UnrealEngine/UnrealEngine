@@ -423,7 +423,11 @@ public:
 	
 	/** Returns true if there is at least one animation frame with valid data, false otherwise */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AnimationData")
+	UE_DEPRECATED(5.8, "ContainsAnimationData() is deprecated. Use new ContainsAnimationDataType function which takes the data type as a parameter")
 	METAHUMANPERFORMANCE_API bool ContainsAnimationData() const;
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AnimationData")
+	METAHUMANPERFORMANCE_API bool ContainsAnimationDataType(EFrameAnimationDataType InDataType) const;
 
 	/** Returns animation data (frame numbers are animation frame index not sequencer frame numbers) */
 	/** Caller is responsible to ensure data will fit into 32bit TArray */

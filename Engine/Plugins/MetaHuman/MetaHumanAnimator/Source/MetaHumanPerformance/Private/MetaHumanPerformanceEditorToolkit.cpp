@@ -1221,16 +1221,17 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 	RecordControlRigFace = nullptr;
 	RecordControlRigBody = nullptr;
 
-	TArray<TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&>> PerformerRigs;
+	TArray<TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>> PerformerRigs;
 
-	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&>(PerformerFaceBindingId, InControlRigClass, RecordControlRigFace));
-	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&>(PerformerBodyBindingId, LoadClass<UControlRig>(nullptr, TEXT("/Game/MetaHumans/Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig_C")), RecordControlRigBody)); // JGC Should this be selectable or read from MH rather than a hardwired path?
+	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerFaceBindingId, InControlRigClass, RecordControlRigFace, EFrameAnimationDataType::Face));
+	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, LoadClass<UControlRig>(nullptr, TEXT("/Game/MetaHumans/Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig_C")), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable or read from MH rather than a hardwired path?
 
-	for (const TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&>& Item : PerformerRigs)
+	for (const TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>& Item : PerformerRigs)
 	{
 		const FGuid PerformerBindingId = Item.Get<0>();
 		const TSubclassOf<UControlRig> PerformerControlRigClass = Item.Get<1>();
 		TObjectPtr<UControlRig>& PerformerControlRig = Item.Get<2>();
+		EFrameAnimationDataType AnimationDataType = Item.Get<3>();
 
 		if (PerformerControlRigClass != nullptr)
 		{
@@ -1284,7 +1285,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 					const FTransform ReferenceTransform = Performance->CalculateReferenceFramePose();
 					for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 					{
-						if (AnimationData[AnimationFrameIndex].ContainsData())
+						if (AnimationData[AnimationFrameIndex].ContainsData(AnimationDataType))
 						{
 							UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), PerformerControlRig, VisualizationObjectOffset);
 						}
@@ -1394,7 +1395,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 					const int32 ProcessingLimitStartFrame = Performance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 					for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 					{
-						if (AnimationData[AnimationFrameIndex].ContainsData())
+						if (AnimationData[AnimationFrameIndex].ContainsData(TransformBindingId == PerformerBodyBindingId ? EFrameAnimationDataType::Body : EFrameAnimationDataType::Face))
 						{
 							UMetaHumanPerformanceExportUtils::BakeTransformAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, TransformSection, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), FTransform::Identity, VisualizationObjectOffset);
 						}
@@ -1559,7 +1560,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 {
 	check(Performance);
-	if (Performance->ContainsAnimationData() && PerformerFaceBindingId.IsValid())
+	if (Performance->ContainsAnimationDataType(EFrameAnimationDataType::Face) && PerformerFaceBindingId.IsValid())
 	{
 		check(TimelineSequencer);
 		check(Sequence);
@@ -1582,7 +1583,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 
 				for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 				{
-					if (AnimationData[AnimationFrameIndex].ContainsData())
+					if (AnimationData[AnimationFrameIndex].ContainsData(EFrameAnimationDataType::Face))
 					{
 						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRigFace, VisualizationObjectOffset);
 					}

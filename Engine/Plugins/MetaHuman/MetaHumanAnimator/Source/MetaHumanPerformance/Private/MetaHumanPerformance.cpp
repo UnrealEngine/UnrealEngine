@@ -257,7 +257,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bBodyTrackerModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyTrackerMode);
 		const bool bDepthDistanceChanged = (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MinDistance) || PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaxDistance));
 
-		if (bTimecodeAlignmentChanged && ContainsAnimationData() && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
+		if (bTimecodeAlignmentChanged && ContainsAnimationDataType(EFrameAnimationDataType::Any) && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
 		{
 			FSuppressableWarningDialog::FSetupInfo Info(
 						LOCTEXT("ChangePerformanceTimecodeAlignment", "Changing the timecode alignment will delete processed results"),
@@ -592,7 +592,7 @@ void UMetaHumanPerformance::Serialize(FArchive& Ar)
 bool UMetaHumanPerformance::CanExportAnimation() const
 {
 	// Animation data must be present
-	return ContainsAnimationData();
+	return ContainsAnimationDataType(EFrameAnimationDataType::Any);
 }
 
 void UMetaHumanPerformance::ExportAnimation(EPerformanceExportRange InExportRange)
@@ -1468,7 +1468,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{
 					int32 AnimationFrame = Frame - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-					if (AnimationData[AnimationFrame].ContainsData())
+					if (AnimationData[AnimationFrame].ContainsData(EFrameAnimationDataType::Face))
 					{
 						PostProcessing->TrackingData.Add(ContourTrackingResults[AnimationFrame]);
 						PostProcessing->FrameData.Add(AnimationData[AnimationFrame]);
@@ -1540,7 +1540,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{
 					int32 AnimationFrame = Frame - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-					if (AnimationData[AnimationFrame].ContainsData())
+					if (AnimationData[AnimationFrame].ContainsData(EFrameAnimationDataType::Face))
 					{
 						PostProcessingFilter->FrameData.Add(AnimationData[AnimationFrame]);
 					}
@@ -2190,7 +2190,7 @@ bool UMetaHumanPerformance::DiagnosticsIndicatesProcessingIssue(FText& OutDiagno
 	const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
 	{
-		if (AnimationData[FrameNumber].ContainsData() && (DepthMapDiagnosticResults[FrameNumber].NumFacePixels == 0 || static_cast<float>(DepthMapDiagnosticResults[FrameNumber].NumFaceValidDepthMapPixels) /
+		if (AnimationData[FrameNumber].ContainsData(EFrameAnimationDataType::Face) && (DepthMapDiagnosticResults[FrameNumber].NumFacePixels == 0 || static_cast<float>(DepthMapDiagnosticResults[FrameNumber].NumFaceValidDepthMapPixels) /
 			DepthMapDiagnosticResults[FrameNumber].NumFacePixels*100 < MinimumDepthMapFaceCoverage))
 		{
 			NumBadDepthMapFrames++;
@@ -2209,7 +2209,7 @@ bool UMetaHumanPerformance::DiagnosticsIndicatesProcessingIssue(FText& OutDiagno
 	int32 NumBadFaceWidthFrames = 0;
 	for (uint32 FrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; FrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++FrameNumber)
 	{
-		if (AnimationData[FrameNumber].ContainsData() && DepthMapDiagnosticResults[FrameNumber].FaceWidthInPixels < MinimumDepthMapFaceWidth)
+		if (AnimationData[FrameNumber].ContainsData(EFrameAnimationDataType::Face) && DepthMapDiagnosticResults[FrameNumber].FaceWidthInPixels < MinimumDepthMapFaceWidth)
 		{
 			NumBadFaceWidthFrames++;
 		}
@@ -2382,7 +2382,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 			ScaleEstimate < 0 && 
 			PipelineStage == 0 && 
 			InputType == EDataInputType::DepthFootage &&
-			AnimationFrame.ContainsData())
+			AnimationFrame.ContainsData(EFrameAnimationDataType::Face))
 		{
 			ScaleEstimate = InPipelineData->MoveData<float>(ScaleDiagnosticsResultsPinName);
 		}
@@ -2549,9 +2549,14 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 
 bool UMetaHumanPerformance::ContainsAnimationData() const
 {
-	return Algo::AnyOf(AnimationData, [](const FFrameAnimationData& InAnimationData)
+	return ContainsAnimationDataType(EFrameAnimationDataType::Face);
+}
+
+bool UMetaHumanPerformance::ContainsAnimationDataType(EFrameAnimationDataType InDataType) const
+{
+	return Algo::AnyOf(AnimationData, [InDataType](const FFrameAnimationData& InAnimationData)
 	{
-		return InAnimationData.ContainsData();
+		return InAnimationData.ContainsData(InDataType);
 	});
 }
 
@@ -2674,7 +2679,7 @@ USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
 
 bool UMetaHumanPerformance::HasValidAnimationPose() const
 {
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{
 		const FFrameAnimationData* FoundFrameWithValidPose = AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 			{
@@ -2689,7 +2694,7 @@ bool UMetaHumanPerformance::HasValidAnimationPose() const
 
 FTransform UMetaHumanPerformance::GetFirstValidAnimationPose() const
 {
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{
 		const FFrameAnimationData* FoundFrameWithValidPose = AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 			{
@@ -2709,7 +2714,7 @@ FTransform UMetaHumanPerformance::CalculateReferenceFramePose()
 {
 	FTransform ReferenceFrameRootPose = FTransform::Identity;
 
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{ 
 		// handle back-compatibility case where the new field HeadMovementReferenceFrame has been initialized to the default value of 0 but the 
 		// first processed frame is above this
@@ -2757,7 +2762,7 @@ TSet<FString> UMetaHumanPerformance::GetAnimationCurveNames() const
 {
 	TSet<FString> CurveNames;
 
-	if (ContainsAnimationData())
+	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
 	{
 		const FFrameAnimationData& FirstAnimationFrame = AnimationData[0];
 		FirstAnimationFrame.AnimationData.GetKeys(CurveNames);

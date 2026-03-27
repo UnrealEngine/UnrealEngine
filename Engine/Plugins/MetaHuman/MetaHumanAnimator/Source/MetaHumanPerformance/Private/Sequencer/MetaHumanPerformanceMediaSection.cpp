@@ -96,12 +96,12 @@ int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId
 		{
 			bPaintingRange = bShouldPaint;
 			RangePaintColor = PaintColor;
-			bContainsData = AnimationData.ContainsData();
+			bContainsData = AnimationData.ContainsData(EFrameAnimationDataType::Any);
 		}
 
 		const int32 OffsetFrameNumber = FrameNumber + SectionStartFrameOffset;
 
-		if (bShouldPaint != bPaintingRange || bContainsData != AnimationData.ContainsData() || PaintColor != RangePaintColor)
+		if (bShouldPaint != bPaintingRange || bContainsData != AnimationData.ContainsData(EFrameAnimationDataType::Any) || PaintColor != RangePaintColor)
 		{
 			// End of range - if it is a painting range then add it
 			if(bPaintingRange && bContainsData)
@@ -112,7 +112,7 @@ int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId
 		}
 
 		bPaintingRange = bShouldPaint;
-		bContainsData = AnimationData.ContainsData();
+		bContainsData = AnimationData.ContainsData(EFrameAnimationDataType::Any);
 		RangePaintColor = PaintColor;
 	}
 

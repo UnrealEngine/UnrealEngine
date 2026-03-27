@@ -791,7 +791,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 			const FTransform ReferenceTransform = InParams.Performance->CalculateReferenceFramePose();
 			for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 			{
-				if (AnimationData[AnimationFrameIndex].ContainsData())
+				if (AnimationData[AnimationFrameIndex].ContainsData(EFrameAnimationDataType::Face))
 				{
 					UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(InParams.Performance,
 						InParams.LevelSequence,
@@ -1315,7 +1315,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					const TArray64<FFrameAnimationData>& AnimationData = InPerformance->AnimationData;
 					for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 					{
-						if (AnimationData[AnimationFrameIndex].ContainsData())
+						if (AnimationData[AnimationFrameIndex].ContainsData(EFrameAnimationDataType::Face))
 						{
 							BakeTransformAnimationData(InPerformance, NewLevelSequence, AnimationFrameIndex + ProcessingLimitStartFrame, TransformSection, InPerformance->GetExcludedFrame(AnimationFrameIndex + ProcessingLimitStartFrame + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear, OffsetTransform);
 						}
@@ -2193,7 +2193,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[4], FrameTime, &TimecodeRateDecimal, FloatScriptStruct, bShouldTransact);
 
 			FFrameAnimationData FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-			if (!FrameAnimData.ContainsData())
+			if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Face))
 			{
 				continue;
 			}
