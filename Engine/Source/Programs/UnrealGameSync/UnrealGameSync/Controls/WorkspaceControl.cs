@@ -506,6 +506,7 @@ namespace UnrealGameSync
 			_perforceMonitor.OnUpdate += UpdateBuildListCallback;
 			_perforceMonitor.OnUpdateMetadata += UpdateBuildMetadataCallback;
 			_perforceMonitor.OnStreamChange += StreamChanged;
+			_perforceMonitor.OnStreamViewChange += StreamViewChanged;
 			_perforceMonitor.OnLoginExpired += LoginExpired;
 
 			string projectOverride = String.Empty;
@@ -979,6 +980,23 @@ namespace UnrealGameSync
 
 		private void StreamChanged()
 		{
+			RefreshAfterStreamChange();
+
+			// Flag that the stream has been switched so we can prompt to clean the workspace
+			// We only do this when the stream itself has switched not the view
+			_workspace?.ModifyState(x =>
+			{
+				x.StreamSwitched = true;
+			});
+		}
+
+		private void StreamViewChanged()
+		{
+			RefreshAfterStreamChange();
+		}
+
+		private void RefreshAfterStreamChange()
+		{
 			_owner.StreamChanged(this);
 
 			// Reset the current CL we have synced and the current Code CL we have tracked 
@@ -988,17 +1006,6 @@ namespace UnrealGameSync
 				x.CurrentChangeNumber = -1;
 				x.CurrentCodeChangeNumber = -1;
 			});
-
-			/*
-			StatusPanel.SuspendDisplay();
-
-			string PrevSelectedFileName = SelectedFileName;
-			if(TryCloseProject())
-			{
-				OpenProject(PrevSelectedFileName);
-			}
-
-			StatusPanel.ResumeDisplay();*/
 		}
 
 		private void LoginExpired()
@@ -4306,13 +4313,28 @@ namespace UnrealGameSync
 				programsLine.AddLink("More... \u25BE", FontStyle.Regular, (p, r) => { ShowActionsMenu(r); });
 				lines.Add(programsLine);
 
+				if (_workspace.State.StreamSwitched)
+				{
+					ApplicationTheme theme = ProgramApplicationContext.GetTheme();
+
+					lines.Add(new StatusLine() { LineHeight = 0.5f });
+
+					StatusLine streamSwitchLine = new StatusLine();
+					streamSwitchLine.AddIcon(Properties.Resources.StatusIcons, new Size(16, 16), 4);
+					streamSwitchLine.AddText("  Workspace may be broken after switching stream  ", theme.WarningColor);
+					streamSwitchLine.AddLink("Clean Workspace To Fix", FontStyle.Bold | FontStyle.Underline, () => { CleanWorkspace(); });
+
+					lines.Add(streamSwitchLine);
+				}
+
 				// Get the summary of the last sync
 				if (_workspace.State.LastSyncChangeNumber > 0)
 				{
 					string? summaryText;
 					if (_workspace.State.LastSyncChangeNumber == _workspace.CurrentChangeNumber && _workspace.State.LastSyncResult == WorkspaceUpdateResult.Success && _workspace.State.LastSyncTime.HasValue)
 					{
-						lines.Add(new StatusLine() { LineHeight = 0.5f });
+						float spacing = _workspace.State.StreamSwitched ? 0.3f : 0.5f;
+						lines.Add(new StatusLine() { LineHeight = spacing });
 
 						StatusLine successLine = new StatusLine();
 						successLine.AddIcon(Properties.Resources.StatusIcons, new Size(16, 16), 0);
@@ -4321,7 +4343,8 @@ namespace UnrealGameSync
 					}
 					else if (GetLastUpdateMessage(_workspace.State.LastSyncResult, _workspace.State.LastSyncResultMessage, out summaryText))
 					{
-						lines.Add(new StatusLine() { LineHeight = 0.5f });
+						float spacing = _workspace.State.StreamSwitched ? 0.3f : 0.5f;
+						lines.Add(new StatusLine() { LineHeight = spacing });
 
 						int summaryTextLength = summaryText.IndexOf('\n', StringComparison.Ordinal);
 						if (summaryTextLength == -1)
@@ -6571,6 +6594,11 @@ namespace UnrealGameSync
 
 		private void MoreToolsContextMenu_CleanWorkspace_Click(object sender, EventArgs e)
 		{
+			CleanWorkspace();
+		}
+
+		private void CleanWorkspace()
+		{
 			if (!WaitForProgramsToFinish())
 			{
 				return;
@@ -6601,6 +6629,7 @@ namespace UnrealGameSync
 				_workspace.ModifyState(x =>
 				{
 					x.LastSyncEditorArchive = "0";
+					x.StreamSwitched = false;
 				});
 			}
 		}

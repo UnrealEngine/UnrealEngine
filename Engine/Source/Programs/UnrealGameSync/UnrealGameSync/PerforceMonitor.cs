@@ -94,6 +94,7 @@ namespace UnrealGameSync
 		public event Action? OnUpdate;
 		public event Action? OnUpdateMetadata;
 		public event Action? OnStreamChange;
+		public event Action? OnStreamViewChange;
 		public event Action? OnLoginExpired;
 
 		readonly object _lockObject = new object();
@@ -140,6 +141,7 @@ namespace UnrealGameSync
 			OnUpdate = null;
 			OnUpdateMetadata = null;
 			OnStreamChange = null;
+			OnStreamViewChange = null;
 			OnLoginExpired = null;
 
 			if (_workerTask != null)
@@ -302,7 +304,7 @@ namespace UnrealGameSync
 
 									if (isVirtual && cache!.Streams.Any())
 									{
-										_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
+										_synchronizationContext.Post(_ => OnStreamViewChange?.Invoke(), null);
 									}
 
 									PerforceMonitorCache newCache = new PerforceMonitorCache()

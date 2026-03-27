@@ -65,7 +65,7 @@ namespace UnrealGameSync
 		[Theme]
 		public Color SuccessColor { get; init; } = Color.FromArgb(28, 180, 64);
 		[Theme]
-		public Color WarningColor { get; init; } = Color.FromArgb(128, 128, 0);
+		public Color WarningColor { get; init; } = Color.FromArgb(SystemColors.HotTrack.B, SystemColors.HotTrack.G, SystemColors.HotTrack.R);
 		[Theme]
 		public Color ErrorColor { get; init; } = Color.FromArgb(189, 54, 47);
 		[Theme]
@@ -134,7 +134,7 @@ namespace UnrealGameSync
 				LinkColorHover = Color.FromArgb(255, 170, 84),
 				LinkColorActive = Color.FromArgb(127, 85, 84),
 				SuccessColor = Color.FromArgb(74, 227, 110),
-				WarningColor = Color.FromArgb(255, 255, 128),
+				WarningColor = Color.FromArgb(255, 170, 84),
 				ErrorColor = Color.FromArgb(208, 74, 67),
 				
 				StandardNotificationBGTint = Color.FromArgb(15, 15, 36),

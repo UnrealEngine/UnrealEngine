@@ -455,6 +455,7 @@ namespace UnrealGameSync
 	{
 		const float LineSpacing = 1.35f;
 		const int InfoMargin = 15;
+		const int TopMargin = 10;
 
 		InvertibleImage _projectLogo = new InvertibleImage(Properties.Resources.DefaultProjectLogo, false);
 		Rectangle _projectLogoBounds;
@@ -731,7 +732,7 @@ namespace UnrealGameSync
 			float totalLineHeight = _lines.Sum(x => x.LineHeight);
 
 			// Space out all the lines
-			float lineY = (bodyHeight - totalLineHeight * (int)(Font.Height * LineSpacing)) / 2;
+			float lineY = ((bodyHeight - totalLineHeight * (int)(Font.Height * LineSpacing)) / 2) + TopMargin;
 			foreach (StatusLine line in _lines)
 			{
 				lineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);

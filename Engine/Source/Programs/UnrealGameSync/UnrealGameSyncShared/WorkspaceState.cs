@@ -27,6 +27,8 @@ namespace UnrealGameSync
 		public string ProjectPath { get; set; } = String.Empty;
 		public string? StreamName { get; set; }
 
+		public bool StreamSwitched { get; set; } = false; // Whether the stream has been switched since the last sync
+
 		public string ProjectIdentifier { get; set; } = String.Empty; // Should be fully reset if this changes
 		public bool IsEnterpriseProject { get; set; }
 
@@ -98,6 +100,8 @@ namespace UnrealGameSync
 			AdditionalChangeNumbers.Clear();
 			AdditionalChangeNumbers.AddRange(other.AdditionalChangeNumbers);
 
+			StreamSwitched = other.StreamSwitched;
+
 			LastSyncChangeNumber = other.LastSyncChangeNumber;
 			LastSyncResult = other.LastSyncResult;
 			LastSyncResultMessage = other.LastSyncResultMessage;
@@ -149,6 +153,7 @@ namespace UnrealGameSync
 		public string BranchPath => _inner.BranchPath;
 		public string ProjectPath => _inner.ProjectPath;
 		public string? StreamName => _inner.StreamName;
+		public bool StreamSwitched => _inner.StreamSwitched;
 		public string ProjectIdentifier => _inner.ProjectIdentifier;
 		public bool IsEnterpriseProject => _inner.IsEnterpriseProject;
 
