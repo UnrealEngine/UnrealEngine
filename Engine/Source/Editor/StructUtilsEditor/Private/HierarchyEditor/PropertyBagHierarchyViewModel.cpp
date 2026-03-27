@@ -409,37 +409,44 @@ FString FPropertyBagHierarchyPropertyViewModel::ToString() const
 	return Desc ? Desc->Name.ToString() : TEXT("Unidentified");
 }
 
-void UPropertyBagHierarchyViewModel::Initialize(TSharedRef<IPropertyHandle> InOriginalPropertyBagHandle, TSharedRef<IPropertyUtilities> InPropertyUtilities)
+void UPropertyBagHierarchyViewModel::Initialize(UObject* InOwningObject, TSharedRef<FPropertyPath> InPropertyPath)
 {
-	FPropertyRowGeneratorArgs Args;
-	PropertyRowGenerator = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
-	
-	PropertyUtilities = InPropertyUtilities;
-	PropertyBagSchema = UE::StructUtils::ExtractPropertyBagSchemaCDO(InOriginalPropertyBagHandle);
-	HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(InOriginalPropertyBagHandle);
-	
-	TArray<UObject*> OuterObjects;
-	InOriginalPropertyBagHandle->GetOuterObjects(OuterObjects);
-	
-	if (OuterObjects.Num() != 1)
+	if (!InOwningObject)
 	{
 		return;
 	}
-	
-	OwningObject = OuterObjects[0];
-	
-	// The original handle will become invalidated if the details panel does a full refresh. We need to ensure it stays valid.
-	// We cache the property path which allows us to find our generated handle again
-	PropertyPathToPropertyBag = InOriginalPropertyBagHandle->CreateFPropertyPath();
-	
-	// We generate our own property handle now. Even this one can become invalid if changes to the property bag are made, but we can regenerate it now
-	PropertyRowGenerator->SetObjects(OuterObjects);
-	RegeneratePropertyBagHandle();	
-	
+
+	OwningObject = InOwningObject;
+	PropertyPathToPropertyBag = InPropertyPath;
+
+	// We generate our own property handle via a PropertyRowGenerator. This gives us a stable handle
+	// that survives details panel refreshes (which would invalidate the original handle).
+	FPropertyRowGeneratorArgs Args;
+	PropertyRowGenerator = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
+	PropertyRowGenerator->SetObjects({InOwningObject});
+	RegeneratePropertyBagHandle();
+
+	// Extract schema and hierarchy root from our generated handle
+	if (GeneratedPropertyBagHandle.IsValid())
+	{
+		PropertyBagSchema = UE::StructUtils::ExtractPropertyBagSchemaCDO(GeneratedPropertyBagHandle.ToSharedRef());
+		HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(GeneratedPropertyBagHandle.ToSharedRef());
+	}
+
 	// We add the properties that don't currently exist in the hierarchy to the root.
 	AddMissingPropertiesToRoot(false);
-	
+
+	// Initialize the hash to avoid a false-positive change detection on the first tick
+	LastHash = UE::StructUtils::CalcPropertyDescArrayHash(GetPropertyDescs());
+
 	Super::Initialize();
+}
+
+void UPropertyBagHierarchyViewModel::BeginDestroy()
+{
+	Finalize();
+	
+	Super::BeginDestroy();
 }
 
 void UPropertyBagHierarchyViewModel::RegeneratePropertyBagHandle()
@@ -481,6 +488,11 @@ TConstArrayView<FPropertyBagPropertyDesc> UPropertyBagHierarchyViewModel::GetPro
 	return {};
 }
 
+void UPropertyBagHierarchyViewModel::SetPropertyUtilities(TSharedRef<IPropertyUtilities> InPropertyUtilities)
+{
+	PropertyUtilities = InPropertyUtilities;
+}
+
 void UPropertyBagHierarchyViewModel::RebuildDetails() const
 {
 	// We can't request a rebuild from the handle itself since it's not the same handle as in the details panel.
@@ -497,6 +509,15 @@ void UPropertyBagHierarchyViewModel::Tick(float DeltaTime)
 	if (!GeneratedPropertyBagHandle.IsValid() || !GeneratedPropertyBagHandle->IsValidHandle())
 	{
 		RegeneratePropertyBagHandle();
+	}
+
+	// Detect structural changes to the property bag (new/removed properties) and refresh accordingly
+	uint64 CurrentHash = UE::StructUtils::CalcPropertyDescArrayHash(GetPropertyDescs());
+	if (LastHash != CurrentHash)
+	{
+		AddMissingPropertiesToRoot(false);
+		RequestFullRefreshNextFrame();
+		LastHash = CurrentHash;
 	}
 }
 

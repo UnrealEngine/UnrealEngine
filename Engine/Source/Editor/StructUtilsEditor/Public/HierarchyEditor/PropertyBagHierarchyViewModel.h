@@ -188,17 +188,27 @@ protected:
 };
 
 /** The hierarchy view model for property bags. Defines core rules for how the hierarchy behaves. */
-UCLASS()
-class STRUCTUTILSEDITOR_API UPropertyBagHierarchyViewModel : public UDataHierarchyViewModelBase, public FTickableEditorObject
+UCLASS(MinimalAPI)
+class UPropertyBagHierarchyViewModel : public UDataHierarchyViewModelBase, public FTickableEditorObject
 {
 	GENERATED_BODY()
 	
 public:
 	/**
-	 * @param InOriginalPropertyBagHandle For initialization purposes only as it is expected to get invalidated. Internally we store another handle that we generate. 
-	 * @param InPropertyUtilities Required to refresh the details panel that originally spawned this hierarchy editor
+	 * Initializes the hierarchy view model. Internally creates a PropertyRowGenerator to generate a stable property handle
+	 * that survives details panel refreshes. The property handle is used by ApplyChangesToSinglePropertyDesc to notify
+	 * pre/post change when editing property metadata (tooltips, clamp values, etc.) via the hierarchy editor.
+	 *
+	 * Note: PropertyUtilities must be set separately via SetPropertyUtilities() after Initialize returns.
+	 * This is because Initialize triggers a PropertyRowGenerator layout rebuild which re-enters FindOrCreateHierarchyViewModel,
+	 * and setting utilities during that reentrancy would overwrite them with the generator's internal utilities.
+	 *
+	 * @param InOwningObject The UObject that owns the property bag (e.g. the Blueprint CDO or actor). Used to populate the PropertyRowGenerator.
+	 * @param InPropertyPath Path to the FInstancedPropertyBag property within the owning object. Used to locate the property bag handle in the generated property tree.
 	 */
-	void Initialize(TSharedRef<IPropertyHandle> InOriginalPropertyBagHandle, TSharedRef<IPropertyUtilities> InPropertyUtilities);
+	void Initialize(UObject* InOwningObject, TSharedRef<FPropertyPath> InPropertyPath);
+	
+	virtual void BeginDestroy() override;
 	
 	void RegeneratePropertyBagHandle();
 	
@@ -210,15 +220,19 @@ public:
 	TSharedPtr<IPropertyHandle> GetPropertyBagHandle() const { return GeneratedPropertyBagHandle; }
 	TSharedPtr<IPropertyUtilities> GetPropertyUtilities() const { return PropertyUtilities.IsValid() ? PropertyUtilities.Pin() : nullptr; }
 	TSharedRef<FPropertyPath> GetCurrentPropertyPath() const { return PropertyPathToPropertyBag.ToSharedRef(); }
-	
+
+	/** Updates the property utilities reference. Call when a new details panel instance provides fresh utilities. */
+	void SetPropertyUtilities(TSharedRef<IPropertyUtilities> InPropertyUtilities);
+
 	void RebuildDetails() const;
+
+	virtual UHierarchyRoot* GetHierarchyRoot() const override;
 
 protected:
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
 	virtual TStatId GetStatId() const override;
 	
-	virtual UHierarchyRoot* GetHierarchyRoot() const override;
 	virtual void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) override;
 	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const override;
 	virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const override;

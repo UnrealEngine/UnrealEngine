@@ -13,8 +13,10 @@
 #include "IPropertyUtilities.h"
 #include "PropertyBagDragDropHandler.h"
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyPath.h"
 #include "ScopedTransaction.h"
 #include "SDraggableBox.h" // Custom widget for drag and drop sections
+#include "StructUtilsEditorModule.h"
 #include "StructUtilsMetadata.h"
 #include "STypeSelector.h" // Custom widget for pill type selector
 #include "Framework/Application/SlateApplication.h"
@@ -908,6 +910,81 @@ namespace Constants
 } // UE::StructUtils
 
 
+/** Drag & drop handler for hierarchy categories in the details panel. Supports both dragging (source) and dropping (target).
+ *  Uses FHierarchyDragDropOp for dragging (categories are not properties), and accepts both FHierarchyDragDropOp and
+ *  FPropertyBagDetailsDragDropOp for drops (properties dragged onto categories use the latter). */
+class FHierarchyCategoryDetailsDragDropHandler : public IDetailDragDropHandler
+{
+public:
+	/** The delegate receives the full drag drop event so it can update decorators, plus the extracted element and drop zone. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FCanAcceptHierarchyDrop, const FDragDropEvent& /*DragDropEvent*/, TSharedPtr<FHierarchyElementViewModel> /*DraggedElement*/, EItemDropZone /*DropZone*/);
+	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnHierarchyDrop, TSharedPtr<FHierarchyElementViewModel> /*DroppedElement*/, EItemDropZone /*DropZone*/);
+
+	FHierarchyCategoryDetailsDragDropHandler(TSharedPtr<FHierarchyElementViewModel> InCategoryVM)
+		: CategoryVM(InCategoryVM)
+	{
+	}
+
+	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> PinnedVM = CategoryVM.Pin();
+		if (!PinnedVM.IsValid())
+		{
+			return nullptr;
+		}
+
+		TSharedPtr<FHierarchyDragDropOp> DragOp = MakeShared<FHierarchyDragDropOp>(PinnedVM);
+		DragOp->SetLabel(PinnedVM->ToStringAsText());
+		DragOp->Construct();
+		return DragOp;
+	}
+
+	virtual bool UseHandleWidget() const override { return true; }
+
+	void BindCanAcceptDrop(FCanAcceptHierarchyDrop&& InDelegate) { CanAcceptDropDelegate = MoveTemp(InDelegate); }
+	void BindOnDrop(FOnHierarchyDrop&& InDelegate) { OnDropDelegate = MoveTemp(InDelegate); }
+
+protected:
+	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& DragDropSource, EItemDropZone DropZone) const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> DraggedElement = ExtractDraggedElement(DragDropSource);
+		if (DraggedElement.IsValid() && CanAcceptDropDelegate.IsBound())
+		{
+			return CanAcceptDropDelegate.Execute(DragDropSource, DraggedElement, DropZone);
+		}
+		return TOptional<EItemDropZone>();
+	}
+
+	virtual bool AcceptDrop(const FDragDropEvent& DragDropSource, EItemDropZone DropZone) const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> DraggedElement = ExtractDraggedElement(DragDropSource);
+		if (DraggedElement.IsValid() && OnDropDelegate.IsBound())
+		{
+			return OnDropDelegate.Execute(DraggedElement, DropZone).IsEventHandled();
+		}
+		return false;
+	}
+
+private:
+	/** Extracts the hierarchy element from either FPropertyBagDetailsDragDropOp or FHierarchyDragDropOp. */
+	static TSharedPtr<FHierarchyElementViewModel> ExtractDraggedElement(const FDragDropEvent& DragDropEvent)
+	{
+		if (const TSharedPtr<FPropertyBagDetailsDragDropOp> PropertyOp = DragDropEvent.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+		{
+			return PropertyOp->GetHierarchyElement();
+		}
+		if (const TSharedPtr<FHierarchyDragDropOp> HierarchyOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
+		{
+			return HierarchyOp->GetDraggedElement().Pin();
+		}
+		return nullptr;
+	}
+
+	TWeakPtr<FHierarchyElementViewModel> CategoryVM;
+	FCanAcceptHierarchyDrop CanAcceptDropDelegate;
+	FOnHierarchyDrop OnDropDelegate;
+};
+
 /** The category builder will display all sub-categories & parameters contained within a given category in the details panel. */
 class FHierarchyPropertyCategoryBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FHierarchyPropertyCategoryBuilder>
 {
@@ -945,6 +1022,67 @@ void FHierarchyPropertyCategoryBuilder::GenerateHeaderRowContent(FDetailWidgetRo
 	];
 
 	NodeRow.FilterString(FText::FromName(CustomBuilderRowName));
+
+	// Add drag & drop support for categories via the hierarchy view model
+	if (OwningDetails.IsValid() && HierarchyCategory.IsValid())
+	{
+		UPropertyBagHierarchyViewModel* HierarchyVM = OwningDetails.Pin()->GetHierarchyViewModel();
+		if (HierarchyVM)
+		{
+			TSharedPtr<FHierarchyRootViewModel> RootVM = HierarchyVM->GetHierarchyRootViewModel();
+			TSharedPtr<FHierarchyElementViewModel> CategoryVM = RootVM ? RootVM->FindViewModelForChild(HierarchyCategory.Get(), true) : nullptr;
+
+			if (CategoryVM.IsValid())
+			{
+				TSharedPtr<FHierarchyCategoryDetailsDragDropHandler> DragDropHandler = MakeShared<FHierarchyCategoryDetailsDragDropHandler>(CategoryVM);
+
+				DragDropHandler->BindCanAcceptDrop(
+					FHierarchyCategoryDetailsDragDropHandler::FCanAcceptHierarchyDrop::CreateLambda(
+						[CategoryVM](const FDragDropEvent& DragDropEvent, TSharedPtr<FHierarchyElementViewModel> DraggedElementVM, EItemDropZone DropZone) -> TOptional<EItemDropZone>
+						{
+							if (!DraggedElementVM.IsValid())
+							{
+								return TOptional<EItemDropZone>();
+							}
+
+							FHierarchyElementViewModel::FResultWithUserFeedback Result = CategoryVM->CanDropOn(DraggedElementVM, DropZone);
+
+							// Update decorators on whichever op type is active
+							if (const TSharedPtr<FPropertyBagDetailsDragDropOp> PropertyOp = DragDropEvent.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+							{
+								TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+								if (Result.UserFeedback.IsSet())
+								{
+									const FSlateBrush* Brush = FAppStyle::Get().GetBrush(Result.bResult ? "Graph.ConnectorFeedback.OK" : "Graph.ConnectorFeedback.Error");
+									DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+								}
+								PropertyOp->SetDecoration(Result.bResult ? EPropertyBagDropState::Valid : EPropertyBagDropState::Invalid, MoveTemp(DecorationOverride));
+							}
+							else if (const TSharedPtr<FHierarchyDragDropOp> HierarchyOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
+							{
+								HierarchyOp->SetDescription(Result.UserFeedback.IsSet() ? Result.UserFeedback.GetValue() : FText::GetEmpty());
+							}
+
+							return Result.bResult ? DropZone : TOptional<EItemDropZone>();
+						}));
+
+				DragDropHandler->BindOnDrop(
+					FHierarchyCategoryDetailsDragDropHandler::FOnHierarchyDrop::CreateLambda(
+						[CategoryVM](TSharedPtr<FHierarchyElementViewModel> DroppedElementVM, EItemDropZone DropZone) -> FReply
+						{
+							if (!DroppedElementVM.IsValid())
+							{
+								return FReply::Unhandled();
+							}
+
+							CategoryVM->OnDroppedOn(DroppedElementVM, DropZone);
+							return FReply::Handled();
+						}));
+
+				NodeRow.DragDropHandler(MoveTemp(DragDropHandler));
+			}
+		}
+	}
 }
 
 bool FHierarchyPropertyCategoryBuilder::InitiallyCollapsed() const
@@ -1016,6 +1154,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (HierarchyData.HierarchyRoot.IsValid())
 		{
 			HierarchyData.OnNavigateToHierarchyPropertyRequestedDelegate = ConstructParams.HierarchyParams.OnNavigateToHierarchyPropertyRequested;
+			HierarchyData.HierarchyViewModel = ConstructParams.HierarchyParams.HierarchyViewModel;
 		}
 	}
 }
@@ -2019,16 +2158,86 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				];
 		}
 
-		/** DRAG AND DROP HANDLER 
-		 *  We only add drag & drop for reordering if there is no hierarchy root. */
+		/** DRAG AND DROP HANDLER */
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DragAndDrop) && PropertyDesc != nullptr)
 		{
 			TSharedPtr<FPropertyBagDetailsDragDropHandler> DragDropHandler = MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc);
 
-			// If we support drag & drop but a hierarchy root exists, we allow dragging, but not dropping on our property rows
-			if (!HierarchyData.HierarchyRoot.IsValid())
+			if (HierarchyData.HierarchyRoot.IsValid() && HierarchyData.HierarchyViewModel.IsValid())
 			{
-				// Can accept drag and drop check for if this is a valid drop
+				// Hierarchy-based drag & drop: delegate to the hierarchy view model API
+				UPropertyBagHierarchyViewModel* HierarchyVM = HierarchyData.HierarchyViewModel.Get();
+				TSharedPtr<FHierarchyRootViewModel> RootVM = HierarchyVM->GetHierarchyRootViewModel();
+
+				// Look up the FHierarchyElementViewModel for this property
+				FHierarchyElementIdentity Identity = UPropertyBagHierarchyProperty::ConstructIdentity(*PropertyDesc);
+				TSharedPtr<FHierarchyElementViewModel> ElementVM = RootVM ? RootVM->FindViewModelForChild(Identity, true) : nullptr;
+
+				if (ElementVM.IsValid())
+				{
+					// Set the hierarchy element on the handler so it's attached to drag ops
+					DragDropHandler->SetHierarchyElement(ElementVM);
+
+					// Can accept drag and drop — delegate to CanDropOn
+					DragDropHandler->BindCanAcceptDragDrop(
+						FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
+							[ElementVM](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
+							{
+								if (!DropOp.IsValid())
+								{
+									return TOptional<EItemDropZone>();
+								}
+
+								TSharedPtr<FHierarchyElementViewModel> DraggedElementVM = DropOp->GetHierarchyElement();
+								if (!DraggedElementVM.IsValid())
+								{
+									DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+									return TOptional<EItemDropZone>();
+								}
+
+								FHierarchyElementViewModel::FResultWithUserFeedback Result = ElementVM->CanDropOn(DraggedElementVM, DropZone);
+								if (Result.bResult)
+								{
+									TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+									if (Result.UserFeedback.IsSet())
+									{
+										const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OK");
+										DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+									}
+									DropOp->SetDecoration(EPropertyBagDropState::Valid, MoveTemp(DecorationOverride));
+									return DropZone;
+								}
+								else
+								{
+									TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+									if (Result.UserFeedback.IsSet())
+									{
+										const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.Error");
+										DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+									}
+									DropOp->SetDecoration(EPropertyBagDropState::Invalid, MoveTemp(DecorationOverride));
+									return TOptional<EItemDropZone>();
+								}
+							}));
+
+					// Handle the drop — delegate to OnDroppedOn. Uses the hierarchy element directly from the op.
+					DragDropHandler->BindOnHandleHierarchyElementDrop(
+						FOnPropertyBagHierarchyElementDropOp::CreateLambda(
+							[ElementVM](TSharedPtr<FHierarchyElementViewModel> DroppedElementVM, EItemDropZone DropZone) -> FReply
+							{
+								if (!DroppedElementVM.IsValid())
+								{
+									return FReply::Unhandled();
+								}
+
+								ElementVM->OnDroppedOn(DroppedElementVM, DropZone);
+								return FReply::Handled();
+							}));
+				}
+			}
+			else if (!HierarchyData.HierarchyRoot.IsValid())
+			{
+				// Non-hierarchy path: reorder via FInstancedPropertyBag::ReorderProperty
 				DragDropHandler->BindCanAcceptDragDrop(
 					FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
 						[PropertyDesc](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
@@ -2349,6 +2558,21 @@ EVisibility FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty(TShared
 	}
 	
 	return EVisibility::Visible;
+}
+
+TWeakObjectPtr<const UHierarchySection> FPropertyBagInstanceDataDetails::GetActiveHierarchySection() const
+{
+	return HierarchyData.ActiveHierarchySection;
+}
+
+const TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>>& FPropertyBagInstanceDataDetails::GetHierarchyPropertyHandleMap() const
+{
+	return HierarchyData.HierarchyPropertyHandleMap;
+}
+
+UPropertyBagHierarchyViewModel* FPropertyBagInstanceDataDetails::GetHierarchyViewModel() const
+{
+	return HierarchyData.HierarchyViewModel.Get();
 }
 
 TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TSharedPtr<IPropertyHandle> ChildPropertyHandle, TSharedPtr<SInlineEditableTextBlock> InlineWidget) const
@@ -2832,8 +3056,33 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 
 void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
+	// Extract the hierarchy root for this property bag (if a schema provides one)
+	if (StructProperty.IsValid() && StructProperty->IsValidHandle())
+	{
+		HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(StructProperty.ToSharedRef());
+	}
+
+	// Create or reuse the hierarchy view model if a hierarchy root exists
+	if (HierarchyRoot.IsValid() && StructProperty.IsValid() && StructProperty->IsValidHandle() && PropUtils.IsValid())
+	{
+		TArray<UObject*> OuterObjects;
+		StructProperty->GetOuterObjects(OuterObjects);
+		TSharedPtr<FPropertyPath> PropertyPath = StructProperty->CreateFPropertyPath();
+
+		if (OuterObjects.Num() == 1 && PropertyPath.IsValid())
+		{
+			FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
+			HierarchyViewModel.Reset(Module.FindOrCreateHierarchyViewModel(HierarchyRoot.Get(), OuterObjects[0], PropertyPath.ToSharedRef(), PropUtils.ToSharedRef()));
+		}
+	}
+	else
+	{
+		HierarchyViewModel.Reset();
+	}
+
 	FPropertyBagInstanceDataDetails::FConstructParams::FHierarchyParams HierarchyParams;
-	HierarchyParams.OnNavigateToHierarchyPropertyRequested = FPropertyBagInstanceDataDetails::FPropertyBagPropertyDelegate::CreateSP(this, &FPropertyBagDetails::NavigateToHierarchyProperty); 
+	HierarchyParams.OnNavigateToHierarchyPropertyRequested = FPropertyBagInstanceDataDetails::FPropertyBagPropertyDelegate::CreateSP(this, &FPropertyBagDetails::NavigateToHierarchyProperty);
+	HierarchyParams.HierarchyViewModel = HierarchyViewModel.IsValid() ? HierarchyViewModel.Get() : nullptr;
 	FPropertyBagInstanceDataDetails::FConstructParams Params
 	{
 		.BagStructProperty = StructProperty,
@@ -2912,7 +3161,16 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 	
 	Window->SetTitle(Title);
 	
-	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, InPropertyBagHandle.ToSharedRef(), InPropertyUtilities.ToSharedRef())
+	TSharedPtr<FPropertyPath> PropertyPath = InPropertyBagHandle->CreateFPropertyPath();
+	if (!PropertyPath.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
+	TNotNull<UPropertyBagHierarchyViewModel*> ViewModel = Module.FindOrCreateHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+
+	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, ViewModel)
 	.OnCloseRequested_Static(&FPropertyBagDetails::ClosePropertyBagHierarchyEditorWindow);
 	
 	PropertyBagHierarchyEditor = NewPropertyBagHierarchyEditor;

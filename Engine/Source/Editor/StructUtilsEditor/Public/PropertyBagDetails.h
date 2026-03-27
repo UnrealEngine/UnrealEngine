@@ -28,6 +28,7 @@ class UPropertyBagHierarchyRoot;
 class UPropertyBagHierarchyProperty;
 class UPropertyBagHierarchySection;
 class UPropertyBagHierarchyCategory;
+class UPropertyBagHierarchyViewModel;
 
 /**
  * The property bag details child rows can be completely customized by assigning a combination of these values
@@ -162,18 +163,22 @@ protected:
 	void NavigateToHierarchyProperty(const FPropertyBagPropertyDesc& Desc);
 	
 	static void ClosePropertyBagHierarchyEditorWindow();
+
 private:
 	/** Handle to the property bag being edited */
 	TSharedPtr<IPropertyHandle> StructProperty;
 	TSharedPtr<IPropertyUtilities> PropUtils;
 	EPropertyBagPropertyType DefaultType = EPropertyBagPropertyType::Bool;
 	EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
-	
+
 	// We keep track of existing window & hierarchy editor loosely so we can recycle them where appropriate
 	// This also means we can only have 1 property bag hierarchy editor open at a time
 	// This is because an additional window can't rely on the existing details panel and property handles too much
 	static TWeakPtr<SWindow> PropertyBagHierarchyEditorWindow;
 	static TWeakPtr<class SPropertyBagHierarchyEditor> PropertyBagHierarchyEditor;
+
+	/** Strong reference to the hierarchy view model for this customization instance's lifetime. */
+	TStrongObjectPtr<UPropertyBagHierarchyViewModel> HierarchyViewModel;
 
 	UE_DEPRECATED(5.6, "Use 'ChildRowFeatures' instead.")
 	bool bFixedLayout = false;
@@ -204,6 +209,7 @@ public:
 		struct FHierarchyParams
 		{
 			FPropertyBagPropertyDelegate OnNavigateToHierarchyPropertyRequested;
+			TWeakObjectPtr<UPropertyBagHierarchyViewModel> HierarchyViewModel;
 		};
 		
 		TSharedPtr<IPropertyHandle> BagStructProperty = nullptr;
@@ -304,10 +310,13 @@ public:
 	/**~ Public Hierarchy Editor API */	
 	UE_API EVisibility ShouldShowHierarchyProperty(TSharedPtr<IPropertyHandle> ChildPropertyHandle) const;
 	
-	TWeakObjectPtr<const UHierarchySection> GetActiveHierarchySection() const { return HierarchyData.ActiveHierarchySection; }
-	
+	UE_API TWeakObjectPtr<const UHierarchySection> GetActiveHierarchySection() const;
+
 	/** Retrieves the hierarchy property handle map. Only meaningful if used in conjunction with a hierarchy root. */
-	const TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>>& GetHierarchyPropertyHandleMap() const { return HierarchyData.HierarchyPropertyHandleMap; }
+	UE_API const TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>>& GetHierarchyPropertyHandleMap() const;
+
+	/** Retrieves the hierarchy view model, if available. */
+	UE_API UPropertyBagHierarchyViewModel* GetHierarchyViewModel() const;
 	/**~ End of Hierarchy Editor API */
 	
 protected:
@@ -348,6 +357,7 @@ protected:
 	struct FHierarchyData
 	{
 		TWeakObjectPtr<UPropertyBagHierarchyRoot> HierarchyRoot;
+		TWeakObjectPtr<UPropertyBagHierarchyViewModel> HierarchyViewModel;
 		TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>> HierarchyPropertyHandleMap;
 		TMap<FString, TWeakObjectPtr<const UPropertyBagHierarchyProperty>> PropertyPathPropertyMap;
 		TWeakObjectPtr<const UHierarchySection> ActiveHierarchySection;

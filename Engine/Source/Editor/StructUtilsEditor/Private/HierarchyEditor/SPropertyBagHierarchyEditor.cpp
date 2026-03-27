@@ -5,6 +5,7 @@
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 #include "PropertyPath.h"
 #include "SlateOptMacros.h"
+#include "StructUtilsEditorLog.h"
 #include "StructUtilsEditorUtilsPrivate.h"
 #include "StructUtilsMetadata.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -17,28 +18,41 @@
 
 #define LOCTEXT_NAMESPACE "PropertyBagHierarchyEditor"
 
-void SPropertyBagHierarchyEditor::Construct(const FArguments& InArgs, TSharedRef<IPropertyHandle> InPropertyBagHandle, TSharedRef<IPropertyUtilities> InPropertyUtilities)
+void SPropertyBagHierarchyEditor::Construct(const FArguments& InArgs, TNotNull<UPropertyBagHierarchyViewModel*> InHierarchyViewModel)
 {
 	OnCloseRequested = InArgs._OnCloseRequested;
-	
-	PropertyBagSchemaCDO = UE::StructUtils::ExtractPropertyBagSchemaCDO(InPropertyBagHandle);
-	HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(InPropertyBagHandle);
-	
-	if (!PropertyBagSchemaCDO.IsValid() || !HierarchyRoot.IsValid())
+
+	HierarchyViewModel.Reset(InHierarchyViewModel);
+
+	TSharedPtr<IPropertyHandle> PropertyBagHandle = HierarchyViewModel->GetPropertyBagHandle();
+	if (!PropertyBagHandle.IsValid())
 	{
+		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid property bag handle."));
+		return;
+	}
+
+	PropertyBagSchemaCDO = UE::StructUtils::ExtractPropertyBagSchemaCDO(PropertyBagHandle.ToSharedRef());
+	HierarchyRoot = HierarchyViewModel->GetHierarchyRoot();
+
+	if (!PropertyBagSchemaCDO.IsValid())
+	{
+		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — Failed to extract PropertyBagSchema CDO."));
+		return;
+	}
+
+	if (!HierarchyRoot.IsValid())
+	{
+		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid hierarchy root."));
 		return;
 	}
 	
 	TArray<UObject*> OutOuterObjects;
-	InPropertyBagHandle->GetOuterObjects(OutOuterObjects);
+	PropertyBagHandle->GetOuterObjects(OutOuterObjects);
 	Algo::Transform(OutOuterObjects, OuterObjects, [](UObject* Object)
 	{
 		return TWeakObjectPtr<UObject>(Object);
 	});
-	
-	HierarchyViewModel.Reset(NewObject<UPropertyBagHierarchyViewModel>(GetTransientPackage()));
-	HierarchyViewModel->Initialize(InPropertyBagHandle, InPropertyUtilities);
-	
+
 	if (GEditor)
 	{
 		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -54,29 +68,13 @@ void SPropertyBagHierarchyEditor::Construct(const FArguments& InArgs, TSharedRef
 	]; 
 }
 
-void SPropertyBagHierarchyEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	if (!HierarchyViewModel.IsValid())
-	{
-		return;
-	}
-	
-	uint64 CurrentHash = UE::StructUtils::CalcPropertyDescArrayHash(HierarchyViewModel->GetPropertyDescs());
-	if (LastPropertyBagHash != CurrentHash)
-	{
-		HierarchyViewModel->AddMissingPropertiesToRoot(false);
-		HierarchyViewModel->RequestFullRefreshNextFrame();
-		LastPropertyBagHash = CurrentHash;
-	}
-}
-
 TSharedPtr<IPropertyHandle> SPropertyBagHierarchyEditor::GetPropertyBagHandle() const
-{ 
+{
 	if (HierarchyViewModel.IsValid())
 	{
-		return HierarchyViewModel->GetPropertyBagHandle(); 
+		return HierarchyViewModel->GetPropertyBagHandle();
 	}
-	
+
 	return nullptr;
 }
 
@@ -89,13 +87,8 @@ SPropertyBagHierarchyEditor::~SPropertyBagHierarchyEditor()
 			AssetEditorSubsystem->OnAssetClosedInEditor().RemoveAll(this);
 		}
 	}
-	
-	if (HierarchyViewModel.IsValid())
-	{
-		HierarchyViewModel->Finalize();
-		HierarchyViewModel->ConditionalBeginDestroy();
-		HierarchyViewModel.Reset();
-	}
+
+	HierarchyViewModel.Reset();
 }
 
 void SPropertyBagHierarchyEditor::NavigateToProperty(const FPropertyBagPropertyDesc& PropertyDesc, bool bAddIfNotFound)
@@ -113,7 +106,7 @@ void SPropertyBagHierarchyEditor::NavigateToProperty(const FPropertyBagPropertyD
 		if (bAddIfNotFound)
 		{			
 			UHierarchyElement* Root = HierarchyViewModel->GetHierarchyRootViewModel()->GetDataMutable();
-			
+
 			UPropertyBagHierarchyProperty* NewHierarchyProperty = NewObject<UPropertyBagHierarchyProperty>(Root);
 			NewHierarchyProperty->Initialize(PropertyDesc);
 			Root->GetChildrenMutable().Add(NewHierarchyProperty);
@@ -123,8 +116,8 @@ void SPropertyBagHierarchyEditor::NavigateToProperty(const FPropertyBagPropertyD
 			HierarchyViewModel->SetActiveHierarchySection(nullptr);
 			
 			HierarchyViewModel->RebuildDetails();
-			
-			FNotificationInfo Info(FText::FormatOrdered(LOCTEXT("MissingHierarchyPropertyAdded", "Property {0} was added to the hierarchy so it can be edited."), 
+
+			FNotificationInfo Info(FText::FormatOrdered(LOCTEXT("MissingHierarchyPropertyAdded", "Property {0} was added to the hierarchy so it can be edited."),
 				FText::FromName(PropertyDesc.Name)));
 			
 			FSlateNotificationManager::Get().AddNotification(Info);
