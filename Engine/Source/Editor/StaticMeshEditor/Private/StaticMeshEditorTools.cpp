@@ -5464,25 +5464,6 @@ void FRayTracingProxySettingsLayout::OnFallbackRelativeErrorCommitted(float NewV
 	OnFallbackRelativeErrorChanged(NewValue);
 }
 
-float FRayTracingProxySettingsLayout::GetLOD1PercentTriangles() const
-{
-	return RayTracingProxySettings.LOD1PercentTriangles * 100.0f; // Display fraction as percentage.
-}
-
-void FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesChanged(float NewValue)
-{
-	RayTracingProxySettings.LOD1PercentTriangles = NewValue * 0.01f;
-}
-
-void FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType)
-{
-	if (FEngineAnalytics::IsAvailable())
-	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.RayTracingProxySettings"), TEXT("LOD1PercentTriangles"), FString::Printf(TEXT("%.1f"), NewValue));
-	}
-	OnLOD1PercentTrianglesChanged(NewValue);
-}
-
 float FRayTracingProxySettingsLayout::GetFoliageOverOcclusionBias() const
 {
 	return RayTracingProxySettings.FoliageOverOcclusionBias;
@@ -5642,30 +5623,6 @@ void FRayTracingProxySettingsLayout::GenerateChildContent(IDetailChildrenBuilder
 		{
 			return RayTracingProxySettings.FallbackTarget == ENaniteFallbackTarget::RelativeError ? EVisibility::Visible : EVisibility::Hidden;
 		})));
-	}
-
-	{
-		ChildrenBuilder.AddCustomRow(LOCTEXT("LOD1PercentTriangles", "LOD1 Percent Triangles"))
-		.RowTag("LOD1PercentTriangles")
-		.IsEnabled(RayTracingProxyEnabledAttr)
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Text(LOCTEXT("LOD1PercentTriangles", "LOD1 Percent Triangles"))
-			.ToolTipText(LOCTEXT("LOD1PercentTrianglesTooltip", "Percentage of triangles to keep in ray tracing proxy LOD 1."))
-		]
-		.ValueContent()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SSpinBox<float>)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.MinValue(0.0f)
-			.MaxValue(100.0f)
-			.Value(this, &FRayTracingProxySettingsLayout::GetLOD1PercentTriangles)
-			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesChanged)
-			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesCommitted)
-		];
 	}
 
 	{

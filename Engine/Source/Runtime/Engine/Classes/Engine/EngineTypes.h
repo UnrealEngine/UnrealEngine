@@ -3550,9 +3550,6 @@ struct FMeshRayTracingProxySettings
 	/** Reduce until at least this amount of error is reached relative to size of the mesh */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
 	float FallbackRelativeError = 2.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float LOD1PercentTriangles = 0.15f;
 	
 	/** A bias to reduce foliage over occlusion in Lumen GI. 0: no adjustment, 1: full strength. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
@@ -3570,7 +3567,6 @@ public:
 			Other.FallbackTarget == FallbackTarget &&
 			Other.FallbackPercentTriangles == FallbackPercentTriangles &&
 			Other.FallbackRelativeError == FallbackRelativeError &&
-			Other.LOD1PercentTriangles == LOD1PercentTriangles &&
 			Other.FoliageOverOcclusionBias == FoliageOverOcclusionBias;
 	}
 

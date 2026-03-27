@@ -227,7 +227,6 @@ void SerializeRayTracingProxySettingsForDDC(FArchive& Ar, FMeshRayTracingProxySe
 	Ar << Settings.FallbackTarget;
 	Ar << Settings.FallbackPercentTriangles;
 	Ar << Settings.FallbackRelativeError;
-	Ar << Settings.LOD1PercentTriangles;
 	Ar << Settings.FoliageOverOcclusionBias;
 }
 

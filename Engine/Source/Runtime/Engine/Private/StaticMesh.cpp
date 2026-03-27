@@ -181,6 +181,12 @@ static TAutoConsoleVariable<bool> CVarStaticMeshRayTracingProxies(
 	TEXT("Whether to use dedicated ray tracing LODs."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarStaticMeshRayTracingProxiesLOD1MaxNumOfTriangles(
+	TEXT("r.StaticMesh.RayTracingProxies.LOD1MaxNumOfTriangles"),
+	64,
+	TEXT("Maximum number of triangles used for Ray Tracing Proxy LOD 1."),
+	ECVF_ReadOnly);
+
 static TAutoConsoleVariable<bool> CVarNaniteVoxelsUseSourceMeshUVDensity(
 	TEXT("r.Nanite.Voxels.UseSourceMeshUVDensity"),
 	1,
@@ -3889,6 +3895,9 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 			{
 				ByteToHex(SettingsAsBytes[ByteIndex], KeySuffix);
 			}
+
+			const int32 LOD1MaxNumOfTriangles = CVarStaticMeshRayTracingProxiesLOD1MaxNumOfTriangles.GetValueOnAnyThread();
+			KeySuffix += FString::Printf(TEXT("_LOD1(T%d)"), LOD1MaxNumOfTriangles);
 		}
 	}
 	else
