@@ -269,6 +269,8 @@ namespace Metasound
 			ProxyPlayer->Reset(PlayerSettings);
 
 			CurrentWaveAsset = FWaveAsset();
+			CurrentSoundWaveData.Reset();
+
 			bIsPlaying = false;
 			bDidRenderThisBlock = false;
 		}
@@ -402,13 +404,15 @@ namespace Metasound
 
 		void ExecuteSubblocks()
 		{
-#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			// hot reload sound
-			if (bIsPlaying && Inputs.WaveAsset->IsSoundWaveValid() && Inputs.WaveAsset->GetSoundWaveProxy()->TryGetLatest())
+			if (bIsPlaying && Inputs.WaveAsset->IsSoundWaveValid()
+				&& Inputs.WaveAsset->GetWaveProxy()
+				&& !Inputs.WaveAsset->GetWaveProxy()->IsLatestData(CurrentSoundWaveData.Get()))
 			{
 				StartPlaying();
 			}
-#endif // PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+#endif // UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			
 			// Parse triggers and render audio
 			int32 PlayTrigIndex = 0;
@@ -495,14 +499,24 @@ namespace Metasound
 		{
 			check(ProxyPlayer.IsValid());
 			CurrentWaveAsset = *Inputs.WaveAsset;
-			if (ProxyPlayer->SetSoundWave(CurrentWaveAsset.GetSoundWaveProxy()))
+			TSharedPtr<const FSoundWaveProxy> Proxy = CurrentWaveAsset.GetWaveProxy();
+			if(Proxy)
+			{
+				CurrentSoundWaveData = Proxy->GetSoundWaveDataRef().ToSharedPtr();
+			}
+			else
+			{
+				CurrentSoundWaveData.Reset();
+			}
+			
+			if (CurrentSoundWaveData && ProxyPlayer->SetSoundWave(CurrentSoundWaveData.ToSharedRef()))
 			{
 				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
 				ProxyPlayer->SetLoop(*Inputs.Loop, Inputs.LoopStartTime->GetSeconds(), Inputs.LoopDuration->GetSeconds());
 				ProxyPlayer->SeekToTime(Inputs.StartTime->GetSeconds());
 			}
 
-			bIsPlaying = ProxyPlayer.IsValid() && ProxyPlayer->IsPlayerValid() && !ProxyPlayer->IsFinished();
+			bIsPlaying = Proxy.IsValid() && ProxyPlayer.IsValid() && ProxyPlayer->IsPlayerValid() && !ProxyPlayer->IsFinished();
 		}
 
 		void RenderFrameRange(int32 StartFrame, int32 EndFrame)
@@ -580,6 +594,7 @@ namespace Metasound
 		bool bDidRenderThisBlock = false;
 
 		FWaveAsset CurrentWaveAsset;
+		TSharedPtr<const FSoundWaveData> CurrentSoundWaveData;
 		TUniquePtr<FSoundWaveProxyPlayer> ProxyPlayer;
 		TArray<TArrayView<float>> MultiChannelOutputView;
 	};

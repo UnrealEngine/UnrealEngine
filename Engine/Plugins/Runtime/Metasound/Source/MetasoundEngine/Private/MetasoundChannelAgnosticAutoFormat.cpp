@@ -16,10 +16,10 @@ namespace Metasound
 		// Greatest for now.
 		if (const TSharedPtr<FSoundWaveProxy>* Greatest = Algo::MaxElementBy(InProxies, [](const TSharedPtr<FSoundWaveProxy>& j) -> int32
 			{
-				return j->GetNumChannels();
+				return j->GetSoundWaveDataRef()->GetNumChannels();
 			}))
 		{
-			return (*Greatest)->GetNumChannels();
+			return (*Greatest)->GetSoundWaveDataRef()->GetNumChannels();
 		}
 		
 		// Fail.

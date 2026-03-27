@@ -25,8 +25,6 @@ public:
 	virtual ~FSoundWaveProxyDecodeCacheDecoder()
 	{}
 
-	virtual bool StreamCompressedInfo(USoundWave* Wave, struct FSoundQualityInfo* QualityInfo) override final;
-	virtual bool StreamCompressedInfo(const FSoundWaveProxyPtr& Wave, struct FSoundQualityInfo* QualityInfo) override final;
 	virtual bool ReadCompressedInfo(const uint8* InSrcBufferData, uint32 InSrcBufferDataSize, struct FSoundQualityInfo* QualityInfo) override final;
 	virtual bool ReadCompressedData(uint8* Destination, bool bLooping, uint32 BufferSize) override final;
 	virtual void SeekToTime(const float SeekTime) override final;
@@ -40,8 +38,10 @@ public:
 	virtual bool StreamCompressedData(uint8* Destination, bool bLooping, uint32 BufferSize, int32& OutNumBytesStreamed) override final;
 	virtual int32 GetCurrentChunkIndex() const override final;
 	virtual int32 GetCurrentChunkOffset() const override final;
-	virtual const FSoundWaveProxyPtr& GetStreamingSoundWave() const final;
-	virtual bool StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo) override final;
+	virtual const TSharedPtr<const FSoundWaveData>& GetStreamingSoundWaveData() const override final;
+
+protected:
+	virtual bool StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo) override final;
 
 private:
 

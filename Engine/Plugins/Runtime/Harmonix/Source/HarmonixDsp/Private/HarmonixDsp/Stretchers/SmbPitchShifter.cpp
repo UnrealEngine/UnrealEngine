@@ -189,9 +189,9 @@ void FSmbPitchShifter::SetSampleRateAndReset(float InSampleRate)
 
 void FSmbPitchShifter::SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings)
 {
-	check(MyAudioData);
-	SampleRate = MyAudioData->GetSampleRate();
-	FreqPerFftBin = (double)MyAudioData->GetSampleRate() / (double)FftFrameSize;
+	check(MySoundWaveData);
+	SampleRate = MySoundWaveData->GetSampleRate();
+	FreqPerFftBin = (double)MySoundWaveData->GetSampleRate() / (double)FftFrameSize;
 	Reset();
 }
 

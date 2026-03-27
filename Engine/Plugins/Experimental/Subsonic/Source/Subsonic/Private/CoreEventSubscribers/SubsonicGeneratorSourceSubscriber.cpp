@@ -36,7 +36,7 @@ namespace UE::Subsonic
 					FGeneratorSourceCache& Cache = OutSourceCache.FindOrAdd(InHandle);
 					FInstanceSources& InstanceSources = Cache.FindOrAdd(Name);
 
-					TSharedRef<FWaveGenerator> Generator = MakeShared<FWaveGenerator>(Sound.CreateSoundWaveProxy(), AudioDevice);
+					TSharedRef<FWaveGenerator> Generator = MakeShared<FWaveGenerator>(Sound.GetSoundWaveProxy()->GetSoundWaveDataRef(), AudioDevice);
 					TUniquePtr<Audio::IAudioMixerGeneratorSource> NewSource = AudioDevice->CreateGeneratorSource(Generator);
 					if (NewSource.IsValid())
 					{

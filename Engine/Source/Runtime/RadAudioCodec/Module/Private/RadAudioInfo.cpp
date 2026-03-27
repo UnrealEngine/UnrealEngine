@@ -131,14 +131,14 @@ void FRadAudioInfo::SeekToFrame(uint32 InSeekTimeFrames)
 	//
 	// Here we need to set up the data we get to point at the right spot.
 	//
-	if (StreamingSoundWave == nullptr)
+	if (StreamingSoundWaveData == nullptr)
 	{
 		// If we aren't streaming we can just go directly to the offset we need.
 		this->SrcBufferOffset = OffsetToBlock;
 	}
 	else
 	{
-		const uint32 TotalStreamingChunks = StreamingSoundWave->GetNumChunks();
+		const uint32 TotalStreamingChunks = StreamingSoundWaveData->GetNumChunks();
 		uint32 RemnOffset = OffsetToBlock;
 
 		bool bFoundBlock = false;
@@ -148,7 +148,7 @@ void FRadAudioInfo::SeekToFrame(uint32 InSeekTimeFrames)
 		// Find the chunk and offset to the block we need.
 		for (uint32 BlockIndex = 0; BlockIndex < TotalStreamingChunks; ++BlockIndex)
 		{
-			const uint32 SizeOfChunk = StreamingSoundWave->GetSizeOfChunk(BlockIndex);
+			const uint32 SizeOfChunk = StreamingSoundWaveData->GetSizeOfChunk(BlockIndex);
 			TotalChunkSizesExamined += SizeOfChunk;
 
 			if (SizeOfChunk > RemnOffset)

@@ -28,13 +28,12 @@ namespace UE::Subsonic
 		}
 	}
 
-	FWaveGenerator::FWaveGenerator(const TSharedPtr<FSoundWaveProxy>& SoundWaveProxy, Audio::FMixerDevice* MixerDevice)
+	FWaveGenerator::FWaveGenerator(TSharedRef<const FSoundWaveData> SoundWaveData, Audio::FMixerDevice* MixerDevice)
 	{
 		const float SampleRate = MixerDevice->GetSampleRate();
-		check(SoundWaveProxy.IsValid());
-		FSoundWaveProxyPlayer::FSettings Settings(SampleRate, SoundWaveProxy->GetNumChannels());
+		FSoundWaveProxyPlayer::FSettings Settings(SampleRate, SoundWaveData->GetNumChannels());
 		Player = FSoundWaveProxyPlayer::Create(Settings);
-		Player->SetSoundWave(SoundWaveProxy);
+		Player->SetSoundWave(SoundWaveData);
 	}
 
 	FWaveGenerator::~FWaveGenerator()

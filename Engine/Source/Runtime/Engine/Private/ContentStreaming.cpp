@@ -1389,26 +1389,19 @@ FAudioChunkHandle::FAudioChunkHandle()
 	, ChunkRevision(INDEX_NONE)
 #endif
 {
-}
+} 
 
-FAudioChunkHandle::FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+FAudioChunkHandle::FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
 	: CachedData(InData)
 	, CachedDataNumBytes(NumBytes)
 	, CorrespondingWaveName(SoundWaveName)
+	, CorrespondingWaveGuid(InSoundWave->GetGUID())
 	, ChunkIndex(InChunkIndex)
 #if WITH_EDITOR
-	, CorrespondingWave(InSoundWave->GetSoundWaveData())
-	, ChunkRevision(InSoundWave.IsValid()? InSoundWave->GetCurrentChunkRevision() : 0)
+	, CorrespondingWave(InSoundWave)
+	, ChunkRevision(InSoundWave->GetCurrentChunkRevision())
 #endif
 {
-	if (InSoundWave.IsValid())
-	{
-		TSharedPtr<FSoundWaveData> SoundWaveData = InSoundWave->GetSoundWaveData();
-		if (SoundWaveData.IsValid())
-		{
-			CorrespondingWaveGuid = SoundWaveData->GetGUID();
-		}
-	}
 }
 
 FAudioChunkHandle::FAudioChunkHandle(const FAudioChunkHandle& Other)
@@ -1509,7 +1502,7 @@ bool FAudioChunkHandle::IsValid() const
 #if WITH_EDITOR
 bool FAudioChunkHandle::IsStale() const
 {
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr = CorrespondingWave.Pin();
+	TSharedPtr<const FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr = CorrespondingWave.Pin();
 
 	if (SoundWaveDataPtr.IsValid())
 	{
@@ -1523,13 +1516,57 @@ bool FAudioChunkHandle::IsStale() const
 }
 #endif
 
-FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+bool IAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWaveData>& SoundWave, uint32 ChunkIndex,
+	TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type ThreadToCallOnLoadCompletedOn, bool bForImmediatePlayback)
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return RequestChunk(FSoundWaveProxy::CreateNonUpdatingCopy(SoundWave), ChunkIndex, OnLoadCompleted, ThreadToCallOnLoadCompletedOn, bForImmediatePlayback);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FAudioChunkHandle IAudioStreamingManager::GetLoadedChunk(const TSharedRef<const FSoundWaveData> SoundWave, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetLoadedChunk(FSoundWaveProxy::CreateNonUpdatingCopy(SoundWave), ChunkIndex, bBlockForLoad, bForImmediatePlayback);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void IAudioStreamingManager::HandleStarvation(const TSharedPtr<FSoundWaveProxy>& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced,
+	const uint32 InBytesExpected)
+{
+	if (ensure(SoundWave.IsValid()))
+	{
+		HandleStarvation(SoundWave->GetSoundWaveDataRef(), ChunkIndex, InBytesProduced, InBytesExpected);
+	}
+}
+
+FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>&  InSoundWaveData, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID)
+{
+	return FAudioChunkHandle(InData, NumBytes, InSoundWaveData, SoundWaveName, InChunkIndex, InCacheLookupID);
+}
+
+FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr& InSoundWave,
+	const FName& SoundWaveName, uint32 InChunkIndex, uint64 CacheLookupID)
 {
 	if (ensure(InSoundWave.IsValid()))
 	{
-		return FAudioChunkHandle(InData, NumBytes, InSoundWave, SoundWaveName, InChunkIndex, InCacheLookupID);
+		return BuildChunkHandle(InData, NumBytes, InSoundWave->GetSoundWaveDataRef(), SoundWaveName, InChunkIndex, CacheLookupID);
 	}
-
+		
 	return {};
 }
 
