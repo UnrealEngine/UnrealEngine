@@ -835,6 +835,14 @@ TSharedPtr<SHeaderRow> SConsoleVariablesEditorList::GenerateHeaderRow()
 							FConsoleVariablesEditorCommandInfo::EConsoleObjectType::Variable)
 						{
 							Object->SetWidgetCheckedState(NewState);
+							if (NewState == ECheckBoxState::Unchecked)
+							{
+								Object->ResetToStartupValueAndSource();
+							}
+							else if (NewState == ECheckBoxState::Checked)
+							{
+								Object->ResetToPresetValue();
+							}
 						}
 					}
 				})
