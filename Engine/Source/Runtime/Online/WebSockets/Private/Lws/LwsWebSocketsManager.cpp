@@ -9,7 +9,7 @@
 #if WITH_SSL
 #include "Ssl.h"
 #endif
-#include "HttpModule.h"
+#include "PlatformHttp.h"
 #include "WebSocketsLog.h"
 #include "Containers/BackgroundableTicker.h"
 #include "HAL/PlatformTime.h"
@@ -193,8 +193,8 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 	GConfig->GetInt(TEXT("WebSockets.LibWebSockets"), TEXT("PingPongInterval"), PingPongInterval, GEngineIni);
 	ContextInfo.ws_ping_pong_interval = PingPongInterval;
 
-	// HTTP proxy
-	const FString& ProxyAddress = FHttpModule::Get().GetProxyAddress();
+	// HTTP proxy — read using same precedence as FHttpModule: command-line, INI, OS proxy
+	FString ProxyAddress = FPlatformHttp::GetConfiguredProxyAddress();
 	TOptional<FTCHARToUTF8> Converter;
 	if (!ProxyAddress.IsEmpty())
 	{

@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Containers/BackgroundableTicker.h"
 #include "CoreMinimal.h"
+#include "Containers/BackgroundableTicker.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Http.h"
-#include "HttpManager.h"
 #include "Misc/CommandLine.h"
 #include "WebSocketsLog.h"
 #include "WebSocketsModule.h"
 #include "IWebSocket.h"
 #include "TestHarness.h"
+#include "WebTestFixtures.h"
 
 /**
  *  WebSockets Tests
@@ -25,24 +25,13 @@
 
 #define WEBSOCKETS_TAG "[WebSockets]"
 
-extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
-
 class FWebSocketsModuleTestFixture
 {
 public:
 	FWebSocketsModuleTestFixture()
-		: WebServerIp(TEXT("127.0.0.1"))
-		, WebServerWebSocketsPort(8000)
-		, OldVerbosity(LogWebSockets.GetVerbosity())
+		: OldVerbosity(LogWebSockets.GetVerbosity())
 	{
 		CVarHttpInsecureProtocolEnabled->Set(true);
-
-		ParseSettingsFromCommandLine();
-
-		// Init HTTP module because websockets module has dependency on it when get proxy
-		HttpModule = new FHttpModule();
-		IModuleInterface* HttpModuleInterface = HttpModule;
-		HttpModuleInterface->StartupModule();
 
 		WebSocketsModule = new FWebSocketsModule();
 		IModuleInterface* Module = WebSocketsModule;
@@ -51,16 +40,12 @@ public:
 
 	virtual ~FWebSocketsModuleTestFixture()
 	{
-		IModuleInterface* WebSocketsModuleInterface = WebSocketsModule;
-		WebSocketsModuleInterface->ShutdownModule();
-		delete WebSocketsModuleInterface;
-
-		// Simulate the flush tick when shutdown, to make sure tasks added by FHttpModule::Get().GetHttpManager().AddGameThreadTask won't crash
-		HttpModule->GetHttpManager().Tick(0.0);
-
-		IModuleInterface* HttpModuleInterface = HttpModule;
-		HttpModuleInterface->ShutdownModule();
-		delete HttpModuleInterface;
+		if (WebSocketsModule != nullptr)
+		{
+			IModuleInterface* WebSocketsModuleInterface = WebSocketsModule;
+			WebSocketsModuleInterface->ShutdownModule();
+			delete WebSocketsModuleInterface;
+		}
 
 		if (OldVerbosity != LogWebSockets.GetVerbosity())
 		{
@@ -68,25 +53,16 @@ public:
 		}
 	}
 
-	void ParseSettingsFromCommandLine()
-	{
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_websockets_port="), WebServerWebSocketsPort);
-	}
-
 	void DisableWarningsInThisTest()
 	{
 		LogWebSockets.SetVerbosity(ELogVerbosity::Error);
 	}
 
-	const FString UrlWithInvalidPortToTestConnectTimeout() const { return FString::Format(TEXT("ws://{0}:{1}"), { *WebServerIp, 8765 }); }
-	const FString UrlBase() const { return FString::Format(TEXT("ws://{0}:{1}"), { *WebServerIp, WebServerWebSocketsPort }); }
-	const FString UrlWebSocketsTests() const { return FString::Format(TEXT("{0}/webtests/websocketstests"), { *UrlBase() }); }
+	const FString UrlWithInvalidPortToTestConnectTimeout() const { return FString::Format(TEXT("ws://{0}:{1}"), { *ServerSettings.WebServerIp, 8765 }); }
+	const FString UrlWebSocketsTests() const { return ServerSettings.UrlWebSocketsTests(); }
 
-	FString WebServerIp;
-	uint32 WebServerWebSocketsPort;
+	FWebTestServerSettings ServerSettings;
 	FWebSocketsModule* WebSocketsModule;
-	FHttpModule* HttpModule;
 	ELogVerbosity::Type OldVerbosity;
 };
 
@@ -99,28 +75,14 @@ public:
 
 	~FRunUntilQuitRequestedFixture()
 	{
-		RunUntilQuitRequested();
+		TickRunner.RunUntilQuitRequested();
 	}
 
-	void SimulateEngineTick()
-	{
-		FTSBackgroundableTicker::GetCoreTicker().Tick(TickFrequency);
-		FTSTicker::GetCoreTicker().Tick(TickFrequency);
-		FPlatformProcess::Sleep(TickFrequency);
-		HttpModule->GetHttpManager().Tick(TickFrequency);
-	}
+	void RequestQuit()          { TickRunner.bQuitRequested = true; }
+	void SetSucceeded()         { TickRunner.bSucceeded = true; }
+	bool HasSucceeded() const   { return TickRunner.bSucceeded; }
 
-	void RunUntilQuitRequested()
-	{
-		while (!bQuitRequested)
-		{
-			SimulateEngineTick();
-		}
-	}
-
-	float TickFrequency = 1.0f / 60; /*60 FPS*/;
-	bool bQuitRequested = false;
-	bool bSucceed = false;
+	FWebTestTickRunner TickRunner;
 };
 
 TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect then send and receive message", WEBSOCKETS_TAG)
@@ -134,17 +96,17 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect then sen
 	WebSocket->OnMessage().AddLambda([this, WebSocket](const FString& MessageString) {
 		CHECK(MessageString == TEXT("hi websockets tests"));
 		WebSocket->Close();
-		bSucceed = true;
+		SetSucceeded();
 	});
 
 	WebSocket->OnClosed().AddLambda([this, WebSocket](int32 /* StatusCode */, const FString& /* Reason */, bool /* bWasClean */){
-		CHECK(bSucceed);
-		bQuitRequested = true;
+		CHECK(HasSucceeded());
+		RequestQuit();
 	});
 
 	WebSocket->OnConnectionError().AddLambda([this, WebSocket](const FString& /* Error */){
 		CHECK(false);
-		bQuitRequested = true;
+		RequestQuit();
 	});
 
 	WebSocket->Connect();
@@ -160,12 +122,12 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can be closed by ser
 
 	WebSocket->OnClosed().AddLambda([this, WebSocket](int32 StatusCode, const FString& /* Reason */, bool /* bWasClean */){
 		CHECK(StatusCode == 1000); // 1000 means default normal closure
-		bQuitRequested = true;
+		RequestQuit();
 	});
 
 	WebSocket->OnConnectionError().AddLambda([this, WebSocket](const FString& /* Error */){
 		CHECK(false);
-		bQuitRequested = true;
+		RequestQuit();
 	});
 
 	WebSocket->Connect();
@@ -178,12 +140,12 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets module can shut down
 	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(FString::Format(TEXT("{0}/echo/"), { *UrlWebSocketsTests() }));
 
 	WebSocket->OnConnected().AddLambda([this, WebSocket](){
-		bQuitRequested = true;
+		RequestQuit();
 	});
 
 	WebSocket->OnConnectionError().AddLambda([this, WebSocket](const FString& /* Error */){
 		CHECK(false);
-		bQuitRequested = true;
+		RequestQuit();
 	});
 
 	WebSocket->Connect();
@@ -200,7 +162,7 @@ public:
 	~FConnectWhenShutdownFixture()
 	{
 		// Waiting until closed, then the Connect call can actually launch without early return
-		RunUntilQuitRequested();
+		TickRunner.RunUntilQuitRequested();
 
 		WebSocket->Connect();
 	}
@@ -219,17 +181,201 @@ TEST_CASE_METHOD(FConnectWhenShutdownFixture, "WebSockets can call connect when 
 	WebSocket->OnMessage().AddLambda([this](const FString& MessageString) {
 		CHECK(MessageString == TEXT("hi websockets tests"));
 		WebSocket->Close();
-		bSucceed = true;
+		SetSucceeded();
 	});
 
 	WebSocket->OnClosed().AddLambda([this](int32 /* StatusCode */, const FString& /* Reason */, bool /* bWasClean */){
-		CHECK(bSucceed);
-		bQuitRequested = true;
+		CHECK(HasSucceeded());
+		RequestQuit();
 	});
 
 	WebSocket->OnConnectionError().AddLambda([this](const FString& /* Error */){
 		CHECK(false);
-		bQuitRequested = true;
+		RequestQuit();
+	});
+
+	WebSocket->Connect();
+}
+
+// Fixture that starts FWebSocketsModule first, then FHttpModule after, verifying the two can coexist
+// without double-initializing or double-finalizing the underlying SSL library.
+class FHttpAndWebSocketsFixture : public FRunUntilQuitRequestedFixture
+{
+public:
+	FHttpAndWebSocketsFixture()
+	{
+		HttpModule = new FHttpModule();
+		static_cast<IModuleInterface*>(HttpModule)->StartupModule();
+	}
+
+	~FHttpAndWebSocketsFixture()
+	{
+		// Run the tick loop here (before shutting down HttpModule) so all in-flight requests finish.
+		// bQuitRequested may already be true if the loop ran earlier; RunUntilQuitRequested exits immediately in that case.
+		TickRunner.RunUntilQuitRequested();
+
+		if (HttpModule != nullptr)
+		{
+			static_cast<IModuleInterface*>(HttpModule)->ShutdownModule();
+			delete HttpModule;
+			HttpModule = nullptr;
+		}
+	}
+
+	FHttpModule* HttpModule = nullptr;
+};
+
+TEST_CASE_METHOD(FHttpAndWebSocketsFixture, "WebSockets works correctly when HttpModule is also loaded", WEBSOCKETS_TAG)
+{
+	// Both a WebSocket echo and an HTTP GET must complete before the test passes.
+	auto bHttpDone = MakeShared<bool>(false);
+	auto bWsDone = MakeShared<bool>(false);
+
+	auto TryFinish = [this, bHttpDone, bWsDone]()
+	{
+		if (*bHttpDone && *bWsDone)
+		{
+			CHECK(HasSucceeded());
+			RequestQuit();
+		}
+	};
+
+	// Fire an HTTP request via FHttpModule while WebSockets is also active.
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpModule->CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *ServerSettings.UrlHttpTests() }));
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([bHttpDone, TryFinish](FHttpRequestPtr /* Request */, FHttpResponsePtr /* Response */, bool bProcessedSuccessfully)
+	{
+		CHECK(bProcessedSuccessfully);
+		*bHttpDone = true;
+		TryFinish();
+	});
+	HttpRequest->ProcessRequest();
+
+	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(FString::Format(TEXT("{0}/echo/"), { *UrlWebSocketsTests() }));
+
+	WebSocket->OnConnected().AddLambda([this, WebSocket](){
+		WebSocket->Send(TEXT("hi http+websockets coexistence test"));
+	});
+
+	WebSocket->OnMessage().AddLambda([this, WebSocket](const FString& MessageString) {
+		CHECK(MessageString == TEXT("hi http+websockets coexistence test"));
+		WebSocket->Close();
+		SetSucceeded();
+	});
+
+	WebSocket->OnClosed().AddLambda([bWsDone, TryFinish](int32 /* StatusCode */, const FString& /* Reason */, bool /* bWasClean */){
+		*bWsDone = true;
+		TryFinish();
+	});
+
+	WebSocket->OnConnectionError().AddLambda([this](const FString& /* Error */){
+		CHECK(false);
+		RequestQuit();
+	});
+
+	WebSocket->Connect();
+}
+
+// Fixture that starts FHttpModule first, then FWebSocketsModule after, verifying the two can coexist
+// regardless of initialization order.
+class FHttpFirstThenWebSocketsFixture
+{
+public:
+	FHttpFirstThenWebSocketsFixture()
+		: OldVerbosity(LogWebSockets.GetVerbosity())
+	{
+		CVarHttpInsecureProtocolEnabled->Set(true);
+
+		// Http starts first — this is the key difference from FHttpAndWebSocketsFixture.
+		HttpModule = new FHttpModule();
+		static_cast<IModuleInterface*>(HttpModule)->StartupModule();
+
+		// WebSockets starts second.
+		WebSocketsModule = new FWebSocketsModule();
+		static_cast<IModuleInterface*>(WebSocketsModule)->StartupModule();
+	}
+
+	~FHttpFirstThenWebSocketsFixture()
+	{
+		TickRunner.RunUntilQuitRequested();
+
+		// WebSockets shuts down first.
+		static_cast<IModuleInterface*>(WebSocketsModule)->ShutdownModule();
+		delete WebSocketsModule;
+		WebSocketsModule = nullptr;
+
+		// Http shuts down last.
+		static_cast<IModuleInterface*>(HttpModule)->ShutdownModule();
+		delete HttpModule;
+		HttpModule = nullptr;
+
+		if (OldVerbosity != LogWebSockets.GetVerbosity())
+		{
+			LogWebSockets.SetVerbosity(OldVerbosity);
+		}
+	}
+
+	const FString UrlWebSocketsTests() const { return ServerSettings.UrlWebSocketsTests(); }
+
+	void RequestQuit()          { TickRunner.bQuitRequested = true; }
+	void SetSucceeded()         { TickRunner.bSucceeded = true; }
+	bool HasSucceeded() const   { return TickRunner.bSucceeded; }
+
+	FWebTestTickRunner TickRunner;
+	FWebTestServerSettings ServerSettings;
+	FHttpModule* HttpModule = nullptr;
+	FWebSocketsModule* WebSocketsModule = nullptr;
+	ELogVerbosity::Type OldVerbosity;
+};
+
+TEST_CASE_METHOD(FHttpFirstThenWebSocketsFixture, "WebSockets works correctly when HttpModule is loaded first", "Exclude")
+{
+	// Both a WebSocket echo and an HTTP GET must complete before the test passes.
+	auto bHttpDone = MakeShared<bool>(false);
+	auto bWsDone = MakeShared<bool>(false);
+
+	auto TryFinish = [this, bHttpDone, bWsDone]()
+	{
+		if (*bHttpDone && *bWsDone)
+		{
+			CHECK(HasSucceeded());
+			RequestQuit();
+		}
+	};
+
+	// Fire an HTTP request via FHttpModule while WebSockets is also active.
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpModule->CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *ServerSettings.UrlHttpTests() }));
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([bHttpDone, TryFinish](FHttpRequestPtr /* Request */, FHttpResponsePtr /* Response */, bool bProcessedSuccessfully)
+	{
+		CHECK(bProcessedSuccessfully);
+		*bHttpDone = true;
+		TryFinish();
+	});
+	HttpRequest->ProcessRequest();
+
+	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(FString::Format(TEXT("{0}/echo/"), { *UrlWebSocketsTests() }));
+
+	WebSocket->OnConnected().AddLambda([this, WebSocket](){
+		WebSocket->Send(TEXT("hi http-first websockets coexistence test"));
+	});
+
+	WebSocket->OnMessage().AddLambda([this, WebSocket](const FString& MessageString) {
+		CHECK(MessageString == TEXT("hi http-first websockets coexistence test"));
+		WebSocket->Close();
+		SetSucceeded();
+	});
+
+	WebSocket->OnClosed().AddLambda([bWsDone, TryFinish](int32 /* StatusCode */, const FString& /* Reason */, bool /* bWasClean */){
+		*bWsDone = true;
+		TryFinish();
+	});
+
+	WebSocket->OnConnectionError().AddLambda([this](const FString& /* Error */){
+		CHECK(false);
+		RequestQuit();
 	});
 
 	WebSocket->Connect();

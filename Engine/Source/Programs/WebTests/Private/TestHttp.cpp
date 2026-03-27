@@ -24,6 +24,7 @@
 #include "Serialization/JsonSerializerMacros.h"
 #include "catch2/generators/catch_generators.hpp"
 #include "Ssl.h"
+#include "WebTestFixtures.h"
 
 /**
  *  HTTP Tests
@@ -45,7 +46,6 @@
  // For xCurl, this is the minimum chunk size to trigger data received callback immediately, without waiting additional time for the recv buffer to fill up
 #define HTTP_TEST_TIMEOUT_CHUNK_SIZE 32*1024
 
-extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
@@ -143,13 +143,14 @@ class FHttpModuleTestFixture
 {
 public:
 	FHttpModuleTestFixture()
-		: WebServerIp(TEXT("127.0.0.1"))
-		, WebServerHttpPort(8000)
-		, bRunHeavyTests(false)
+		: bRunHeavyTests(false)
 		, bRetryEnabled(true)
 		, bEventLoopEnabled(true)
 	{
-		ParseSettingsFromCommandLine();
+		FParse::Bool(FCommandLine::Get(), TEXT("run_heavy_tests="), bRunHeavyTests);
+		FParse::Bool(FCommandLine::Get(), TEXT("retry_enabled="), bRetryEnabled);
+		FParse::Bool(FCommandLine::Get(), TEXT("eventloop_enabled="), bEventLoopEnabled);
+		FParse::Value(FCommandLine::Get(), TEXT("web_server_unix_socket="), WebServerUnixSocket);
 
 		CVarHttpEventLoopEnableChance->Set(bEventLoopEnabled ? 100 : 0);
 
@@ -185,15 +186,6 @@ public:
 		ShutdownModule();
 	}
 
-	void ParseSettingsFromCommandLine()
-	{
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
-		FParse::Bool(FCommandLine::Get(), TEXT("run_heavy_tests="), bRunHeavyTests);
-		FParse::Bool(FCommandLine::Get(), TEXT("retry_enabled="), bRetryEnabled);
-		FParse::Bool(FCommandLine::Get(), TEXT("eventloop_enabled="), bEventLoopEnabled);
-		FParse::Value(FCommandLine::Get(), TEXT("web_server_unix_socket="), WebServerUnixSocket);
-	}
-
 	void DisableWarningsInThisTest()
 	{
 		HttpTestLogLevelInitializer.DisableWarningsInThisTest();
@@ -209,10 +201,9 @@ public:
 		return bRetryEnabled ? HttpRetryManager->CreateRequest() : HttpModule->CreateRequest();
 	}
 
-	void SetInvalidDomainToTestConnectTimeout() { WebServerIp = TEXT("10.255.255.1"); WebServerHttpPort = 8765; } // non-routable IP address with a random port
-	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *WebServerIp, WebServerHttpPort }); }
-	const FString UrlBase() const { return FString::Format(TEXT("http://{0}"), { *UrlDomain() }); }
-	const FString UrlHttpTests() const { return FString::Format(TEXT("{0}/webtests/httptests"), { *UrlBase() }); }
+	void SetInvalidDomainToTestConnectTimeout() { ServerSettings.WebServerIp = TEXT("10.255.255.1"); ServerSettings.WebServerPort = 8765; } // non-routable IP address with a random port
+	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *ServerSettings.WebServerIp, ServerSettings.WebServerPort }); }
+	const FString UrlHttpTests() const { return ServerSettings.UrlHttpTests(); }
 	const FString UrlToTestMethods() const { return FString::Format(TEXT("{0}/methods"), { *UrlHttpTests() }); }
 	const FString UrlStreamDownload(uint32 Chunks, uint32 ChunkSize, uint32 ChunkLatency=0) { return FString::Format(TEXT("{0}/streaming_download/{1}/{2}/{3}/"), { *UrlHttpTests(), Chunks, ChunkSize, ChunkLatency }); }
 	const FString UrlStreamUpload() { return FString::Format(TEXT("{0}/streaming_upload_put"), { *UrlHttpTests() }); }
@@ -221,9 +212,8 @@ public:
 	const FString UrlUnixSocketHttpTests() const { return "http://localhost/webtests/unixsockettests"; }
 	const FString UrlPostEchoBody() const { return FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }); }
 
-	FString WebServerIp;
+	FWebTestServerSettings ServerSettings;
 	FString WebServerUnixSocket;
-	uint32 WebServerHttpPort;
 	FMockHttpModule* HttpModule = nullptr;
 	bool bRunHeavyTests;
 	bool bRetryEnabled;

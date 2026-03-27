@@ -13,9 +13,8 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ConfigCacheIni.h"
-#include "HttpModule.h"
-#include "HttpManager.h"
-#include "PlatformHttp.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
+#include "Misc/URLRequestFilter.h"
 
 // FLwsSendBuffer 
 FLwsSendBuffer::FLwsSendBuffer(const uint8* Data, SIZE_T Size, bool bInIsBinary)
@@ -112,8 +111,8 @@ void FLwsWebSocket::Connect()
 
 	if (!FLwsWebSocketsManager::Get().bDisableDomainAllowlist)
 	{
-		FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
-		if (!HttpManager.IsDomainAllowed(Url))
+		UE::Core::FURLRequestFilter DomainFilter(TEXT("Online.HttpManager"), GEngineIni);
+		if (!DomainFilter.IsRequestAllowed(Url))
 		{
 			State = EState::Error;
 			UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocket[%d]::Connect: %s is not allowlisted. Refusing to connect."), Identifier, *Url);

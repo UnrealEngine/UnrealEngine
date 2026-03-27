@@ -112,16 +112,7 @@ void FHttpModule::StartupModule()
 	FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FHttpModule::OnConfigSectionsChanged);
 	UpdateConfigs();
 
-	if (!FParse::Value(FCommandLine::Get(), TEXT("httpproxy="), ProxyAddress))
-	{
-		if (!GConfig->GetString(TEXT("HTTP"), TEXT("HttpProxyAddress"), ProxyAddress, GEngineIni))
-		{
-			if (TOptional<FString> OperatingSystemProxyAddress = FPlatformHttp::GetOperatingSystemProxyAddress())
-			{
-				ProxyAddress = MoveTemp(OperatingSystemProxyAddress.GetValue());
-			}
-		}
-	}
+	ProxyAddress = FPlatformHttp::GetConfiguredProxyAddress();
 
 	// Load from a configurable array of modules at this point, so things that need to bind to the SDK Manager init hooks can do so.
 	TArray<FString> ModulesToLoad;

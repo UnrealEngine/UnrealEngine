@@ -287,30 +287,7 @@ bool FHttpManager::IsDomainAllowed(const FString& Url) const
 	HttpManagerInternal::CheckNoDuplicatedProtocol(Url);
 #endif // !UE_BUILD_SHIPPING
 
-	if (!URLRequestFilter.IsEmpty())
-	{
-		return URLRequestFilter.IsRequestAllowed(Url);
-	}
-
-#if !UE_BUILD_SHIPPING
-#if !(UE_GAME || UE_SERVER)
-	// Allowed domain filtering is opt-in in non-shipping non-game/server builds
-	static const bool bForceUseAllowList = FParse::Param(FCommandLine::Get(), TEXT("EnableHttpDomainRestrictions"));
-	if (!bForceUseAllowList)
-	{
-		return true;
-	}
-#else
-	// The check is on by default but allow non-shipping game/server builds to disable the filtering
-	static const bool bIgnoreAllowList = FParse::Param(FCommandLine::Get(), TEXT("DisableHttpDomainRestrictions"));
-	if (bIgnoreAllowList)
-	{
-		return true;
-	}
-#endif
-#endif // !UE_BUILD_SHIPPING
-
-	return true;
+	return URLRequestFilter.IsRequestAllowed(Url);
 }
 
 /*static*/

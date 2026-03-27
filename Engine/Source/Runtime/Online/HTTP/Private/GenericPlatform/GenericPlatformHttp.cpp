@@ -7,6 +7,9 @@
 #include "GenericPlatform/HttpRequestImpl.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
@@ -618,6 +621,22 @@ FString FGenericPlatformHttp::EscapeUserAgentString(const FString& UnescapedStri
 	{
 		return UnescapedString;
 	}
+}
+
+FString FGenericPlatformHttp::GetConfiguredProxyAddress()
+{
+	FString ProxyAddress;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("httpproxy="), ProxyAddress))
+	{
+		if (!GConfig->GetString(TEXT("HTTP"), TEXT("HttpProxyAddress"), ProxyAddress, GEngineIni))
+		{
+			if (TOptional<FString> OperatingSystemProxyAddress = GetOperatingSystemProxyAddress())
+			{
+				ProxyAddress = MoveTemp(OperatingSystemProxyAddress.GetValue());
+			}
+		}
+	}
+	return ProxyAddress;
 }
 
 TOptional<FString> FGenericPlatformHttp::GetOperatingSystemProxyAddress()

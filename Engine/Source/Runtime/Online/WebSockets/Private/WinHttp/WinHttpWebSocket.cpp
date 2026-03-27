@@ -10,9 +10,7 @@
 #include "WinHttp/Support/WinHttpSession.h"
 
 #include "WebSocketsLog.h"
-#include "HttpManager.h"
-#include "HttpModule.h"
-#include "GenericPlatform/GenericPlatformHttp.h"
+#include "Misc/URLRequestFilter.h"
 #include "Misc/ConfigCacheIni.h"
 
 const TCHAR* LexToString(const EWebSocketConnectionState State)
@@ -74,8 +72,8 @@ void FWinHttpWebSocket::Connect()
 	GConfig->GetBool(TEXT("WinHttpWebSocket"), TEXT("bDisableDomainAllowlist"), bDisableDomainAllowlist, GEngineIni);
 	if (!bDisableDomainAllowlist)
 	{
-		FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
-		if (!HttpManager.IsDomainAllowed(Url))
+		UE::Core::FURLRequestFilter DomainFilter(TEXT("Online.HttpManager"), GEngineIni);
+		if (!DomainFilter.IsRequestAllowed(Url))
 		{
 			UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: %s is not in the allowed list, refusing to connect."), this, *Url);
 			HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("Invalid Domain"));

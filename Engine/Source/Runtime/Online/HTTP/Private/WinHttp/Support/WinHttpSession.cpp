@@ -7,7 +7,7 @@
 #include "WinHttp/Support/WinHttpConnection.h"
 #include "WinHttp/Support/WinHttpTypes.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
-#include "Http.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <errhandlingapi.h>
@@ -82,10 +82,13 @@ FWinHttpSession::FWinHttpSession(uint32 SecurityProtocolFlags, const bool bInFor
 		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp local machine does not support for compression"));
 	}
 
-	FHttpModule& HttpModule = FHttpModule::Get();
-	const FTimespan ConnectionTimeout = FTimespan::FromSeconds(HttpModule.GetHttpConnectionTimeout() > 0 ? HttpModule.GetHttpConnectionTimeout() : 0);
+	float HttpConnectionTimeout = 30.0f;
+	float HttpActivityTimeout = 30.0f;
+	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpConnectionTimeout"), HttpConnectionTimeout, GEngineIni);
+	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpActivityTimeout"), HttpActivityTimeout, GEngineIni);
+	const FTimespan ConnectionTimeout = FTimespan::FromSeconds(HttpConnectionTimeout > 0 ? HttpConnectionTimeout : 0);
 	const FTimespan ResolveTimeout = ConnectionTimeout;
-	const FTimespan ReceiveTimeout = FTimespan::FromSeconds(HttpModule.GetHttpActivityTimeout() > 0 ? HttpModule.GetHttpActivityTimeout() : 0);
+	const FTimespan ReceiveTimeout = FTimespan::FromSeconds(HttpActivityTimeout > 0 ? HttpActivityTimeout : 0);
 	const FTimespan SendTimeout = ReceiveTimeout;
 
 	if (!WinHttpSetTimeouts(SessionHandle.Get(), ResolveTimeout.GetTotalMilliseconds(), ConnectionTimeout.GetTotalMilliseconds(), SendTimeout.GetTotalMilliseconds(), ReceiveTimeout.GetTotalMilliseconds()))

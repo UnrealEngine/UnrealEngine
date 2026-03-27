@@ -183,6 +183,16 @@ public:
 	 */
 
 	/**
+	 * Get the configured proxy address, using the same precedence as the HTTP module:
+	 * 1. Command-line: -httpproxy=
+	 * 2. INI: [HTTP] HttpProxyAddress
+	 * 3. Operating system proxy
+	 *
+	 * @return the proxy address, or an empty string if none is configured
+	 */
+	static HTTP_API FString GetConfiguredProxyAddress();
+
+	/**
 	 * Get the proxy address specified by the operating system
 	 *
 	 * @return optional FString: If unset: we are unable to get information from the operating system. If set: the proxy address set by the operating system (may be blank)
