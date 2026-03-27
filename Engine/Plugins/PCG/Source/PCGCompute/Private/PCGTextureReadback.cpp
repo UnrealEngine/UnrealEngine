@@ -91,7 +91,7 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 	}
 
 	FRHITextureCreateDesc TargetTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("PCGTexture Readback Compute Target"), Params.SourceDimensions.X, Params.SourceDimensions.Y, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("PCGTexture Readback Compute Target"), Params.SourceDimensions.X, Params.SourceDimensions.Y, Params.OutputFormat)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::UAV |
 				ETextureCreateFlags::ShaderResource |
@@ -145,6 +145,10 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 
 		if (GPUTextureReadBackPtr->IsReady())
 		{
+			// NOTE: Lock() returns the row pitch in pixels as ReadbackWidth, which may be larger than the source texture width due to GPU alignment (e.g. D3D12 256-byte row pitch).
+			// Call sites must capture SourceDimensions and use ReadbackWidth only as a row stride when unpacking the buffer.
+			// See PCGTextureData and PCGSaveTextureToAsset for examples.
+			// @todo_pcg: Maybe we should just unpack the buffer here, but it would cost some perf.
 			int32 ReadbackWidth = 0, ReadbackHeight = 0;
 			void* OutBuffer = GPUTextureReadBackPtr->Lock(ReadbackWidth, &ReadbackHeight);
 

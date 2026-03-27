@@ -5,13 +5,14 @@
 #include "PCGAssetExporter.h"
 #include "PCGContext.h"
 #include "PCGSettings.h"
+#include "PixelFormat.h"
 
 #include "PCGSaveTextureToAsset.generated.h"
 
 class UPCGTexture2DSingleBaseData;
 class UTexture2D;
 
-/** Save the input texture to a UTexture2D asset (format is always BGRA8). Outputs a soft object path attribute for the saved texture. Editor only. */
+/** Save the input texture to a UTexture2D asset. Output format is auto-detected from the input texture (BGRA8, RGBA16F, or RGBA32F). Outputs a soft object path attribute for the saved texture. Editor only. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGSaveTextureToAssetSettings : public UPCGSettings
 {
@@ -22,7 +23,7 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SaveTextureToAsset")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGSaveTextureToAssetElement", "NodeTitle", "Save Texture to Asset"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGSaveTextureToAssetElement", "NodeTooltip", "Save the input texture to a UTexture2D asset (format is always BGRA8). Outputs a soft object path attribute for the saved texture. Note: This node is editor only."); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGSaveTextureToAssetElement", "NodeTooltip", "Save the input texture to a UTexture2D asset. Output format is auto-detected from the input texture (BGRA8, RGBA16F, or RGBA32F). Note: This node is editor only."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif
 
@@ -52,6 +53,7 @@ public:
 	int32 ReadbackWidth = INDEX_NONE;
 	int32 ReadbackHeight = INDEX_NONE;
 	bool bUpdatedReadbackTextureResource = false;
+	EPixelFormat ReadbackFormat = PF_B8G8R8A8;
 	bool bReadbackDispatched = false;
 	bool bReadbackComplete = false;
 };
@@ -61,6 +63,7 @@ class FPCGSaveTextureToAssetElement : public IPCGElementWithCustomContext<FPCGSa
 public:
 	/** Creating asset and initializing texture resource must occur on main thread. */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

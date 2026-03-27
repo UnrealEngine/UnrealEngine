@@ -6,10 +6,13 @@
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "PCGTextureReadback.h"
+#include "Data/PCGRenderTargetData.h"
 #include "Data/PCGTextureData.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "PixelFormat.h"
 #include "RHIStaticStates.h"
+#include "Async/ParallelFor.h"
 #include "Engine/Texture2D.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSaveTextureToAsset)
@@ -19,6 +22,91 @@
 namespace PCGSaveTextureToAssetConstants
 {
 	const FName OutAssetPathLabel = TEXT("OutAssetPath");
+}
+
+namespace PCGSaveTextureToAssetHelpers
+{
+	/** Maps an EPixelFormat to an ETextureSourceFormat.
+	 * Returns TSF_Invalid if no direct mapping exists.
+	 */
+	ETextureSourceFormat GetTextureSourceFormat(EPixelFormat InFormat)
+	{
+		switch (InFormat)
+		{
+		case PF_G8:              return TSF_G8;
+		case PF_B8G8R8A8:        return TSF_BGRA8;
+		case PF_G16:             return TSF_G16;
+		case PF_R16F:            return TSF_R16F;
+		case PF_FloatRGBA:       return TSF_RGBA16F;
+		case PF_R32_FLOAT:       return TSF_R32F;
+		case PF_A32B32G32R32F:   return TSF_RGBA32F;
+		default:                 return TSF_Invalid;
+		}
+	}
+
+	/** Returns a readback-compatible EPixelFormat for the given input format.
+	 * Prefers the input format when it supports UAV and has a direct ETextureSourceFormat mapping.
+	 * Falls back to a format at matching precision and channel count otherwise.
+	 */
+	EPixelFormat GetReadbackFormat(EPixelFormat InFormat)
+	{
+		if (UE::PixelFormat::HasCapabilities(InFormat, EPixelFormatCapabilities::UAV) && GetTextureSourceFormat(InFormat) != TSF_Invalid)
+		{
+			return InFormat;
+		}
+
+		// Fallback: pick a format with matching precision. ETextureSourceFormat has no 2-channel entries, so 2/3-channel formats are promoted to 4-channel.
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[InFormat];
+		const int32 BytesPerComponent = FormatInfo.BlockBytes / FMath::Max(FormatInfo.NumComponents, 1);
+
+		if (BytesPerComponent >= 4)
+		{
+			// 32-bit
+			return (FormatInfo.NumComponents <= 1) ? PF_R32_FLOAT : PF_A32B32G32R32F;
+		}
+		else if (BytesPerComponent >= 2 || IsFloatFormat(InFormat) || IsHDR(InFormat))
+		{
+			// 16-bit
+			return (FormatInfo.NumComponents <= 1) ? PF_R16F : PF_FloatRGBA;
+		}
+		else
+		{
+			// 8-bit
+			return (FormatInfo.NumComponents <= 1) ? PF_G8 : PF_B8G8R8A8;
+		}
+	}
+
+	/** Sets compression settings on a texture to match its source format.
+	 * TC_Default uses LDR compression which is lossy for HDR and grayscale formats.
+	 */
+	void ApplyCompressionSettings(UTexture2D* Texture, ETextureSourceFormat InFormat)
+	{
+		switch (InFormat)
+		{
+		// HDR formats: sRGB is forced off because the sRGB transfer function clamps to [0,1] and applies gamma, which is incompatible with linear float data.
+		case TSF_RGBA16F:
+		case TSF_RGBA32F:
+			Texture->CompressionSettings = TC_HDR_Compressed;
+			Texture->SRGB = false;
+			break;
+		case TSF_R16F:
+			Texture->CompressionSettings = TC_HalfFloat;
+			Texture->SRGB = false;
+			break;
+		case TSF_R32F:
+			Texture->CompressionSettings = TC_SingleFloat;
+			Texture->SRGB = false;
+			break;
+		case TSF_G8:
+		case TSF_G16:
+			Texture->CompressionSettings = TC_Grayscale;
+			break;
+		case TSF_BGRA8:
+		default:
+			Texture->CompressionSettings = TC_Default;
+			break;
+		}
+	}
 }
 
 TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::InputPinProperties() const
@@ -33,7 +121,8 @@ TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::InputPinProperties() c
 TArray<FPCGPinProperties> UPCGSaveTextureToAssetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGSaveTextureToAssetConstants::OutAssetPathLabel, EPCGDataType::Param, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	Pin.AllowedTypes.CustomSubtype = static_cast<int32>(EPCGMetadataTypes::SoftObjectPath);
 
 	return Properties;
 }
@@ -126,8 +215,14 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		if (ExportedTexture)
 		{
-			// Initialize exported texture with the readback data.
-			ExportedTexture->Source.Init(Context->ReadbackWidth, Context->ReadbackHeight, /*NewNumSlices=*/1, /*NewNumMips=*/1, TSF_BGRA8, Context->RawReadbackData);
+			// Initialize exported texture with the readback data in the format matching the input texture.
+			const ETextureSourceFormat TexSrcFormat = PCGSaveTextureToAssetHelpers::GetTextureSourceFormat(Context->ReadbackFormat);
+
+			ExportedTexture->Modify();
+			ExportedTexture->Source.Init(Context->ReadbackWidth, Context->ReadbackHeight, /*NewNumSlices=*/1, /*NewNumMips=*/1, TexSrcFormat, Context->RawReadbackData);
+
+			PCGSaveTextureToAssetHelpers::ApplyCompressionSettings(ExportedTexture, TexSrcFormat);
+
 			ExportedTexture->UpdateResource();
 
 			Context->ExportedTexture = ExportedTexture;
@@ -189,7 +284,9 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 				return true;
 			}
 
-			if (!InContext->bUpdatedReadbackTextureResource)
+			// Render target data already has a fully initialized GPU resource.
+			// Calling UpdateResource() on it would re-create the resource and discard the content.
+			if (!InContext->bUpdatedReadbackTextureResource && !InContext->InputTextureData->IsA<UPCGRenderTargetData>())
 			{
 				InputTexture->UpdateResource();
 
@@ -217,10 +314,12 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 		Params.SourceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Params.SourceTextureIndex = InContext->InputTextureData->GetTextureSlice();
 		Params.SourceDimensions = FIntPoint(TextureSize.X, TextureSize.Y);
+		Params.OutputFormat = PCGSaveTextureToAssetHelpers::GetReadbackFormat(InContext->InputTextureData->GetFormat());
 
+		InContext->ReadbackFormat = Params.OutputFormat;
 		InContext->bReadbackDispatched = true;
 
-		FPCGTextureReadbackInterface::Dispatch(Params, [ContextHandle = InContext->GetOrCreateHandle()](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
+		FPCGTextureReadbackInterface::Dispatch(Params, [ContextHandle = InContext->GetOrCreateHandle(), SourceDimensions = Params.SourceDimensions](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveTextureToAssetElement::ReadbackInputTexture::DispatchCallback);
 
@@ -232,13 +331,35 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 				return;
 			}
 
-			Context->ReadbackWidth = ReadbackWidth;
-			Context->ReadbackHeight = ReadbackHeight;
+			Context->ReadbackWidth = SourceDimensions.X;
+			Context->ReadbackHeight = SourceDimensions.Y;
 
-			// PCGTextureReadback always uses PF_B8G8R8A8. @todo_pcg: Maybe the read back format could be configurable.
-			const uint32 BufferSizeBytes = ReadbackWidth * ReadbackHeight * GPixelFormats[PF_B8G8R8A8].BlockBytes;
+			const int32 BytesPerPixel = GPixelFormats[Context->ReadbackFormat].BlockBytes;
+			const uint32 DstPitch = SourceDimensions.X * BytesPerPixel;
+			const uint32 SrcPitch = ReadbackWidth * BytesPerPixel;
+			const uint32 BufferSizeBytes = DstPitch * SourceDimensions.Y;
 			Context->RawReadbackData = static_cast<uint8*>(FMemory::Malloc(BufferSizeBytes));
-			FMemory::Memcpy(Context->RawReadbackData, OutBuffer, BufferSizeBytes);
+
+			if (ReadbackWidth == SourceDimensions.X)
+			{
+				FMemory::Memcpy(Context->RawReadbackData, OutBuffer, BufferSizeBytes);
+			}
+			else if (ensure(ReadbackWidth > SourceDimensions.X))
+			{
+				// Readback rows may be padded for GPU alignment (e.g. D3D12 256-byte row pitch).
+				// Copy row-by-row, stripping the padding to produce a tightly packed buffer.
+				ParallelFor(SourceDimensions.Y, [&](int32 Row)
+				{
+					FMemory::Memcpy(
+						Context->RawReadbackData + Row * DstPitch,
+						static_cast<uint8*>(OutBuffer) + Row * SrcPitch,
+						DstPitch);
+				});
+			}
+			else
+			{
+				FMemory::Memzero(Context->RawReadbackData, BufferSizeBytes);
+			}
 
 			Context->bReadbackComplete = true;
 			Context->bIsPaused = false;

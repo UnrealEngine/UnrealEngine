@@ -22,6 +22,9 @@ struct FPCGTextureReadbackDispatchParams
 
 	/** Optional texture index. Should be 0 if the SourceTexture is not a texture array. */
 	uint32 SourceTextureIndex = 0;
+
+	/** Pixel format for the staging texture used during readback. Must be a 4-channel uncompressed format (e.g. PF_B8G8R8A8, PF_FloatRGBA, PF_A32B32G32R32F). */
+	EPixelFormat OutputFormat = PF_B8G8R8A8;
 };
  
 /**
