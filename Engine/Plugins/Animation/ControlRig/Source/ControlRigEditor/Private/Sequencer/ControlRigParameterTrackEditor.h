@@ -203,6 +203,8 @@ private:
 
 	/** Delegate for difference focused movie scene sequence*/
 	void OnActivateSequenceChanged(FMovieSceneSequenceIDRef ID);
+	FTimerHandle DeactivateModeHandle;
+	FTimerHandle ActivateModeHandle;
 
 	/** Actor Added Delegate*/
 	void HandleActorAdded(AActor* Actor, FGuid TargetObjectGuid);
