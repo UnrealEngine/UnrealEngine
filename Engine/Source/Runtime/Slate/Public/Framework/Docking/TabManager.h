@@ -463,7 +463,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 			float GetSizeCoefficient() const { return SizeCoefficient; }
 
-		float GetMinSize() const { return MinSize; }
+			float GetMinSize() const { return MinSize; }
 
 		protected:
 			FLayoutNode()
