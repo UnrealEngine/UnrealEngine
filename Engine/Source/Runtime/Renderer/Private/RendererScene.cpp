@@ -3027,26 +3027,6 @@ const FPlanarReflectionSceneProxy* FScene::GetForwardPassGlobalPlanarReflection(
 	return nullptr;
 }
 
-int64 FScene::GetCachedWholeSceneShadowMapsSize() const
-{
-	int64 CachedShadowmapMemory = 0;
-
-	for (TMap<FLightSceneId, TArray<FCachedShadowMapData>>::TConstIterator CachedShadowMapIt(CachedShadowMaps); CachedShadowMapIt; ++CachedShadowMapIt)
-	{
-		const TArray<FCachedShadowMapData>& ShadowMapDatas = CachedShadowMapIt.Value();
-
-		for (const auto& ShadowMapData : ShadowMapDatas)
-		{
-			if (ShadowMapData.ShadowMap.IsValid())
-			{
-				CachedShadowmapMemory += ShadowMapData.ShadowMap.ComputeMemorySize();
-			}
-		}
-	}
-
-	return CachedShadowmapMemory;
-}
-
 void FScene::AddPrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
 {
 	FScene* Scene = this;
@@ -6349,8 +6329,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	RayTracingSBT.FlushAllocationsToClear(GraphBuilder.RHICmdList);
 #endif // RHI_RAYTRACING
 
-	UpdateCachedShadowState(SceneUpdateChangeSetStorage.GetPreUpdateSet(), SceneUpdateChangeSetStorage.GetPostUpdateSet());
-
 	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
 
 	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
@@ -7183,30 +7161,6 @@ bool FScene::AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCust
 {
 	CustomRenderPassRendererInputs.Add(CustomRenderPassInput);
 	return true;
-}
-
-void FScene::UpdateCachedShadowState(const FScenePreUpdateChangeSet &ScenePreUpdateChangeSet, const FScenePostUpdateChangeSet &ScenePostUpdateChangeSet)
-{
-	for (const FLightSceneInfo* LightSceneInfo : DirectionalLights)
-	{
-		TArray<FCachedShadowMapData>* CachedShadowMapDatas = GetCachedShadowMapDatas(LightSceneInfo->Id);
-
-		if (CachedShadowMapDatas)
-		{
-			for (auto& CachedShadowMapData : *CachedShadowMapDatas)
-			{
-				for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : ScenePreUpdateChangeSet.RemovedPrimitiveIds)
-				{
-					if (CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap[PersistentPrimitiveIndex.Index] == true)
-					{
-						CachedShadowMapData.InvalidateCachedShadow();
-						break;
-					}
-				}
-				CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap.SetNum(GetMaxPersistentPrimitiveIndex(), false);
-			}
-		}
-	}
 }
 
 FVirtualShadowMapArrayCacheManager* FScene::GetVirtualShadowMapCache()

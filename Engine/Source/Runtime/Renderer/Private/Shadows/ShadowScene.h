@@ -21,7 +21,7 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 
 /**
- * Persistent scene-representation of for shadow rendering.
+ * Persistent scene-representation for VSM shadow rendering.
  */
 class FShadowScene : public ISceneExtension
 {

@@ -1390,48 +1390,6 @@ private:
 	void HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& Node);
 };
 
-// Enable the DEBUG_CSM_CACHING to make the debugging CSM caching with RenderDoc more easier
-#define DEBUG_CSM_CACHING 0
-
-class FCachedShadowMapData
-{
-public:
-	FWholeSceneProjectedShadowInitializer Initializer;
-	FShadowMapRenderTargetsRefCounted ShadowMap;
-	float LastUsedTime;
-	bool bCachedShadowMapHasPrimitives;
-	bool bCachedShadowMapHasNaniteGeometry;
-
-	/**
-	 * The static meshes cast shadow on this cached csm
-	 */
-	TBitArray<> StaticShadowSubjectPersistentPrimitiveIdMap;
-
-	FIntPoint ShadowBufferResolution;
-	FVector PreShadowTranslation;
-	float MaxSubjectZ;
-	float MinSubjectZ;
-
-	/**
-	* The extra static meshes cast shadow in last frame, if it exceeds the r.Shadow.MaxCSMScrollingStaticShadowSubjects, the cached csm should be rebuilt.
-	*/
-	int32 LastFrameExtraStaticShadowSubjects;
-
-	void InvalidateCachedShadow()
-	{
-		ShadowMap.Release();
-
-		StaticShadowSubjectPersistentPrimitiveIdMap.SetRange(0, StaticShadowSubjectPersistentPrimitiveIdMap.Num(), false);
-	}
-
-	FCachedShadowMapData(const FWholeSceneProjectedShadowInitializer& InInitializer, float InLastUsedTime) :
-		Initializer(InInitializer),
-		LastUsedTime(InLastUsedTime),
-		bCachedShadowMapHasPrimitives(true),
-		bCachedShadowMapHasNaniteGeometry(false)
-	{}
-};
-
 #if WITH_EDITOR
 class FPixelInspectorData
 {
@@ -1955,9 +1913,6 @@ public:
 	/** Maps regular landscape component IDs to their Nanite proxies. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> LandscapeToNaniteProxyMap;
 
-	/** Map from light id to the cached shadowmap data for that light. */
-	TMap<FLightSceneId, TArray<FCachedShadowMapData>> CachedShadowMaps;
-	
 	/** Atlas HZB textures from the previous render. */
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasHZBs;
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasCompleteHZBs;
@@ -2346,8 +2301,6 @@ public:
 
 	const class FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
 
-	int64 GetCachedWholeSceneShadowMapsSize() const;
-
 	/**
 	 * Get the default base pass depth stencil access
 	 */
@@ -2481,38 +2434,6 @@ public:
 	virtual void IncrementFrameNumber() override;
 
 	void DumpMeshDrawCommandMemoryStats();
-
-	FORCEINLINE TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightID)
-	{
-		return CachedShadowMaps.Find(LightID);
-	}
-
-	FORCEINLINE FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0)
-	{
-		TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return CachedShadowMapDatas[ShadowMapIndex];
-	}
-
-	FORCEINLINE const FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightID, int32 ShadowMapIndex = 0) const
-	{
-		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return CachedShadowMapDatas[ShadowMapIndex];
-	}
-
-	FORCEINLINE const FCachedShadowMapData* GetCachedShadowMapData(FLightSceneId LightID, int32 ShadowMapIndex = 0) const
-	{
-		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return &CachedShadowMapDatas[ShadowMapIndex];
-	}
 
 	/**
 	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::PersistentIndex.
@@ -2760,11 +2681,6 @@ private:
 
 	template <typename UpdatePayloadType>
 	void UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload);
-
-	/**
-	 * Update tracked scene state for cached CSM shadows
-	 */
-	void UpdateCachedShadowState(const FScenePreUpdateChangeSet &ScenePreUpdateChangeSet, const FScenePostUpdateChangeSet &ScenePostUpdateChangeSet);
 
 	FString FullWorldName;
 #if RHI_RAYTRACING

@@ -153,8 +153,6 @@ void FLightSceneInfo::RemoveFromScene()
 		Scene->DirectionalShadowCastingLightIDs.RemoveSwap(Id);
 	}
 
-	Scene->CachedShadowMaps.Remove(Id);
-
 	// Detach the light from the primitives it affects.
 	Detach();
 }

@@ -16,6 +16,7 @@
 #include "MobileBasePassRendering.h"
 #include "RendererModule.h"
 #include "ScenePrivate.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Containers/AllocatorFixedSizeFreeList.h"
 #include "MaterialShared.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -371,7 +372,7 @@ void FLightPrimitiveInteraction::FlushCachedShadowMapData()
 	{
 		if (bCastShadow && !PrimitiveSceneInfo->Proxy->IsMeshShapeOftenMoving())
 		{
-			TArray<FCachedShadowMapData>* CachedShadowMapDatas = PrimitiveSceneInfo->Scene->GetCachedShadowMapDatas(LightSceneInfo->Id);
+			TArray<FCachedShadowMapData>* CachedShadowMapDatas = PrimitiveSceneInfo->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDatas(LightSceneInfo->Id);
 
 			if (CachedShadowMapDatas)
 			{
