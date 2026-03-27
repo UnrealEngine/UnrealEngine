@@ -128,6 +128,7 @@ public:
 	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
 	UE_API float GetBarIncludingCountInAtMs(float Ms) const;
 	UE_API float GetBarIncludingCountInAtTick(float Tick) const;
+	UE_API float GetMsAtFractionalBarIncludingCountIn(float BarIncludingCountIn) const; // BarIncludingCountIn is zero based
 	UE_API float GetMsPerBarAtMs(float Ms) const;
 	UE_API float GetMsPerBarAtTick(float Tick) const;
 	UE_API bool BarMapIsEmpty() const;

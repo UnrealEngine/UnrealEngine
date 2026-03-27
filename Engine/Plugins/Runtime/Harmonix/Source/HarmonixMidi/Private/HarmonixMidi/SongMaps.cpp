@@ -1002,6 +1002,12 @@ float ISongMapEvaluator::GetBarIncludingCountInAtTick(float Tick) const
 	return GetBarMap().TickToFractionalBarIncludingCountIn(Tick);
 }
 
+float ISongMapEvaluator::GetMsAtFractionalBarIncludingCountIn(float BarIncludingCountIn) const
+{
+	const float Tick = GetBarMap().FractionalBarIncludingCountInToTick(BarIncludingCountIn);
+	return TickToMs(Tick);
+}
+
 float ISongMapEvaluator::GetMsPerBarAtMs(float Ms) const
 {
 	float Tick = MsToTick(Ms);
