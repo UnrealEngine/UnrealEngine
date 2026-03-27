@@ -220,11 +220,15 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	TSharedRef<SWidget> SResultsView::CreateTableViewer()
 	{
+		TSharedPtr<FMetaData> DebuggerMetaData = MakeShared<FMetaData>();
+		DebuggerMetaData->AddOrSetMutableData("bUseDisplayNameTooltip", false);
+
 		switch (ResultsViewMode)
 		{
 		case ETableViewMode::List:
 			TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
+					.GenericMetaData(DebuggerMetaData)
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
@@ -250,6 +254,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			TableViewer =
 				SNew(SHierarchyViewer, HierarchyData)
 					.AllNodeProvider(RowQueryStack)
+					.GenericMetaData(DebuggerMetaData)
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)

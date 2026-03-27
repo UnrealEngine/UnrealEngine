@@ -97,16 +97,11 @@ namespace UE::Editor::DataStorage
 
 	SHeaderRow::FColumn::FArguments FTedsTableViewerColumn::ConstructHeaderRowColumn()
 	{
-		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
-
-		FString TooltipText = TEXT("Data Storage columns:");
-		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+		// Compute the display name up front so it can be used for both the header widget and the tooltip
+		FText DefaultHeaderText = CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::GetEmpty();
+		if (DefaultHeaderText.IsEmpty())
 		{
-			if (ColumnType.IsValid())
-			{
-				TooltipText += TEXT("\n    ");
-				ColumnType->AppendName(TooltipText);
-			}
+			DefaultHeaderText = FText::FromString(ColumnName.ToString());
 		}
 
 		TSharedPtr<SWidget> Widget;
@@ -128,19 +123,13 @@ namespace UE::Editor::DataStorage
 		}
 		if (!Widget.IsValid())
 		{
-			FText DefaultHeaderText = CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::GetEmpty();
-
-			if (DefaultHeaderText.IsEmpty())
-			{
-				DefaultHeaderText = FText::FromString(ColumnName.ToString());
-			}
-
 			Widget = SNew(STextBlock)
 				.Text(DefaultHeaderText);
 		}
 
 		const bool* bAllowSorting;
 		const bool* bColumnInitialSortIsAscending;
+		const bool* bUseDisplayNameTooltipPtr;
 
 		{
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bAllowSorting");
@@ -149,6 +138,32 @@ namespace UE::Editor::DataStorage
 		{
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bColumnInitialSortIsAscending");
 			bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
+		}
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bUseDisplayNameTooltip");
+			bUseDisplayNameTooltipPtr = MetaDataEntryView.TryGetExact<bool>();
+		}
+		const bool bUseDisplayNameTooltip = bUseDisplayNameTooltipPtr ? *bUseDisplayNameTooltipPtr : true;
+
+		FText TooltipFText;
+		if (bUseDisplayNameTooltip)
+		{
+			TooltipFText = DefaultHeaderText;
+		}
+		else
+		{
+			const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
+
+			FString TooltipText = TEXT("Data Storage columns:");
+			for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+			{
+				if (ColumnType.IsValid())
+				{
+					TooltipText += TEXT("\n    ");
+					ColumnType->AppendName(TooltipText);
+				}
+			}
+			TooltipFText = FText::FromString(MoveTemp(TooltipText));
 		}
 
 		EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
@@ -160,7 +175,7 @@ namespace UE::Editor::DataStorage
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
-			.DefaultTooltip(FText::FromString(MoveTemp(TooltipText)))
+			.DefaultTooltip(TooltipFText)
 			.DefaultLabel(FText::FromName(ColumnName))
 			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
