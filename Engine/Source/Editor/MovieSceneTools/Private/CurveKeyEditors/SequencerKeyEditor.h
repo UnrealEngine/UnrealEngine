@@ -261,6 +261,14 @@ struct TSequencerKeyEditor
 		Owner->Modify();
 		Owner->SetFlags(RF_Transactional);
 
+		// When the owning object is different from the section (e.g., decoration
+		// channels), also modify the section so its signature updates and
+		// FChannelModel's cached keys detect the change.
+		if (Owner != OwningSection)
+		{
+			OwningSection->Modify();
+		}
+
 		const bool bAutoSetTrackDefaults = Sequencer->GetAutoSetTrackDefaults();
 		const bool bPreserveRatio = ChannelMetaData ? ChannelMetaData->bPreserveRatio : false;
 		const bool bCanPreserveRatio = ChannelMetaData ? ChannelMetaData->bCanPreserveRatio : false;
