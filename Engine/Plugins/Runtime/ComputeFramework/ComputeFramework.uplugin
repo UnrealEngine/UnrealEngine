@@ -29,6 +29,16 @@
 			"Name": "ComputeDataInterface",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EditableComputeGraph",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EditableComputeGraphEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	]
 }
