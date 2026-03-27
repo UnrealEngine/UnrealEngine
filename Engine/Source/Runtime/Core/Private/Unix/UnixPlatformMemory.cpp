@@ -19,6 +19,7 @@
 #include "HAL/MallocJemalloc.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
+#include "HAL/MallocBinned3.h"
 #include "HAL/MallocReplayProxy.h"
 #include "HAL/MallocStomp.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -158,6 +159,10 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
 	}
+	else if (USE_MALLOC_BINNED3)
+	{
+		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
+	}
 	else
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned;
@@ -209,6 +214,12 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc2") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Binned2;
+				break;
+			}
+
+			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc3") == 0)
+			{
+				AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 				break;
 			}
 
@@ -336,6 +347,10 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 
 	case EMemoryAllocatorToUse::Binned2:
 		Allocator = new FMallocBinned2();
+		break;
+
+	case EMemoryAllocatorToUse::Binned3:
+		Allocator = new FMallocBinned3();
 		break;
 
 	default:	// intentional fall-through
