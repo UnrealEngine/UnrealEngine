@@ -1572,13 +1572,22 @@ namespace uba
 
 			FinishProcess(ph);
 			delete[] dependencies;
-			delete si;
-		}
 
-		if (m_writeToCache && exitCode == 0)
-		{
-			// TODO: Read dep.json file
-			UBA_ASSERTF(false, TC("Not implemented"));
+			// This does only work if build step actually always write. Many tools read and check if file looks ok and in that case don't write
+			// So this is not a reliable approach..
+			if (m_writeToCache && exitCode == 0 && process.GetExecutionType() != ProcessExecutionType_FromCache)
+			{
+				UBA_ASSERTF(false, TC("Not implemented"));
+				#if 0
+				auto inputs = process.GetTrackedInputs();
+				auto outputs = process.GetTrackedOutputs();
+
+				CacheClient& cacheClient = *m_cacheClients[0];
+				cacheClient.WriteToCache(si->cacheBucketId, *si, inputs.data(), inputs.size(), outputs.data(), outputs.size(), nullptr, 0, process.GetId());
+				#endif
+			}
+
+			delete si;
 		}
 
 		ph.m_process = nullptr;
@@ -2468,16 +2477,16 @@ namespace uba
 								++readIt;
 								last = c;
 							};
-							argLen = u32(writeIt - arg);
+							u32 newLen = u32(writeIt - arg);
 
 							if (command.application.empty())
 							{
-								command.application.assign(arg, arg + argLen);
+								command.application.assign(arg, arg + newLen);
 								return;
 							}
 							if (args.count)
 								args.Append(' ');
-							args.Append(arg, argLen);
+							args.Append(arg, newLen);
 						});
 						command.arguments = args.ToString();
 					}

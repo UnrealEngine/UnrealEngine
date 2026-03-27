@@ -1498,7 +1498,7 @@ namespace uba
 	UBA_NOINLINE bool CacheServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		if (messageType != CacheMessageType_Connect && m_isRunningMaintenance)
-			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType))).ToFalse();
+			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType)).data).ToFalse();
 
 		switch (messageType)
 		{
@@ -1879,8 +1879,10 @@ namespace uba
 		else
 		{
 			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
-			UBA_FOR_ASSERT(bool res =) connectionBucket.deferredCacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
-			UBA_ASSERT(res);
+			auto& deferredEntry = connectionBucket.deferredCacheEntryLookup[cmdKey];
+			if (deferredEntry.id != 0)
+				return m_logger.Warning(TC("Client %u %s adding deferred entry that already exists"), clientId);
+			deferredEntry = std::move(newEntry);
 		}
 
 		//m_logger.Info(TC("Added new cache entry (%u inputs and %u outputs)"), u32(inputs.size()), outputCount);

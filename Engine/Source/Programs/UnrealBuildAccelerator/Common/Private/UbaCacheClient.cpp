@@ -247,9 +247,6 @@ namespace uba
 		if (!m_connected)
 			return false;
 
-		if (!inputsSize)
-			return false;
-
 		#if UBA_TRACE_WRITE_CACHE
 		TrackWorkScope tws(m_client, AsView(TC("WriteToCache")));
 		#else
@@ -1123,6 +1120,16 @@ namespace uba
 			}
 			#endif
 
+			// TODO: Implement this.
+			if (false)
+			{
+				StringKey fileNameKey = ToStringKeyLower(path);
+				CasKey existingCasKey;
+				if (m_storage.CalculateCasKey(existingCasKey, fileNameKey, path.data))
+					if (existingCasKey == casKey)
+						return true;
+			}
+
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes))
@@ -1309,7 +1316,7 @@ namespace uba
 
 	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, const ProcessStartInfo& info)
 	{
-		StackBinaryReader<1024> reader;
+		StackBinaryReader<24*1024> reader;
 
 		UBA_TRACE_WRITE_HINT("SendCacheEntryMessage");
 
@@ -1702,13 +1709,19 @@ namespace uba
 		}
 
 		// Add arguments list to key
-		auto hashString = [&](const tchar* str, u64 strLenIncTerm, u32 rootPos) { hasher.Update(str, strLenIncTerm*sizeof(tchar)); };
-		if (!rootPaths.NormalizeString(m_logger, info.arguments, TStrlen(info.arguments), hashString, false, info.GetDescription(), TC(" calculating command line hash")))
+		if (m_useRoots)
 		{
-			if (report)
-				m_logger.Info(TC("   Failed to normalize commandline %s"), info.arguments);
-			return CasKeyZero;
+			auto hashString = [&](const tchar* str, u64 strLenIncTerm, u32 rootPos) { hasher.Update(str, strLenIncTerm*sizeof(tchar)); };
+			if (!rootPaths.NormalizeString(m_logger, info.arguments, TStrlen(info.arguments), hashString, false, info.GetDescription(), TC(" calculating command line hash")))
+			{
+				if (report)
+					m_logger.Info(TC("   Failed to normalize commandline %s"), info.arguments);
+				return CasKeyZero;
+			}
 		}
+		else
+			hasher.Update(info.arguments, TStrlen(info.arguments)*sizeof(tchar));
+
 		if (report)
 			m_logger.Info(TC("   %s %s"), CasKeyString(ToCasKey(hasher, false)).str, info.arguments);
 

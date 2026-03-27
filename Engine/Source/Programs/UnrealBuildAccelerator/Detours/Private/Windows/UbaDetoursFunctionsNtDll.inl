@@ -1700,7 +1700,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			if (!keepInMemory && useContent && !isWrite)
 			{
-				if (!info.tracked)
+				if (!info.tracked && !IsOverlayOffset(dirTableOffset))
 				{
 					info.tracked = true;
 					TrackInput(fileName);

@@ -106,6 +106,8 @@ namespace uba
 		void SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished); // Set callback 
 
 		SessionServer& GetSession() { return m_session; }
+		u32 GetCacheClientCount() { return u32(m_cacheClients.size()); }
+		CacheClient& GetCacheClient(u32 index) { return *m_cacheClients[index]; }
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
