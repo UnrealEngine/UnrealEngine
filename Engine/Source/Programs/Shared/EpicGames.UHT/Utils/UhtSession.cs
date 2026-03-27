@@ -3101,7 +3101,7 @@ namespace EpicGames.UHT.Utils
 						}
 						if (pluginModule == null)
 						{
-							Logger.LogWarning("Exporter \"{ExporterName}\" skipped because module \"{ModuleName}\" was not found in manifest", exporter.Name, exporter.ModuleName);
+							Logger.LogInformation("Exporter \"{ExporterName}\" skipped because module \"{ModuleName}\" was not found in manifest", exporter.Name, exporter.ModuleName);
 							continue;
 						}
 					}
