@@ -621,13 +621,6 @@ void FAnimNextExtractRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
-	// If a RootTransformAttribute already exists (e.g. from a legacy RootMotionOverride),
-	// don't overwrite it.
-	if ((*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId))
-	{
-		return;
-	}
-
 	const int32 RootLODIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 	if (RootLODIndex == INDEX_NONE)
 	{

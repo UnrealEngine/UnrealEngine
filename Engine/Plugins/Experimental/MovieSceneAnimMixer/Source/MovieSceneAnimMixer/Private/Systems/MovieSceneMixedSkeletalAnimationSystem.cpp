@@ -186,6 +186,11 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 						OutRootMotionSettings[Index].bHasRootMotionOverride = true;
 					}
 				}
+
+				if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(SkeletalAnim.Section ? SkeletalAnim.Section->Params.Animation.Get() : nullptr))
+				{
+					OutRootMotionSettings[Index].bForceRootLock = AnimSequence->bForceRootLock && AnimSequence->bEnableRootMotion;
+				}
 			}
 		}
 	}
@@ -360,6 +365,7 @@ struct FGatherMixableSkeletalAnimations
 			AnimData.bFireNotifies = bFireNotifies && !AnimParams.bSkipAnimNotifiers && !bLooped;
 			// TODO: We want to allow for additive to be set on the section properties
 			AnimData.bAdditive = AnimData.AnimSequence.IsValid() ? AnimData.AnimSequence->IsValidAdditive() : false;
+			AnimData.bSuppressForceRootLock = OptionalRootMotionSettings && OptionalRootMotionSettings[Index].bForceRootLock;
 
 			// TODO: Need to create a mirroring task and add that if appropriate
 			// TODO: Notifies- perhaps this should be a part of the animnext side of things?
@@ -426,6 +432,11 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 
 		const bool bExtractRootMotion = AnimationData.RootMotionOverride.IsSet();
 		FAnimExtractContext ExtractionContext(AnimationData.ToPosition, bExtractRootMotion, DeltaTime, false);
+#if WITH_EDITOR
+		// When the extraction task will handle root motion, suppress Force Root Lock
+		// during pose evaluation so the root bone retains its actual motion.
+		ExtractionContext.bIgnoreRootLock = AnimationData.bSuppressForceRootLock;
+#endif
 
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
 
@@ -488,31 +499,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 					}
 				}
 			}
-#if WITH_EDITOR
-			// When bForceRootLock is true, the decompressor locks bone 0 to the
-			// reference pose so the actual root motion is not in the pose data.
-			// Pre-extract it from the raw track data so FAnimNextExtractRootMotionTask
-			// doesn't need access to the UAnimSequence. This only affects bone 0 as
-			// child bones are not locked, so FirstAnimatedChild extraction from the
-			// pose still works correctly.
-			else if (AnimSequencePtr->bForceRootLock && AnimSequencePtr->bEnableRootMotion)
-			{
-				FAnimExtractContext ExtractContext(AnimationData.ToPosition);
-				ExtractContext.bIgnoreRootLock = true;
-				FTransform RootTrackTransform = AnimSequencePtr->ExtractRootTrackTransform(ExtractContext, nullptr);
-
-				FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-				FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-				RootMotionAttribute->Value = RootTrackTransform;
-				RootMotionWeight->Value = 1.f;
-
-				const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-				if (RootIndex != INDEX_NONE)
-				{
-					Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
-				}
-			}
-#endif
 		}
 
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))

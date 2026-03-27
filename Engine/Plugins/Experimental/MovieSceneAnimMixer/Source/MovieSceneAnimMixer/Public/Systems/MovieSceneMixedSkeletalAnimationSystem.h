@@ -38,6 +38,9 @@ struct FMixedAnimSkeletalAnimationData
 
 	UPROPERTY()
 	bool bAdditive = false;
+
+	UPROPERTY()
+	bool bSuppressForceRootLock = false;
 };
 
 USTRUCT()

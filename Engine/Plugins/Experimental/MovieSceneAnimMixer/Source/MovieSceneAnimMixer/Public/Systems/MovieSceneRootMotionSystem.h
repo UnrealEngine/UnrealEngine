@@ -94,6 +94,9 @@ struct FMovieSceneRootMotionSettings
 	uint8 bHasRootMotionOverride : 1 = 0;
 	/** If true we use the ChildBoneIndex otherwise we use the root*/
 	uint8 bBlendFirstChildOfRoot : 1 = 0;
+	/** If true, the animation has Force Root Lock + Enable Root Motion. The extraction task
+	 *  handles root locking, and the eval task suppresses the lock during pose evaluation. */
+	uint8 bForceRootLock : 1 = 0;
 };
 
 // Structure that is shared between entities for handling the mixer's root motion result. 
