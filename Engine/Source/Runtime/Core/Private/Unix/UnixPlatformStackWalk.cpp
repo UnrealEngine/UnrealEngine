@@ -17,6 +17,7 @@
 #include "HAL/PlatformTime.h"
 #include "AutoRTFM.h"
 
+#include <atomic>
 #include <link.h>
 #include <signal.h>
 
@@ -799,6 +800,97 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureStackBackTrace( ui
 	}
 
 	return (uint32)Size;
+}
+
+UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureStackBackTraceViaFramePointerWalking(uint64* BackTrace, uint32 MaxDepth)
+{
+#if defined(__aarch64__) || defined(__x86_64__)
+	uint64 StackTopPtr = 0;
+
+	// Cache the main thread's stack top to avoid repeated pthread_getattr_np calls.
+	const bool bIsMainThread = syscall(SYS_gettid) == getpid();
+	static std::atomic<uint64> StackTopMainThread{0};
+	uint64 CachedStackTop = StackTopMainThread.load(std::memory_order_relaxed);
+	if (bIsMainThread && CachedStackTop != 0)
+	{
+		StackTopPtr = CachedStackTop;
+	}
+	else
+	{
+		pthread_attr_t ThreadAttr;
+		if (pthread_getattr_np(pthread_self(), &ThreadAttr) != 0)
+		{
+			return 0;
+		}
+
+		void* StackBase;
+		size_t StackSize;
+		if (pthread_attr_getstack(&ThreadAttr, &StackBase, &StackSize) != 0)
+		{
+			pthread_attr_destroy(&ThreadAttr);
+			return 0;
+		}
+
+		pthread_attr_destroy(&ThreadAttr);
+
+		StackTopPtr = (uint64)StackBase + StackSize;
+
+		if (bIsMainThread)
+		{
+			StackTopMainThread.store(StackTopPtr, std::memory_order_relaxed);
+		}
+	}
+
+	struct StackFrame
+	{
+		StackFrame* NextFrame;
+		UPTRINT ReturnPtr;
+
+		inline UPTRINT GetReturnPtr()
+		{
+#if defined(__aarch64__)
+			uintptr_t Ptr = ReturnPtr;
+			// xpaclri operates on the link register (x30), so move value there and back.
+			// This instruction is HINT #7, mapped to NOP on pre-PAC architectures.
+			asm volatile(
+				"mov x30, %0\n"
+				"xpaclri\n"
+				"mov %0, x30\n"
+				: "+r"(Ptr)
+				:
+				: "x30"
+			);
+			return Ptr;
+#else
+			return ReturnPtr;
+#endif
+		}
+	};
+
+	StackFrame* FrameStart = (StackFrame*)__builtin_frame_address(0);
+	if (FrameStart == nullptr)
+	{
+		return 0;
+	}
+
+	StackFrame* FrameEnd = (StackFrame*)StackTopPtr;
+	uint32 NumStackFrames = 0;
+
+	for (StackFrame* CurrentFrame = FrameStart;
+		NumStackFrames < MaxDepth &&
+		CurrentFrame->NextFrame > FrameStart &&
+		CurrentFrame->NextFrame < FrameEnd &&
+		((UPTRINT)CurrentFrame->NextFrame & (sizeof(StackFrame) - 1)) == 0 && // stop at unaligned frame
+		CurrentFrame->GetReturnPtr() != 0; // stop if function ptr is 0
+		CurrentFrame = CurrentFrame->NextFrame, NumStackFrames++)
+	{
+		BackTrace[NumStackFrames] = CurrentFrame->GetReturnPtr();
+	}
+
+	return NumStackFrames;
+#else
+	return 0;
+#endif
 }
 
 namespace
