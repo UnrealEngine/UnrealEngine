@@ -3688,6 +3688,13 @@ protected:
 	TArray<TObjectPtr<UObject>> ReferencedTextures;
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 };
+
+/**
+ * Utility method for getting the shaders for the current platform, using FCompilationShaderParameters.
+ * In case the ShaderMap is available, it uses the Compilation output within to generate the shaders.
+ * In case it is not, it handles creating that output efficiently, without triggering shader compilation.
+ */
+ENGINE_API TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMaterialInterface* InMaterial, const EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
 #endif
 
 inline bool ShouldIncludeMaterialInDefaultOpaquePass(const FMaterial& Material)

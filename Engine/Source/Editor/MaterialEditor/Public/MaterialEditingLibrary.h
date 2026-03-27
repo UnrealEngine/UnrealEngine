@@ -228,6 +228,15 @@ public:
 	static UE_API void RecompileMaterials(TArray<UMaterial*>& Materials, FOnItemComplete const& OnItemComplete);
 
 	/**
+	 * Flattens shader type info into a flat list of individual shader entries,
+	 * stripping the per-type grouping from FDebugShaderTypeInfo.
+	 *
+	 * @param InShaderTypeInfos  Grouped shader type information (e.g., from GetDebugShaderTypeInfo)
+	 * @return Flat array of all individual FDebugShaderInfo across all types
+	 */
+	static UE_API TArray<FDebugShaderInfo> GetShaderInfoFromTypeInfo(const TArray<FDebugShaderTypeInfo>& InShaderTypeInfos);
+
+	/**
 	 *	Layouts the expressions in a grid pattern
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")

@@ -1050,9 +1050,15 @@ public:
 	 * Can also trigger recompile based on new set of FMaterialInstanceBasePropertyOverrides 
 	 */
 	ENGINE_API void UpdateStaticPermutation(const FStaticParameterSet& NewParameters, FMaterialInstanceBasePropertyOverrides& NewBasePropertyOverrides, const bool bForceStaticPermutationUpdate = false, FMaterialUpdateContext* MaterialUpdateContext = nullptr);
-
 	/** Updates all default textures of this material instance, based on permutations and Parent Material. */
 	ENGINE_API void UpdateReferencedDefaultTextures();
+
+	/**
+	* Set just the permutation parameters, without triggering any shader compilation.
+	* This is useful for operations which require the Material Instance to have the right data
+	* but it will be invalid for rendering until UpdateStaticPermutation() is called.
+	*/
+	ENGINE_API void SetPermutationParameters(const FStaticParameterSet& InParameters, FMaterialInstanceBasePropertyOverrides& InBasePropertyOverrides);
 
 	/**
 	* Sets new static parameter overrides on the instance and recompiles the static permutation resources if needed.

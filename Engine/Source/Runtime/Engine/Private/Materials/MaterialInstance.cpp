@@ -4637,6 +4637,22 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	}
 }
 
+void UMaterialInstance::SetPermutationParameters(const FStaticParameterSet& InParameters, FMaterialInstanceBasePropertyOverrides& InBasePropertyOverrides)
+{
+	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	FStaticParameterSet NewParameters = InParameters;
+
+	TrimToOverriddenOnly(NewParameters.StaticSwitchParameters);
+	TrimToOverriddenOnly(NewParameters.EditorOnly.StaticComponentMaskParameters);
+	
+	BasePropertyOverrides = InBasePropertyOverrides;
+
+	UpdateOverridableBaseProperties();
+
+	StaticParametersRuntime = NewParameters.GetRuntime();
+	EditorOnly->StaticParameters = NewParameters.EditorOnly;
+}
+
 TSoftObjectPtr<UObject> UMaterialInstance::GetEnumerationObject(int32 Index) const
 {
 	if (EnumerationObjects.IsValidIndex(Index) && !EnumerationObjects[Index].IsNull())

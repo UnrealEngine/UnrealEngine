@@ -16,6 +16,8 @@
 #include "MaterialValidationLibraryTypes.h"
 #include "MaterialValidationModule.h"
 #include "Misc/ScopedSlowTask.h"
+#include "MaterialCachedData.h"
+#include "MaterialShared.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidationLibrary)
 
@@ -819,24 +821,8 @@ static bool GetMaterialInstanceAssetData(
 	return false;
 }
 
-/**
- * Create a transient material instance directly from an AssetData.
- * This can be used to evaluate shader counts for an asset without loading it, and paying the cost of loading references etc.
- * We do need the base material to be loaded, since we use it to create a temporary material instance.
- */
-static UMaterialInstanceConstant* CreateMaterialInstance(UMaterial& InBaseMaterial, FMaterialValidationAssetData_MaterialInstance const& InAssetData)
+static FStaticParameterSet BuildStaticParamSetFromValidationAsset(UMaterial& InBaseMaterial, FMaterialValidationAssetData_MaterialInstance const& InAssetData)
 {
-	// Create a temporary UMaterialInstanceConstant parented to our base material.
-	UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>();
-	MaterialInstance->SetParentEditorOnly(&InBaseMaterial);
-
-	// Apply all of the static properties.
-	FMaterialInstanceBasePropertyOverrides BaseProperties = GetStaticPropertiesAsBasePropertyOverrides(InAssetData.StaticProperties);
-
-	// Calling UpdateStaticPermutation() is slow when we call it 100s of times for a big hierarchy.
-	// Maybe the static switches can't affect the number of shaders? Even if that is true it might not always be true in future...
-	// For now we can take the faster branch below which only sets the base properties (which can modify the shader count).
-#if 0 
 	FStaticParameterSet StaticParameterSet;
 
 	// Fill the static switch parameters.
@@ -867,15 +853,29 @@ static UMaterialInstanceConstant* CreateMaterialInstance(UMaterial& InBaseMateri
 	}
 
 	//todo: We should handle material layer overrides too.
+	//When that happens, FMaterialCachedExpressionData::FunctionInfos should also be copied over for DDC queries to succeed.
 
-	// Set all the static permutation state on the material instance.
-	MaterialInstance->UpdateStaticPermutation(StaticParameterSet, BaseProperties, true);
-#else
-	// Fast path only sets base properties which is still picked up by GetNumShaderTypes()
-	MaterialInstance->BasePropertyOverrides = BaseProperties;
-	MaterialInstance->UpdateOverridableBaseProperties();
+	return StaticParameterSet;
+}
+
+
+/**
+ * Create a transient material instance directly from an AssetData.
+ * This can be used to evaluate shader counts for an asset without loading it, and paying the cost of loading references etc.
+ * We do need the base material to be loaded, since we use it to create a temporary material instance.
+ */
+static UMaterialInstanceConstant* CreateMaterialInstance(UMaterial& InBaseMaterial, FMaterialValidationAssetData_MaterialInstance const& InAssetData)
+{
+	// Create a temporary UMaterialInstanceConstant parented to our base material.
+	UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>();
+	MaterialInstance->SetParentEditorOnly(&InBaseMaterial);
+
+	// Apply all of the static properties.
+	FMaterialInstanceBasePropertyOverrides BaseProperties = GetStaticPropertiesAsBasePropertyOverrides(InAssetData.StaticProperties);
+
+	FStaticParameterSet StaticParamSet = MaterialValidationLibrary::BuildStaticParamSetFromValidationAsset(InBaseMaterial, InAssetData);
+	MaterialInstance->SetPermutationParameters(StaticParamSet, BaseProperties);
 	MaterialInstance->bHasStaticPermutationResource = true;
-#endif
 
 	return MaterialInstance;
 }
@@ -1135,6 +1135,9 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(
 	TArray<UMaterialInterface*> const& InReplacementObjects,
 	bool bForceLoadObjects)
 {
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialValidationLibrary::GetModifiedShaderCount)
+
 	if (InGroup == nullptr || InBaseMaterial == nullptr)
 	{
 		return 0;
@@ -1226,6 +1229,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(
 	TArray<uint32> PermutationHashes;
 	PermutationHashes.Add(MaterialAssetData.PermutationHash);
 
+	const bool bBaseHasMaterialLayers = BaseMaterial->GetCachedExpressionData().bHasMaterialLayers;
 	// Walk the material instance hierarchy.
 	for (int32 Index = 1; Index < PackageNames.Num(); ++Index)
 	{
@@ -1268,7 +1272,22 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(
 		Child.PermutationHash = MaterialValidation::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 		if (!PermutationHashes.Contains(Child.PermutationHash))
 		{
-			NumShaders += MaterialValidationLibrary::GetNumShaderTypes(*MaterialValidationLibrary::CreateMaterialInstance(*BaseMaterial, Child));
+			UMaterialInstanceConstant* DummyMI = MaterialValidationLibrary::CreateMaterialInstance(*BaseMaterial, Child);
+
+			// Layers currently do not support the fast path
+			if (bBaseHasMaterialLayers)
+			{
+				TArray<FDebugShaderTypeInfo> ShaderTypeInfos;
+				DummyMI->GetShaderTypes(GMaxRHIShaderPlatform, nullptr, ShaderTypeInfos);
+				const TArray<FDebugShaderInfo> ValidationShaderDebugInfo = UMaterialEditingLibrary::GetShaderInfoFromTypeInfo(ShaderTypeInfos);
+
+				NumShaders += ValidationShaderDebugInfo.Num();
+			}
+			else
+			{
+				NumShaders += MaterialValidationLibrary::GetNumShaderTypes(*DummyMI);
+			}
+
 			PermutationHashes.Add(Child.PermutationHash);
 		}
 	}

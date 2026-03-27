@@ -6882,6 +6882,122 @@ TConstArrayView<TObjectPtr<UTextureCollection>> FEditorMaterialResourceBase::Get
 	return MakeArrayView(ReferencedTextureCollections);
 }
 
+// Helper class for getting translation output from a Material/Material Instance.
+class FDebugShaderInfoMaterialResource : public FMaterialResource
+{
+public:
+	FDebugShaderInfoMaterialResource(UMaterial* InMat, UMaterialInstance* InMatInstance, const ERHIFeatureLevel::Type FeatureLevel, const EShaderPlatform ShaderPlatform,
+		const EMaterialQualityLevel::Type QualityLevel)
+		: FMaterialResource()
+	{
+		SetMaterial(InMat);
+		SetMaterialInstance(InMatInstance);
+
+		SetQualityLevelProperties(ShaderPlatform, QualityLevel);
+	}
+
+	virtual ~FDebugShaderInfoMaterialResource() = default;
+
+	bool TryBuildCompilationOutput(FMaterialCompilationOutput& OutCompilationOutput)
+	{
+		FStaticParameterSet UsedStaticParams;
+
+		if (MaterialInstance)
+		{
+			MaterialInstance->GetStaticParameterValues(UsedStaticParams);
+		}
+		else if (Material)
+		{
+			Material->GetStaticParameterValues(UsedStaticParams);
+		}
+		else
+		{
+			UE_LOGF(LogMaterial, Error, "FDebugShaderInfoMaterialResource created without Material or MaterialInstance");
+			return false;
+		}
+
+		FMaterialShaderMapId ShaderMapId;
+		BuildShaderMapId(ShaderMapId, nullptr);
+
+		// TODO: Handle DDC Key creation once new translator supports it
+		if (ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
+		{
+			FMaterialIRModule Module;
+
+			FMaterialIRModuleBuilder Builder = {
+				.MaterialInterface = GetMaterialInterface(),
+				.ShaderPlatform = GetShaderPlatform(),
+				.TargetPlatform = nullptr,
+				.FeatureLevel = ShaderMapId.FeatureLevel,
+				.QualityLevel = GetQualityLevel(),
+				.BlendMode = GetBlendMode(),
+				.StaticParameters = &UsedStaticParams,
+			};
+
+			if (!Builder.Build(&Module))
+			{
+				return false;
+			}
+
+			OutCompilationOutput = Module.GetCompilationOutput();
+
+			return true;
+		}
+		else
+		{
+			FString MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
+			FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, UsedStaticParams, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, nullptr, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
+			EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
+
+			return Result == EHLSLMaterialTranslatorResult::Success;
+		}
+	}
+
+};
+
+TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMaterialInterface* InMaterial, const EShaderPlatform InShaderPlatform)
+{
+	UMaterialInstance* Inst = Cast<UMaterialInstance>(InMaterial);
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(nullptr);
+
+	FMaterialResource* Resource = InMaterial->GetMaterialResource(InShaderPlatform);
+
+	if (Resource)
+	{
+		if (Resource->IsGameThreadShaderMapComplete())
+		{
+			const FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
+			const FMaterialCompilationOutput& CompOutput = ShaderMap->GetCompilationOutput();
+
+			TArray<FDebugShaderTypeInfo> ShaderTypeInfos;
+			Resource->GetShaderTypes(LayoutParams, ShaderTypeInfos, FCompilationShaderParameters(Resource, CompOutput));
+
+			return ShaderTypeInfos;
+		}
+
+	}
+	UMaterial* BaseMaterial = InMaterial->GetMaterial();
+	FDebugShaderInfoMaterialResource ShaderInfoResource(BaseMaterial, Inst, GMaxRHIFeatureLevel, InShaderPlatform, EMaterialQualityLevel::Num);
+
+	FMaterialCompilationOutput CompOutput;
+	const bool bValidOutput = ShaderInfoResource.TryBuildCompilationOutput(CompOutput);
+
+	TArray<FDebugShaderTypeInfo> ShaderTypeInfos;
+	if (bValidOutput)
+	{
+		ShaderInfoResource.GetShaderTypes(LayoutParams, ShaderTypeInfos, FCompilationShaderParameters(&ShaderInfoResource, CompOutput));
+	}
+	else
+	{
+		UE_LOGF(LogMaterial, Warning, ("Failed to translate material resource (in %ls hierarchy) for Compilation Output. Returning Conservative Shader Layout"),
+			*ShaderInfoResource.GetFriendlyName());
+
+		ShaderInfoResource.GetShaderTypes(LayoutParams, ShaderTypeInfos, FConservativeShaderParameters(&ShaderInfoResource));
+	}
+
+	return ShaderTypeInfos;
+}
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

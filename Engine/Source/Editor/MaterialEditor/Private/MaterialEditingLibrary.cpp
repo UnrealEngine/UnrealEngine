@@ -1706,45 +1706,52 @@ int32 UMaterialEditingLibrary::GetNumShaderTypes(UMaterialInterface* Material)
 	return UMaterialEditingLibrary::ListShaders(Material).Num();
 }
 
-TArray<FDebugShaderInfo> UMaterialEditingLibrary::ListShaders(UMaterialInterface* Material)
+TArray<FDebugShaderInfo> UMaterialEditingLibrary::GetShaderInfoFromTypeInfo(const TArray<FDebugShaderTypeInfo>& InShaderTypeInfos)
 {
 	TArray<FDebugShaderInfo> OutShaderInfos;
 
-	if (Material != nullptr)
+	for (FDebugShaderTypeInfo const& ShaderInfo : InShaderTypeInfos)
 	{
-		TArray<FDebugShaderTypeInfo> ShaderInfos;
-		Material->GetShaderTypes(GMaxRHIShaderPlatform, nullptr, ShaderInfos);
-
-		for (FDebugShaderTypeInfo const& ShaderInfo : ShaderInfos)
+		for (FShaderType* ShaderType : ShaderInfo.ShaderTypes)
 		{
-			for (FShaderType* ShaderType : ShaderInfo.ShaderTypes)
+			if (ShaderType)
+			{
+				OutShaderInfos.Add({
+					ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
+					ShaderType->GetFName()
+					});
+			}
+		}
+
+		for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
+		{
+			for (FShaderType* ShaderType : PipelineInfo.ShaderTypes)
 			{
 				if (ShaderType)
 				{
 					OutShaderInfos.Add({
 						ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
 						ShaderType->GetFName()
-					});
-				}
-			}
-
-			for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
-			{
-				for (FShaderType* ShaderType : PipelineInfo.ShaderTypes)
-				{
-					if (ShaderType)
-					{
-						OutShaderInfos.Add({
-							ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
-							ShaderType->GetFName()
 						});
-					}
 				}
 			}
 		}
 	}
 
 	return OutShaderInfos;
+}
+
+TArray<FDebugShaderInfo> UMaterialEditingLibrary::ListShaders(UMaterialInterface* Material)
+{
+	if (!Material)
+	{
+		return {};
+	}
+
+	TArray<FDebugShaderTypeInfo> ValidationShaderTypeInfos = GetShadersUsingCompilationParameters_GameThread(Material);
+	const TArray<FDebugShaderInfo> ValidationShaderDebugInfo = GetShaderInfoFromTypeInfo(ValidationShaderTypeInfos);
+
+	return ValidationShaderDebugInfo;
 }
 
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)
