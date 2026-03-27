@@ -67,7 +67,6 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_Unlit:
 	case VMI_Lit:
 	case VMI_BrushWireframe:
-	case VMI_Lit_Wireframe:
 	case VMI_ReflectionOverride:
 	case VMI_CollisionPawn:
 	case VMI_CollisionVisibility:

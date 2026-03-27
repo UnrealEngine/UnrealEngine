@@ -671,7 +671,9 @@ void SEditorViewport::BindCommands()
 	MAP_VIEWMODE_ACTION( Commands.WireframeMode, VMI_BrushWireframe );
 	MAP_VIEWMODE_ACTION( Commands.UnlitMode, VMI_Unlit );
 	MAP_VIEWMODE_ACTION( Commands.LitMode, VMI_Lit );
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MAP_VIEWMODE_ACTION( Commands.LitWireframeMode, VMI_Lit_Wireframe);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (IsRayTracingAllowed())
 	{

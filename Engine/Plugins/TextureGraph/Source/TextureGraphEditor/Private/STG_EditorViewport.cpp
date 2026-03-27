@@ -383,6 +383,9 @@ TSharedPtr<SWidget> STG_EditorViewport::BuildViewportToolbar()
 			case VMI_PrimitiveDistanceAccuracy:
 			case VMI_MeshUVDensityAccuracy:
 			case VMI_RequiredTextureResolution:
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			case VMI_Lit_Wireframe:
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return false;
 			default:
 				return true;

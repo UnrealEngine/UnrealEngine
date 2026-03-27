@@ -533,7 +533,6 @@ TSharedPtr<SWidget> SChaosVDPlaybackViewport::BuildViewportToolbar()
 			{
 			case VMI_Lit:
 			case VMI_Unlit:
-			case VMI_Lit_Wireframe:
 			case VMI_BrushWireframe:
 				return true;
 			default:

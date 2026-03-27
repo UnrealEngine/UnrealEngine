@@ -1039,7 +1039,7 @@ enum EViewModeIndex : int
 	VMI_LWCComplexity = 36 UMETA(DisplayName = "Material LWC Function Usage"),
 	
 	/** Lit Wireframe. */
-	VMI_Lit_Wireframe = 37 UMETA(DisplayName = "Lit Wireframe"),
+	VMI_Lit_Wireframe UE_DEPRECATED(5.8, "VMI_Lit_Wireframe is deprecated. Use VMI_Lit and FEngineShowFlags::SetMeshEdges") = 37 UMETA(Hidden, DisplayName = "Lit Wireframe"),
 
 	/** Visualize Actor Coloration. */
 	VMI_VisualizeActorColoration = 38 UMETA(DisplayName = "Actor Coloration Visualization"),

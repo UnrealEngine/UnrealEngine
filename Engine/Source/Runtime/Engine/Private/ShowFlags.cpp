@@ -311,9 +311,11 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 		case VMI_Lit_DetailLighting:
 			bPostProcessing = true;
 			break;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case VMI_Lit_Wireframe:
 			bPostProcessing = true;
 			break;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case VMI_LightingOnly:
 			bPostProcessing = true;
 			break;
@@ -428,7 +430,6 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
 	EngineShowFlags.SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
 	EngineShowFlags.SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
-	EngineShowFlags.SetMeshEdges(ViewModeIndex == VMI_Lit_Wireframe);
 	EngineShowFlags.SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
 	EngineShowFlags.SetClay(ViewModeIndex == VMI_Clay);
 	EngineShowFlags.SetZebra(ViewModeIndex == VMI_Zebra);
@@ -597,7 +598,9 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		}
 
 		if( ViewModeIndex == VMI_Lit ||
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			ViewModeIndex == VMI_Lit_Wireframe ||
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ViewModeIndex == VMI_LightingOnly ||
 			ViewModeIndex == VMI_LitLightmapDensity ||
 			ViewModeIndex == VMI_VisualizeVirtualShadowMap )
@@ -665,6 +668,13 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 				EngineShowFlags.SetTonemapper(false);
 			}*/
 		}
+		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (ViewModeIndex == VMI_Lit_Wireframe)
+		{
+			EngineShowFlags.SetMeshEdges(true);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Disable AA in full screen GBuffer visualization or calibration material visualization
@@ -866,10 +876,6 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_ReflectionOverride;
 	}
-	else if (EngineShowFlags.MeshEdges)
-	{
-		return VMI_Lit_Wireframe;
-	}
 	else if (EngineShowFlags.Wireframe)
 	{
 		if (EngineShowFlags.Brushes)
@@ -951,7 +957,9 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_Unlit:						return TEXT("Unlit");
 		case VMI_Lit:						return TEXT("Lit");
 		case VMI_Lit_DetailLighting:		return TEXT("Lit_DetailLighting");
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case VMI_Lit_Wireframe:				return TEXT("Lit_Wireframe");
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case VMI_LightingOnly:				return TEXT("LightingOnly");
 		case VMI_LightComplexity:			return TEXT("LightComplexity");
 		case VMI_ShaderComplexity:			return TEXT("ShaderComplexity");

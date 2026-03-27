@@ -74,6 +74,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 			EngineFlagsChords.Add("Volumes", FInputChord(EKeys::O, EModifierKey::Alt) );
 			EngineFlagsChords.Add("Cameras", FInputChord() );
 			EngineFlagsChords.Add("Grid", FInputChord(EKeys::G, EModifierKey::Alt | EModifierKey::Shift) );
+			EngineFlagsChords.Add("MeshEdges", FInputChord(EKeys::Nine, EModifierKey::Alt) );
 
 			struct FIterSink
 			{

@@ -5024,6 +5024,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.VisualizeVirtualTextureMode", new IMAGE_BRUSH("Icons/AssetIcons/Texture2D_16x", Icon16x16));
 		Set( "EditorViewport.CollisionPawn",          new IMAGE_BRUSH_SVG("Starship/Common/PlayerCollision", Icon16x16 ) );
 		Set( "EditorViewport.CollisionVisibility",    new IMAGE_BRUSH_SVG("Starship/Common/VisibilityCollision", Icon16x16 ) );
+		Set( "EditorViewport.MeshEdges",              new IMAGE_BRUSH_SVG("Starship/Common/MeshEdges_16", Icon16x16 ) );
 
 		Set( "EditorViewport.AllChannelsMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRGB", Icon16x16 ) );
 		Set( "EditorViewport.RedChannelMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRed", Icon16x16 ) );

@@ -20,7 +20,7 @@ TArray<FText> FillViewModeDisplayNames()
 		// Wireframe w/ brushes
 		if (ViewModeIndex == VMI_BrushWireframe)
 		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_BrushWireframe", "Wireframe"));
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_BrushWireframe", "Wireframe only"));
 		}
 		// Wireframe w/ BSP
 		else if (ViewModeIndex == VMI_Wireframe)
@@ -41,10 +41,12 @@ TArray<FText> FillViewModeDisplayNames()
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_Lit_DetailLighting", "Detail Lighting"));
 		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else if (ViewModeIndex == VMI_Lit_Wireframe)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_Lit_Wireframe", "Lit Wireframe"));
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Lit wo/ materials
 		else if (ViewModeIndex == VMI_LightingOnly)
 		{
@@ -384,9 +386,11 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_LWCComplexity:
 		Icon = LWCComplexityIcon;
 		break;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
 		Icon = LitWireframeIcon;
 		break;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	case VMI_VisualizeActorColoration:
 		Icon = VisualizeActorColorationIcon;
 		break;

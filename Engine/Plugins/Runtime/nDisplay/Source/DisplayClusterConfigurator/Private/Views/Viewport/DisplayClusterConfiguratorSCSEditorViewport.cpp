@@ -235,9 +235,11 @@ public:
 				Icon = WireframeModeIconName;
 				break;
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			case VMI_Lit_Wireframe:
 				Icon = LitWireframeModeIconName;
 				break;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 

@@ -730,6 +730,9 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_PrimitiveDistanceAccuracy:
 	case VMI_MaterialTextureScaleAccuracy:
 	case VMI_RequiredTextureResolution:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	case VMI_Lit_Wireframe:
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	default:
 		return true;
@@ -1716,10 +1719,9 @@ FText GetViewModesSubmenuLabel(const UGameViewportClient* InViewportClient)
 	return Label;
 }
 
-// Explicitly passing Editor Viewport, since the old toolbar might get an empty Context once calling this
-FToolMenuEntry GetLitWireframeEntryToSection(const TSharedPtr<SEditorViewport>& EditorViewport)
+FToolMenuEntry GetMeshEdgesMenuEntry(const TSharedPtr<SEditorViewport>& EditorViewport)
 {
-	FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
+	const FNewToolMenuDelegate OpacityMenu = FNewToolMenuDelegate::CreateLambda(
 		[EditorViewportWeak = EditorViewport.ToWeakPtr()](UToolMenu* Submenu)
 		{
 			const TSharedPtr<SEditorViewport>& EditorViewport = EditorViewportWeak.Pin();
@@ -1728,69 +1730,28 @@ FToolMenuEntry GetLitWireframeEntryToSection(const TSharedPtr<SEditorViewport>& 
 				return;
 			}
 
-			FToolMenuSection& Section =
-				Submenu->AddSection("LitWireframeOpacity", LOCTEXT("WireframeOpacityLabel", "Wireframe Opacity"));
-
-			Section.AddEntry(FToolMenuEntry::InitWidget(
+			Submenu->AddMenuEntry("WireframeOpacitySubmenu", FToolMenuEntry::InitWidget(
 				"WireframeOpacity", EditorViewport->BuildWireframeMenu(), LOCTEXT("WireframeOpacity", "Opacity")
 			));
 		}
 	);
+	
+	const TSharedPtr<const FUICommandInfo> MeshCommand = FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges);
+	const FToolUIActionChoice ShowMeshMenuAction = FToolUIActionChoice(MeshCommand, *EditorViewport->GetCommandList());
+	const FSlateIcon& Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.MeshEdges");
 
-	FToolUIAction RadialMenuAction;
-	{
-		RadialMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-			[EditorViewportWeak = EditorViewport.ToWeakPtr()](const FToolMenuContext& InContext)
-			{
-				const TSharedPtr<SEditorViewport>& EditorViewport = EditorViewportWeak.Pin();
-				if (!EditorViewport)
-				{
-					return;
-				}
-
-				if (const TSharedPtr<FEditorViewportClient>& ViewportClient = EditorViewport->GetViewportClient())
-				{
-					ViewportClient->SetViewMode(EViewModeIndex::VMI_Lit_Wireframe);
-				}
-			}
-		);
-
-		RadialMenuAction.CanExecuteAction = FToolMenuCanExecuteAction();
-		RadialMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-			[EditorViewportWeak = EditorViewport.ToWeakPtr()](const FToolMenuContext& InContext)
-			{
-				if (const TSharedPtr<SEditorViewport>& EditorViewport = EditorViewportWeak.Pin())
-				{
-					if (const TSharedPtr<FEditorViewportClient>& ViewportClient = EditorViewport->GetViewportClient())
-					{
-						return ViewportClient->IsViewModeEnabled(EViewModeIndex::VMI_Lit_Wireframe)
-								 ? ECheckBoxState::Checked
-								 : ECheckBoxState::Unchecked;
-					}
-				}
-
-				return ECheckBoxState::Unchecked;
-			}
-		);
-	}
-
-	const FEditorViewportCommands& BaseViewportActions = FEditorViewportCommands::Get();
-	const TSharedPtr<FUICommandInfo>& LitWireframeMode = BaseViewportActions.LitWireframeMode;
-
-	const FText& Tooltip = LitWireframeMode->GetDescription();
-	const FSlateIcon& Icon = LitWireframeMode->GetIcon();
-	const FText& Label = UViewModeUtils::GetViewModeDisplayName(EViewModeIndex::VMI_Lit_Wireframe);
-
-	return FToolMenuEntry::InitSubMenu(
-		LitWireframeMode->GetCommandName(),
-		Label,
-		Tooltip,
-		MakeMenuDelegate,
-		RadialMenuAction,
-		EUserInterfaceActionType::RadioButton,
+	FToolMenuEntry MeshMenuEntry = FToolMenuEntry::InitSubMenu(
+		MeshCommand->GetBindingContext(),
+		LOCTEXT("ViewMenuMeshEdges", "Mesh edges"),
+		MeshCommand->GetDescription(),
+		OpacityMenu,
+		ShowMeshMenuAction,
+		EUserInterfaceActionType::ToggleButton,
 		false,
 		Icon
 	);
+	MeshMenuEntry.InputBindingLabel = MeshCommand->GetInputText();
+	return MeshMenuEntry;
 }
 
 FSlateIcon GetViewModesSubmenuIcon(const TWeakPtr<SEditorViewport>& InViewport)
@@ -1889,12 +1850,6 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
 				IsViewModeSupported, Section, BaseViewportActions.WireframeMode, VMI_BrushWireframe
 			);
-
-			if (!IsViewModeSupported.IsBound() || IsViewModeSupported.Execute(VMI_Lit_Wireframe))
-			{
-				Section.AddEntry(GetLitWireframeEntryToSection(EditorViewport));
-			}
-
 			UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
 				IsViewModeSupported, Section, BaseViewportActions.DetailLightingMode, VMI_Lit_DetailLighting
 			);
@@ -1924,6 +1879,10 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				);
 			}
 		}
+
+		FToolMenuSection& AdvancedSection = InMenu->AddSection("Advanced_CustomSection", LOCTEXT("AdvancedHeader", "Advanced"));
+		AdvancedSection.AddEntry(GetMeshEdgesMenuEntry(EditorViewport));
+		AdvancedSection.InsertPosition = FToolMenuInsert("ViewMode", EToolMenuInsertType::After);
 
 		// Optimization
 		{

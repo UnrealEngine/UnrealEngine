@@ -3482,7 +3482,9 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	{
 	case VMI_BrushWireframe:
 	case VMI_Wireframe:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	case VMI_LightComplexity:
 	case VMI_LightmapDensity:
 	case VMI_LitLightmapDensity:

@@ -2296,11 +2296,7 @@ void USkinWeightsPaintTool::Setup()
 	FPreviewProfileController PreviewProfileController;
 	PreviewProfileToRestore = PreviewProfileController.GetActiveProfile();
 	PreviewProfileController.SetActiveProfile(UDefaultEditorProfiles::EditingProfileName.ToString());
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
-	{
-		ViewportClient->SetViewMode(VMI_Lit_Wireframe);
-	}
-	
+
 	// set focus to viewport so brush hotkey works
 	SetFocusInViewport();
 	
