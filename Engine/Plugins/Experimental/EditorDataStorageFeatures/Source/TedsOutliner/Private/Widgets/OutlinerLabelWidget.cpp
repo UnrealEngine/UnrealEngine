@@ -2,21 +2,87 @@
 
 #include "Widgets/OutlinerLabelWidget.h"
 
+#include "Columns/SlateHeaderColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Layout/Margin.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerLabelWidget)
 
 #define LOCTEXT_NAMESPACE "OutlinerLabelWidget"
 
+namespace UE::Editor::DataStorage
+{
+	FColumnSorterInterface::ESortType FOutlinerLabelWidgetSorter::GetSortType() const
+	{
+		return ESortType::HybridSort;
+	}
+	
+	FText FOutlinerLabelWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("OutlinerLabelWidgetSorter", "Outliner Label Sorter");
+	}
+
+	int32 FOutlinerLabelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		const int32 LeftTypePriority = GetTypeInfoPriorityForRow(Storage, Left);
+		const int32 RightTypePriority = GetTypeInfoPriorityForRow(Storage, Right);
+
+		if (LeftTypePriority != RightTypePriority)
+		{
+			return LeftTypePriority - RightTypePriority;
+		}
+
+		const FTypedElementLabelColumn* LeftLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Left);
+		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
+		if (LeftLabelColumn && RightLabelColumn)
+		{
+			return LeftLabelColumn->Label.Compare(RightLabelColumn->Label);
+		}
+		
+		return 0;
+	}
+
+	FPrefixInfo FOutlinerLabelWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
+		{
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, LabelColumn->Label));
+		}
+		return CreateSortPrefix(ByteIndex, -1);
+	}
+
+	int32 FOutlinerLabelWidgetSorter::GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const
+	{
+		if (Storage.HasColumns<FEditorDataStorageWorldTag>(Row))
+		{
+			return 0;
+		}
+		
+		if (Storage.HasColumns<FEditorDataStorageLevelTag>(Row))
+		{
+			return 1;
+		}
+		
+		// TODO: When Folders are added in TEDS, they should return 2
+
+		return 3;
+	}
+}
+
 void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelHeaderConstructor>(
+		DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
+    	
 	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(
 		DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
@@ -47,6 +113,37 @@ static void GetAllColumns(TArray<TWeakObjectPtr<const UScriptStruct>>& OutColumn
 		{
 			OutColumns.Emplace(&ColumnType);
 			return true;
+		});
+}
+
+FOutlinerLabelHeaderConstructor::FOutlinerLabelHeaderConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FOutlinerLabelHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
+	{
+		.ColumnSizeMode = EColumnSizeMode::Fill,
+		.Width = 5.0f
+	});
+	
+	return SNew(STextBlock)
+		.Text(LOCTEXT("OutlinerLabelHeaderText", "Item Label"));
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FOutlinerLabelHeaderConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FOutlinerLabelWidgetSorter>()
 		});
 }
 

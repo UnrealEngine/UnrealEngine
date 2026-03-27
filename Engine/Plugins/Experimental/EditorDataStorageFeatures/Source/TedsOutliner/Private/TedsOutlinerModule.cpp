@@ -101,17 +101,14 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 		
 		return new FTedsOutlinerMode(InitTedsOptions);
 	});
-
-	// Explicitly set the priority Index to greater than high-priority icon columns since the Label Column
-	// is manually added to the ColumnMap right now and cannot use dynamic priority grouping
-	constexpr int LabelColumnPriorityIndex = 10;
-	// Explicitly set the priority Index to one less than the Label Priority since we cannot use priority groups (not
-	// passed in as a TEDS Column), and we want it to appear after high-priority icon columns but before the Label Column.
-	constexpr int RowHandleColumnPriorityIndex = LabelColumnPriorityIndex - 1;
 	
 	// Add the custom column that displays row handles
 	if (InInitTedsOptions.bShowRowHandleColumn)
 	{
+		// Explicitly set the priority Index to one less than the Label Priority (10) since we cannot use priority groups (not
+		// passed in as a TEDS Column), and we want it to appear after high-priority icon columns but before the Label Column.
+		constexpr int RowHandleColumnPriorityIndex = 9;
+		
 		InitOptions.ColumnMap.Add(FSceneOutlinerRowHandleColumn::GetID(),
 			FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Invisible, RowHandleColumnPriorityIndex,
 				FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner)
@@ -119,13 +116,6 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 					return MakeShareable(new FSceneOutlinerRowHandleColumn(InSceneOutliner));
 				})));
 	}
-	
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(),
-		FSceneOutlinerColumnInfo(
-			ESceneOutlinerColumnVisibility::Visible,
-			LabelColumnPriorityIndex,
-			FCreateSceneOutlinerColumn(),
-			false));
 	
 	TSharedRef<ISceneOutliner> TedsOutlinerShared = SNew(SSceneOutliner, InitOptions);
 	

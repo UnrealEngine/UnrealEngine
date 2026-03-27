@@ -38,11 +38,16 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 		Select()
 		.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()) || TColumn<FDataflowSceneStructTag>(GetEditorContent()->GetDataflowOwner().GetFName()) )
 		.Compile();
+		
+	const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> ColumnParams
+	{
+		{FVisibleInEditorColumn::StaticStruct(), FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Left)}
+	};
 
 	const UE::Editor::Outliner::FTedsOutlinerColumnDescription ColumnDescription({
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FVisibleInEditorColumn::StaticStruct()
-	});
+	}, ColumnParams);
 
 	FSceneOutlinerInitializationOptions InitOptions;
 	InitOptions.bShowHeaderRow = true;
@@ -86,9 +91,6 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 		Params.SceneOutliner = Outliner;
 		return new FDataflowOutlinerMode(Params, ConstructionScene, SimulationScene);
 	});
-	
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Gutter(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 40));
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 50));
 
 	OutlinerWidget = SNew(SSceneOutliner, InitOptions);
 

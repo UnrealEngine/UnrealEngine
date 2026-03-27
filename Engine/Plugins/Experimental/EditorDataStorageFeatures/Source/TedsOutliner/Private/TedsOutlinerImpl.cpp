@@ -35,6 +35,7 @@
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
+#include "Compatibility/TedsSceneOutlinerItemLabelColumn.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementOverrideColumns.h"
@@ -400,6 +401,8 @@ void FTedsOutlinerImpl::Init()
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 	{
 		RegenerateColumns(CreationParams.ColumnDescription);
+		// Since Sort runs before the Teds Columns are added, we want to resort since we override the Item Label column
+		SceneOutliner->RequestSort();
 		return false;
 	}));
 }
@@ -684,6 +687,71 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 	
 	const RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
 	const RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
+
+	// Label Column Construction
+	if (!bHybridMode)
+	{
+		auto LabelColumnConstructor = [this, ColumnDescription, TedsOutlinerColumn, MetaDataView, HeaderPurposeRow, Dealiaser](
+			IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
+			{
+				const FName LabelColumnName = FSceneOutlinerBuiltInColumnTypes::Label();
+				// Explicitly set the priority Index to greater than high-priority icon columns since the Label Column
+				// is manually added to the ColumnMap right now and cannot use dynamic priority grouping
+				constexpr uint8 LabelColumnPriority = 10;
+	
+				// Grab a reference to the label column and remove it from the actual outliner
+				const TMap<FName, TSharedPtr<ISceneOutlinerColumn>>& Columns = SceneOutliner->GetColumns();
+				const TSharedPtr<ISceneOutlinerColumn> FallbackColumnPtr = Columns.FindRef(LabelColumnName);
+				SceneOutliner->RemoveColumn(LabelColumnName);
+	
+				const FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
+				AddedColumns.Add(LabelColumnName);
+				SceneOutliner->AddColumn(LabelColumnName,
+					FSceneOutlinerColumnInfo(
+						ESceneOutlinerColumnVisibility::Visible, 
+						LabelColumnPriority,
+						FCreateSceneOutlinerColumn::CreateLambda(
+							[this, ColumnDescription, TedsOutlinerColumn, MetaDataView, LabelColumnName, ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
+							{
+								IUiProvider::FWidgetConstructorPtr HeaderConstructor = 
+									TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
+	
+								FTedsTableViewerColumn::FSortHandler SortDelegates
+								{
+									.OnSortHandler = FTedsTableViewerColumn::FOnSort::CreateSP(this, &FTedsOutlinerImpl::OnSort),
+									.IsSortingHandler = FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
+								};
+	
+								FTedsOutlinerUiColumnInitParams Params(ColumnDescription.GetGenericMetaData(), *Storage, *StorageUi, *StorageCompatibility);
+								Params.NameId = LabelColumnName;
+								Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
+								Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);
+								Params.CellWidgetConstructor = CellConstructor;
+								Params.FallbackColumn = FallbackColumnPtr;
+								Params.OwningOutliner = TedsOutlinerColumn->Outliner;
+								Params.TedsOutlinerImpl = AsWeak();
+								Params.SortDelegates = MoveTemp(SortDelegates);
+								Params.Dealiaser = Dealiaser;
+								Params.bHybridMode = false;
+								
+								return MakeShared<FTedsSceneOutlinerItemLabelColumn>(Params);
+	
+							}),
+						false,
+						TOptional<float>(),
+						DisplayName
+					)
+				);
+				return true;
+			};
+
+		// The Outliner Label matches to the label column && the type info column, so we pass in both
+		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedLabelColumns = {
+			FTypedElementLabelColumn::StaticStruct(),
+			FTypedElementClassTypeInfoColumn::StaticStruct() };
+		StorageUi->CreateWidgetConstructors(CellPurposeRow, MatchApproach::LongestMatch, MatchedLabelColumns, 
+			MetaDataView, LabelColumnConstructor);
+	}
 
 	int32 IndexOffset = 0;
 	auto ColumnConstructor = [this, ColumnDescription, TedsOutlinerColumn, MetaDataView, &IndexOffset, &OrderedColumnMap, HeaderPurposeRow, Dealiaser](

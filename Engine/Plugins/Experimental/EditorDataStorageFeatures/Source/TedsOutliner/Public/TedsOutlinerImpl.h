@@ -52,7 +52,7 @@ struct FTedsOutlinerColumnParams
 {
 	// Defines the priority groups, where Left priority is ordered first and Right priority is ordered last
 	// ||  Left  |  Middle  |  Right  ||
-	enum class EColumnPriorityGroup
+	enum class TEDSOUTLINER_API EColumnPriorityGroup
 	{
 		Middle = 0, // Initial Priority value of 80
 		Left = 1 << 0, // Initial Priority value of 0
@@ -62,14 +62,14 @@ struct FTedsOutlinerColumnParams
 	// Defines possible relations between columns so they can specify the desired ordering
 	struct FColumnPriorityRelation
 	{
-		enum class EColumnPriorityRelation
+		enum class TEDSOUTLINER_API EColumnPriorityRelation
 		{
 			None = 0,
 			Before = 1 << 0, // This column comes before the specified RelatedColumn
 			After = 1 << 1 // This column comes after the specified RelatedColumn
 		};
 		
-		explicit FColumnPriorityRelation(const EColumnPriorityRelation InPriorityRelation = EColumnPriorityRelation::None,
+		explicit TEDSOUTLINER_API FColumnPriorityRelation(const EColumnPriorityRelation InPriorityRelation = EColumnPriorityRelation::None,
 			const TWeakObjectPtr<const UScriptStruct>& InRelatedColumn = nullptr);
 
 		// When determining priority, all columns with Before relations are sorted before columns with After Columns
