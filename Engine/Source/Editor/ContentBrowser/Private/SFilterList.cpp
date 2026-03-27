@@ -58,6 +58,19 @@ struct FGeometry;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
+namespace UE::Editor::ContentBrowser
+{
+	namespace Private
+	{
+		static bool bUseFavoritesFilters = false;
+		static FAutoConsoleVariableRef CVarUseFavoritesFilters(
+			TEXT("UnifiedFavorites.ContentBrowser.Filter"),
+			Private::bUseFavoritesFilters,
+			TEXT("Use unified favorites filters in the Content Browser")
+		);
+	}
+}
+
 /////////////////////
 // SFilterList
 /////////////////////
@@ -94,6 +107,7 @@ void SFilterList::Construct( const FArguments& InArgs )
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_NotSourceControlled(DefaultCategory)) );
 	AllFrontendFilters_Internal.Add(MakeShareable(new FFrontendFilter_VirtualizedData(DefaultCategory)));
 	AllFrontendFilters_Internal.Add(MakeShared<FFrontendFilter_Unsupported>(DefaultCategory));
+	AllFrontendFilters_Internal.Add(MakeShareable(new FFrontendFilter_Favorites(DefaultCategory)));
 
 	// Add any global user-defined frontend filters
 	for (TObjectIterator<UContentBrowserFrontEndFilterExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
@@ -537,6 +551,36 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 					})),
 				EUserInterfaceActionType::RadioButton
 			);
+
+		}
+
+		if (UE::Editor::ContentBrowser::Private::bUseFavoritesFilters)
+		{
+			// Add Favorites section before the BasicFilterBarFiltersMenu filters
+			FToolMenuSection& FavoritesSection = Menu->FindOrAddSection(
+				"FilterBarFavorites",
+				LOCTEXT("FilterBarFavoritesSection", "Favorites Filter"),
+				FToolMenuInsert("FilterBarDisplay", EToolMenuInsertType::After));
+
+			// Find the Favorites filter and add it directly to the favorites section
+			for (const TSharedRef<FFilterBase<FAssetFilterType>>& Filter : AllFrontendFilters)
+			{
+				if (Filter->GetName() == "Favorites")
+				{
+					FavoritesSection.AddMenuEntry(
+						"FavoritesFilter",
+						Filter->GetDisplayName(),
+						Filter->GetToolTipText(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Star"),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &SFilterList::FrontendFilterClicked, Filter),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSP(this, &SFilterList::IsFrontendFilterInUse, Filter)),
+						EUserInterfaceActionType::ToggleButton
+					);
+					break;
+				}
+			}
 		}
 	}
 

@@ -20,6 +20,7 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/TextFilterUtils.h"
 #include "SourceControlOperations.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
@@ -482,6 +483,26 @@ public:
 
 	// IFilter implementation
 	UE_API virtual bool PassesFilter(FAssetFilterType InItem) const override;
+};
+
+/** A filter that displays only assets the are mark as Favorite */
+class FFrontendFilter_Favorites : public FFrontendFilter
+{
+public:
+	UE_API FFrontendFilter_Favorites(TSharedPtr<FFrontendFilterCategory> InCategory);
+	~FFrontendFilter_Favorites() = default;
+
+	// FFrontendFilter implementation
+	virtual FString GetName() const override { return "Favorites"; }
+	virtual FText GetDisplayName() const override { return LOCTEXT("FrontendFilter_Favorite", "Favorites"); }
+	virtual FText GetToolTipText() const override { return LOCTEXT("FrontendFilter_FavoriteTooltip", "Filter by favorite assets."); }
+	virtual FLinearColor GetColor() const override { return FStyleColors::AccentYellow.GetSpecifiedColor(); }
+
+	// IFilter implementation
+	UE_API virtual bool PassesFilter(FAssetFilterType InItem) const override;
+
+private:
+	UE::Editor::DataStorage::ICoreProvider* DataStorage;
 };
 
 #undef LOCTEXT_NAMESPACE
