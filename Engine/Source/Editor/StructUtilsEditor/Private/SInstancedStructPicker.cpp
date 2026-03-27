@@ -442,7 +442,7 @@ void SInstancedStructPicker::StructPicked(const UScriptStruct* InStruct)
 		// Property tree will be invalid after changing the struct type, force update.
 		if (PropUtils.IsValid())
 		{
-			PropUtils->ForceRefresh();
+			PropUtils->RequestRefresh();
 		}
 	}
 
