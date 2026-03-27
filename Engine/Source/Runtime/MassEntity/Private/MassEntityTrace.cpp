@@ -120,7 +120,10 @@ enum class EFragmentType : uint8
 	Unknown = 0,
 	Fragment,
 	Tag,
-	SharedFragment
+	SharedFragment,
+	Sparse,
+	ConstSharedFragment,
+	SparseTag
 };
 
 //----------------------------------------------------------------//
@@ -165,9 +168,6 @@ void FMassTrace::QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassA
 //----------------------------------------------------------------//
 FMassTrace::FScopedQueryForEachTrace::FScopedQueryForEachTrace(const FMassEntityQuery* InQuery)
 	: Query(InQuery)
-	, ArchetypeCount(0)
-	, ChunkCount(0)
-	, EntityCount(0)
 {
 	UE_TRACE_LOG(MassTrace, QueryForEachStarted, MassChannel)
 		<< QueryForEachStarted.Cycle(FPlatformTime::Cycles64())
@@ -196,20 +196,33 @@ void FMassTrace::FScopedQueryForEachTrace::ReportArchetype(const FMassArchetypeD
 
 void FMassTrace::OutputRegisterFragment(const UScriptStruct* Struct)
 {
-	const uint64 FragmentId = reinterpret_cast<uint64>(Struct);
-	const EFragmentType FragmentType = [](const UScriptStruct* Struct)
+	// Determine the element type for tracing. Checks derived types before base types
+	// since FMassSparseFragment/FMassSparseTag inherit from FMassFragment/FMassTag.
+	const EFragmentType FragmentType = [](const UScriptStruct* Struct) -> EFragmentType
 		{
-			if (Struct->IsChildOf<FMassFragment>())
+			if (Struct->IsChildOf<FMassSparseFragment>())
 			{
-				return EFragmentType::Fragment;
+				return EFragmentType::Sparse;
 			}
-			else if (Struct->IsChildOf<FMassTag>())
+			if (Struct->IsChildOf<FMassConstSharedFragment>())
 			{
-				return EFragmentType::Tag;
+				return EFragmentType::ConstSharedFragment;
 			}
 			else if (Struct->IsChildOf<FMassSharedFragment>())
 			{
 				return EFragmentType::SharedFragment;
+			}
+			else if (Struct->IsChildOf<FMassFragment>())
+			{
+				return EFragmentType::Fragment;
+			}
+			else if (Struct->IsChildOf<FMassSparseTag>())
+			{
+				return EFragmentType::SparseTag;
+			}
+			else if (Struct->IsChildOf<FMassTag>())
+			{
+				return EFragmentType::Tag;
 			}
 			else
 			{
@@ -218,7 +231,7 @@ void FMassTrace::OutputRegisterFragment(const UScriptStruct* Struct)
 		}(Struct);
 
 	UE_TRACE_LOG(MassTrace, RegisterMassFragment, MassChannel)
-		<< RegisterMassFragment.FragmentId(FragmentId)
+		<< RegisterMassFragment.FragmentId(reinterpret_cast<uint64>(Struct))
 		<< RegisterMassFragment.FragmentName(*Struct->GetName())
 		<< RegisterMassFragment.FragmentSize(Struct->GetStructureSize())
 		<< RegisterMassFragment.FragmentType(static_cast<uint8>(FragmentType));
@@ -245,20 +258,28 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
 {
 	TArray<uint64> FragmentsScratch;
-	FMassElementBitSet FragmentsAndTags = CompositionDescriptor.GetElementsBitSet().GetFragmentsAndTags();
-	FragmentsScratch.Reserve(FragmentsAndTags.CountStoredTypes());
+	const FMassElementBitSet& AllElements = CompositionDescriptor.GetElementsBitSet();
 
-	auto FragmentIterator = FragmentsAndTags.GetIndexIterator();
-	while (FragmentIterator)
+	// Include fragments, tags, shared fragments, AND sparse elements
+	const FMassElementBitSet FragmentsAndTags = AllElements.GetFragmentsAndTags();
+	const FMassElementBitSet SharedFragments = AllElements.GetSharedFragments();
+	const FMassElementBitSet SparseElements = AllElements.GetSparseElements();
+
+	FragmentsScratch.Reserve(FragmentsAndTags.CountStoredTypes() + SharedFragments.CountStoredTypes() + SparseElements.CountStoredTypes());
+
+	auto RegisterElements = [&FragmentsScratch](const FMassElementBitSet& Elements)
 	{
-		const UScriptStruct* FragmentStruct = FragmentsAndTags.GetTypeAtIndex(*FragmentIterator);
+		for (auto It = Elements.GetIndexIterator(); It; ++It)
+		{
+			const UScriptStruct* FragmentStruct = Elements.GetTypeAtIndex(*It);
+			OutputRegisterFragment(FragmentStruct);
+			FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
+		}
+	};
 
-		OutputRegisterFragment(FragmentStruct);
-
-		// TODO Should have utility function to go from UScriptStruct to the fragment ID
-		FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
-		++FragmentIterator;
-	}
+	RegisterElements(FragmentsAndTags);
+	RegisterElements(SharedFragments);
+	RegisterElements(SparseElements);
 
 	UE_TRACE_LOG(MassTrace, RegisterMassArchetype, MassChannel)
 		<< RegisterMassArchetype.ArchetypeID(ArchetypeID)

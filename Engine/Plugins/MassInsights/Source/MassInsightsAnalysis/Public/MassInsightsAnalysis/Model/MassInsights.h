@@ -49,7 +49,10 @@ enum class EFragmentType : uint8
 	Unknown,
 	Fragment,
 	Tag,
-	Shared
+	Shared,
+	Sparse,
+	ConstShared,
+	SparseTag
 };
 
 struct FMassFragmentInfo

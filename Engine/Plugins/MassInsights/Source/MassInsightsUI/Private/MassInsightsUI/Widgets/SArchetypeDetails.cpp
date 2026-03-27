@@ -58,6 +58,9 @@ namespace MassInsightsUI
 						case MassInsightsAnalysis::EFragmentType::Fragment: return LOCTEXT("Fragment", "Fragment");
 						case MassInsightsAnalysis::EFragmentType::Tag: return LOCTEXT("Tag", "Tag");
 						case MassInsightsAnalysis::EFragmentType::Shared: return LOCTEXT("Shared", "Shared");
+						case MassInsightsAnalysis::EFragmentType::Sparse: return LOCTEXT("Sparse", "Sparse");
+						case MassInsightsAnalysis::EFragmentType::ConstShared: return LOCTEXT("ConstShared", "Const Shared");
+						case MassInsightsAnalysis::EFragmentType::SparseTag: return LOCTEXT("SparseTag", "Sparse Tag");
 						case MassInsightsAnalysis::EFragmentType::Unknown: // Fallthrough
 						default:
 							return LOCTEXT("Unknown", "Unknown");
@@ -69,6 +72,9 @@ namespace MassInsightsUI
 					switch (FragmentInfo->Type)
 					{
 						case MassInsightsAnalysis::EFragmentType::Fragment: return FColor(10, 120, 180);
+						case MassInsightsAnalysis::EFragmentType::Sparse: return FColor(10, 160, 140);
+						case MassInsightsAnalysis::EFragmentType::ConstShared: return FColor(140, 80, 180);
+						case MassInsightsAnalysis::EFragmentType::SparseTag: return FColor(120, 140, 10);
 						case MassInsightsAnalysis::EFragmentType::Tag: // Fallthrough
 						case MassInsightsAnalysis::EFragmentType::Shared: // Fallthrough
 						case MassInsightsAnalysis::EFragmentType::Unknown: // Fallthrough
