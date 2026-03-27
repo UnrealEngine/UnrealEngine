@@ -1369,6 +1369,7 @@ private:
 	FString GetSandboxAssetRegistryFilename();
 
 	FString GetCookedAssetRegistryFilename(const FString& PlatformName);
+	FString GetCookMetadataOutputFolderInternal(const ITargetPlatform* TargetPlatform) const;
 
 	// Return the filename to use for the cook metadata file, adjusted for DLC, sandbox, and platform.
 	FString GetCookedCookMetadataFilename(const ITargetPlatform* TargetPlatform);
