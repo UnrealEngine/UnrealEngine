@@ -23,8 +23,12 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 
 	for (FSkeletalMaterial& SkelMaterial : Mesh->GetMaterials())
 	{
-		if (SkelMaterial.MaterialInterface
-			&& !Nanite::IsSupportedBlendMode(*SkelMaterial.MaterialInterface))
+		if (!SkelMaterial.MaterialInterface)
+		{
+			continue;
+		}
+
+		if (!Nanite::IsSupportedBlendMode(*SkelMaterial.MaterialInterface))
 		{
 			if (!UnsupportedMaterialReplacement)
 			{
@@ -34,6 +38,14 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 			// If UnsupportedMaterialReplacement can't be loaded, this will be set to nullptr and 
 			// should use the engine default material.
 			SkelMaterial.MaterialInterface = UnsupportedMaterialReplacement;
+		}
+
+		if (SkelMaterial.MaterialInterface)
+		{
+			// Ensure the material has the usage flags required for Nanite skeletal mesh rendering.
+			// Without these, NaniteResources.cpp will replace the material with the engine default at runtime.
+			SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
+			SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_Nanite);
 		}
 	}
 
