@@ -10,7 +10,7 @@
 #include "HairStrandsInterface.h"
 #include "GroomResources.h"
 
-
+class FScene;
 class FGlobalShaderMap;
 class FRDGBuilder;
 class FSkeletalMeshRenderData;
