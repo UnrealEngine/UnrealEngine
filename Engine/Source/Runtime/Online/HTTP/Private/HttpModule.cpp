@@ -41,6 +41,7 @@ DEFINE_LOG_CATEGORY(LogHttp);
 IMPLEMENT_MODULE(FHttpModule, HTTP);
 
 FHttpModule* FHttpModule::Singleton = nullptr;
+bool FHttpModule::bWasEverLoaded = false;
 
 static bool ShouldLaunchUrl(const TCHAR* Url)
 {
@@ -89,6 +90,7 @@ void FHttpModule::UpdateConfigs()
 void FHttpModule::StartupModule()
 {
 	Singleton = this;
+	bWasEverLoaded = true;
 
 	MaxReadBufferSize = 256 * 1024;
 	HttpTotalTimeout = 0.0f;
@@ -369,6 +371,9 @@ FHttpModule& FHttpModule::Get()
 {
 	if (Singleton == nullptr)
 	{
+		// Only auto-load on first use. If the module was previously loaded and shut down
+		// (e.g. by a test fixture), do not recreate it — callers must explicitly load it again.
+		checkf(!bWasEverLoaded, TEXT("FHttpModule::Get() called after the HTTP module was shut down. Recreating it via Get() is not allowed. Call FModuleManager::LoadModuleChecked<FHttpModule>(\"HTTP\") explicitly if recreation is intended."));
 		check(IsInGameThread());
 		FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	}

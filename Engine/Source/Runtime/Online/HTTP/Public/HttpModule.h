@@ -359,6 +359,8 @@ private:
 	TMap<FString, FString> DefaultHeaders;
 	/** singleton for the module while loaded and available */
 	static FHttpModule* Singleton;
+	/** true once StartupModule has been called at least once; prevents Get() from auto-loading after shutdown */
+	static bool bWasEverLoaded;
 	/** The address to use for proxy, in format IPADDRESS:PORT */
 	FString ProxyAddress;
 	/** The domains which won't use proxy even if the ProxyAddress is set, in format "127.0.0.1,localhost,example.com" */
