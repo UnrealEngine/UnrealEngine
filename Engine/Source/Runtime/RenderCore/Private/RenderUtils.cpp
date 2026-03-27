@@ -1184,15 +1184,14 @@ RENDERCORE_API FBufferRHIRef& GetUnitCubeAABBVertexBuffer()
 
 RENDERCORE_API void QuantizeSceneBufferSize(const FIntPoint& InBufferSize, FIntPoint& OutBufferSize, const uint32 SuggestedDivisor)
 {
-	// Ensure sizes are dividable by SUBSTRATE_TILE_SIZE (==8) 2d tiles to make it more convenient.
-	const uint32 SubstrateDividableBy = SUBSTRATE_TILE_SIZE;
-	static_assert(SubstrateDividableBy % 8 == 0, "A lot of graphic algorithms where previously assuming DividableBy >= 4");
+	// A lot of rendering features assume that buffer size is dividable by 8
+	const uint32 RenderingDividableBy = 8;
 
-	// Ensure sizes are dividable by the ideal group size for 2d tiles to make it more convenient.
-	const uint32 LegacyDividableBy = 4;
-	static_assert(LegacyDividableBy % 4 == 0, "A lot of graphic algorithms where previously assuming DividableBy == 4");
+	static_assert(RenderingDividableBy % SUBSTRATE_TILE_SIZE == 0, "Ensure sizes are dividable by SUBSTRATE_TILE_SIZE");
 
-	const uint32 DividableBy = FMath::Max(Substrate::IsSubstrateEnabled() ? SubstrateDividableBy : LegacyDividableBy, SuggestedDivisor);
+	const uint32 DividableBy = FMath::Max(RenderingDividableBy, SuggestedDivisor);
+
+	checkf(DividableBy % RenderingDividableBy == 0, TEXT("A lot of rendering features assume that buffer size is dividable by %u"), RenderingDividableBy);
 
 	const uint32 Mask = ~(DividableBy - 1);
 	OutBufferSize.X = (InBufferSize.X + DividableBy - 1) & Mask;

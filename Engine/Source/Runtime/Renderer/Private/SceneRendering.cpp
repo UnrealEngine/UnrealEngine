@@ -3319,13 +3319,8 @@ FIntPoint FSceneRenderer::ApplyResolutionFraction(const FIntPoint& UnscaledViewS
 FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 {
 	FIntPoint Out;
-
-	// Some code paths of Nanite require that view rect is aligned on 8x8 boundary.
-	static const auto EnableNaniteCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
-	const bool bNaniteEnabled = (EnableNaniteCVar != nullptr) ? (EnableNaniteCVar->GetInt() != 0) : true;
-	const int kMinimumNaniteDivisor = 8;	// HTILE size
-
-	QuantizeSceneBufferSize(ViewRectMin, Out, bNaniteEnabled ? kMinimumNaniteDivisor : 0);
+	// some features (e.g. Nanite, Substrate, Lumen, MegaLights) require that view rect is aligned on 8x8 boundary.
+	QuantizeSceneBufferSize(ViewRectMin, Out, 8);
 	return Out;
 }
 
@@ -3513,7 +3508,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	// If not supporting screen percentage, bypass all computation.
 	// This bypasses not only resolution scaling, but also quantizing the ViewRect and shifting letterboxed ViewRects to the top left for post-processing.
 	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
-	// These configurations do not support post-processing or any features that require ViewRect quantization (e.g. Nanite, Substrate), so it's safe to skip.
+	// These configurations do not support post-processing or any features that require ViewRect quantization (e.g. Nanite, Substrate, Lumen, MegaLights), so it's safe to skip.
 	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
