@@ -829,18 +829,18 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 		return;
 	}
 
-	// RHIs usually have a pool of contexts, and objects are returned to the pool in their RHIFinalizeContext() implementation,
+	// RHIs usually have a pool of contexts, and objects are returned to the pool in their RHIFinalizeContexts() implementation,
 	// which runs before the FinalizeTranslateJob event is sent. Due to threading, another translate job can pick up the context
 	// before the finalize event can remove it from LiveRHIContexts. This is why we can't check if the context is already in use;
 	// instead, we just steal it.
-	// Note that we can't send FinalizeTranslateJob before calling RHIFinalizeContext(), because that function will do more things
+	// Note that we can't send FinalizeTranslateJob before calling RHIFinalizeContexts(), because that function will do more things
 	// with the context (such as signal batched sync points) and we still need to find the context -> job association when that
 	// happens. The association will still be valid when it does that, because these extra actions happen before returning the context
 	// to the pool, so another job can't steal the context while we still need the old association.
 	// Example flow with D3D12:
 	//		FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 	//			|-> GDynamicRHI->RHICloseTranslateChain()
-	//			|	|-> FD3D12DynamicRHI::RHIFinalizeContext()
+	//			|	|-> FD3D12DynamicRHI::RHIFinalizeContexts()
 	//			|		|-> FD3D12ContextCommon::Finalize()
 	//			|		|	|-> Payload->SyncPointsToWait.Append(BatchedSyncPoints.ToWait) - this needs to find the current context -> translate job mapping
 	//			|		|-> CmdContext->GetParentDevice()->ReleaseContext() - this releases the context, so another thread can pick it up for its translate job

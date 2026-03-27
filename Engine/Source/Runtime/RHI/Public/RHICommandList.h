@@ -5174,11 +5174,12 @@ private:
 			FRHIBreadcrumbRange Range {};
 #endif
 			IRHIComputeContext* Context = nullptr;
-			IRHIPlatformCommandList* FinalizedCmdList = nullptr;
 		};
 		TRHIPipelineArray<FPipelineState> PipelineStates {};
-		IRHIUploadContext* UploadContextState = nullptr;
-		
+
+		IRHIUploadContext* UploadContext = nullptr;
+
+		FDynamicRHI::FRHICloseTranslateChainResult FinalizedCommandLists;
 
 #if WITH_RHI_BREADCRUMBS
 		FRHIBreadcrumbAllocatorArray BreadcrumbAllocatorRefs {};

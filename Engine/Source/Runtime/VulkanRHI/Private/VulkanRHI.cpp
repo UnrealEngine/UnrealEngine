@@ -947,9 +947,10 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsParallelRHIExecute = Device->SupportsParallelRendering() && (GRHIThreadCvar->GetInt() > 1);
 #endif
 
-		GRHISupportsParallelRenderPasses = GRHISupportsParallelRHIExecute;
-		GRHIParallelRHIExecuteChildWait = GRHISupportsParallelRHIExecute;
-		GRHIParallelRHIExecuteParentWait = GRHISupportsParallelRHIExecute;
+		GRHIGlobals.ParallelRenderPasses.Supported                   = GRHISupportsParallelRHIExecute;
+		GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = GRHISupportsParallelRHIExecute;
+		GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin     = GRHISupportsParallelRHIExecute;
+		GRHIGlobals.ParallelRenderPasses.UsesCustomContexts = true;
 
 		GRHISupportsUAVFormatAliasing = true;
 

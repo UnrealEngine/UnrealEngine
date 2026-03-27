@@ -171,7 +171,7 @@ public:
 	UE_API virtual void* RHIGetNativeDevice() final override;
 	UE_API virtual class IRHICommandContext* RHIGetDefaultContext() final override;
 	UE_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override;
-	UE_API virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;
+	UE_API virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) final override;
 	UE_API virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override;
 
 	UE_API virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) final override;

@@ -2730,19 +2730,28 @@ IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipelin
 	return nullptr;
 }
 
-void FOpenGLDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FOpenGLDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
+	checkf(Args.UploadContext == nullptr, TEXT("OpenGL RHI does not implement upload contexts."));
+
 	FlushProfilerStats();
 
-	for(IRHIComputeContext* Context : Args.Contexts)
+#if DO_CHECK
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		// "Context" will always be the default context, since we don't implement parallel execution.
-		check(Context == this);
-	}
+	    if (IRHIComputeContext* Context = Args.Contexts[Pipeline])
+	    {
+		    // "Context" will always be the default graphics context, since we don't implement parallel execution.
+		    check(Pipeline == ERHIPipeline::Graphics && Context == this);
+	    }
+    }
+#endif
 
 	// Clear some context state
 	FMemory::Memset(PendingState.BoundUniformBuffers, 0, sizeof(PendingState.BoundUniformBuffers));
 	FMemory::Memset(PendingState.BoundUniformBuffersDynamicOffset, 0u, sizeof(PendingState.BoundUniformBuffersDynamicOffset));
+
+	return {};
 }
 
 void FOpenGLDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

@@ -568,20 +568,10 @@ public:
 	{
 		return nullptr;
 	}
-	
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass) final override
-	{
-		return nullptr;
-	}
 
-	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override
+	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) final override
 	{
-	}
-	
-	IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context) override final
-	{
-		// TODO: Implement and test this
-		return nullptr;
+		return {};
 	}
 
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override

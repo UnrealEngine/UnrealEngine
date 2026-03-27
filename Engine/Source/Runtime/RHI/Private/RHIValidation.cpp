@@ -611,9 +611,23 @@ IRHICommandContext* FValidationRHI::RHIGetDefaultContext()
 
 struct FValidationCommandList : public IRHIPlatformCommandList
 {
-	ERHIPipeline Pipeline;
-	TRHIPipelineArray<IRHIPlatformCommandList*> InnerCommandLists;
+	const ERHIPipeline Pipeline = ERHIPipeline::None;
 	TArray<RHIValidation::FOperation> CompletedOpList;
+	IRHIPlatformCommandList* InnerCommandList = nullptr;
+
+	// Used for upload command lists
+	FValidationCommandList() = default;
+
+	// Used for regular pipeline command lists
+	FValidationCommandList(IRHIComputeContext* OuterContext)
+		: Pipeline       (OuterContext->GetPipeline())
+		, CompletedOpList(OuterContext->Tracker->Finalize())
+	{}
+
+	bool IsUpload() const
+	{
+		return Pipeline == ERHIPipeline::None;
+	}
 };
 
 IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
@@ -643,130 +657,94 @@ IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 	}
 }
 
-void FValidationRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+IRHICommandContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
-	FRHIFinalizeContextArgs FinalArgs;
-	
-	TRHIPipelineArray<IRHIPlatformCommandList*> FinalizedCommandLists { InPlace, nullptr };
+	FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
+	OuterContext->ValidateBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
+
+	IRHICommandContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass);
+	check(InnerContext);
+
+	OuterContext->LinkToContext(InnerContext);
+	return OuterContext;
+}
+
+FDynamicRHI::FRHIFinalizeContextsResult FValidationRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
+{
+	return RHI->RHIFinalizeContexts(MoveTemp(Args));
+}
+
+FDynamicRHI::FRHICloseTranslateChainResult FValidationRHI::RHICloseTranslateChain(FRHICloseTranslateChainArgs&& Args)
+{
 	TRHIPipelineArray<FValidationCommandList*> OuterCommandLists { InPlace, nullptr };
-	
-	// Re-combine the args so that the validation matches a normal call to RHIFinalizeContext
-	for(IRHIComputeContext* Context : Args.Contexts)
+
+	// Re-combine the args so that the validation matches a normal call to RHIFinalizeContexts
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
-		
-		FValidationCommandList* OuterCommandList = new FValidationCommandList();
-		
-		// RHIFinalizeContext makes the context available to other threads, so finalize the tracker beforehand.
-		OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-		OuterCommandList->Pipeline = Context->GetPipeline();
-		OuterCommandLists[OuterCommandList->Pipeline] = OuterCommandList;
-		
-		FinalArgs.Contexts.Add(&InnerContext);
-	}
-	FinalArgs.UploadContext = Args.UploadContext;
-	
-	RHI->RHIFinalizeContext(MoveTemp(FinalArgs), FinalizedCommandLists);
-	
-	for(IRHIComputeContext* Context : Args.Contexts)
-	{
-		FValidationCommandList* ValidationCmdList = OuterCommandLists[Context->GetPipeline()];
-		switch (ValidationCmdList->Pipeline)
+		if (IRHIComputeContext* OuterContext = Args.Contexts[Pipeline])
 		{
-		case ERHIPipeline::Graphics:
-			if (static_cast<FValidationContext*>(Context)->Type == FValidationContext::EType::Parallel)
-				delete Context;
-			break;
-			
-		case ERHIPipeline::AsyncCompute:
-			if (static_cast<FValidationComputeContext*>(Context)->Type == FValidationComputeContext::EType::Parallel)
-				delete Context;
-			break;
-			
-		default:
-			checkNoEntry();
-			break;
-		}
-		
-		ValidationCmdList->InnerCommandLists = FinalizedCommandLists[ValidationCmdList->Pipeline];
-		Output[ValidationCmdList->Pipeline] = ValidationCmdList;
-	}
-}
+			// RHIFinalizeContexts makes the context available to other threads, so finalize the tracker beforehand.
+			OuterCommandLists[OuterContext->GetPipeline()] = new FValidationCommandList(OuterContext);
 
-IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
-{
-	// If a platform has a ChildWait or ParentWait it is expected that they will override RHIGetParallelCommandContext
-	// otherwise, we need to manually call RHIGetCommandContext and RHIBeginRenderPass separately, because the default implementation
-	// calls one after another potentially crasing in GetHightestLevelContext (FRHICommandList_RecursiveHazardous)
-	// TODO: Remove this after implementing RHISetupParallelPass
-	if (GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait)
-	{
-		IRHIComputeContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass);
-		check(InnerContext);
-
-		FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
-		OuterContext->LinkToContext(static_cast<IRHICommandContext*>(InnerContext));
-
-		// Parallel contexts are always inside a renderpass
-		OuterContext->State.bInsideBeginRenderPass = true;
-		OuterContext->State.RenderPassInfo = ParallelRenderPass;
-		if (ParallelRenderPass.PassName)
-		{
-			OuterContext->State.RenderPassName = ParallelRenderPass.PassName;
-		}
-
-		return OuterContext;
-	}
-	else
-	{
-		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics));
-		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
-		return Context;
-	}
-}
-
-void FValidationRHI::RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize)
-{
-	// If we aren't finalizing the context we need to finalize the tracking
-	if (!bShouldFinalize)
-	{
-		for (IRHIComputeContext* Context : Args.Contexts)
-		{
-			if (Context)
+			if (Args.bShouldFinalize)
 			{
-				IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
-				
-				FValidationCommandList* OuterCommandList = new FValidationCommandList();
-				OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-				OuterCommandList->Pipeline = Context->GetPipeline();
-				
-				Output[Context->GetPipeline()] = OuterCommandList;
+				// Extract the inner platform RHI context to forward to RHIFinalizeContexts below.
+				Args.Contexts[Pipeline] = &OuterContext->GetLowestLevelContext();
+
+				switch (OuterContext->GetPipeline())
+				{
+				case ERHIPipeline::Graphics:
+					if (static_cast<FValidationContext*>(OuterContext)->Type == FValidationContext::EType::Parallel)
+						delete OuterContext;
+					break;
+
+				case ERHIPipeline::AsyncCompute:
+					if (static_cast<FValidationComputeContext*>(OuterContext)->Type == FValidationComputeContext::EType::Parallel)
+						delete OuterContext;
+					break;
+
+				default:
+					checkNoEntry();
+					break;
+				}
 			}
 		}
-		
-		return;
 	}
 
-	FDynamicRHI::RHICloseTranslateChain(MoveTemp(Args), Output, bShouldFinalize);
-}
+	FDynamicRHI::FRHICloseTranslateChainResult Result;
+	if (Args.bShouldFinalize)
+	{
+		Result = RHIFinalizeContexts(MoveTemp(Args));
+	}
 
-IRHIPlatformCommandList* FValidationRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
-{
-	check(Context->GetPipeline() == ERHIPipeline::Graphics);
+	// Wrap the returned platform command lists in the validation type.
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	{
+		IRHIPlatformCommandList*& CommandList = Result.CommandLists[Pipeline];
 
-	IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
+		if (FValidationCommandList* OuterCommandList = OuterCommandLists[Pipeline])
+		{
+			check(OuterCommandList);
+			OuterCommandList->InnerCommandList = CommandList;
 
-	FValidationCommandList* OuterCommandList = new FValidationCommandList();
-	OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
-	OuterCommandList->Pipeline = ERHIPipeline::Graphics;
+			CommandList = OuterCommandList;
+		}
+		else
+		{
+			check(!CommandList);
+		}
+	}
 
-	IRHIPlatformCommandList* InnerCommandList = RHI->RHIFinalizeParallelContext(&InnerContext);
-	OuterCommandList->InnerCommandLists[ERHIPipeline::Graphics] = InnerCommandList;
+	if (Result.UploadCommandList)
+	{
+		// There is currently no validation on upload contexts / command lists, but we
+		// still need to wrap the type so that the casts in RHISubmitCommandLists are correct.
+		FValidationCommandList* UploadCommandList = new FValidationCommandList();
+		UploadCommandList->InnerCommandList = Result.UploadCommandList;
+		Result.UploadCommandList = UploadCommandList;
+	}
 
-	check(static_cast<FValidationContext*>(Context)->Type == FValidationContext::EType::Parallel);
-	delete Context;
-
-	return OuterCommandList;
+	return Result;
 }
 
 void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
@@ -779,19 +757,20 @@ void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
 	{
 		FValidationCommandList* OuterCommandList = static_cast<FValidationCommandList*>(CmdList);
-#if WITH_RHI_BREADCRUMBS
-		OuterCommandList->CompletedOpList.Insert(RHIValidation::FOperation::SetBreadcrumbRange(CmdList->BreadcrumbRange), 0);
-#endif
 
-		// Replay or queue any barrier operations to validate resource barrier usage.
-		RHIValidation::FTracker::SubmitValidationOps(OuterCommandList->Pipeline, MoveTemp(OuterCommandList->CompletedOpList));
-
-		for(IRHIPlatformCommandList* InnerCmdList : OuterCommandList->InnerCommandLists)
+		// We don't currently do validation on upload command lists.
+		if (!OuterCommandList->IsUpload())
 		{
-			if(!InnerCmdList)
-			{
-				continue;
-			}
+		#if WITH_RHI_BREADCRUMBS
+			OuterCommandList->CompletedOpList.Insert(RHIValidation::FOperation::SetBreadcrumbRange(CmdList->BreadcrumbRange), 0);
+		#endif
+
+			// Replay or queue any barrier operations to validate resource barrier usage.
+			RHIValidation::FTracker::SubmitValidationOps(OuterCommandList->Pipeline, MoveTemp(OuterCommandList->CompletedOpList));
+		}
+
+		if (IRHIPlatformCommandList* InnerCmdList = OuterCommandList->InnerCommandList)
+		{
 #if WITH_RHI_BREADCRUMBS
 			// Forward the breadcrumb range and allocators
 			InnerCmdList->BreadcrumbAllocators = MoveTemp(CmdList->BreadcrumbAllocators);

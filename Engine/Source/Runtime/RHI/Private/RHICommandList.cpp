@@ -182,10 +182,10 @@ void FRHICommandListBase::InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelR
 {
 	ERHIPipeline CurrentPipelines = ActivePipelines;
 
-	bool bRequiresWait = GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait;
+	bool bRequiresWait = GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate || GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin;
 	
 	// Finish current command list with the start of the parallel RP
-	if(bRequiresWait)
+	if (bRequiresWait)
 	{
 		ParallelRenderPassBegin = InInfo;
 	}
@@ -221,7 +221,7 @@ void FRHICommandListBase::InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelR
 	ActivatePipelines(CurrentPipelines);
 
 	// Start the new RHICmdList with the end of the parallel render pass.
-	if(bRequiresWait)
+	if (bRequiresWait)
 	{	
 		ParallelRenderPassEnd = InInfo;
 	}
@@ -408,7 +408,18 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 				{
 					if (ExecutingCmdList.IsSubCommandList())
 					{
-						Context = GDynamicRHI->RHIGetParallelCommandContext(*ExecutingCmdList.SubRenderPassInfo);
+						if (GRHIGlobals.ParallelRenderPasses.UsesCustomContexts)
+						{
+							Context = GDynamicRHI->RHIGetParallelCommandContext(*ExecutingCmdList.SubRenderPassInfo);
+						}
+						else
+						{
+							// Platform does not implement RHIGetParallelCommandContext. Use a regular context and begin/end the render pass directly.
+							IRHICommandContext* GraphicsContext = static_cast<IRHICommandContext*>(GDynamicRHI->RHIGetCommandContext(ERHIPipeline::Graphics));
+							GraphicsContext->RHIBeginRenderPass(*ExecutingCmdList.SubRenderPassInfo, ExecutingCmdList.SubRenderPassInfo->PassName);
+
+							Context = GraphicsContext;
+						}
 					}
 					else
 					{
@@ -859,8 +870,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 										MaxCommandsPerTranslate == 0 ? false :
 										(TranslateJobs.Current->NumCommands + CmdList->NumCommands) > uint32(MaxCommandsPerTranslate);
 	
-		bool bShouldSplitForParentChild = ( CmdList->IsSubCommandList() && !TranslateJobs.Current->bUsingSubCmdLists) ||
-										  (!CmdList->IsSubCommandList() &&  TranslateJobs.Current->bUsingSubCmdLists);
+		bool bShouldSplitForParentChild = CmdList->IsSubCommandList() != TranslateJobs.Current->bUsingSubCmdLists;
 	
 		if (bShouldSplitParallel || bShouldSplitForThreshold || bShouldSplitForParentChild)
 		{
@@ -870,12 +880,11 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 
 			IF_RENDER_TRACING_ENABLED(RenderTracing::SplitTranslateJob(TranslateJobs.Current, *CmdList, bShouldSplitParallel, bShouldSplitForThreshold, bShouldSplitForParentChild));
 
-			bool bAddChildWait = TranslateJobs.Current->bUsingSubCmdLists && GRHIParallelRHIExecuteChildWait;
-			bool bAddParentWait = !TranslateJobs.Current->bUsingSubCmdLists && CmdList->IsSubCommandList() && GRHIParallelRHIExecuteParentWait;
+			bool bAddChildWait  =  TranslateJobs.Current->bUsingSubCmdLists && GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate;
+			bool bAddParentWait = !TranslateJobs.Current->bUsingSubCmdLists && CmdList->IsSubCommandList() && GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin;
 
 			FGraphEventRef Event = Dispatch_CloseTranslateChain(false, 0);
 			if (bAddChildWait)
-
 			{
 				ChildGraphEvents.Add(Event);
 			}
@@ -896,7 +905,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 	}
 
 	check(TranslateJobs.Current->bShouldFinalize);
-	TranslateJobs.Current->bShouldFinalize = !(GRHIParallelRHIExecuteChildWait && CmdList->ParallelRenderPassBegin.IsValid());
+	TranslateJobs.Current->bShouldFinalize = !(GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate && CmdList->ParallelRenderPassBegin.IsValid());
 	TranslateJobs.Current->NumCommands += CmdList->NumCommands;
 
 	// Create the translation task for this command list.
@@ -910,7 +919,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 	// Handle adding prerequisites for Parent end waiting on children
 	if (CmdList->ParallelRenderPassEnd.IsValid())
 	{
-		if (GRHIParallelRHIExecuteChildWait)
+		if (GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate)
 		{
 			Prereqs = TranslateJobs.Events;
 				
@@ -921,7 +930,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 		ChildGraphEvents.Empty();
 		BeginGraphEvent = nullptr;
 	}
-	else if (CmdList->IsSubCommandList() && GRHIParallelRHIExecuteParentWait)
+	else if (CmdList->IsSubCommandList() && GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin)
 	{
 		// Children need to wait on the parent begin
 		Prereqs = TranslateJobs.Events;
@@ -1204,9 +1213,9 @@ void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHI
 			}
 		}
 
-		if(!CmdList->UploadContext)
+		if (!CmdList->UploadContext)
 		{
-			CmdList->UploadContext = UploadContextState;
+			CmdList->UploadContext = UploadContext;
 		}
 	}
 	
@@ -1245,7 +1254,7 @@ void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHI
 #endif // WITH_RHI_BREADCRUMBS
 	}
 	
-	UploadContextState = CmdList->UploadContext;
+	UploadContext = CmdList->UploadContext;
 
 #if WITH_RHI_BREADCRUMBS
 	BreadcrumbAllocatorRefs.Append(MoveTemp(CmdList->BreadcrumbAllocatorRefs));
@@ -1267,38 +1276,25 @@ void FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 {
 	SCOPED_NAMED_EVENT(RHI_CloseChain, FColor::Magenta);
 
-	TRHIPipelineArray<IRHIPlatformCommandList*> PlatformCommandLists{ InPlace, nullptr };
-	FDynamicRHI::FRHIFinalizeContextArgs FinalizeArgs;
-	for (auto& State : PipelineStates)
+	FDynamicRHI::FRHICloseTranslateChainArgs CloseChainArgs;
+	CloseChainArgs.UploadContext = UploadContext;
+	CloseChainArgs.bShouldFinalize = bShouldFinalize;
+
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		if (State.Context)
+		FPipelineState& State = PipelineStates[Pipeline];
+		CloseChainArgs.Contexts[Pipeline] = State.Context;
+
+		if (bUsingSubCmdLists && Pipeline == ERHIPipeline::Graphics && !GRHIGlobals.ParallelRenderPasses.UsesCustomContexts)
 		{
-			FinalizeArgs.Contexts.Add(State.Context);
+			check(bShouldFinalize);
+			static_cast<IRHICommandContext*>(State.Context)->RHIEndRenderPass();
 		}
 	}
 
 	if (GDynamicRHI)
 	{
-		FinalizeArgs.UploadContext = UploadContextState;
-
-		if (bUsingSubCmdLists)
-		{
-			auto& State = PipelineStates[ERHIPipeline::Graphics];
-			State.FinalizedCmdList = GDynamicRHI->RHIFinalizeParallelContext(State.Context);
-		}
-		else
-		{
-			GDynamicRHI->RHICloseTranslateChain(MoveTemp(FinalizeArgs), PlatformCommandLists, bShouldFinalize);
-
-			for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
-			{
-				auto& State = PipelineStates[Pipeline];
-				if (State.Context)
-				{
-					State.FinalizedCmdList = PlatformCommandLists[Pipeline];
-				}
-			}
-		}
+		FinalizedCommandLists = GDynamicRHI->RHICloseTranslateChain(MoveTemp(CloseChainArgs));
 
 		IF_RENDER_TRACING_ENABLED(RenderTracing::FinalizeTranslateJob(this, bParallel, bUsingSubCmdLists));
 	}
@@ -1337,16 +1333,22 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 			break;
 		}
 
+		// Insert the upload command list before any of the pipeline command lists
+		if (Current->FinalizedCommandLists.UploadCommandList)
+		{
+			CommandLists.Add(Current->FinalizedCommandLists.UploadCommandList);
+		}
+
 		// Gather the completed platform command lists for every RHI pipeline.
 		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 		{
-			auto& TranslateState = Current->PipelineStates[Pipeline];
-			if (TranslateState.FinalizedCmdList)
+			if (IRHIPlatformCommandList* CommandList = Current->FinalizedCommandLists.CommandLists[Pipeline])
 			{
 			#if WITH_RHI_BREADCRUMBS
-				TranslateState.FinalizedCmdList->BreadcrumbAllocators = Current->BreadcrumbAllocatorRefs;
+				FRHIBreadcrumbRange& BreadcrumbRange = Current->PipelineStates[Pipeline].Range;
+				CommandList->BreadcrumbAllocators = Current->BreadcrumbAllocatorRefs;
 
-				auto& Allocators = TranslateState.FinalizedCmdList->BreadcrumbAllocators;
+				auto& Allocators = CommandList->BreadcrumbAllocators;
 
 				auto& GlobalLast = GRHICommandList.Breadcrumbs.GPU[Pipeline].Last;
 				// Link ranges of breadcrumbs together into depth-first list
@@ -1354,26 +1356,26 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 				{
 					FRHIBreadcrumbNode*& GlobalNext = GlobalLast->GetNextPtr(Pipeline);
 					check(!GlobalNext);
-					GlobalNext = TranslateState.Range.First;
+					GlobalNext = BreadcrumbRange.First;
 				}
 
 				FRHIBreadcrumbRange Range{};
-				Range.First = GlobalLast ? GlobalLast.Get() : TranslateState.Range.First;
+				Range.First = GlobalLast ? GlobalLast.Get() : BreadcrumbRange.First;
 				if (Range.First) { Allocators.AddUnique(Range.First->Allocator); }
 
 				// Advance the global last breadcrumb forward
-				if (TranslateState.Range.Last)
+				if (BreadcrumbRange.Last)
 				{
-					GlobalLast = TranslateState.Range.Last;
+					GlobalLast = BreadcrumbRange.Last;
 				}
 
 				Range.Last = GlobalLast ? GlobalLast.Get() : Range.First;
 				if (Range.Last) { Allocators.AddUnique(Range.Last->Allocator); }
 
-				TranslateState.FinalizedCmdList->BreadcrumbRange = Range;
+				CommandList->BreadcrumbRange = Range;
 			#endif
 
-				CommandLists.Add(TranslateState.FinalizedCmdList);
+				CommandLists.Add(CommandList);
 			}
 		}
 

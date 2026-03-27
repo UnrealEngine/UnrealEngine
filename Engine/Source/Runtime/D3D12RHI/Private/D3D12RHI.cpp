@@ -228,7 +228,7 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, b
 	GRHISupportsRHIThread = true;
 
 	GRHISupportsParallelRHIExecute = true;
-	GRHISupportsParallelRenderPasses = true;
+	GRHIGlobals.ParallelRenderPasses.Supported = true;
 
 	GRHISupportsRawViewsForAnyBuffer = true;
 

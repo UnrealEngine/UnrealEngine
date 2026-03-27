@@ -242,50 +242,66 @@ void FVulkanDynamicRHI::KickSubmissionThread(bool bForce)
 	}
 }
 
-void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+static FCriticalSection GSecondaryPayloadsCS;
+FDynamicRHI::FRHIFinalizeContextsResult FVulkanDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-	auto GetPlatformCommandList = [&Output](ERHIPipeline Pipeline)
-	{
-		if (!Output[Pipeline])
-		{
-			Output[Pipeline] = new FVulkanPlatformCommandList();
-		}
-		return ResourceCast(Output[Pipeline]);
-	};
+	FRHIFinalizeContextsResult Result;
 
-	// :todo-jn: Place uploads first on the graphics pipe for now
 	if (Args.UploadContext)
 	{
-		FVulkanPlatformCommandList& PlatformCmdList = *GetPlatformCommandList(ERHIPipeline::Graphics);
+		FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList;
+		Result.UploadCommandList = PlatformCmdList;
+
 		FVulkanUploadContext* UploadContext = ResourceCast(Args.UploadContext);
-		UploadContext->Finalize(PlatformCmdList);
+		UploadContext->Finalize(*PlatformCmdList);
+
 		FVulkanUploadContext::Pool.Push(UploadContext);
-		Args.UploadContext = nullptr;
 	}
 
-	for (IRHIComputeContext* Context : Args.Contexts)
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		FVulkanPlatformCommandList& PlatformCmdList = *GetPlatformCommandList(Context->GetPipeline());
-
-		FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
-		VulkanContext->Finalize(PlatformCmdList);
-
-		if (VulkanContext->IsImmediate())
+		if (FVulkanCommandListContext* Context = static_cast<FVulkanCommandListContext*>(Args.Contexts[Pipeline]))
 		{
-			// :todo-jn: clean up immediate context for next use?
-		}
-		else
-		{
-			delete VulkanContext;
+			if (FVulkanParallelRenderPassInfo* ParallelRPInfo = Context->GetParallelRenderPassInfo())
+			{
+				// Handle finalizing of parallel render pass contexts.
+				if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
+				{
+					Context->GetCommandBuffer().EndDynamicRendering();
+				}
+
+				FScopeLock Lock(&GSecondaryPayloadsCS);
+				Context->Finalize(ParallelRPInfo->SecondaryPayloads);
+			}
+			else
+			{
+				FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList;
+				Result.CommandLists[Pipeline] = PlatformCmdList;
+
+				Context->Finalize(*PlatformCmdList);
+			}
+
+			if (Context->IsImmediate())
+			{
+				// :todo-jn: clean up immediate context for next use?
+			}
+			else
+			{
+				delete Context;
+			}
 		}
 	}
+
+	return Result;
 }
 
-IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
+IRHICommandContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
-	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
+	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = static_cast<FVulkanParallelRenderPassInfo*>(ParallelRenderPass.RHIPlatformData);
 	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
+
 	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, VulkanParallelRenderPassInfo);
+
 	ParallelCommandContext->RenderPassInfo = ParallelRenderPass;
 
 	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
@@ -307,28 +323,6 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 	}
 
 	return ParallelCommandContext;
-}
-
-static FCriticalSection GSecondaryPayloadsCS;
-IRHIPlatformCommandList* FVulkanDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
-{
-	FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
-
-	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
-	{
-		VulkanContext->GetCommandBuffer().EndDynamicRendering();
-	}
-
-	// Call Finalize under this lock
-	{
-		FScopeLock Lock(&GSecondaryPayloadsCS);
-		FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = VulkanContext->GetParallelRenderPassInfo();
-		checkf(VulkanParallelRenderPassInfo, TEXT("Attempting to call RHIFinalizeParallelContext on a non-parallel context!"));
-		VulkanContext->Finalize(VulkanParallelRenderPassInfo->SecondaryPayloads);
-	}
-
-	delete VulkanContext;
-	return nullptr;
 }
 
 bool FVulkanDynamicRHI::ProcessSubmissionQueue()

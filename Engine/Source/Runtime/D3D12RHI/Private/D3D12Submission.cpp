@@ -209,9 +209,11 @@ void FD3D12DynamicRHI::ShutdownSubmissionPipe()
 struct FD3D12FinalizedCommands : public IRHIPlatformCommandList, public TArray<FD3D12Payload*>
 {};
 
-void FD3D12DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FD3D12DynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-	auto FinalizeContext = [&](FD3D12CommandContext* CmdContext, FD3D12FinalizedCommands& Result)
+	checkf(Args.UploadContext == nullptr, TEXT("D3D12 RHI does not implement upload contexts."));
+
+	auto FinalizeContext = [](FD3D12CommandContext* CmdContext, FD3D12FinalizedCommands& Result)
 	{
 		CmdContext->Finalize(Result);
 
@@ -222,30 +224,37 @@ void FD3D12DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 		}
 	};
 
-	for(IRHIComputeContext* Context : Args.Contexts)
+	FDynamicRHI::FRHIFinalizeContextsResult Result;
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		FD3D12FinalizedCommands Result;
-		ERHIPipeline Pipeline = Context->GetPipeline();
-		
-		FD3D12CommandContextBase* CmdContextBase = static_cast<FD3D12CommandContextBase*>(Context);
-		if (FD3D12CommandContextRedirector* Redirector = CmdContextBase->AsRedirector())
+		if (FD3D12CommandContextBase* ContextBase = static_cast<FD3D12CommandContextBase*>(Args.Contexts[Pipeline]))
 		{
-			for (uint32 GPUIndex : Redirector->GetPhysicalGPUMask())
-				FinalizeContext(Redirector->GetSingleDeviceContext(GPUIndex), Result);
-			
-			if (!Redirector->bIsDefaultContext)
+			FD3D12FinalizedCommands FinalizedCommands;
+			if (FD3D12CommandContextRedirector* Redirector = ContextBase->AsRedirector())
 			{
-				delete Redirector;
+				for (uint32 GPUIndex : Redirector->GetPhysicalGPUMask())
+				{
+					FinalizeContext(Redirector->GetSingleDeviceContext(GPUIndex), FinalizedCommands);
+				}
+
+				if (!Redirector->bIsDefaultContext)
+				{
+					delete Redirector;
+				}
+			}
+			else
+			{
+				FinalizeContext(static_cast<FD3D12CommandContext*>(ContextBase), FinalizedCommands);
+			}
+
+			if (FinalizedCommands.Num())
+			{
+				Result.CommandLists[Pipeline] = new FD3D12FinalizedCommands(MoveTemp(FinalizedCommands));
 			}
 		}
-		else
-		{
-			FD3D12CommandContext* CmdContext = static_cast<FD3D12CommandContext*>(CmdContextBase);
-			FinalizeContext(CmdContext, Result);
-		}
-		
-		Output[Pipeline] = Result.Num() ? new FD3D12FinalizedCommands(MoveTemp(Result)) : nullptr;
 	}
+
+	return Result;
 }
 
 void FD3D12DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

@@ -1031,10 +1031,11 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override final
+	void ValidateBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 	{
 		checkf(!State.bInsideBeginRenderPass, TEXT("Trying to begin RenderPass '%s', but already inside '%s'!"), *State.RenderPassName, InName);
-		checkf(InName!=nullptr, TEXT("RenderPass should have a name!"));
+		checkf(InName != nullptr, TEXT("RenderPass should have a name!"));
+
 		State.bInsideBeginRenderPass = true;
 		State.RenderPassInfo = InInfo;
 		State.RenderPassName = InName;
@@ -1144,7 +1145,11 @@ public:
 			checkf(ShadingRateTexture->GetFormat() == GRHIVariableRateShadingImageFormat, TEXT("Shading rate texture is bound, but is not the correct format for this RHI."));
 			Tracker->Assert(ShadingRateTexture->GetViewIdentity(0, 0, 0, 0, 0, 0), ERHIAccess::ShadingRateSource);
 		}
+	}
 
+	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override final
+	{
+		ValidateBeginRenderPass(InInfo, InName);
 		RHIContext->RHIBeginRenderPass(InInfo, InName);
 	}
 

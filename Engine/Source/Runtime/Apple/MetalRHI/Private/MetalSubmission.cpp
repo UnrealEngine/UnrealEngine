@@ -164,48 +164,39 @@ IRHIUploadContext* FMetalDynamicRHI::RHIGetUploadContext()
 	return static_cast<IRHIUploadContext*>(Context);
 }
 
-void FMetalDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FMetalDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 	
-	FMetalRHIUploadContext* UploadContext = static_cast<FMetalRHIUploadContext*>(Args.UploadContext);
-
-	FMetalFinalizedCommands Commands;
+	FRHIFinalizeContextsResult Result;
 	
-	if (UploadContext)
+	if (FMetalRHIUploadContext* UploadContext = static_cast<FMetalRHIUploadContext*>(Args.UploadContext))
 	{
+		FMetalFinalizedCommands Commands;
 		UploadContext->Finalize(Commands);
 		MetalUploadContextPool.Push(UploadContext);
-	}
-	
-	for(IRHIComputeContext* Context : Args.Contexts)
-	{
-		FMetalRHICommandContext* CmdContext = static_cast<FMetalRHICommandContext*>(Context);
-		
-		if (!CmdContext->IsInsideRenderPass())
-		{
-			CmdContext->Finalize(Commands);
-			CmdContext->ResetContext();
-			
-			MetalCommandContextPool.Push(CmdContext);
-		}
-		
-		Output[Context->GetPipeline()] = new FMetalFinalizedCommands(MoveTemp(Commands));
-	}
-}
 
-IRHIPlatformCommandList* FMetalDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
-{
-	FMetalFinalizedCommands* Commands = new FMetalFinalizedCommands;
+		if (Commands.Num())
+		{
+			Result.UploadCommandList = new FMetalFinalizedCommands(MoveTemp(Commands));
+		}
+	}
 	
-	FMetalRHICommandContext* CmdContext = static_cast<FMetalRHICommandContext*>(Context);
-	CmdContext->Finalize(*Commands);
-	
-	CmdContext->ResetContext();
-	
-	MetalCommandContextPool.Push(CmdContext);
-	
-	return Commands;
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	{
+		if (FMetalRHICommandContext* Context = static_cast<FMetalRHICommandContext*>(Args.Contexts[Pipeline]))
+		{
+			FMetalFinalizedCommands Commands;
+			Context->Finalize(Commands);
+			Context->ResetContext();
+
+			MetalCommandContextPool.Push(Context);
+		
+			Result.CommandLists[Pipeline] = new FMetalFinalizedCommands(MoveTemp(Commands));
+		}
+	}
+
+	return Result;
 }
 
 void FMetalDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

@@ -1366,20 +1366,28 @@ struct FD3D11PlatformCommandList : public IRHIPlatformCommandList
 	virtual ~FD3D11PlatformCommandList() = default;
 };
 
-void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FD3D11DynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
+	checkf(Args.UploadContext == nullptr, TEXT("D3D11 RHI does not implement upload contexts."));
+
 	FlushProfilerStats();
 
-	// "Context" will always be the default context, since we don't implement parallel execution.
-	for (IRHIComputeContext* Context : Args.Contexts)
-	{
-		// "Context" will always be the default context, since we don't implement parallel execution.
-		check(Context == this);
+	FRHIFinalizeContextsResult Result;
 
-#if WITH_RHI_BREADCRUMBS
-		// We need platform command lists to contain the breadcrumb allocators
-		Output[Context->GetPipeline()] = new FD3D11PlatformCommandList;
-#endif
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	{
+		checkf(Pipeline == ERHIPipeline::Graphics || !Args.Contexts[Pipeline], TEXT("Only graphics pipeline contexts are supported in D3D11 RHI."));
+
+		if (IRHIComputeContext* Context = Args.Contexts[Pipeline])
+		{
+			// "Context" will always be the default context, since we don't implement parallel execution.
+			check(Context == this);
+
+		#if WITH_RHI_BREADCRUMBS
+			// We need platform command lists to contain the breadcrumb allocators
+			Result.CommandLists[Pipeline] = new FD3D11PlatformCommandList;
+		#endif
+		}
 	}
 
 	// Reset some context state
@@ -1392,6 +1400,8 @@ void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 			BoundUniformBuffers[Frequency][BindIndex] = nullptr;
 		}
 	}
+
+	return Result;
 }
 
 void FD3D11DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

@@ -120,7 +120,7 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 {
 	FRHICommandList* RHICmdList = nullptr;
 	
-	if (RenderPassInfo && Pass->bParallelExecute && GRHISupportsParallelRenderPasses)
+	if (RenderPassInfo && Pass->bParallelExecute && GRHIGlobals.ParallelRenderPasses.Supported)
 	{
 		FRHISubCommandList* SubCmdList = new FRHISubCommandList(Pass->GetGPUMask(), RenderPassInfo);
 		SubCmdList->SwitchPipeline(Pass->GetPipeline());

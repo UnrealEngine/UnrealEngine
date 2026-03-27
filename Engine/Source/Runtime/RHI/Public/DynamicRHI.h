@@ -805,7 +805,7 @@ public:
 	//
 	// Retrieves a new command context to begin the recording of a new platform command list.
 	// The returned context is specific to the given pipeline. It can later be converted to an IRHIPlatformCommandList
-	// by calling RHIFinalizeContext(), and then submitted to the GPU by calling RHISubmitCommandLists().
+	// by calling RHIFinalizeContexts(), and then submitted to the GPU by calling RHISubmitCommandLists().
 	//
 	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
 	//
@@ -818,12 +818,10 @@ public:
 	//
 	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
 	//
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
+	virtual IRHICommandContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 	{
-		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics));
-		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
-		
-		return Context;
+		checkNoEntry();
+		return nullptr;
 	}
 	
 	virtual IRHIUploadContext* RHIGetUploadContext()
@@ -839,39 +837,39 @@ public:
 	//
 	// Called by parallel worker threads, and the RHI thread. Platform implementations must be thread safe.
 	//
-	struct FRHIFinalizeContextArgs
+	struct FRHIFinalizeContextsArgs
 	{
-		TArray<IRHIComputeContext*> Contexts;
-		IRHIUploadContext* UploadContext;
+		TRHIPipelineArray<IRHIComputeContext*> Contexts { InPlace, nullptr };
+		IRHIUploadContext* UploadContext = nullptr;
 	};
 	
-	//
-	// Close the current translate chain or ignore if we are not finalizing
-	//
-	#if ENABLE_RHI_VALIDATION
-	virtual
-	#endif
-	void RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize)
+	struct FRHIFinalizeContextsResult
 	{
-		if(bShouldFinalize)
-		{
-			RHIFinalizeContext(MoveTemp(Args), Output);
-		}
-	}
+		TRHIPipelineArray<IRHIPlatformCommandList*> CommandLists { InPlace, nullptr };
+		IRHIPlatformCommandList* UploadCommandList = nullptr;
+	};
 
-	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) = 0;
-	
-	virtual IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context)
+	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) = 0;
+
+	//
+	// Close the current translate chain, finalizing the specified contexts.
+	// Provided as a hook for the RHI validation layer to handle addition logic for parallel render passes.
+	//
+	struct FRHICloseTranslateChainArgs : FRHIFinalizeContextsArgs
 	{
-		FRHIFinalizeContextArgs Args;
-		static_cast<IRHICommandContext*>(Context)->RHIEndRenderPass();
-		
-		Args.Contexts.Add(Context);
-		
-		TRHIPipelineArray<IRHIPlatformCommandList*> Output {nullptr, nullptr};
-		RHIFinalizeContext(MoveTemp(Args), Output);
-		
-		return Output[ERHIPipeline::Graphics];
+		bool bShouldFinalize = true;
+	};
+
+	using FRHICloseTranslateChainResult = FRHIFinalizeContextsResult;
+
+#if ENABLE_RHI_VALIDATION
+	virtual
+#endif
+	FRHICloseTranslateChainResult RHICloseTranslateChain(FRHICloseTranslateChainArgs&& Args)
+	{
+		return Args.bShouldFinalize
+			? RHIFinalizeContexts(MoveTemp(Args))
+			: FRHICloseTranslateChainResult();
 	}
 
 	//

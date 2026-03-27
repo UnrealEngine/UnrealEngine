@@ -545,16 +545,24 @@ struct FRHIGlobals
 	  */
 	bool SupportsConcurrentTranslateAndSubmit = false;
 
-	/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
-	   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
-	   parent, should use ParallelRHIExecuteChildWait and/or ParallelRHIExecuteParentWait */
-	bool SupportsParallelRenderPasses = false;
-	
-	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that the child command list translations in a parallel render pass are completed before the remainder of the parent command list can be translated. */
-	bool ParallelRHIExecuteChildWait = false;
-	
-	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that child command list translations in a parallel render pass do not start until the parent command list translation has reached the BeginParallelRenderPass command. */
-	bool ParallelRHIExecuteParentWait = false;
+	struct
+	{
+		/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
+		   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
+		   parent, should use ParentWaitForChildTranslate and/or ChildWaitForParentBegin */
+		bool Supported = false;
+
+		/** When true, signals to the renderer that the platform RHI requires a call to RHIGetParallelCommandContext to retrieve RHI contexts for use with parallel render passes.
+		    Otherwise, regular graphics contexts are used. */
+		bool UsesCustomContexts = false;
+
+		/** When true, indicates that the platform RHI requires that the child command list translations in a parallel render pass are completed before the remainder of the parent command list can be translated. */
+		bool ParentWaitForChildTranslate = false;
+
+		/** When true, indicates that the platform RHI requires that child command list translations in a parallel render pass do not start until the parent command list translation has reached the BeginParallelRenderPass command. */
+		bool ChildWaitForParentBegin = false;
+
+	} ParallelRenderPasses;
 
 	/** Whether or not the RHI can perform MSAA sample load. */
 	bool SupportsMSAADepthSampleAccess = false;
@@ -914,9 +922,6 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHISupportsRHIThread                                  GRHIGlobals.SupportsRHIThread
 #define GRHISupportsRHIOnTaskThread                            GRHIGlobals.SupportsRHIOnTaskThread
 #define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
-#define GRHISupportsParallelRenderPasses                       GRHIGlobals.SupportsParallelRenderPasses
-#define GRHIParallelRHIExecuteChildWait                        GRHIGlobals.ParallelRHIExecuteChildWait
-#define GRHIParallelRHIExecuteParentWait                       GRHIGlobals.ParallelRHIExecuteParentWait
 #define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
 #define GRHISupportsMSAADepthSampleAccess                      GRHIGlobals.SupportsMSAADepthSampleAccess
 #define GRHISupportsBackBufferWithCustomDepthStencil           GRHIGlobals.SupportsBackBufferWithCustomDepthStencil

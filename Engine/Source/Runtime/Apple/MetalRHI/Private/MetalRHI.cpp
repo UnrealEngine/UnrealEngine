@@ -571,9 +571,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
 	
 	GRHISupportsParallelRHIExecute = bSupportsParallel;
-	GRHIParallelRHIExecuteChildWait = true;
-	GRHIParallelRHIExecuteParentWait = true;
-	GRHISupportsParallelRenderPasses = bSupportsParallel;
+	GRHIGlobals.ParallelRenderPasses.Supported = bSupportsParallel;
+	GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = true;
+	GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin = true;
+	GRHIGlobals.ParallelRenderPasses.UsesCustomContexts = true;
 	
 	if (FPlatformMisc::IsDebuggerPresent() && UE_BUILD_DEBUG)
 	{
@@ -1528,7 +1529,7 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	return static_cast<IRHIComputeContext*>(Context);
 }
 
-IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
+IRHICommandContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	check(GRHISupportsParallelRHIExecute);
 	
@@ -1541,7 +1542,7 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelR
 	Context->ResetContext();
 	Context->SetupParallelContext(&ParallelRenderPass);
 	
-	return static_cast<IRHIComputeContext*>(Context);
+	return Context;
 }
 
 class FMetalPlatformCommandList final : public IRHIPlatformCommandList
