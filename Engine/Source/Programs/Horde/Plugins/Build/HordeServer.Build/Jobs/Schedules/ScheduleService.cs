@@ -444,7 +444,7 @@ namespace HordeServer.Jobs.Schedules
 					commitId = await GetNextChangeForGateAsync(stream.Id, templateId, schedule.Gate, minCommitId, maxCommitId, scheduleLogger, cancellationToken);
 					commit = (commitId != null)? await commits.FindAsync(commitId, commitId, 1, null, cancellationToken).FirstOrDefaultAsync(cancellationToken) : null; // May be a change in a different stream
 				}
-				else if (await commitEnumerator.MoveNextAsync())
+				else if (await commitEnumerator.MoveNextAsync(cancellationToken))
 				{
 					commit = commitEnumerator.Current;
 					commitId = commit.Id;

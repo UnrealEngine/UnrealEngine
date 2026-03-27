@@ -60,7 +60,7 @@ namespace HordeServer.Telemetry.Sinks
 		static readonly Utf8String s_packetPrefix = new Utf8String("{\"Events\":[");
 		static readonly Utf8String s_packetSuffix = new Utf8String("]}");
 
-		readonly Lock _lockObject = new Lock();
+		readonly object _lockObject = new object();
 
 		readonly HttpClient _httpClient;
 		readonly Uri? _baseUrl;

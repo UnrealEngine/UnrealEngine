@@ -73,7 +73,7 @@ namespace HordeServer.Tests.Tools
 				using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Create))
 				{
 					ZipArchiveEntry entry = archive.CreateEntry(FileName);
-					await using (Stream entryStream = await entry.OpenAsync())
+					using (Stream entryStream = entry.Open())
 					{
 						await entryStream.WriteAsync(fileData);
 					}
@@ -131,7 +131,7 @@ namespace HordeServer.Tests.Tools
 				byte[] outputFileData;
 				using (MemoryStream stream = new MemoryStream())
 				{
-					await using Stream entryStream = await entry.OpenAsync();
+					using Stream entryStream = entry.Open();
 					await entryStream.CopyToAsync(stream);
 					outputFileData = stream.ToArray();
 				}
@@ -192,7 +192,7 @@ namespace HordeServer.Tests.Tools
 			using (ZipArchive archive = new(stream, ZipArchiveMode.Create))
 			{
 				ZipArchiveEntry entry = archive.CreateEntry(fileName);
-				await using (Stream entryStream = await entry.OpenAsync())
+				await using (Stream entryStream = entry.Open())
 				{
 					await entryStream.WriteAsync(Encoding.UTF8.GetBytes(fileData));
 				}

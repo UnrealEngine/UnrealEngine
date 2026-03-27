@@ -4,7 +4,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -220,15 +219,8 @@ namespace HordeServer.Commands
 			}
 			else if (hordeSettings.ServerPrivateCert.StartsWith(base64Prefix, StringComparison.Ordinal))
 			{
-				try
-				{
-					byte[] certData = Convert.FromBase64String(hordeSettings.ServerPrivateCert.Substring(base64Prefix.Length));
-					return X509CertificateLoader.LoadPkcs12(certData, null);
-				}
-				catch (Exception ex) when (ex is FormatException or CryptographicException)
-				{
-					throw new InvalidOperationException($"Failed to load PKCS#12 certificate from base64 value in setting '{nameof(ServerSettings.ServerPrivateCert)}': {ex.Message}", ex);
-				}
+				byte[] certData = Convert.FromBase64String(hordeSettings.ServerPrivateCert.Replace(base64Prefix, "", StringComparison.Ordinal));
+				return new X509Certificate2(certData);
 			}
 			else
 			{
@@ -242,14 +234,7 @@ namespace HordeServer.Commands
 					serverPrivateCert = new FileReference(hordeSettings.ServerPrivateCert);
 				}
 
-				try
-				{
-					return X509CertificateLoader.LoadPkcs12(FileReference.ReadAllBytes(serverPrivateCert), null);
-				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
-				{
-					throw new InvalidOperationException($"Failed to load PKCS#12 certificate from path '{serverPrivateCert}' (setting '{nameof(ServerSettings.ServerPrivateCert)}'): {ex.Message}", ex);
-				}
+				return new X509Certificate2(FileReference.ReadAllBytes(serverPrivateCert));
 			}
 		}
 

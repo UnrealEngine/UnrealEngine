@@ -83,7 +83,7 @@ namespace HordeServer.Telemetry.Metrics
 				=> $"{StoreId}:{MetricId}";
 		}
 
-		readonly Lock _lockObject = new Lock();
+		readonly object _lockObject = new object();
 		readonly IMongoCollection<MetricDocument> _metrics;
 		readonly AsyncEvent _newDataEvent = new AsyncEvent();
 		readonly AsyncEvent _flushEvent = new AsyncEvent();

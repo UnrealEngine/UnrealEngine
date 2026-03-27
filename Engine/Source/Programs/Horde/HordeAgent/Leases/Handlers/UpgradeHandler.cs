@@ -56,7 +56,7 @@ namespace HordeAgent.Leases.Handlers
 				// Extract it to a temporary directory
 				DirectoryReference extractedDir = DirectoryReference.Combine(upgradeDir, "Extracted");
 				DirectoryReference.CreateDirectory(extractedDir);
-				await ZipFile.ExtractToDirectoryAsync(outputFile.FullName, extractedDir.FullName, cancellationToken);
+				ZipFile.ExtractToDirectory(outputFile.FullName, extractedDir.FullName);
 
 				//				// Debug code for updating an agent with the local version
 				//				foreach (FileInfo SourceFile in new FileInfo(Assembly.GetExecutingAssembly().Location).Directory.EnumerateFiles())

@@ -46,7 +46,8 @@ namespace HordeServer.Accounts
 		/// <returns></returns>
 		public static byte[] HashPassword(string password, byte[] salt)
 		{
-			return Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, KeySize);
+			using Rfc2898DeriveBytes rfc2898DeriveBytes = new(password, salt, Iterations, HashAlgorithmName.SHA256);
+			return rfc2898DeriveBytes.GetBytes(KeySize);
 		}
 
 		/// <summary>
@@ -59,7 +60,7 @@ namespace HordeServer.Accounts
 		public static bool ValidatePassword(string password, byte[] salt, byte[] correctHash)
 		{
 			byte[] hash = HashPassword(password, salt);
-			return CryptographicOperations.FixedTimeEquals(hash, correctHash);
+			return hash.SequenceEqual(correctHash);
 		}
 
 		/// <summary>
