@@ -73,6 +73,10 @@ struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 	
 	virtual ~FIKRetargetOpSettingsBase() = default;
 
+	/** Enable/disable the entire operation. Disabled ops are skipped entirely and do not run at all.*/
+	UPROPERTY()
+	bool bEnabled = true;
+
 	/** The maximum LOD that this Op is allowed to run at.
 	 * For example if you have LODThreshold of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
 	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1. */
@@ -228,10 +232,10 @@ public:
 	virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) {};
 	
 	/** get if this op is enabled */
-	bool IsEnabled() const { return bIsEnabled; };
+	bool IsEnabled() const { return GetSettingsConst()->bEnabled; };
 
 	/** turn this operation on/off (will be skipped during execution if disabled) */
-	void SetEnabled(const bool bEnabled){ bIsEnabled = bEnabled; };
+	void SetEnabled(const bool bEnabled){ GetSettings()->bEnabled = bEnabled; };
 
 	/** return true if this op is initialized and ready to run */
 	bool IsInitialized() const { return bIsInitialized; };
@@ -425,12 +429,10 @@ public:
 		TArray<FLinearColor> Colors;
 	};
 
+	bool GetDeprecatedEnabledState() const {return bIsEnabled_DEPRECATED; }
+
 private:
 	
-	/** when false, execution of this op is skipped */
-	UPROPERTY()
-	bool bIsEnabled = true;
-
 	/** the text label given to the op, used to refer to it from script */
 	UPROPERTY()
 	FName Name;
@@ -438,6 +440,10 @@ private:
 	/** (optional) some ops are considered as a group, this is the name of the group parent */
 	UPROPERTY()
 	FName ParentOpName;
+
+	/** DEPRECATED enabled flag, moved to base op settings */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bIsEnabled is deprecated. Please use FIKRetargetOpSettingsBase::bEnabled instead."))
+	bool bIsEnabled_DEPRECATED = true;
 
 protected:
 	

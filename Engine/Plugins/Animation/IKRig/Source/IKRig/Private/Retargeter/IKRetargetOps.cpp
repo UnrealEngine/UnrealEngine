@@ -76,7 +76,7 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 {
 	if (bIsInitialized)
 	{
-		return bIsEnabled ? LOCTEXT("OpReadyAndOn", "Running.") : LOCTEXT("OpReadyAndOff", "Ready, but disabled.");
+		return IsEnabled() ? LOCTEXT("OpReadyAndOn", "Running.") : LOCTEXT("OpReadyAndOff", "Ready, but disabled.");
 	}
 	
 	return LOCTEXT("OpNotReady", "Not initialized. See output log.");

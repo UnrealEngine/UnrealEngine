@@ -1050,6 +1050,12 @@ void UIKRetargeter::PostLoadOpStack()
 	{
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
 		Op.PostLoad(CustomVersion);
+
+		// in 5.8 we moved the enabled state from the op itself into the op settings
+		if (CustomVersion < FIKRigObjectVersion::EnabledStateMovedFromOpToOpSettings)
+		{
+			Op.GetSettings()->bEnabled = Op.GetDeprecatedEnabledState();
+		}
 	}
 };
 

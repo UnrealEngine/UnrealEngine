@@ -56,6 +56,9 @@ struct FIKRigObjectVersion
 		// IK Rig retarget definition now stores separate root bone and pelvis bone
 		AddedRootBoneToRetargetDefinition,
 
+		// the op settings now contain bEnabled instead of the ops themselves
+		EnabledStateMovedFromOpToOpSettings,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
