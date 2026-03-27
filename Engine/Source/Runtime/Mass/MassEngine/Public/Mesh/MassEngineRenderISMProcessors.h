@@ -58,19 +58,17 @@ protected:
 };
 
 /**
- * Processor responsible for removing instances and destroying the render state of the instanced static mesh entity
+ * Processor responsible for removing instances when the required fragments are being removed
  */
 UCLASS()
-class UMassRemoveInstanceAndDestroyISMRenderStateProcessor : public UMassObserverProcessor
+class UMassISMDestroyRenderStateProcessor : public UMassBaseStaticMeshDestroyRenderStateProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassRemoveInstanceAndDestroyISMRenderStateProcessor();
+	UMassISMDestroyRenderStateProcessor();
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-
-	FMassEntityQuery EntityQuery;
 };

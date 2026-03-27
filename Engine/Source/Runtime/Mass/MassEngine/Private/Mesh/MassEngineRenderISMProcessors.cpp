@@ -30,6 +30,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 	EntityQuery.AddConstSharedRequirement<FMassISMGroupingFragment>(EMassFragmentPresence::Optional);
 
 	ISMEntityComposition.Add<FTransformFragment>();
+	ISMEntityComposition.Add<FMassVisualizationMeshFragment>();
 	ISMEntityComposition.Add<FMassRenderStateFragment>();
 	ISMEntityComposition.Add<FMassRenderPrimitiveFragment>();
 	ISMEntityComposition.Add<FMassRenderISMFragment>();
@@ -184,7 +185,13 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		}
 #endif // WITH_EDITOR
 
-		ExecutionContext.BatchCreateEntities(ArchetypeHandle, SharedFragmentValues, Batch.EntitiesInfo.Num(), Batch.CreatedEntities);
+		for (const FISMEntityInfo& EntityInfo : Batch.EntitiesInfo)
+		{
+			FMassArchetypeSharedFragmentValues EntitySharedFragmentValues(SharedFragmentValues);
+			EntitySharedFragmentValues.Add(FConstSharedStruct::Make(EntityInfo.MeshFragment));
+			EntitySharedFragmentValues.Sort();
+			Batch.CreatedEntities.Add(ExecutionContext.CreateEntity(ArchetypeHandle, EntitySharedFragmentValues));
+		}
 	}
 
 	//////////////////////////////////////////////////////////////////////////////
@@ -242,7 +249,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 						}
 						else
 						{
-							UE_LOG(LogMass, Log, TEXT("FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid"));
+							UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid");
 						}
 					});
 
@@ -361,7 +368,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				{
 					FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
 					Context.Defer().RemoveFragment<FMassRenderISMInstanceFragment>(EntityHandle);
-					Context.Defer().PushCommand<FMassDeferredAddCommand>([EntityHandle](FMassEntityManager& InEntityManager)
+					Context.Defer().PushCommand<FMassDeferredRemoveCommand>([EntityHandle](FMassEntityManager& InEntityManager)
 						{
 							if (InEntityManager.IsEntityValid(EntityHandle))
 							{
@@ -369,7 +376,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 							}
 							else
 							{
-								UE_LOG(LogMass, Log, TEXT("FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid"));
+								UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid");
 							}
 						});
 
@@ -395,26 +402,26 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 }
 
 // ----------------------------------------------------------------------//
-// UMassRemoveInstanceAndDestroyISMRenderStateProcessor
+// UMassISMDestroyRenderStateProcessor
 //----------------------------------------------------------------------//
-UMassRemoveInstanceAndDestroyISMRenderStateProcessor::UMassRemoveInstanceAndDestroyISMRenderStateProcessor()
-	: EntityQuery(*this)
+UMassISMDestroyRenderStateProcessor::UMassISMDestroyRenderStateProcessor()
 {
-	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ObservedTypes.Add(FMassRenderISMInstanceFragment::StaticStruct());
-	ObservedOperations = EMassObservedOperationFlags::Remove;
-	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
+	ObservedTypes.Add(FMassRenderISMLinkFragment::StaticStruct());
+	ObservedTypes.Add(FMassRenderISMCandidateTag::StaticStruct());
 }
 
-void UMassRemoveInstanceAndDestroyISMRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+void UMassISMDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly);
+	Super::ConfigureQueries(EntityManager);
+
+	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
 }
 
-void UMassRemoveInstanceAndDestroyISMRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
+void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
 	FMassDestroyRenderStateContext BatchingContext(nullptr);
 
@@ -423,7 +430,7 @@ void UMassRemoveInstanceAndDestroyISMRenderStateProcessor::Execute(FMassEntityMa
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
 		[&BatchingContext, &EntitiesToDestroy](FMassExecutionContext& Context)
 		{
-			const TConstArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetFragmentView<FMassRenderISMInstanceFragment>();
+			const TArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetMutableFragmentView<FMassRenderISMInstanceFragment>();
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
 			FMassRenderISMFragment* ISMDescFragment = Context.GetIndirectFragmentPtr<FMassRenderISMFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
@@ -433,6 +440,13 @@ void UMassRemoveInstanceAndDestroyISMRenderStateProcessor::Execute(FMassEntityMa
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const int32 InstanceIndex = ISMInfoFragments[*EntityIt].InstanceIndex;
+
+				// @Todo: Temps fix for a bug in Mass that prevents us from adding right requirements which would prevent multiple observer call
+				// Check description of the problem here: UMassBaseStaticMeshDestroyRenderStateProcessor::ConfigureQueries
+				if (InstanceIndex == INDEX_NONE)
+				{
+					continue;
+				}
 				checkf(ISMDescFragment->PerInstanceSMData.IsValidIndex(InstanceIndex), TEXT("The entity is out of sync with its instance"));
 #if WITH_EDITOR
 				const int32 HitProxyIndex = ISMInfoFragments[*EntityIt].HitProxyIndex;
@@ -461,6 +475,23 @@ void UMassRemoveInstanceAndDestroyISMRenderStateProcessor::Execute(FMassEntityMa
 #endif // WITH_EDITOR
 					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
 				}
+
+				FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
+
+				ISMInfoFragments[*EntityIt].InstanceIndex = INDEX_NONE;
+				// @Todo to reenable once we allow to remove shared fragments through this command
+				Context.Defer().PushCommand<FMassCommandRemoveFragments<FMassRenderISMInstanceFragment/*, FMassRenderISMLinkFragment*/>>(EntityHandle);
+				Context.Defer().PushCommand<FMassDeferredRemoveCommand>([EntityHandle](FMassEntityManager& InEntityManager)
+					{
+						if (InEntityManager.IsEntityValid(EntityHandle))
+						{
+							InEntityManager.RemoveConstSharedFragmentFromEntity<FMassRenderISMLinkFragment>(EntityHandle);
+						}
+						else
+						{
+							UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment not removed: Entity is no longer valid");
+						}
+					});
 			}
 		});
 

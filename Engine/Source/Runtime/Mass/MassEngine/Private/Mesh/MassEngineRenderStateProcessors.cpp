@@ -198,6 +198,7 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 				}
 				Helper.DestroyRenderState(&BatchingContext);
 				RenderStateFragments[*EntityIt].DestroyRenderStateHelper();
+				Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
 			}
 		});
 

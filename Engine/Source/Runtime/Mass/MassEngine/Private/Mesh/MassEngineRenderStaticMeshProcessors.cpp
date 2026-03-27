@@ -194,3 +194,50 @@ void UMassStaticMeshUpdateRenderStateProcessor::SignalEntities(
 
 		});
 }
+
+//----------------------------------------------------------------------//
+// UMassBaseStaticMeshDestroyRenderStateProcessor
+//----------------------------------------------------------------------//
+UMassBaseStaticMeshDestroyRenderStateProcessor::UMassBaseStaticMeshDestroyRenderStateProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	ObservedTypes.Add(FTransformFragment::StaticStruct());
+	ObservedTypes.Add(FMassStaticMeshFragment::StaticStruct());
+	ObservedTypes.Add(FMassVisualizationMeshFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Remove;
+}
+
+void UMassBaseStaticMeshDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	// @Todo, this would prevent the observer to be called more than once when the fragments are removed in multiple calls, 
+	// but we need to sort out the Observer manager LockCount batcher before. Otherwise we get called after the fragments are 
+	// removed and the query will never run.
+	//EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	//EntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>(EMassFragmentPresence::All);
+	//EntityQuery.AddConstSharedRequirement<FMassVisualizationMeshFragment>(EMassFragmentPresence::All);
+}
+
+//----------------------------------------------------------------------//
+// UMassStaticMeshDestroyRenderStateProcessor
+//----------------------------------------------------------------------//
+void UMassStaticMeshDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Super::ConfigureQueries(EntityManager);
+
+	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRenderStaticMeshFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UMassStaticMeshDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
+{
+	EntityQuery.ForEachEntityChunk(ExecutionContext,
+		[](FMassExecutionContext& Context)
+		{
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+			{
+				Context.Defer().PushCommand<FMassCommandRemoveFragments<FMassRenderStateFragment, FMassRenderPrimitiveFragment, FMassRenderStaticMeshFragment>>(Context.GetEntity(*EntityIt));
+			}
+		});
+}

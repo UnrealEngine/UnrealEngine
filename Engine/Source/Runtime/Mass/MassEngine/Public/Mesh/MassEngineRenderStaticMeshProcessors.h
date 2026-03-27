@@ -62,3 +62,34 @@ protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
 };
+
+
+/**
+ * Base processor responsible for removing the common static mesh render state fragments when the required fragments are being removed
+ */
+UCLASS(Abstract)
+class UMassBaseStaticMeshDestroyRenderStateProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassBaseStaticMeshDestroyRenderStateProcessor();
+
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager);
+
+protected:
+	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Processor responsible for removing the static mesh render state fragments when the required fragments are being removed
+ */
+UCLASS()
+class UMassStaticMeshDestroyRenderStateProcessor : public UMassBaseStaticMeshDestroyRenderStateProcessor
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+};
