@@ -15,11 +15,12 @@ UContextualAnimMovieSceneTrack& UContextualAnimMovieSceneSection::GetOwnerTrack(
 	return *OwnerTrackPtr;
 }
 
-void UContextualAnimMovieSceneSection::Initialize(int32 InSectionIdx, int32 InAnimSetIdx, int32 InAnimTrackIdx)
+void UContextualAnimMovieSceneSection::Initialize(int32 InSectionIdx, int32 InAnimSetIdx, int32 InAnimTrackIdx, int32 InSegmentIdx)
 {
 	SectionIdx = InSectionIdx;
 	AnimSetIdx = InAnimSetIdx;
 	AnimTrackIdx = InAnimTrackIdx;
+	SegmentIdx = InSegmentIdx;
 }
 
 FContextualAnimTrack& UContextualAnimMovieSceneSection::GetAnimTrack() const

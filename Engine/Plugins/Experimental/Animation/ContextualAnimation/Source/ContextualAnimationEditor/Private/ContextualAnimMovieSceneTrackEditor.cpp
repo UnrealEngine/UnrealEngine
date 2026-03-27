@@ -4,6 +4,9 @@
 #include "ContextualAnimMovieSceneTrack.h"
 #include "ContextualAnimMovieSceneSection.h"
 #include "ContextualAnimViewModel.h"
+#include "SequencerSectionPainter.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "FContextualAnimMovieSceneTrackEditor"
 
@@ -56,6 +59,38 @@ bool FContextualAnimMovieSceneTrackEditor::SupportsSequence(UMovieSceneSequence*
 
 // FContextualAnimSection
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 FContextualAnimSection::OnPaintSection(FSequencerSectionPainter& InPainter) const
+{
+	int32 LayerId = FSequencerSection::OnPaintSection(InPainter);
+
+	if (UContextualAnimMovieSceneSection* Section = Cast<UContextualAnimMovieSceneSection>(WeakSection.Get()))
+	{
+		const FContextualAnimViewModel& ViewModel = Section->GetOwnerTrack().GetViewModel();
+
+		if (const FContextualAnimTrack* SelectedTrack = ViewModel.GetSelectedAnimTrack())
+		{
+			if (Section->GetSectionIdx() == SelectedTrack->SectionIdx &&
+				Section->GetAnimSetIdx() == SelectedTrack->AnimSetIdx &&
+				Section->GetAnimTrackIdx() == SelectedTrack->AnimTrackIdx)
+			{
+				const ESlateDrawEffect DrawEffects = InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+
+				FSlateDrawElement::MakeBox(
+					InPainter.DrawElements,
+					LayerId,
+					InPainter.SectionGeometry.ToPaintGeometry(),
+					FAppStyle::GetBrush(TEXT("Sequencer.Section.LockedBorder")),
+					DrawEffects,
+					FStyleColors::AccentGreen.GetColor(FWidgetStyle())
+				);
+				++LayerId;
+			}
+		}
+	}
+
+	return LayerId;
+}
 
 FText FContextualAnimSection::GetSectionTitle() const
 {

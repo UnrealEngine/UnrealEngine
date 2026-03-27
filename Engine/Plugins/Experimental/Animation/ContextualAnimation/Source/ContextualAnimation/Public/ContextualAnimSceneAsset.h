@@ -242,6 +242,8 @@ enum class EContextualAnimCriterionToConsider : uint8
 	Other
 };
 
+#if WITH_EDITORONLY_DATA
+
 UENUM(BlueprintType)
 enum class EContextualAnimActorPreviewType : uint8
 {
@@ -274,6 +276,27 @@ struct FContextualAnimActorPreviewData
 	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (EditCondition = "Type==EContextualAnimActorPreviewType::Actor", EditConditionHides))
 	TSoftClassPtr<class AActor> PreviewActorClass;
 };
+
+/** Entry in a preview sequence that defines which section to play and how many times */
+USTRUCT(BlueprintType)
+struct FContextualAnimPreviewSequenceEntry
+{
+	GENERATED_BODY()
+
+	/** Which section to play */
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (GetOptions = "GetSectionNames"))
+	FName SectionName;
+
+	/** How many times to play this section (1 = play once, 2 = repeat twice, etc.) */
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (ClampMin = "1", ClampMax = "100"))
+	int32 LoopCount = 1;
+
+	/** Which anim set to use. INDEX_NONE = use the editor's active anim set for that section */
+	UPROPERTY(EditAnywhere, Category = "Defaults")
+	int32 AnimSetIdx = INDEX_NONE;
+};
+
+#endif  // WITH_EDITORONLY_DATA
 
 UCLASS(MinimalAPI, Blueprintable)
 class UContextualAnimSceneAsset : public UDataAsset
@@ -331,6 +354,7 @@ public:
 
 	UE_API const FTransform& GetMeshToComponentForRole(const FName& Role) const;
 
+	UFUNCTION()
 	UE_API TArray<FName> GetSectionNames() const;
 
 	UE_API int32 GetNumSections() const;
@@ -413,11 +437,15 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "Role"))
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "Role"))
 	TArray<FContextualAnimActorPreviewData> OverridePreviewData;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "Role", MustImplement = "/Script/ContextualAnimation.ContextualAnimOverrideInterface"))
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "Role", MustImplement = "/Script/ContextualAnimation.ContextualAnimOverrideInterface"))
 	TSubclassOf<UObject> PreviewOverrideProvider = nullptr;;
+
+	/** Defines a sequence of sections for multi-section preview (e.g. Intro -> Loop x3 -> Outro) */
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "SectionName"))
+	TArray<FContextualAnimPreviewSequenceEntry> MultiSectionPreviewSequence;
 
 #endif // WITH_EDITORONLY_DATA
 

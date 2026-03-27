@@ -31,6 +31,16 @@ struct FMovieSceneSectionMovedParams;
 struct FContextualAnimNewAnimSetParams;
 struct FContextualAnimTrack;
 
+/** Represents a single segment in the flattened multi-section preview timeline */
+struct FPreviewTimelineSegment
+{
+	int32 SectionIdx;           // Index into SceneAsset->Sections
+	int32 AnimSetIdx;           // Which anim set to use for this segment
+	int32 LoopIteration;        // 0-based loop iteration counter
+	float GlobalStartTime;      // Start time in the flattened timeline
+	float Duration;             // Max animation length across all tracks in this anim set
+};
+
 class FContextualAnimViewModel : public TSharedFromThis<FContextualAnimViewModel>, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
 public:
@@ -95,6 +105,11 @@ public:
 	void SetActiveAnimSetForSection(int32 SectionIdx, int32 AnimSetIdx);
 	int32 GetActiveAnimSetForSection(int32 SectionIdx) const;
 
+	/** Returns the section index from the current selection, or the active section if nothing is selected */
+	int32 GetDetailsSectionIdx() const;
+	/** Returns the anim set index from the current selection, or the active anim set if nothing is selected */
+	int32 GetDetailsAnimSetIdx() const;
+
 	void StartSimulateMode();
 	void StopSimulateMode();
 	void ToggleSimulateMode();
@@ -102,6 +117,21 @@ public:
 	bool IsSimulateModePaused()		const { return SimulateModeState == ESimulateModeState::Paused; }
 	bool IsSimulateModePlaying()	const { return SimulateModeState == ESimulateModeState::Playing; }
 	void StartSimulation();
+
+	/** Called from FContextualAnimEdMode::Tick to poll montage state during multi-section simulate mode */
+	void TickSimulateMode(float DeltaTime);
+
+	/** Attempts to build the flattened multi-section preview timeline from the asset's PreviewSequence entries. Returns true if segments were created. */
+	bool TryBuildMultiSectionPreviewTimelineData();
+
+	/** Maps a global timeline position to section-local coordinates. Returns false if GlobalTime is out of range. */
+	bool ResolveGlobalTime(float GlobalTime, int32& OutSectionIdx, int32& OutAnimSetIdx, float& OutLocalTime, int32& OutSegmentIdx) const;
+
+	/** Returns true if the multi-section preview timeline is active (has segments) */
+	bool HasMultiSectionPreviewTimelineData() const { return ComputedTimeline.Num() > 0; }
+
+	/** Transitions preview to a different segment during scrubbing */
+	void TransitionPreviewToSegment(int32 SegmentIdx);
 
 	void UpdatePreviewActorTransform(const FContextualAnimSceneBinding& Binding, float Time);
 
@@ -154,6 +184,8 @@ private:
 		void Reset()
 		{
 			Role = NAME_None;
+			SectionIdx = INDEX_NONE;
+			AnimSetIdx = INDEX_NONE;
 			Criterion.Key = INDEX_NONE;
 			Criterion.Value = INDEX_NONE;
 			NotifyGuid = FGuid();
@@ -190,6 +222,15 @@ private:
 
 	/** The previous time for the sequencer time line. */
 	float PreviousSequencerTime = 0.f;
+
+	/** Flattened multi-section preview timeline segments */
+	TArray<FPreviewTimelineSegment> ComputedTimeline;
+
+	/** Total duration of the flattened preview sequence */
+	float TotalSequenceDuration = 0.f;
+
+	/** Current segment index during scrub/simulate in multi-section mode */
+	int32 CurrentSegmentIdx = INDEX_NONE;
 
 	/** Flag for preventing OnAnimNotifyChanged from updating tracks when the change to the animation came from us */
 	bool bUpdatingAnimationFromSequencer = false;

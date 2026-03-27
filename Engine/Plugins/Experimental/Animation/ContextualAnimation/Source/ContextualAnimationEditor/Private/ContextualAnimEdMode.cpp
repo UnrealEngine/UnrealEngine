@@ -32,6 +32,11 @@ FContextualAnimEdMode::~FContextualAnimEdMode()
 void FContextualAnimEdMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
 {
 	FEdMode::Tick(ViewportClient, DeltaTime);
+
+	if (ViewModel)
+	{
+		ViewModel->TickSimulateMode(DeltaTime);
+	}
 }
 
 void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -250,7 +255,25 @@ void FContextualAnimEdMode::DrawHUD(FEditorViewportClient* ViewportClient, FView
 
 	if (ViewModel)
 	{
-		FCanvasTextItem TextItem(FVector2D(10.f, 40.f), ViewModel->GetSelectionDebugText(), GEngine->GetSmallFont(), FLinearColor::White);
+		const FText DebugText = ViewModel->GetSelectionDebugText();
+		const UFont* Font = GEngine->GetSmallFont();
+		const FVector2D TextPos(10.f, 10.f);
+		const float Padding = 6.f;
+
+		// Measure text size for the background
+		int32 TextWidth = 0;
+		int32 TextHeight = 0;
+		StringSize(Font, TextWidth, TextHeight, *DebugText.ToString());
+
+		// Draw semi-transparent black background
+		const FVector2D BackgroundPos(TextPos.X - Padding, TextPos.Y - Padding);
+		const FVector2D BackgroundSize(TextWidth + Padding * 2.f, TextHeight + Padding * 2.f);
+		FCanvasTileItem BackgroundTile(BackgroundPos, BackgroundSize, FLinearColor(0.f, 0.f, 0.f, 0.5f));
+		BackgroundTile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(BackgroundTile);
+
+		// Draw text
+		FCanvasTextItem TextItem(TextPos, DebugText, Font, FLinearColor::White);
 		Canvas->DrawItem(TextItem);
 	}
 }
