@@ -10,9 +10,328 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
-	struct FMockChainTerminator {};
+	//
+	// Composite the environment. This will hold all the function implementations and the calls to set them.
+	//
 
-	struct FQueryContextMock final : public
+	struct FMockContextEnvironment
+	{
+#define Concat2(a, b) a##b
+#define Concat(a, b) Concat2(a, b)
+
+#define ArgTypeName(Type, Name) Type Name
+#define ArgName(Type, Name) Name
+#define ForwardArg(Type, Name) Forward< Type >( Name )
+#define MockFuncVar Concat(MockFunction_, __LINE__)
+
+#define CapabilityStart(Capability, Flags)\
+		friend struct F##Capability##Mock;
+
+#define Function0(Capability, Return, Function) \
+		private: \
+			TFunction<Return ()> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return ()> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define Function1(Capability, Return, Function, Arg1) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define Function2(Capability, Return, Function, Arg1, Arg2) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define ConstFunction0(Capability, Return, Function) \
+		private: \
+			TFunction<Return ()> MockFuncVar; \
+		public: \
+			void Assign_##Function##_Const(TFunction<Return ()> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define ConstFunction1(Capability, Return, Function, Arg1) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1 )> MockFuncVar; \
+		public: \
+			void Assign_##Function##_Const(TFunction<Return (ArgTypeName Arg1 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2 )> MockFuncVar; \
+		public: \
+			void Assign_##Function##_Const(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3 )> MockFuncVar; \
+		public: \
+			void Assign_##Function##_Const(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4 )> MockFuncVar; \
+		public: \
+			void Assign_##Function##_Const(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define CapabilityEnd(Capability)
+
+#include "Elements/Framework/TypedElementQueryCapabilities.inl"
+
+#undef CapabilityStart
+#undef Function0
+#undef Function1
+#undef Function2
+#undef Function3
+#undef Function4
+#undef ConstFunction0
+#undef ConstFunction1
+#undef ConstFunction2
+#undef ConstFunction3
+#undef ConstFunction4
+#undef CapabilityEnd
+#undef Concat2
+#undef Concat
+#undef ArgTypeName
+#undef ArgName
+#undef ForwardArg
+#undef MockFunction
+#undef MockFuncVar
+	};
+
+	//
+	// Create a mock implementation for each capability. These will calls the functions users can provide in the environment.
+	//
+
+#define Concat2(a, b) a##b
+#define Concat(a, b) Concat2(a, b)
+
+#define ArgTypeName(Type, Name) Type Name
+#define ArgName(Type, Name) Name
+#define ForwardArg(Type, Name) Forward< Type >( Name )
+#define MockFuncVar Concat(Environment.MockFunction_, __LINE__)
+
+#define CapabilityStart(Capability, Flags) \
+		struct F##Capability##Mock : IContextCapability \
+		{ \
+			inline static const FName Name = #Capability;
+
+#define Function0(Capability, Return, Function) \
+			static Return Function (FMockContextEnvironment& Environment) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar () : UE::MakeDefault< Return >(); \
+			}
+		
+#define Function1(Capability, Return, Function, Arg1) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar (ForwardArg Arg1) : UE::MakeDefault< Return >(); \
+			}
+
+#define Function2(Capability, Return, Function, Arg1, Arg2) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2) : UE::MakeDefault< Return >(); \
+			}
+
+#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3) : UE::MakeDefault< Return >(); \
+			}
+
+#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4) : UE::MakeDefault< Return >(); \
+			}
+
+#define ConstFunction0(Capability, Return, Function) \
+			static Return Function (const FMockContextEnvironment& Environment) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar () : UE::MakeDefault< Return >(); \
+			}
+
+#define ConstFunction1(Capability, Return, Function, Arg1) \
+			static Return Function (const FMockContextEnvironment& Environment, ArgTypeName Arg1) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar (ForwardArg Arg1) : UE::MakeDefault< Return >(); \
+			}
+
+#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
+			static Return Function (const FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2) : UE::MakeDefault< Return >(); \
+			}
+
+#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+			static Return Function (const FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3) : UE::MakeDefault< Return >(); \
+			}
+
+#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+			static Return Function (const FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4) : UE::MakeDefault< Return >(); \
+			}
+
+#define CapabilityEnd(Capability) \
+		};
+
+#include "Elements/Framework/TypedElementQueryCapabilities.inl"
+
+#undef CapabilityStart
+#undef Function0
+#undef Function1
+#undef Function2
+#undef Function3
+#undef Function4
+#undef ConstFunction0
+#undef ConstFunction1
+#undef ConstFunction2
+#undef ConstFunction3
+#undef ConstFunction4
+#undef CapabilityEnd
+#undef Concat2
+#undef Concat
+#undef ArgTypeName
+#undef ArgName
+#undef ForwardArg
+#undef MockFunction
+#undef MockFuncVar
+
+	//
+	// Temporary forwarder that bridges FMockContextEnvironment with the capability interfaces.
+	//
+
+#define ArgTypeName(Type, Name) Type Name
+#define ArgName(Type, Name) Name
+#define CapabilityStart(Capability, Flags)
+#define CapabilityEnd(Capability)
+
+#define Function0(Capability, Return, Function) \
+		virtual Return Function() override \
+		{ return F##Capability##Mock::Function(*this); }
+
+#define Function1(Capability, Return, Function, Arg1) \
+		virtual Return Function(ArgTypeName Arg1) override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1); }
+
+#define Function2(Capability, Return, Function, Arg1, Arg2) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2); }
+
+#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3); }
+
+#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); }
+
+#define ConstFunction0(Capability, Return, Function) \
+		virtual Return Function() const override \
+		{ return F##Capability##Mock::Function(*this); }
+
+#define ConstFunction1(Capability, Return, Function, Arg1) \
+		virtual Return Function(ArgTypeName Arg1) const override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1); }
+
+#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) const override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2); }
+
+#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) const override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3); }
+
+#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
+		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) const override \
+		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); }
+
+	struct FMockContextForwarder
+		: FMockContextEnvironment
+		, ISingleRowInfo<IContextCapability>
+		, IRowBatchInfo<IContextCapability>
+		, IDynamicColumnInfo<IContextCapability>
+	{
+#include "Elements/Framework/TypedElementQueryCapabilities.inl"
+	};
+
+#undef CapabilityStart
+#undef CapabilityEnd
+#undef Function0
+#undef Function1
+#undef Function2
+#undef Function3
+#undef Function4
+#undef ConstFunction0
+#undef ConstFunction1
+#undef ConstFunction2
+#undef ConstFunction3
+#undef ConstFunction4
+#undef ArgTypeName
+#undef ArgName
+
+	//
+	// Combine all mock implementations together into a final implementation.
+	//
+
+using QueryContextMock = TQueryContextImpl<FMockContextForwarder
 
 #define Function0(Capability, Return, Function)
 #define Function1(Capability, Return, Function, Arg1)
@@ -26,10 +345,11 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
-#define CapabilityStart(Capability, Flags) Capability, 
+#define CapabilityStart(Capability, Flags) , Capability
 #define CapabilityEnd(Capability)
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
+	>;
 
 #undef Function0
 #undef Function1
@@ -44,136 +364,4 @@ namespace UE::Editor::DataStorage::Queries
 #undef CapabilityStart
 #undef CapabilityEnd
 
-		FMockChainTerminator
-	{
-
-#define WithWrappers 1
-
-#define ArgTypeName(Type, Name) Type Name
-#define ArgName(Type, Name) Name
-#define MockFunction(Capability, Function) Capability##_##Function##_Mock
-
-#define Function0(Capability, Return, Function) \
-		TFunction<Return ()> MockFunction(Capability, Function); \
-		virtual Return Function() override \
-		{ \
-			return MockFunction(Capability, Function)(); \
-		}
-#define Function1(Capability, Return, Function, Arg1) \
-		TFunction<Return (ArgTypeName Arg1 )> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1) override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1); \
-		}
-#define Function2(Capability, Return, Function, Arg1, Arg2) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2); \
-		}
-#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2, ArgName Arg3); \
-		}
-#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); \
-		}
-
-#define ConstFunction0(Capability, Return, Function) \
-		TFunction<Return ()> MockFunction(Capability, Function); \
-		virtual Return Function() const override \
-		{ \
-			return MockFunction(Capability, Function)(); \
-		}
-#define ConstFunction1(Capability, Return, Function, Arg1) \
-		TFunction<Return (ArgTypeName Arg1)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1) const override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1); \
-		}
-#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) const override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2); \
-		}
-#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) const override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2, ArgName Arg3); \
-		}
-#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
-		TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4)> MockFunction(Capability, Function); \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) const override \
-		{ \
-			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); \
-		}
-
-#define CapabilityStart(Capability, Flags) 
-#define CapabilityEnd(Capability)
-
-#include "Elements/Framework/TypedElementQueryCapabilities.inl"
-
-#undef Function0
-#undef Function1
-#undef Function2
-#undef Function3
-#undef Function4
-#undef ConstFunction0
-#undef ConstFunction1
-#undef ConstFunction2
-#undef ConstFunction3
-#undef ConstFunction4
-#undef WithWrappers
-
-#define MockFunctionImplementation(Capability, Return, Function) \
-		checkf(false, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
-		return UE::MakeDefault< Return >();
-#define Function0(Capability, Return, Function) \
-		MockFunction(Capability, Function) = []() { MockFunctionImplementation(Capability, Return, Function) };
-#define Function1(Capability, Return, Function, Arg1) \
-		MockFunction(Capability, Function) = [](ArgTypeName Arg1) { MockFunctionImplementation(Capability, Return, Function) };
-#define Function2(Capability, Return, Function, Arg1, Arg2) \
-		MockFunction(Capability, Function) = [](ArgTypeName Arg1, ArgTypeName Arg2) { MockFunctionImplementation(Capability, Return, Function) };
-#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
-		MockFunction(Capability, Function) = [](ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) { MockFunctionImplementation(Capability, Return, Function) };
-#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
-		MockFunction(Capability, Function) = [](ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) { MockFunctionImplementation(Capability, Return, Function) };
-
-#define ConstFunction0(Capability, Return, Function) Function0(Capability, Return, Function)
-#define ConstFunction1(Capability, Return, Function, Arg1) Function1(Capability, Return, Function, Arg1)
-#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) Function2(Capability, Return, Function, Arg1, Arg2)
-#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) Function3(Capability, Return, Function, Arg1, Arg2, Arg3)
-#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
-
-		FQueryContextMock()
-		{
-#include "Elements/Framework/TypedElementQueryCapabilities.inl"
-		}
-
-#undef ArgTypeName
-#undef ArgName
-#undef MockFunctionName
-#undef Function0
-#undef Function1
-#undef Function2
-#undef Function3
-#undef Function4
-#undef ConstFunction0
-#undef ConstFunction1
-#undef ConstFunction2
-#undef ConstFunction3
-#undef ConstFunction4
-#undef CapabilityStart
-#undef CapabilityEnd
-#undef WithWrappers
-	};
-
-	using QueryContextMock = TQueryContextImpl<FQueryContextMock>;
 } // namespace UE::Editor::DataStorage::Queries
