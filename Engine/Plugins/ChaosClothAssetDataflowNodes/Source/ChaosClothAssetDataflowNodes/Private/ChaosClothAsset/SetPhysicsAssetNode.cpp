@@ -16,16 +16,18 @@ FChaosClothAssetSetPhysicsAssetNode::FChaosClothAssetSetPhysicsAssetNode(const U
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&PhysicsAsset);
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&PhysicsAsset, &PhysicsAsset)
+		.SetCanHidePin(true).SetPinIsHidden(true); // we only need the output for the construction view rendering
 }
 
 void FChaosClothAssetSetPhysicsAssetNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	if (Out->IsA(&Collection))
 	{
 		using namespace UE::Chaos::ClothAsset;
 
 		// Evaluate in collection
-		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
 		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 
 		if (FCollectionClothFacade(ClothCollection).IsValid())  // Can only act on the collection if it is a valid cloth collection
@@ -36,6 +38,10 @@ void FChaosClothAssetSetPhysicsAssetNode::Evaluate(UE::Dataflow::FContext& Conte
 		}
 
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
+	}
+	else if (Out->IsA(&PhysicsAsset))
+	{
+		SafeForwardInput(Context, &PhysicsAsset, &PhysicsAsset);
 	}
 }
 

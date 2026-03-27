@@ -49,6 +49,7 @@
 #include "DataflowRendering/DataflowTextureRenderableType.h"
 #include "DataflowRendering/DataflowSamplerRenderableType.h"
 #include "DataflowRendering/DataflowPlaneRenderableType.h"
+#include "DataflowRendering/DataflowPhysicsAssetRenderableType.h"
 
 #include "ContentBrowserModule.h"
 #include "Modules/ModuleManager.h"
@@ -364,6 +365,7 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::Private::RegisterTextureRenderableTypes();
 	UE::Dataflow::Private::RegisterSamplerRenderableTypes();
 	UE::Dataflow::Private::RegisterPlaneRenderableTypes();
+	UE::Dataflow::Private::RegisterPhysicsAssetRenderableTypes();
 
 	// register an browser extension to show when an asset is bound to a dataflow asset
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))

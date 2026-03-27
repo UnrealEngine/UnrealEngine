@@ -22,7 +22,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** The physics asset to assign to the Cloth Collection. */
-	UPROPERTY(EditAnywhere, Category = "Set Physics Asset", Meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Set Physics Asset", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "PhysicsAsset"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	FChaosClothAssetSetPhysicsAssetNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

@@ -37,6 +37,10 @@ namespace UE::Dataflow
 			T* NewComponent = NewObject<T>(ParentObject, ObjectName);
 			if (NewComponent)
 			{
+				if (USceneComponent* ParentObjectAsComp = Cast<USceneComponent>(ParentObject))
+				{
+					NewComponent->SetupAttachment(ParentObjectAsComp);
+				}
 				Components.Add(NewComponent);
 			}
 			return NewComponent;
