@@ -335,18 +335,28 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 
 	FString MaterialFactoryNodeName = ShaderGraphNode->GetDisplayLabel();
 
-	// Cache reimport strategy flag from material factory node before replacing it
+	// Transfer properties from the Material Factory Node to Material Instance Factory Node
 	EReimportStrategyFlags ReimportStrategy = EReimportStrategyFlags::ApplyNoProperties;
+	bool bShouldForceReimport = false;
+
 	if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetFactoryNode(OldFactoryNodeUId)))
 	{
+		// Retrieve Attributes to Transfer
 		ReimportStrategy = MaterialFactoryNode->GetReimportStrategyFlags();
+		bShouldForceReimport = MaterialFactoryNode->ShouldForceNodeReimport();
 	}
 
 	if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(NodeContainer))
 	{
 		NodeContainer->SetupAndReplaceFactoryNode(MaterialInstanceFactoryNode, MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData, OldFactoryNodeUId);
 
+		// Transfer the Attributes
+		if (bShouldForceReimport)
+		{
+			MaterialInstanceFactoryNode->SetForceNodeReimport();
+		}
 		MaterialInstanceFactoryNode->SetReimportStrategyFlags(ReimportStrategy);
+
 		MaterialInstanceFactoryNode->SetCustomParent(Parent);
 
 		UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities();
