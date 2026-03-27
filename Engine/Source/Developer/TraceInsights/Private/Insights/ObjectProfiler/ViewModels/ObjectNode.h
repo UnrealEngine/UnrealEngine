@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "CoreTypes.h"
-
 #include "AssetRegistry/AssetData.h"
+#include "CoreTypes.h"
 
 // TraceServices
 #include "TraceServices/Model/ObjectProvider.h"
@@ -14,6 +13,8 @@
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
 
 // TraceInsights
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
+#include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
 
 namespace TraceServices
 {
@@ -94,7 +95,7 @@ public:
 	int64 GetInclusiveVideoMemorySize() const { return InclVideoMemorySize; }
 	int64 GetInclusiveEstimatedMemorySize() const { return InclSystemMemorySize + InclVideoMemorySize; }
 
-	virtual uint32 GetNumReferences() const { return 0; }
+	virtual uint32 GetNumReferences() const { return MatchedActors.Num(); }
 
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
 
@@ -105,6 +106,12 @@ public:
 	virtual bool IsPackage() const { return false; }
 
 	FAssetData MakeAssetData();
+
+	void SetMatchedAsset(FAssetData&& InMatchedAsset) { MatchedAsset = MoveTemp(InMatchedAsset); }
+	void SetMatchedActors(TSet<FActorInfo>& InMatchedActors) { MatchedActors = InMatchedActors; }
+
+	const FAssetData& GetMatchedAsset() const { return MatchedAsset; }
+	const TSet<FActorInfo>& GetMatchedActors() const { return MatchedActors; }
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
 
@@ -136,6 +143,9 @@ private:
 	int64 InclVideoMemorySize = 0;
 
 	EInternalFlags InternalFlags = EInternalFlags::None;
+
+	FAssetData MatchedAsset;
+	TSet<FActorInfo> MatchedActors;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

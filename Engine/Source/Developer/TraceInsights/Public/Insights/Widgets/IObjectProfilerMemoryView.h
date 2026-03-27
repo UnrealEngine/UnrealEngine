@@ -3,8 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-
-#include "UObject/SoftObjectPath.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API TRACEINSIGHTS_API
 
@@ -27,10 +26,6 @@ public:
 	 virtual ~IObjectProfilerMemoryView() {}
 
 	virtual TSharedRef<SWidget> GetWidget() = 0;
-
-	// deprecated; to be removed
-	DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetActors, const FAssetData& Asset, TArray<FSoftObjectPath>& OutActors);
-	virtual void SetGetActorsDelegate(FGetActors InDelegate) {}
 
 	virtual void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider) = 0;
 };

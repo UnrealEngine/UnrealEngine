@@ -15,6 +15,7 @@ namespace UE::Insights
 namespace UE::Insights::ObjectProfiler
 {
 
+class IAssetInfoProvider;
 class FObjectNode;
 class FObjectTable;
 class SObjectDetailsView;
@@ -71,6 +72,11 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
+	{
+		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
+	}
+
 protected:
 	virtual void InternalCreateGroupings() override;
 
@@ -106,6 +112,8 @@ private:
 	uint32 CurrentSnapshotId = uint32(-1);
 	uint32 PendingSnapshotId = 0;
 
+	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
+
 	TArray<TSharedPtr<FObjectNode>> ObjectNodes;
 	TArray<TSharedPtr<FObjectNode>> Classes;
 	TArray<TSharedPtr<FObjectNode>> Packages;
@@ -118,6 +126,7 @@ private:
 	bool bHideObjectsWithLowInclusiveEstimatedMemory = false; // hide objects with Inclusive Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Exclusive Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowImpact = false; // hide objects with Impact % < 1%
+	bool bHideObjectsWithZeroReferencingActors = false; // hide objects that are not referenced by any Actor
 
 	bool bIsAdvancedFilterConfiguratorVisible = true;
 	bool bIsHierarchyBreadcrumbTrailVisible = true;

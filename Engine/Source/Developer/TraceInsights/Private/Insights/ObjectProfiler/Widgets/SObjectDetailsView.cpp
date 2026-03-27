@@ -39,7 +39,7 @@ class SObjectDetailsViewRow : public STableRow<TSharedPtr<FAssetInfoNode>>
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& InOwnerTableView)
+	void Construct(const FArguments& InArgs, TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& InOwnerTableView, TWeakPtr<IAssetInfoProvider> InWeakAssetInfoProvider)
 	{
 		static const FSlateNoResource NoBrush;
 		static const FTableRowStyle NoBackgroundRowStyle = FTableRowStyle()
@@ -52,6 +52,8 @@ public:
 			.SetActiveHoveredBrush(NoBrush)
 			.SetInactiveBrush(NoBrush)
 			.SetInactiveHoveredBrush(NoBrush);
+
+		WeakAssetInfoProvider = InWeakAssetInfoProvider;
 
 		WeakItem = MoveTemp(InItem);
 		STableRow<TSharedPtr<FAssetInfoNode>>::Construct(
@@ -113,13 +115,13 @@ private:
 	FText GetAssetNameText() const
 	{
 		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() ? FText::FromString(Item->ActorPath.GetSubPathString()) : FText::GetEmpty();
+		return Item.IsValid() ? FText::FromString(Item->Actor.Path.GetSubPathString()) : FText::GetEmpty();
 	}
 
 	FText GetAssetTooltipText() const
 	{
 		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() ? FText::FromString(Item->ActorPath.GetAssetPathString()) : FText::GetEmpty();
+		return Item.IsValid() ? FText::FromString(Item->Actor.Path.GetAssetPathString()) : FText::GetEmpty();
 	}
 
 	bool IsBrowseToAssetEnabled() const
@@ -145,7 +147,7 @@ private:
 	bool IsBrowseToActorEnabled() const
 	{
 		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() && Item->ActorPath.IsValid();
+		return Item.IsValid() && Item->Actor.Path.IsValid();
 	}
 
 	FReply OnBrowseToActorClicked()
@@ -300,7 +302,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedRef<ITableRow> SObjectDetailsView::OnGenerateRow(TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SObjectDetailsViewRow, InItem, OwnerTable);
+	return SNew(SObjectDetailsViewRow, InItem, OwnerTable, WeakAssetInfoProvider);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -322,19 +324,12 @@ void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
 			TSharedPtr<FObjectNode> ClassNode = InObjectNode->GetClass();
 			SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
 
-			if (SelectedAssetData.IsValid())
+			const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
+			for (const FActorInfo& Actor : Actors)
 			{
-				TArray<FSoftObjectPath> Actors;
-				AssetInfoProvider->GetActors(SelectedAssetData, Actors);
-
-				for (const auto& Actor : Actors)
-				{
-					auto Entry = MakeShared<FAssetInfoNode>();
-					Entry->AssetData = SelectedAssetData;
-					Entry->AssetClassName = SelectedAssetClassName;
-					Entry->ActorPath = Actor;
-					AssetEntries.Add(Entry);
-				}
+				auto Entry = MakeShared<FAssetInfoNode>();
+				Entry->Actor = Actor;
+				AssetEntries.Add(Entry);
 			}
 		}
 	}

@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -16,9 +17,9 @@ namespace UE::Insights::ObjectProfiler
  */
 struct FAssetInfoNode
 {
+	FActorInfo Actor;
 	FAssetData AssetData;
 	FName AssetClassName;
-	FSoftObjectPath ActorPath;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

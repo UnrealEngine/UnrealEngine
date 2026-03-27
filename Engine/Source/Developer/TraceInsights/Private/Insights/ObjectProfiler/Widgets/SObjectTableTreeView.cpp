@@ -26,6 +26,7 @@
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
@@ -43,6 +44,10 @@ namespace UE::Insights::ObjectProfiler
 SObjectTableTreeView::SObjectTableTreeView()
 {
 	bRunInAsyncMode = true;
+
+#if WITH_EDITOR
+	bHideObjectsWithZeroReferencingActors = true;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -578,6 +583,8 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						}
 					}
 
+					TArray<FName> PackageNames;
+					TSharedPtr<IAssetInfoProvider> AssetInfoProvider = WeakAssetInfoProvider.Pin();
 					// The outer objects are set...
 					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 					{
@@ -585,10 +592,36 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						{
 							// ...Now we can init the object paths.
 							NodePtr->InitObjectPath();
+
+							if (AssetInfoProvider.IsValid() && NodePtr->GetEstimatedMemorySize() > 0)
+							{
+								FAssetData Data;
+								AssetInfoProvider->GetAssetData(*NodePtr, Data);
+								if (Data.IsValid() && !Data.PackageName.IsNone())
+								{
+									PackageNames.Add(Data.PackageName);
+									NodePtr->SetMatchedAsset(MoveTemp(Data));
+								}
+							}
 						}
 					}
 
-					// TODO: asset matching
+					if (AssetInfoProvider.IsValid())
+					{
+						TMap<FName, TSet<FActorInfo>> NameToActorMap = AssetInfoProvider->MatchNamesToActors(PackageNames);
+
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid() && NodePtr->GetEstimatedMemorySize() > 0 && !NodePtr->GetMatchedAsset().PackageName.IsNone())
+							{
+								TSet<FActorInfo>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
+								if (ActorSet)
+								{
+									NodePtr->SetMatchedActors(*ActorSet);
+								}
+							}
+						}
+					}
 				}
 			}
 		}
@@ -674,7 +707,8 @@ bool SObjectTableTreeView::HasCustomNodeFilter() const
 		|| bHideObjectsWithZeroEstimatedMemory
 		|| bHideObjectsWithLowInclusiveEstimatedMemory
 		|| bHideObjectsWithLowEstimatedMemory
-		|| bHideObjectsWithLowImpact;
+		|| bHideObjectsWithLowImpact
+		|| bHideObjectsWithZeroReferencingActors;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -718,6 +752,14 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 		{
 			const double EstimatedImpact = ObjectNode.GetEstimatedMemoryImpact();
 			if (EstimatedImpact < 0.01)
+			{
+				return false;
+			}
+		}
+		if (bHideObjectsWithZeroReferencingActors)
+		{
+			const uint32 NumReferences = ObjectNode.GetNumReferences();
+			if (NumReferences == 0)
 			{
 				return false;
 			}

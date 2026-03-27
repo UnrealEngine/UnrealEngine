@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/SparseSet.h"
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "UObject/NameTypes.h"
@@ -23,6 +25,26 @@ namespace UE::Insights::ObjectProfiler
 
 class FObjectNode;
 struct FAssetInfoNode;
+
+struct FActorInfo
+{
+	FSoftObjectPath Path;
+	FGuid Guid;
+
+	friend uint32 GetTypeHash(const FActorInfo& Info)
+	{
+		return HashCombine(GetTypeHash(Info.Path), GetTypeHash(Info.Guid));
+	}
+	friend bool operator==(const FActorInfo& Left, const FActorInfo& Right)
+	{
+		return Left.Path == Right.Path
+			&& Left.Guid == Right.Guid;
+	}
+	friend bool operator!=(const FActorInfo& Left, const FActorInfo& Right)
+	{
+		return !(Left == Right);
+	}
+};
 
 class IAssetInfoCategory
 {
@@ -55,6 +77,7 @@ public:
 	virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const { return false; }
 
 	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
+	virtual TMap<FName, TSet<FActorInfo>> MatchNamesToActors(const TArray<FName>& PackageNames) const { return TMap<FName, TSet<FActorInfo>>(); }
 
 	virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const { return false; }
 	virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const { return false; }

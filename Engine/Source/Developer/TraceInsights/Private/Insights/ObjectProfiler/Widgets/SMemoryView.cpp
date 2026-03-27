@@ -38,6 +38,7 @@ void SMemoryView::Construct(const FArguments& InArgs)
 
 		+ SVerticalBox::Slot()
 		.Padding(FMargin(4.0f, 4.0f, 4.0f, 0.0f))
+		.AutoHeight()
 		[
 			SNew(STextBlock)
 			.Text(LOCTEXT("SegmentedBarGraphTitle", "Estimated Memory Breakdown"))
@@ -45,6 +46,7 @@ void SMemoryView::Construct(const FArguments& InArgs)
 
 		+ SVerticalBox::Slot()
 		.Padding(FMargin(4.0f, 2.0f, 4.0f, 4.0f))
+		.AutoHeight()
 		[
 			SNew(SBox)
 			.HeightOverride(22.0f)
@@ -78,6 +80,7 @@ void SMemoryView::Construct(const FArguments& InArgs)
 
 	if (AssetInfoProvider)
 	{
+		ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
 		ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
 	}
 }
@@ -105,9 +108,17 @@ void SMemoryView::SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInf
 {
 	AssetInfoProvider = InAssetInfoProvider;
 
-	if (AssetInfoProvider && ObjectDetailsView)
+	if (AssetInfoProvider)
 	{
-		ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+		if (ObjectTableTreeView)
+		{
+			ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
+		}
+
+		if (ObjectDetailsView)
+		{
+			ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+		}
 	}
 }
 

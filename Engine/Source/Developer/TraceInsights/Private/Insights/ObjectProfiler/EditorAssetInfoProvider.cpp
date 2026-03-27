@@ -34,6 +34,8 @@
 extern UNREALED_API class UEditorEngine* GEditor;
 
 // TraceInsights
+
+#include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 
@@ -296,12 +298,12 @@ bool FEditorAssetInfoProvider::BrowseToAsset(const FAssetInfoNode& InAssetInfo) 
 
 bool FEditorAssetInfoProvider::BrowseToActor(const FAssetInfoNode& InAssetInfo) const
 {
-	if (InAssetInfo.ActorPath.IsValid())
+	if (InAssetInfo.Actor.Path.IsValid())
 	{
-		UObject* Obj = InAssetInfo.ActorPath.ResolveObject();
+		UObject* Obj = InAssetInfo.Actor.Path.ResolveObject();
 		if (!Obj)
 		{
-			Obj = InAssetInfo.ActorPath.TryLoad();
+			Obj = InAssetInfo.Actor.Path.TryLoad();
 		}
 		if (AActor* AsActor = Cast<AActor>(Obj))
 		{
@@ -315,6 +317,15 @@ bool FEditorAssetInfoProvider::BrowseToActor(const FAssetInfoNode& InAssetInfo) 
 		}
 	}
 	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TMap<FName, TSet<FActorInfo>> FEditorAssetInfoProvider::MatchNamesToActors(const TArray<FName>& PackageNames) const
+{
+	TMap<FName, TSet<FActorInfo>> ActorMap;
+	FBuildPackageDependencyMapBuilder Builder(GEditor->GetEditorWorldContext().World(), PackageNames);
+	return Builder.Execute();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -305,6 +305,26 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectProfilerWindow::SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
+{
+	AssetInfoProvider = InAssetInfoProvider;
+
+	if (AssetInfoProvider)
+	{
+		if (ObjectTableTreeView)
+		{
+			ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
+		}
+
+		if (ObjectDetailsView)
+		{
+			ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 } // namespace UE::Insights::ObjectProfiler
 
 #undef LOCTEXT_NAMESPACE
