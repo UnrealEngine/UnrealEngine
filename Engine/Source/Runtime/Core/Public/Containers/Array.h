@@ -804,6 +804,24 @@ public:
 	{
 	}
 
+	/**
+	 * Constructor to create an empty array, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * 
+	 * This constructor and the others that take ElementAllocatorType&& are intended to allow AllocatorTypes that need
+	 * to be parameterized, such as one that allocates from a specified FMalloc*.
+	 * The input AllocatorInstance must be empty because we currently do not have a way to store the correct ArrayMax
+	 * for the Allocator's current allocation; that would require adding an additional InArrayMax argument or extending
+	 * the API of AllocatorInstance to be able to report it.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+		, ArrayNum(0)
+		, ArrayMax(AllocatorInstance.GetInitialCapacity())
+	{
+		check(!AllocatorInstance.HasAllocation());
+	}
+
 	/** Explicit consteval constructor for allocators that require zero-initialization of members for constant initialization */
 	[[nodiscard]] explicit consteval TArray(EConstEval)
 		: AllocatorInstance(ConstEval)
@@ -821,6 +839,23 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT TArray(const ElementType* Ptr, SizeType Count)
 	{
+		Construct(Ptr, Count);
+	}
+
+	/**
+	 * Constructor from a raw array of elements, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const ElementType* Ptr, SizeType Count)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		Construct(Ptr, Count);
+	}
+private:
+	UE_FORCEINLINE_HINT void Construct(const ElementType* Ptr, SizeType Count)
+	{
 		if (Count < 0)
 		{
 			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
@@ -831,23 +866,36 @@ public:
 
 		CopyToEmpty(Ptr, Count, 0);
 	}
+public:
 
 	template <typename OtherElementType, typename OtherSizeType>
 	[[nodiscard]] explicit TArray(const TArrayView<OtherElementType, OtherSizeType>& Other);
+
+	template <typename OtherElementType, typename OtherSizeType>
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArrayView<OtherElementType, OtherSizeType>& Other);
 
 	/**
 	 * Initializer list constructor
 	 */
 	[[nodiscard]] TArray(std::initializer_list<InElementType> InitList)
 	{
-		// This is not strictly legal, as std::initializer_list's iterators are not guaranteed to be pointers, but
-		// this appears to be the case on all of our implementations.  Also, if it's not true on a new implementation,
-		// it will fail to compile rather than behave badly.
 		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), 0);
 	}
 
 	/**
-	 * Copy constructor with changed allocator. Use the common routine to perform the copy.
+	 * Constructor from an initializer list, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, std::initializer_list<InElementType> InitList)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), 0);
+	}
+
+	/**
+	 * Copy constructor from a TArray with a different AllocatorType. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 */
@@ -862,7 +910,25 @@ public:
 	}
 
 	/**
-	 * Copy constructor. Use the common routine to perform the copy.
+	 * Copy Constructor from a TArray with a different AllocatorType, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType,
+		typename OtherAllocator
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, const OtherElementType&>)
+	>
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray<OtherElementType, OtherAllocator>& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(Other.GetData(), Other.Num(), 0);
+	}
+
+	/**
+	 * Copy constructor from a TArray with the same AllocatorType. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 */
@@ -872,7 +938,20 @@ public:
 	}
 
 	/**
-	 * Copy constructor. Use the common routine to perform the copy.
+	 * Copy Constructor from a TArray with the same AllocatorType, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(Other.GetData(), Other.Num(), 0);
+	}
+
+	/**
+	 * Copy constructor from TArray with same AllocatorType, with ExtraSlack. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 * @param ExtraSlack Tells how much extra memory should be preallocated
@@ -880,6 +959,19 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT TArray(const TArray& Other, SizeType ExtraSlack)
 	{
+		CopyToEmptyWithSlack(Other.GetData(), Other.Num(), 0, ExtraSlack);
+	}
+
+	/**
+	 * Copy constructor from TArray with same AllocatorType, with ExtraSlack, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray& Other, SizeType ExtraSlack)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
 		CopyToEmptyWithSlack(Other.GetData(), Other.Num(), 0, ExtraSlack);
 	}
 
@@ -892,9 +984,6 @@ public:
 	TArray& operator=(std::initializer_list<InElementType> InitList)
 	{
 		DestructItems(GetData(), ArrayNum);
-		// This is not strictly legal, as std::initializer_list's iterators are not guaranteed to be pointers, but
-		// this appears to be the case on all of our implementations.  Also, if it's not true on a new implementation,
-		// it will fail to compile rather than behave badly.
 		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), ArrayMax);
 		return *this;
 	}
@@ -1040,7 +1129,7 @@ private:
 
 public:
 	/**
-	 * Move constructor.
+	 * Move constructor from a TArray with the same AllocatorInstance type.
 	 *
 	 * @param Other Array to move from.
 	 */
@@ -1050,7 +1139,20 @@ public:
 	}
 
 	/**
-	 * Move constructor.
+	 * Move constructor from same AllocatorInstance type that also initializes this TArray's ElementAllocatorType from
+	 * a moved-in parameter before moving the elements (or entire data pointer) from the other TArray's AllocatorInstance.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray&& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		MoveOrCopy(*this, Other, 0);
+	}
+
+	/**
+	 * Move constructor from a TArray with a different AllocatorInstance type.
 	 *
 	 * @param Other Array to move from.
 	 */
@@ -1065,7 +1167,25 @@ public:
 	}
 
 	/**
-	 * Move constructor.
+	 * Move constructor from different AllocatorInstance type that also initializes this TArray's ElementAllocatorType from
+	 * a moved-in parameter before moving the elements from the other TArray's AllocatorInstance.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType,
+		typename OtherAllocator
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, OtherElementType&&>)
+	>
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray<OtherElementType, OtherAllocator>&& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		MoveOrCopy(*this, Other, 0);
+	}
+
+	/**
+	 * Move constructor from a TArray with the same or different AllocatorInstance type, with ExtraSlack.
 	 *
 	 * @param Other Array to move from.
 	 * @param ExtraSlack Tells how much extra memory should be preallocated
@@ -1077,6 +1197,24 @@ public:
 	>
 	[[nodiscard]] TArray(TArray<OtherElementType, AllocatorType>&& Other, SizeType ExtraSlack)
 	{
+		MoveOrCopyWithSlack(*this, Other, 0, ExtraSlack);
+	}
+
+	/**
+	 * Move constructor from same or different AllocatorInstance type, with ExtraSlack, that also initializes this
+	 * TArray's ElementAllocatorType from a moved-in parameter before moving the elements (or entire data pointer) from the other
+	 * TArray's AllocatorInstance. The input InAllocatorInstance must be empty; this function is only meant to pass parameters
+	 * to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, OtherElementType&&>)
+	>
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray<OtherElementType, AllocatorType>&& Other, SizeType ExtraSlack)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
 		MoveOrCopyWithSlack(*this, Other, 0, ExtraSlack);
 	}
 

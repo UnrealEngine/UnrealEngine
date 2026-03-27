@@ -239,7 +239,7 @@ class FFrameProProfilerContext : public TThreadSingleton<FFrameProProfilerContex
 	}
 	
 	/** Array that represents thread of scopes */
-	TArray<FFrameProProfilerScope, TSizedHeapAllocator<32, FrameProMalloc>> ProfilerScopes;
+	TArray<FFrameProProfilerScope, TSizedExternalAllocator<32, FrameProMalloc>> ProfilerScopes;
 
 public:
 

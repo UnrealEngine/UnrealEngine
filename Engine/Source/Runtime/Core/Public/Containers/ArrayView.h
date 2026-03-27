@@ -1065,6 +1065,15 @@ template<typename OtherElementType, typename OtherSizeType>
 
 template<typename InElementType, typename InAllocatorType>
 template<typename OtherElementType, typename OtherSizeType>
+[[nodiscard]] UE_FORCEINLINE_HINT TArray<InElementType, InAllocatorType>::TArray(ElementAllocatorType&& InAllocatorInstance, const TArrayView<OtherElementType, OtherSizeType>& Other)
+	: AllocatorInstance(MoveTemp(InAllocatorInstance))
+{
+	check(!AllocatorInstance.HasAllocation());
+	CopyToEmpty(Other.GetData(), Other.Num(), 0);
+}
+
+template<typename InElementType, typename InAllocatorType>
+template<typename OtherElementType, typename OtherSizeType>
 inline TArray<InElementType, InAllocatorType>& TArray<InElementType, InAllocatorType>::operator=(const TArrayView<OtherElementType, OtherSizeType>& Other)
 {
 	DestructItems(GetData(), ArrayNum);
