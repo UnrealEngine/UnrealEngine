@@ -12,6 +12,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 
+#include "Internationalization/Regex.h"
+
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -483,9 +485,42 @@ void ULiveLinkKiProDeviceBase::HandleGetParameterResponse(FHttpRequestPtr Reques
 
 	FString ResponseContent = Response->GetContentAsString();
 
+	// Sanitize response: AJA Ki Pro returns JavaScript notation, not valid JSON
+	// - Remove trailing semicolons: [...}]; -> [...}]
+	// - Add quotes around unquoted property names: {value: -> {"value":
+	ResponseContent.TrimEndInline();
+	if (ResponseContent.EndsWith(TEXT(";")))
+	{
+		ResponseContent.LeftChopInline(1);
+		ResponseContent.TrimEndInline();
+	}
+
+	// Fix unquoted property names using regex pattern
+	// Matches: word characters followed by colon (not already quoted)
+	// Replace: add quotes around the property name
+	FRegexPattern PropertyPattern(TEXT("([,{]\\s*)([a-zA-Z_][a-zA-Z0-9_]*)\\s*:"));
+	FRegexMatcher PropertyMatcher(PropertyPattern, ResponseContent);
+	FString SanitizedContent;
+	int32 LastEndPos = 0;
+	while (PropertyMatcher.FindNext())
+	{
+		// Append text before match
+		SanitizedContent.Append(ResponseContent.Mid(LastEndPos, PropertyMatcher.GetMatchBeginning() - LastEndPos));
+
+		// Append sanitized property: prefix + "propertyName":
+		SanitizedContent.Append(PropertyMatcher.GetCaptureGroup(1)); // comma/brace and whitespace
+		SanitizedContent.Append(TEXT("\""));
+		SanitizedContent.Append(PropertyMatcher.GetCaptureGroup(2)); // property name
+		SanitizedContent.Append(TEXT("\":"));
+
+		LastEndPos = PropertyMatcher.GetMatchEnding();
+	}
+	// Append remaining text
+	SanitizedContent.Append(ResponseContent.Mid(LastEndPos));
+
 	// Parse JSON response - AJA returns array directly, not wrapped in object
 	TArray<TSharedPtr<FJsonValue>> OptionsArray;
-	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(ResponseContent);
+	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(SanitizedContent);
 
 	if (FJsonSerializer::Deserialize(JsonReader, OptionsArray))
 	{

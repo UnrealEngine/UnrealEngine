@@ -323,13 +323,33 @@ class KiProRequestHandler(BaseHTTPRequestHandler):
         self._send_json_response(response)
 
     def _send_json_response(self, data):
-        """Send JSON response"""
-        json_data = json.dumps(data, indent=2)
+        """Send JavaScript notation response (mimics real AJA Ki Pro format)
+
+        Real AJA Ki Pro devices return JavaScript notation, NOT valid JSON:
+        - Property names are unquoted: {value: "text"} instead of {"value": "text"}
+        - Trailing semicolon after arrays: [...];
+
+        This format requires sanitization on the client side.
+        """
+        # Convert to JSON first, then transform to JavaScript notation
+        json_data = json.dumps(data)
+
+        # Remove quotes around property names to match AJA format
+        # Transform: {"value": -> {value:
+        # This simple replacement works for AJA's predictable format
+        js_data = json_data.replace('{"value":', '{value:')
+        js_data = js_data.replace(', "text":', ', text:')
+        js_data = js_data.replace(', "selected":', ', selected:')
+
+        # Add trailing semicolon for arrays (real hardware format)
+        if js_data.startswith('['):
+            js_data += ';'
+
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
-        self.send_header('Content-Length', len(json_data))
+        self.send_header('Content-Length', len(js_data))
         self.end_headers()
-        self.wfile.write(json_data.encode('utf-8'))
+        self.wfile.write(js_data.encode('utf-8'))
 
 
 def main():
