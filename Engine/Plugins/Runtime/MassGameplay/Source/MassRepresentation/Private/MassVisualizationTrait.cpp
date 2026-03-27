@@ -133,7 +133,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	else
 	{
 		FMassRepresentationParameters ParamsCopy = Params;
-		SanitizeMeshParams(ParamsCopy, bStaticMeshDescriptionValid, bSkinnedMeshDescriptionValid);
+		SanitizeMeshParams(ParamsCopy, !bStaticMeshDescriptionValid, !bSkinnedMeshDescriptionValid);
 		ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(ParamsCopy);
 	}
 	ParamsFragment.Get<const FMassRepresentationParameters>().ComputeCachedValues();
