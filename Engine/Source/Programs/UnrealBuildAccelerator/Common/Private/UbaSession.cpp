@@ -2275,7 +2275,7 @@ namespace uba
 		if (!IsAbsolutePath(startInfo.application))
 		{
 			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, ToView(startInfo.workingDir), {}))
-				return false;
+				return m_logger.Error(TC("Failed to find path to application %s"), startInfo.application);
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
 		}

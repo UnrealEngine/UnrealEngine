@@ -829,6 +829,8 @@ namespace uba
 		{
 			CleanupWrittenFiles();
 
+			//m_session.PrintOverlay(m_shared.overlay);
+
 			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
