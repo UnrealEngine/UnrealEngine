@@ -8,7 +8,7 @@ namespace uba
 	bool TestDirectoryTable(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
-		//holder.SetTreatTempDirAsEmpty();
+		holder.SetTreatTempDirAsEmpty();
 
 		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
 
