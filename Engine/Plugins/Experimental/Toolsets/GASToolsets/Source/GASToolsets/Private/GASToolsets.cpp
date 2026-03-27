@@ -19,9 +19,12 @@
 
 /*virtual*/ void FGASToolsetsModule::ShutdownModule()
 {
-	UToolsetRegistry::UnregisterToolsetClass(UAbilitySystemInspectorToolset::StaticClass());
-	UToolsetRegistry::UnregisterToolsetClass(UAttributeSetToolset::StaticClass());
-	UToolsetRegistry::UnregisterToolsetClass(UGameplayCueToolset::StaticClass());
+	if (UObjectInitialized())
+	{
+		UToolsetRegistry::UnregisterToolsetClass(UAbilitySystemInspectorToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UAttributeSetToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UGameplayCueToolset::StaticClass());
+	}
 }
 
 IMPLEMENT_MODULE(FGASToolsetsModule, GASToolsets);
