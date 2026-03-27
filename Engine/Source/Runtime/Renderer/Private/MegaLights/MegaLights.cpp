@@ -2073,15 +2073,6 @@ bool FMegaLightsViewContext::HasFrontLayerTranslucencyData() const
 	return FrontLayerTranslucencyData != nullptr && FrontLayerTranslucencyData->IsValid();
 }
 
-FRDGTextureDesc FMegaLightsViewContext::GetFrontLayerTranslucencyTextureDesc()
-{
-	FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
-	// FLT DirectLighting is only used as UAV (compute write) + SRV (translucent base pass read).
-	// Remove RenderTargetable flag inherited from scene color to avoid resource state mismatches.
-	Desc.Flags = (Desc.Flags & ~TexCreate_RenderTargetable) | TexCreate_UAV;
-	return Desc;
-}
-
 void FMegaLightsViewState::FResources::SafeRelease()
 {
 	DiffuseLightingHistory.SafeRelease();
@@ -2414,6 +2405,10 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsFrontLayerTranslucency, "MegaLightsFrontLayerTranslucency");
 
+	FRDGTextureRef DirectLighting = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(GetActiveSceneTexturesConfig().Extent, MegaLights::GetLightingDataFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+		TEXT("MegaLights.FrontLayerTranslucency"));
+
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -2445,7 +2440,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
 		View.FrontLayerTranslucency.bSpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread();
-		View.FrontLayerTranslucency.DirectLighting = GraphBuilder.CreateTexture(ViewContextFrontLayerTranslucency.GetFrontLayerTranslucencyTextureDesc(), TEXT("MegaLights.FrontLayerTranslucency"));
+
+		View.FrontLayerTranslucency.DirectLighting = DirectLighting;
 
 		RenderMegaLightsViewContext(
 			GraphBuilder,

@@ -451,7 +451,6 @@ public:
 
 	void SetFrontLayerTranslucencyData(const FFrontLayerTranslucencyData& InFrontLayerTranslucencyData);
 	bool HasFrontLayerTranslucencyData() const;
-	FRDGTextureDesc GetFrontLayerTranslucencyTextureDesc();
 
 private:
 	bool IsAsyncComputeAllowed() const;

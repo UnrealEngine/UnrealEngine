@@ -80,5 +80,5 @@ bool UseFrontLayerDirectLighting(float2 BufferUV, float SceneDepth, bool bIsTran
 
 float3 SampleFrontLayerDirectLighting(float2 BufferUV)
 {
-	return Texture2DArraySample(FrontLayerTranslucencyStruct.DirectLighting, GlobalPointClampedSampler, float3(BufferUV, 0.0f)).xyz * View.OneOverPreExposure;
+	return Texture2DSample(FrontLayerTranslucencyStruct.DirectLighting, GlobalPointClampedSampler, BufferUV).xyz * View.OneOverPreExposure;
 }

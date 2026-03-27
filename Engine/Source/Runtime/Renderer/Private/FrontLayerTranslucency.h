@@ -51,7 +51,7 @@ public:
 // Used by Translucency Base Pass
 BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, Reflection)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DirectLighting)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLighting)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferA)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferB)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferC)

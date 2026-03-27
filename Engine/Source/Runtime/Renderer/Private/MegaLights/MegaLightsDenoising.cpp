@@ -452,7 +452,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 			PassParameters->RWSpecularLighting = SpecularLightingUAV;
 			PassParameters->RWLightingMoments = GraphBuilder.CreateUAV(LightingMoments);
 			PassParameters->RWNumFramesAccumulated = NumFramesAccumulatedUAV;
-			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(VisualizeTemporalFilterTexture) : nullptr;
 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
