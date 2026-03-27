@@ -5,7 +5,7 @@
 
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleSpringWalkingMode)

@@ -2,7 +2,7 @@
 
 #include "Kismet/BlueprintSpringMathLibrary.h"
 
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintSpingMathLibrary, Log, All);
 

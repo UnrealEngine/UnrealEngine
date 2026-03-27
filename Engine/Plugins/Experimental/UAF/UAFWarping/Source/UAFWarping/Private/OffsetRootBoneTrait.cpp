@@ -4,7 +4,7 @@
 
 #include "AnimNextWarpingLog.h"
 #include "Animation/AnimRootMotionProvider.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "VisualLogger/VisualLogger.h"
 

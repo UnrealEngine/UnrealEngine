@@ -2,7 +2,7 @@
 
 #include "PoseSearchSteerAlongTrajectory.h"
 #include "Animation/AnimRootMotionProvider.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "Animation/TrajectoryTypes.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "PoseSearch/PoseSearchContext.h"

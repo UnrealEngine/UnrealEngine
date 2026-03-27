@@ -8,7 +8,7 @@
 
 #include "AnimGenLog.h"
 #include "InputCoreTypes.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "DrawDebugLibrary.h"
 
 #include "GameFramework/Actor.h"

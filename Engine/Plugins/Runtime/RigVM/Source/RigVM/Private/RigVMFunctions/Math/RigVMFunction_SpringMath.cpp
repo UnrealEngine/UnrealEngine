@@ -2,7 +2,7 @@
 
 #include "RigVMFunctions/Math/RigVMFunction_SpringMath.h"
 
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "Math/UnrealMathUtility.h"
 
 FRigVMFunction_DampFloat_Execute()

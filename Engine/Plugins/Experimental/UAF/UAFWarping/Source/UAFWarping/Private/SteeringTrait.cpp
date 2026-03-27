@@ -11,7 +11,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "TraitInterfaces/IHierarchy.h"
 
 bool bAnimNextSteeringTraitEnabled = true;

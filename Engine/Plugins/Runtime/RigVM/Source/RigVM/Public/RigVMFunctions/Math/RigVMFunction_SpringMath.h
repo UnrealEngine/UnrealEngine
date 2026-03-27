@@ -5,11 +5,10 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_SpringMath.generated.h"
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental")
 /**
  * Damps a float value using exponential decay damping
  */
-USTRUCT(meta=(DisplayName="Damp (Float)", Category="Math|Damp|Experimental", TemplateName="Damp"))
+USTRUCT(meta=(DisplayName="Damp (Float)", Category="Math|Damp", TemplateName="Damp"))
 struct FRigVMFunction_DampFloat : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
@@ -34,11 +33,10 @@ struct FRigVMFunction_DampFloat : public FRigVMFunction_MathBase
 	float Result = 0.0f;
 };
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental")
 /**
  * Damps a vector value using exponential decay damping
  */
-USTRUCT(meta=(DisplayName="Damp (Vector)", Category="Math|Damp|Experimental", TemplateName="Damp"))
+USTRUCT(meta=(DisplayName="Damp (Vector)", Category="Math|Damp", TemplateName="Damp"))
 struct FRigVMFunction_DampVector : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
@@ -63,11 +61,10 @@ struct FRigVMFunction_DampVector : public FRigVMFunction_MathBase
 	FVector Result = FVector::ZeroVector;
 };
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental") 
 /**
  * Damps a quaternion value using exponential decay damping
  */
-USTRUCT(meta=(DisplayName="Damp (Quaternion)", Category="Math|Damp|Experimental", TemplateName="Damp"))
+USTRUCT(meta=(DisplayName="Damp (Quaternion)", Category="Math|Damp", TemplateName="Damp"))
 struct FRigVMFunction_DampQuaternion : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
@@ -92,11 +89,10 @@ struct FRigVMFunction_DampQuaternion : public FRigVMFunction_MathBase
 	FQuat Result = FQuat::Identity;
 };
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental")
 /**
  * Damps a float using a spring damper
  */
-USTRUCT(meta=(DisplayName="Critical Spring Damp (Float)", Category="Math|Damp|Experimental", TemplateName="Critical Spring Damp"))
+USTRUCT(meta=(DisplayName="Critical Spring Damp (Float)", Category="Math|Damp", TemplateName="Critical Spring Damp"))
 struct FRigVMFunction_SpringDampFloat : public FRigVMFunction_MathMutableBase
 {
 	GENERATED_BODY()
@@ -121,11 +117,10 @@ struct FRigVMFunction_SpringDampFloat : public FRigVMFunction_MathMutableBase
 	float SmoothingTime = 0.2f;
 };
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental")
 /**
  * Damps a vector using a spring damper
  */
-USTRUCT(meta=(DisplayName="Critical Spring Damp (Vector)", Category="Math|Damp|Experimental", TemplateName="Critical Spring Damp"))
+USTRUCT(meta=(DisplayName="Critical Spring Damp (Vector)", Category="Math|Damp", TemplateName="Critical Spring Damp"))
 struct FRigVMFunction_SpringDampVector : public FRigVMFunction_MathMutableBase
 {
 	GENERATED_BODY()
@@ -150,11 +145,10 @@ struct FRigVMFunction_SpringDampVector : public FRigVMFunction_MathMutableBase
 	float SmoothingTime = 0.2f;
 };
 
-UE_EXPERIMENTAL(5.7, "SpringMath API is experimental")
 /**
  * Damps a quaternion using a spring damper
  */
-USTRUCT(meta=(DisplayName="Critical Spring Damp (Quat)", Category="Math|Damp|Experimental", TemplateName="Critical Spring Damp"))
+USTRUCT(meta=(DisplayName="Critical Spring Damp (Quat)", Category="Math|Damp", TemplateName="Critical Spring Damp"))
 struct FRigVMFunction_SpringDampQuat : public FRigVMFunction_MathMutableBase
 {
 	GENERATED_BODY()
