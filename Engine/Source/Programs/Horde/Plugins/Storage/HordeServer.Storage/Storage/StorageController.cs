@@ -36,12 +36,11 @@ namespace HordeServer.Storage
 		readonly IAclService _aclService;
 		readonly GcMetricsCollection _gcMetrics;
 		readonly CollectionStatsService _collectionStats;
-		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageController(StorageService storageService, IOptionsSnapshot<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, IAclService aclService, GcMetricsCollection gcMetrics, CollectionStatsService collectionStats, ILogger<StorageController> logger)
+		public StorageController(StorageService storageService, IOptionsSnapshot<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, IAclService aclService, GcMetricsCollection gcMetrics, CollectionStatsService collectionStats)
 		{
 			_storageService = storageService;
 			_storageConfig = storageConfig;
@@ -49,7 +48,6 @@ namespace HordeServer.Storage
 			_aclService = aclService;
 			_gcMetrics = gcMetrics;
 			_collectionStats = collectionStats;
-			_logger = logger;
 		}
 
 		bool Authorize(NamespaceId namespaceId, AclAction action)
@@ -59,8 +57,7 @@ namespace HordeServer.Storage
 
 		bool AuthorizePaths(NamespaceId namespaceId, AclAction action, IEnumerable<string> paths)
 		{
-			List<string> pathList = paths.ToList();
-			if (pathList.Count == 0)
+			if (!paths.Any())
 			{
 				return true;
 			}
@@ -68,18 +65,10 @@ namespace HordeServer.Storage
 			{
 				return true;
 			}
-			if (pathList.All(x => HasPathClaim(User, HordeClaimTypes.WriteNamespace, namespaceId, x)))
+			if (paths.All(x => HasPathClaim(User, HordeClaimTypes.WriteNamespace, namespaceId, x)))
 			{
 				return true;
 			}
-
-			_logger.LogWarning(
-				"AuthorizePaths denied {Action} for namespace {NamespaceId}. Paths=[{Paths}], Claims=[{Claims}]",
-				action,
-				namespaceId,
-				String.Join(", ", pathList),
-				String.Join("; ", User.Claims.Select(c => $"{c.Type}={c.Value}"))
-			);
 			return false;
 		}
 
