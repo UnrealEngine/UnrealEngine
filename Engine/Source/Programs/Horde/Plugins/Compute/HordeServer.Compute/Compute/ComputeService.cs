@@ -420,7 +420,12 @@ namespace HordeServer.Compute
 				// Do not assign a compute resource hosted on the same machine as requester
 				// This is often the case when a user is offering their local workstation to participate in a shared compute pool
 				// With UnrealBuildAccelerator, it already makes full use of the local machine.
-				conditions.Add(Condition.Parse($"{KnownPropertyNames.ComputeIp} != '{arp.RequesterIp.ToString()}'"));
+				// Normalize IPv6-mapped IPv4 addresses (e.g. ::ffff:192.168.1.1) to plain IPv4
+				// to ensure consistent string comparison with agent ComputeIp values
+				IPAddress requesterIp = arp.RequesterIp.IsIPv4MappedToIPv6
+					? arp.RequesterIp.MapToIPv4()
+					: arp.RequesterIp;
+				conditions.Add(Condition.Parse($"{KnownPropertyNames.ComputeIp} != '{requesterIp}'"));
 			}
 			
 			Task<UbaComputeResource>? ubaCache = null;
