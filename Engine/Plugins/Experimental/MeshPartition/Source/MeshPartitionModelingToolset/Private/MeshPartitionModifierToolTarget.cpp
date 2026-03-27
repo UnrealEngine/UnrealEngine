@@ -18,6 +18,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "MeshPartitionMeshData.h"
+#include "Engine/World.h"
+#include "MeshPartitionToolPreviewActor.h"
 
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 
@@ -77,19 +79,16 @@ void UModifierToolTarget::GetMaterialSet(FComponentMaterialSet& OutMaterialSet, 
 
 bool UModifierToolTarget::CommitMaterialSetUpdate(const FComponentMaterialSet& InMaterialSet, bool bInApplyToAsset)
 {
-	// #todo_megamesh
 	return true;
 }
 
 UBodySetup* UModifierToolTarget::GetBodySetup() const
 {
-	// #todo_megamesh
 	return nullptr;
 }
 
 IInterface_CollisionDataProvider* UModifierToolTarget::GetComplexCollisionProvider() const
 {
-	// #todo_megamesh
 	return nullptr;
 }
 
@@ -97,11 +96,79 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 {
 	// TODO: This will need adjustment to handle "interactive section" visibility once we start using that again.
 
-	auto SetPreviewSectionVisibility = [bInVisible](MeshPartition::UMeshProviderModifier*, MeshPartition::APreviewSection* PreviewSection)
+	auto OnPreviewSectionReassigned = [this, WeakThis = TWeakObjectPtr<const UModifierToolTarget>(this), bInVisible](MeshPartition::UMeshProviderModifier* Modifier, MeshPartition::APreviewSection* PreviewSection)
 	{
-		if (PreviewSection && PreviewSection->GetRootComponent())
+		if (WeakThis.IsValid())
 		{
-			PreviewSection->GetRootComponent()->SetVisibility(bInVisible, /*bPropagateToChildren*/ true);
+			// When a preview section is reassigned, it by definition means that a prior preview section was destroyed.
+			// Find that (and any other) destroyed preview section and remove it and its preview:
+			for (auto It = PreviewSections.CreateIterator(); It; ++It)
+			{
+				TWeakObjectPtr<MeshPartition::APreviewSection> RegisteredPreview = *It;
+				if (!RegisteredPreview.IsValid())
+				{
+					if (TObjectPtr<AActor>* PreviewMesh = PreviewActors.Find(RegisteredPreview))
+					{
+						(*PreviewMesh)->GetWorld()->DestroyActor(*PreviewMesh, false);
+					}
+					It.RemoveCurrent();
+				}
+			}
+
+			if (PreviewSection && PreviewSection->GetRootComponent())
+			{
+				PreviewSection->GetRootComponent()->SetVisibility(bInVisible, /*bPropagateToChildren*/ true);
+
+				// If the new preview section was not already registered to the list of previews, add it now
+				PreviewSections.AddUnique(PreviewSection);
+
+				MeshPartition::UMeshPartitionEditorComponent* EditorComponent = PreviewSection->GetMegaMeshEditorComponent();
+
+				if (!PreviewActors.Contains(PreviewSection))
+				{
+					if (const MeshPartition::FModifierGroup* Group = EditorComponent->FindGroupInRegistry(PreviewSection->GetGroupRegistryKey()))
+					{
+						TArray<MeshPartition::UModifierComponent*> Modifiers;
+						Algo::Transform(Group->AllResolvedModifierPtrs(), Modifiers, [](const TWeakObjectPtr<UModifierComponent>& Modifier) { return Modifier.Get(); });
+
+						MeshPartition::FBuilderSettings BuilderSettings;
+						BuilderSettings.bCacheResult = true;
+		
+						const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
+
+						BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
+						BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
+						BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(*TargetModifier, true);
+						BuilderSettings.FilterBounds = GetBounds();
+						BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
+						// Note: Large max section complexity to get a single contiguous/combined mesh
+						BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
+						BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
+						BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
+						BuilderSettings.bRecomputeNormals = true;
+
+						FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+						ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
+						ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
+						BuilderSettings.ChannelRenderSettings = ChannelRenderSettings;
+
+						TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
+
+						check(BuildTaskHandles.Num() == 1);
+
+						MeshPartition::FBuildTaskHandle& TaskHandle = BuildTaskHandles[0];
+
+						TSharedPtr<const FMeshData> BuiltMesh = TaskHandle.GetTask()->GetMesh();
+			
+						MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->GetWorld()->SpawnActor<MeshPartition::AToolPreviewMesh>(MeshPartition::AToolPreviewMesh::StaticClass(), EditorComponent->GetOwner()->GetTransform());
+						PreviewMesh->SetMesh(BuiltMesh.ToSharedRef());
+						PreviewMesh->SetMaterial(Definition->GetMaterial());
+						PreviewMesh->SetChannelData(*TaskHandle.GetTask()->GetSectionChannels());
+
+						PreviewActors.Add(PreviewSection, PreviewMesh);
+					}
+				}
+			}
 		}
 	};
 
@@ -109,15 +176,15 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 	{
 		// Gather all the base sections associated with our preview sections, and hide their preview sections in
 		//  a way that is robust to preview section reassignment.
-		for (TObjectPtr<MeshPartition::APreviewSection> PreviewSection : PreviewSections)
+		for (TWeakObjectPtr<MeshPartition::APreviewSection> PreviewSection : PreviewSections)
 		{
 			for (TWeakObjectPtr<MeshPartition::UModifierComponent> UncastBase : PreviewSection->GetBaseModifiers())
 			{
 				if (MeshPartition::UMeshProviderModifier* BaseSection = Cast<MeshPartition::UMeshProviderModifier>(UncastBase.Get()))
 				{
 					HiddenBaseSections.Add(BaseSection);
-					SetPreviewSectionVisibility(BaseSection, BaseSection->GetPreviewSection());
-					BaseSection->OnPreviewSectionReassignment().AddWeakLambda(this, SetPreviewSectionVisibility);
+					OnPreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
+					BaseSection->OnPreviewSectionReassignment().AddWeakLambda(this, OnPreviewSectionReassigned);
 				}
 			}
 		}
@@ -131,20 +198,22 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 			{
 				continue;
 			}
-			SetPreviewSectionVisibility(BaseSection, BaseSection->GetPreviewSection());
+			OnPreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
 			BaseSection->OnPreviewSectionReassignment().RemoveAll(this);
 		}
 		HiddenBaseSections.Reset();
+
+		for (const TPair<TWeakObjectPtr<MeshPartition::APreviewSection>, TObjectPtr<AActor>>& PreviewPair : PreviewActors)
+		{
+			PreviewPair.Value->GetWorld()->DestroyActor(PreviewPair.Value, false);
+		}
+		PreviewActors.Empty();
 	}
 }
 
 void UModifierToolTarget::ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const
 {
-	TFunction<bool(UPrimitiveComponent*)> ChannelTableSetter = FChannelPacking::MakeChannelTableSetterToSectionActorPrimitiveComponents(ChannelTable);
-	ChannelTableSetter(PrimitiveComponent);
-
-	const int32 DataIndex = UE::MeshPartition::PrimitiveDataIndex + 4;
-	PrimitiveComponent->SetDefaultCustomPrimitiveDataVector2f(DataIndex, ChannelTexcoordDesc);
+	FChannelPacking::SetCustomPrimitiveData(PrimitiveComponent, ChannelTable, ChannelTexcoordDesc);
 }
 
 void UModifierToolTarget::UpdateRenderTextureForPreview(const FDynamicMesh3& InPreviewMesh)
@@ -200,7 +269,7 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 		FTransformSRT3d EditorMeshTransform = (FTransformSRT3d)EditorComponent->GetOwner()->GetTransform();
 		FTransformSRT3d ModifierTransform = (FTransformSRT3d)GetWorldTransform();
 
-		TArray<FBox> ModifierBounds = GetBounds();
+		TArray<Geometry::FOrientedBox3d> ModifierBounds = GetBounds();
 		TArray<MeshPartition::UModifierComponent*> ModifiersToProcess = GetModifiersToProcess();
 
 		MeshPartition::FBuilderSettings BuilderSettings;
@@ -250,9 +319,16 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 	}
 }
 
-TArray<FBox> UModifierToolTarget::GetBounds() const
+TArray<Geometry::FOrientedBox3d> UModifierToolTarget::GetBounds() const
 {
-	return TargetModifier->ComputeBounds();
+	TArray<FBox> ModifierBounds = TargetModifier->ComputeBounds();
+	TArray<Geometry::FOrientedBox3d> Bounds;
+	Algo::Transform(ModifierBounds, Bounds, [Transform = TargetModifier->GetComponentToWorld()](const FBox& LocalBox)
+		{
+			Geometry::FOrientedBox3d OrientedBox(LocalBox); // Boxes returned by ComputeBounds are in world space already and orienting them would cause them to be larger than they should be.
+			return OrientedBox;
+		});
+	return Bounds;
 }
 
 TArray<MeshPartition::UModifierComponent*> UModifierToolTarget::GetModifiersToProcess() const
@@ -297,7 +373,7 @@ void UEditableModifierToolTarget::CommitDynamicMesh(const FDynamicMesh3& CommitM
 	}
 }
 
-TArray<FBox> UEditableModifierToolTarget::GetBounds() const
+TArray<Geometry::FOrientedBox3d> UEditableModifierToolTarget::GetBounds() const
 {
 	if (MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier))
 	{
@@ -315,7 +391,12 @@ TArray<MeshPartition::UModifierComponent*> UEditableModifierToolTarget::GetModif
 		MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier);
 		if (ensure(EditableModifier))
 		{
-			EditorComponent->GetModifiersAffectingBounds(ModifiersToProcess, { EditableModifier->GetBoundsForEdit() });
+			TArray<FBox> AxisAlignedBoxes;
+			Algo::Transform(EditableModifier->GetBoundsForEdit(), AxisAlignedBoxes, [](const Geometry::FOrientedBox3d& OrientedBox)
+				{
+					return FBox(OrientedBox);
+				});
+			EditorComponent->GetModifiersAffectingBounds(ModifiersToProcess, AxisAlignedBoxes);
 		}
 	}
 	return ModifiersToProcess;

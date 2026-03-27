@@ -13,6 +13,7 @@
 #include "UObject/Object.h"
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionChannelCollection.h"
+#include "OrientedBoxTypes.h"
 
 #include "MeshPartitionModifierToolTarget.generated.h"
 
@@ -75,15 +76,14 @@ public:
 protected:
 	UE_API void BuildModifiedMeshUpToTarget(Geometry::FDynamicMesh3& OutResultMesh, bool bIncludeTargetModifier = false);
 
-	UE_API virtual TArray<FBox> GetBounds() const;
+	UE_API virtual TArray<Geometry::FOrientedBox3d> GetBounds() const;
 	UE_API virtual TArray<MeshPartition::UModifierComponent*> GetModifiersToProcess() const;
-
 protected:
 	UPROPERTY()
 	TObjectPtr<MeshPartition::UModifierComponent> TargetModifier = nullptr;
 	UPROPERTY()
-	TArray<TObjectPtr<MeshPartition::APreviewSection>> PreviewSections;
-	
+	mutable TArray<TWeakObjectPtr<MeshPartition::APreviewSection>> PreviewSections;
+
 	TArray<uint8> ChannelTable;
 	FVector2f ChannelTexcoordDesc;
 
@@ -92,8 +92,13 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> MID;
 
+	template <typename KeyType, typename ValueType>
+	using TWeakObjectPtrKeyMap = TMap<KeyType, ValueType, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<KeyType, ValueType>>;
+
 	/** Cached UV topology for fast texture updates during painting */
 	TOptional<MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology> CachedUVTopology;
+
+	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TObjectPtr<AActor>> PreviewActors;
 
 private:
 	// When using SetOwnerVisibility, we hide all base sections that were entangled with our preview sections. This
@@ -121,7 +126,7 @@ public:
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
 protected:
-	UE_API virtual TArray<FBox> GetBounds() const override;
+	UE_API virtual TArray<Geometry::FOrientedBox3d> GetBounds() const override;
 	UE_API virtual TArray<MeshPartition::UModifierComponent*> GetModifiersToProcess() const override;
 };
 

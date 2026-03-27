@@ -46,8 +46,7 @@ namespace UE::MeshPartition
 void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize)
 {
 	InSection->SetChannelTexture(InChannels.Texture.Get());
-	InSection->SetChannelTexcoordDesc(InChannels.TexcoordMetrics);
-	InSection->SetChannelTable(InChannels.Table);
+	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics);
 
 	if (InChannels.Domain.AreaUV > 0)
 	{

@@ -164,8 +164,7 @@ void ACompiledSection::UpdateVirtualTextureSettings()
 void ACompiledSection::SetupChannelDataOnChildPrimitiveComponents()
 {
 	// Reassign the custom primitive data parameters for this section used by the material shader to fetch channel texture
-	SetChannelTexcoordDesc(ChannelTexcoordDesc);
-	SetChannelTable(ChannelTable);
+	SetChannelData(ChannelTable, ChannelTexcoordDesc);
 }
 
 void ACompiledSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
@@ -324,10 +323,7 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
 
 	// copy channel table to this mesh component
-	MeshComponent->SetDefaultCustomPrimitiveDataVector2f(UE::MeshPartition::PrimitiveDataIndex + 4, ChannelTexcoordDesc);
-	// Channel Table is assigned to all the primitive components of the Section as a custom primitive data used by the Material
-	auto ChannelTableSetter = FChannelPacking::MakeChannelTableSetterToSectionActorPrimitiveComponents(ChannelTable);
-	ChannelTableSetter(MeshComponent);
+	FChannelPacking::SetCustomPrimitiveData(MeshComponent, ChannelTable, ChannelTexcoordDesc);
 
 	MeshComponent->RegisterComponent();
 	MeshComponents.Emplace(MeshComponent);
@@ -348,7 +344,8 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	VirtualTextureFallbackMeshComponent->SetVisibleInRayTracing(false);
 	VirtualTextureFallbackMeshComponent->SetCastShadow(false);
 
-	ChannelTableSetter(VirtualTextureFallbackMeshComponent);
+	FChannelPacking::SetCustomPrimitiveData(VirtualTextureFallbackMeshComponent, ChannelTable, ChannelTexcoordDesc);
+
 	VirtualTextureFallbackMeshComponent->RegisterComponent();
 
 	VirtualTextureFallbackMeshComponents.Emplace(VirtualTextureFallbackMeshComponent);
@@ -398,30 +395,20 @@ AMeshPartition* ACompiledSection::GetParentMegaMesh() const
 	return Parent.Get();
 }
 
-void ACompiledSection::SetChannelTexcoordDesc(const FVector2f& InTexcoordDesc)
-{
-	ChannelTexcoordDesc = InTexcoordDesc;
-
-	const int32 DataIndex = UE::MeshPartition::PrimitiveDataIndex + 4;
-
-	ForAllPrimitiveComponents([DataIndex, InTexcoordDesc](UPrimitiveComponent* PrimitiveComponent)
-	{
-		// StaticMesh component pass the texture slot as PrimitiveData
-		PrimitiveComponent->SetDefaultCustomPrimitiveDataVector2f(DataIndex, InTexcoordDesc);
-		return true;
-	});
-}
-
-void ACompiledSection::SetChannelTable(const TArray<uint8>& InChannelTable)
+void ACompiledSection::SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc)
 {
 	// Channel table is the channel index to texture slice indirection for the section
 	// unused channels (in this section) are marked -1
 	// used channels have a valid index matching a slice of the section's channel texture array
 	ChannelTable = InChannelTable;
+	ChannelTexcoordDesc = InTexcoordDesc;
 
 	// Channel Table is assigned to all the primitive components of the Section as a custom primitive data used by the Material
-	auto ChannelTableSetter = FChannelPacking::MakeChannelTableSetterToSectionActorPrimitiveComponents(InChannelTable);
-	ForAllPrimitiveComponents(ChannelTableSetter);
+	ForAllPrimitiveComponents([&](UPrimitiveComponent* PrimitiveComponent)
+	{
+		FChannelPacking::SetCustomPrimitiveData(PrimitiveComponent, ChannelTable, ChannelTexcoordDesc);
+		return true;
+	});
 }
 
 void ACompiledSection::SetChannelTexture(UTexture* InChannelTexture)

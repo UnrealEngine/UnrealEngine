@@ -10,6 +10,7 @@
 #include "MeshPartitionBuildPerfStats.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannel.h"
+#include "OrientedBoxTypes.h"
 
 namespace UE::MeshPartition
 {
@@ -19,6 +20,14 @@ class FModifierTaskGraph;
 class UModifierComponent;
 
 using FModifierFilterFunc = TFunction<bool(const MeshPartition::FBuilderSettings&, const MeshPartition::FModifierDesc&)>;
+
+enum class EFilterBoundsMode
+{
+	/** Include triangles inside filter bounds. */
+	Inclusive,
+	/** Exclude triangles inside filter bounds. */
+	Exclusive,
+};
 
 struct FBuilderSettings
 {
@@ -37,7 +46,9 @@ struct FBuilderSettings
 	* Optional bounds to filter the output mesh triangles.
 	* Only triangles fully contained within the bounds will be kept.
 	*/
-	TArray<FBox> FilterBounds;
+	TArray<Geometry::FOrientedBox3d> FilterBounds;
+	
+	MeshPartition::EFilterBoundsMode FilterBoundsMode = EFilterBoundsMode::Inclusive;
 
 	/** Optional filter function for the list of modifiers to process. */
 	FModifierFilterFunc ModifierFilter;

@@ -4,6 +4,8 @@
 
 #include "MeshPartitionModifierDescriptors.h"
 
+#define UE_API MESHPARTITIONEDITOR_API
+
 namespace UE::MeshPartition
 {
 
@@ -92,7 +94,7 @@ public:
 	 * @param InKey The group identifier.
 	 * @return Pointer to the group if found, otherwise nullptr.
 	 */
-	const MeshPartition::FModifierGroup* FindGroup(const FGuid& InKey) const;
+	UE_API const MeshPartition::FModifierGroup* FindGroup(const FGuid& InKey) const;
 
     /**
 	 * Finds a staged group by its key.
@@ -100,7 +102,7 @@ public:
 	 * @param InKey The group identifier.
 	 * @return Pointer to the staged group if found, otherwise nullptr.
 	 */
-	const MeshPartition::FModifierGroup* FindStagedGroup(const FGuid& InKey) const;
+	UE_API const MeshPartition::FModifierGroup* FindStagedGroup(const FGuid& InKey) const;
 
 	/**
 	 * Searches for groups containing the given set of modifiers.
@@ -108,7 +110,7 @@ public:
 	 * @param InModifiers List of modifiers to search for.
 	 * @return Array of groups that contain at least one of the specified modifiers.
 	 */
-	TArray<MeshPartition::FModifierGroup> FindGroupsContainingModifiers(TConstArrayView<MeshPartition::FModifierDesc> InModifiers) const;
+	UE_API TArray<MeshPartition::FModifierGroup> FindGroupsContainingModifiers(TConstArrayView<MeshPartition::FModifierDesc> InModifiers) const;
 	
 	/**
 	 * Searches for groups intersecting the provided bounds.
@@ -116,7 +118,7 @@ public:
 	 * @param InBounds List of bounds to check for.
 	 * @return Array of groups that contain at least one of the specified bounds.
 	 */
-	TArray<MeshPartition::FModifierGroup> FindGroupsIntersectingBounds(TConstArrayView<const FBox> InBounds) const;
+	UE_API TArray<MeshPartition::FModifierGroup> FindGroupsIntersectingBounds(TConstArrayView<const FBox> InBounds) const;
 
 private:
 	FGroupKeyToGroup Groups;
@@ -124,3 +126,5 @@ private:
 };
 
 }
+
+#undef UE_API

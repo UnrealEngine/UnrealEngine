@@ -7,41 +7,9 @@
 
 namespace UE::MeshPartition
 {
-TArray<FName> FChannelMap::GetChannels() const
+namespace
 {
-	TArray<FName> Channels;
-	for (const MeshPartition::FChannelDesc& Channel : ChannelDescs)
-	{
-		Channels.Add(Channel.Name);
-	}
-	return Channels;
-}
-
-int32 FChannelMap::FindChannel(FName InChannelName) const
-{
-	return ChannelDescs.IndexOfByKey(InChannelName);
-}
-
-void operator += (MeshPartition::IDependencyInterface& Dependencies, const MeshPartition::FChannelMap& ChannelMap)
-{
-	for (const MeshPartition::FChannelDesc& Channel : ChannelMap.GetChannelDescs())
-	{
-		Dependencies += Channel.Name;
-	}
-}
-
-bool FNameWrapper::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
-{
-	if (Tag.Type == NAME_NameProperty)
-	{
-		Slot << Name;
-		return true;
-	}
-
-	return false;
-}
-
-TFunction<bool(UPrimitiveComponent*)> FChannelPacking::MakeChannelTableSetterToSectionActorPrimitiveComponents(const TArray<uint8>& InChannelTable)
+void SetChannelTableOnPrimitiveComponent(UPrimitiveComponent* InPrimitiveComponent, TConstArrayView<uint8> InChannelTable)
 {
 	// Channel table is the channel index to texture slice indirection for the section
 	// unused channels (in this section) are marked -1
@@ -103,12 +71,54 @@ TFunction<bool(UPrimitiveComponent*)> FChannelPacking::MakeChannelTableSetterToS
 		break;
 	}
 
-	return [LambdaPackedChannelTable = MoveTemp(PackedChannelTable)](UPrimitiveComponent* PrimitiveComponent)
-	{
-		PrimitiveComponent->SetDefaultCustomPrimitiveDataFloatArray(UE::MeshPartition::PrimitiveDataIndex, MakeConstArrayView((float*)LambdaPackedChannelTable.GetData(), LambdaPackedChannelTable.Num()));
-
-		return true;
-	};
+	InPrimitiveComponent->SetDefaultCustomPrimitiveDataFloatArray(UE::MeshPartition::PrimitiveDataIndex, MakeConstArrayView((float*)PackedChannelTable.GetData(), PackedChannelTable.Num()));
 }
+}
+
+TArray<FName> FChannelMap::GetChannels() const
+{
+	TArray<FName> Channels;
+	for (const MeshPartition::FChannelDesc& Channel : ChannelDescs)
+	{
+		Channels.Add(Channel.Name);
+	}
+	return Channels;
+}
+
+int32 FChannelMap::FindChannel(FName InChannelName) const
+{
+	return ChannelDescs.IndexOfByKey(InChannelName);
+}
+
+void operator += (MeshPartition::IDependencyInterface& Dependencies, const MeshPartition::FChannelMap& ChannelMap)
+{
+	for (const MeshPartition::FChannelDesc& Channel : ChannelMap.GetChannelDescs())
+	{
+		Dependencies += Channel.Name;
+	}
+}
+
+bool FNameWrapper::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.Type == NAME_NameProperty)
+	{
+		Slot << Name;
+		return true;
+	}
+
+	return false;
+}
+
+void FChannelPacking::SetCustomPrimitiveData(UPrimitiveComponent* InPrimitiveComponent, TConstArrayView<uint8> InChannelTable, const FVector2f& InChannelTexcoordDesc)
+{
+	if (InPrimitiveComponent)
+	{
+		SetChannelTableOnPrimitiveComponent(InPrimitiveComponent, InChannelTable);
+
+		const int32 DataIndex = UE::MeshPartition::PrimitiveDataIndex + 4;
+		InPrimitiveComponent->SetDefaultCustomPrimitiveDataVector2f(DataIndex, InChannelTexcoordDesc);
+	}
+}
+
 
 } // namespace UE::MeshPartition

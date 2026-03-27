@@ -116,7 +116,7 @@ public:
 	// MeshPartition::UEditableModifierBase implementation
 	UE_API virtual void ApplyEditWithMesh(const FDynamicMesh3& UpdatedMesh) override;
 	UE_API virtual void PrepareForEdit(FDynamicMesh3& EditMesh) const override;
-	UE_API virtual TArray<FBox> GetBoundsForEdit() const override;
+	UE_API virtual TArray<Geometry::FOrientedBox3d> GetBoundsForEdit() const override;
 
 	// IMeshSculptLayersManager implementation
 	virtual bool HasSculptLayers() const override

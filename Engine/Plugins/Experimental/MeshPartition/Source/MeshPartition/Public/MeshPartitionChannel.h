@@ -122,11 +122,7 @@ struct FChannelPacking
 	//
 	// Practically speaking, with P = 4 and N = 5 we can represent 24 channels and thats our best pick for now
 
-	/**
-	 * Helper function used when assigning the Channel Table to a Section actor to pack the data according to the material expression unpacking logic.
-	 * and assign the packed data as custom primitive data on the actor's components
-	 */
-	static UE_API TFunction<bool(UPrimitiveComponent*)> MakeChannelTableSetterToSectionActorPrimitiveComponents(const TArray<uint8>& InChannelTable);
+	static UE_API void SetCustomPrimitiveData(UPrimitiveComponent* InPrimitiveComponent, TConstArrayView<uint8> InChannelTable, const FVector2f& InChannelTexcoordDesc);
 };
 
 /**

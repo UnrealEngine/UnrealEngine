@@ -1407,6 +1407,8 @@ void UMeshPartitionEditorComponent::UpdateLinks(const UE::MeshPartition::FModifi
 		return;
 	}
 
+	InPreviewSection->SetGroupRegistryKey(MeshPartition::FModifierGroupRegistry::GetGroupRegistryKey(InModifierGroup));
+
 	InModifierGroup.ForAllModifiers([InPreviewSection](MeshPartition::UModifierComponent* Modifier)
 	{
 		if (Modifier->IsBase())
@@ -1419,8 +1421,6 @@ void UMeshPartitionEditorComponent::UpdateLinks(const UE::MeshPartition::FModifi
 
 		return true;
 	});
-
-	InPreviewSection->SetGroupRegistryKey(MeshPartition::FModifierGroupRegistry::GetGroupRegistryKey(InModifierGroup));
 }
 
 void UMeshPartitionEditorComponent::GetModifiersToProcessForPreviews(TSet<MeshPartition::UModifierComponent*>& 		OutModifiers,
@@ -1738,8 +1738,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			if (SectionChannel.IsValid())
 			{
 				PreviewSection->SetChannelTexture(SectionChannel->Texture.Get());
-				PreviewSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
-				PreviewSection->SetChannelTable(SectionChannel->Table);
+				PreviewSection->SetChannelData(SectionChannel->Table, SectionChannel->TexcoordMetrics);
 
 				if (SectionChannel->Mesh.IsSet())
 				{
@@ -1762,8 +1761,8 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 			PreviewSections.Emplace(PreviewSection);
 
-			UpdateLinks(ModifierGroup, PreviewSection);
 			GroupRegistry.CommitStagedGroup(MeshPartition::FModifierGroupRegistry::GetGroupRegistryKey(ModifierGroup));
+			UpdateLinks(ModifierGroup, PreviewSection);
 
 			TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = ModifierGroup.AllResolvedModifierPtrs();
 
@@ -1936,6 +1935,11 @@ void UMeshPartitionEditorComponent::ResetGroupRegistry(TConstArrayView<const Mes
 void UMeshPartitionEditorComponent::ResetGroupRegistry()
 {
 	GroupRegistry.Reset();
+}
+
+const MeshPartition::FModifierGroup* UMeshPartitionEditorComponent::FindGroupInRegistry(const FGuid& InGroupKey) const
+{
+	return GroupRegistry.FindGroup(InGroupKey);
 }
 
 bool UMeshPartitionEditorComponent::ShouldRecomputeTangents() const

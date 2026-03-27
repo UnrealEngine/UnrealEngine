@@ -59,7 +59,7 @@ public:
 	UE_API void AddCollisionComponent(UMeshPartitionCollisionComponent* InCollisionComponent);
 	UE_API TArray<TObjectPtr<UStaticMesh>> GetMeshes() const;
 	UE_API TSharedPtr<const MeshPartition::FMeshData> GetPreviewMesh() const;
-	UE_API UPreviewMeshComponent* GetPreviewMeshComponent() const { return PreviewMeshComponent; }
+	UPreviewMeshComponent* GetPreviewMeshComponent() const { return PreviewMeshComponent; }
 	UE_API void SetPreviewMesh(TSharedRef<const MeshPartition::FMeshData> InMeshData, const FName& InCollisionProfileName, const bool bInCanEverAffectNavigation);
 
 	UE_API AMeshPartition* GetParent() const;
@@ -68,20 +68,19 @@ public:
 	void SetMaterialInstance(UMaterialInstanceDynamic* InMaterialInstance);
 	UMaterialInstanceDynamic* GetMaterialInstance() const { return MaterialInstance; }
 
-	UE_API void SetChannelTexcoordDesc(const FVector2f& InTexcoorDesc);
-	UE_API void SetChannelTable(const TArray<uint8>& InChannelTable);
-	UE_API const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
+	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc);
+	const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
-	UE_API UTexture* GetChannelTexture() const { return ChannelTexture; }
+	UTexture* GetChannelTexture() const { return ChannelTexture; }
 	
-	UE_API void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
-	UE_API const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
+	void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
+	const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
 
 	UE_API void SetBuildPerfStats(MeshPartition::FBuildPerfStats&& InBuildPerfStats);
 	UE_API const MeshPartition::FBuildPerfStats& GetBuildPerfStats() const;
 
-	UE_API void SetIsTransformerPipelinePaused(const bool bInIsPaused) { bIsTransformerPipelinePaused = bInIsPaused; }
-	UE_API bool IsTransformerPipelinedPaused() const { return bIsTransformerPipelinePaused;	}
+	void SetIsTransformerPipelinePaused(const bool bInIsPaused) { bIsTransformerPipelinePaused = bInIsPaused; }
+	bool IsTransformerPipelinedPaused() const { return bIsTransformerPipelinePaused;	}
 	
 	UE_API void OnMeshPartitionDefinitionChanged(const UMeshPartitionDefinition* InDefinition);
 	UE_API void OnMeshPartitionDefinitionModified(const UMeshPartitionDefinition* InDefinition, const FName& InPropertyName);

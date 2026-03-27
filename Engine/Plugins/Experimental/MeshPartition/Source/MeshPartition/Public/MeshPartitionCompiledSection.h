@@ -204,8 +204,7 @@ public:
 
 	void SetMaterialInstance(UMaterialInstanceConstant* InMaterialInstance) { MaterialInstance = InMaterialInstance; }
 	UMaterialInstanceConstant* GetMaterialInstance() const { return MaterialInstance; }
-	UE_API void SetChannelTexcoordDesc(const FVector2f& InTexcoordDesc);
-	UE_API void SetChannelTable(const TArray<uint8>& InChannelTable);
+	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc);
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
 	UTexture* GetChannelTexture() { return ChannelTexture; }
 	UE_API void UpdateVirtualTextureSettings();

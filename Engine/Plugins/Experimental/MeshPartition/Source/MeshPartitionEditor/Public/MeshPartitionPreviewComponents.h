@@ -11,6 +11,8 @@
 
 #include "MeshPartitionPreviewComponents.generated.h"
 
+#define UE_API MESHPARTITIONEDITOR_API
+
 namespace UE::MeshPartition
 {
 /**
@@ -40,7 +42,7 @@ public:
 	
 	virtual void GetResourceSizeEx(FResourceSizeEx& Size) override;
 
-	void SetMeshData(TSharedRef<const MeshPartition::FMeshData> InMeshData);
+	UE_API void SetMeshData(TSharedRef<const MeshPartition::FMeshData> InMeshData);
 	void SetMeshData(MeshPartition::FMeshData&& InMeshData);
 
 	TSharedPtr<const FMeshData> GetMeshData() { return MeshData; }
@@ -50,7 +52,7 @@ public:
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override;
 	virtual UBodySetup* GetBodySetup() override;
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -107,3 +109,5 @@ struct HPreviewProxy : public HComponentVisProxy
 };
 
 } // namespace UE::MeshPartition
+
+#undef UE_API

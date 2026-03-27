@@ -596,27 +596,7 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 
 	int32 StoredNumLayers = GetProjectionMeshNumLayers();
 
-	// filter EditMesh by edit bounds -- the mesh was pre-filtered by an AABB, but now we more-precisely filter by the oriented projection box
-	{
-		FTransform ProjectionTransform = GetProjectionTransform();
-		const FTransform& MeshToWorld = GetComponentTransform();
-		// matrix to take points from mesh space to projection transform space
-		FMatrix FromMeshToProjection = MeshToWorld.ToMatrixWithScale() * ProjectionTransform.ToInverseMatrixWithScale();
-		Geometry::FAxisAlignedBox3d ProjectionSpaceBounds = GetProjectionEditBounds();
-		for (int32 VID = 0, N = EditMesh.MaxVertexID(); VID < N; ++VID)
-		{
-			if (!EditMesh.IsVertex(VID))
-			{
-				continue;
-			}
-			FVector3d ProjPos = FromMeshToProjection.TransformPosition(EditMesh.GetVertex(VID));
-			if (!ProjectionSpaceBounds.Contains(ProjPos))
-			{
-				EditMesh.RemoveVertex(VID);
-			}
-		}
-		EditMesh.CompactInPlace();
-	}
+	EditMesh.CompactInPlace();
 
 	EditMesh.EnableAttributes();
 	
@@ -792,12 +772,12 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 	Geometry::FMeshNormals::QuickRecomputeOverlayNormals(EditMesh);
 }
 
-TArray<FBox> UProjectMeshLayersModifier::GetBoundsForEdit() const
+TArray<Geometry::FOrientedBox3d> UProjectMeshLayersModifier::GetBoundsForEdit() const
 {
 	FTransform ProjectionTransform = GetProjectionTransform();
 	Geometry::FAxisAlignedBox3d ProjectionSpaceBounds = GetProjectionEditBounds();
-	Geometry::FAxisAlignedBox3d GlobalBounds(ProjectionSpaceBounds, ProjectionTransform);
-	return { FBox(GlobalBounds) };
+	Geometry::FOrientedBox3d GlobalBounds(Geometry::FFrame3d(ProjectionTransform), ProjectionSpaceBounds.Extents() * ProjectionTransform.GetScale3D());
+	return { GlobalBounds };
 }
 
 TArray<FBox> UProjectMeshLayersModifier::ComputeBounds() const

@@ -382,6 +382,8 @@ public:
 	UE_API void ResetGroupRegistry(TConstArrayView<const MeshPartition::FModifierGroup> InModifierGroups);
 	UE_API void ResetGroupRegistry();
 
+	UE_API const MeshPartition::FModifierGroup* FindGroupInRegistry(const FGuid& InGroupKey) const;
+
 	/** Will return true if preview section transformer pipeline is paused and the recompute tangents feature is enabled. */
 	bool ShouldRecomputeTangents() const;
 

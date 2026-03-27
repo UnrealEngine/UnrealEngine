@@ -258,7 +258,7 @@ namespace UE::MeshPartition::BuildHelpers
 			});
 		}
 
-		void FilterOutOfBoundsTriangles(MeshPartition::FMeshData& InOutMesh, TConstArrayView<FBox> InFilterBounds, const FTransform& InTransform)
+		void FilterOutOfBoundsTriangles(MeshPartition::FMeshData& InOutMesh, TConstArrayView<Geometry::FOrientedBox3d> InFilterBounds, const FTransform& InTransform, MeshPartition::EFilterBoundsMode InFilterMode)
 		{
 			TArray<TArray<int>> TrianglesToRemove;
 
@@ -278,9 +278,10 @@ namespace UE::MeshPartition::BuildHelpers
 					for (int Index = 0; Index < 3; ++Index)
 					{
 						const FVector3d Vertex = InTransform.TransformPosition(InOutMesh.GetVertex(Triangle[Index]));
-						for (const FBox& Bounds : InFilterBounds)
+						for (const Geometry::FOrientedBox3d& Bounds : InFilterBounds)
 						{
-							if (!Bounds.IsInsideOrOn(Vertex))
+							if ((InFilterMode == MeshPartition::EFilterBoundsMode::Inclusive && !Bounds.Contains(Vertex)) ||
+								(InFilterMode == MeshPartition::EFilterBoundsMode::Exclusive && Bounds.Contains(Vertex)))
 							{
 								OutTrianglesToRemove.Add(TriangleID);
 								return;
@@ -428,7 +429,7 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		FBlake3 Hasher;
 
-		auto UpdateHashPODType = []<typename Type UE_REQUIRES(TIsPODType<Type>::Value)> (FBlake3& Hasher, const Type& InData)
+		auto UpdateHashPODType = []<typename Type> (FBlake3& Hasher, const Type& InData)
 		{
 			Hasher.Update(reinterpret_cast<const uint8*>(&InData), sizeof(Type));
 		};
@@ -446,10 +447,11 @@ namespace UE::MeshPartition::BuildHelpers
 		UpdateHashPODType(Hasher, MeshPartition::FMeshData::GetVersionKey());
 
 		UpdateHashPODType(Hasher, InSettings.Transform);
-		for (const FBox& FilterBox : InSettings.FilterBounds)
+		for (const Geometry::FOrientedBox3d& FilterBox : InSettings.FilterBounds)
 		{
 			UpdateHashPODType(Hasher, FilterBox);
 		}
+		UpdateHashPODType(Hasher, InSettings.FilterBoundsMode);
 
 		if (InSettings.SimplifierOptions.IsSet())
 		{
@@ -1416,13 +1418,13 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 		if (InSettings.FilterBounds.Num() > 0)
 		{
 			LastTaskInPipeline = Tasks::Launch(TEXT("ProcessModifiers_FilterOutOfBounds"),
-				[WeakResult = Result.ToWeakPtr(), FilterBounds = InSettings.FilterBounds, Transform = InSettings.Transform]
+				[WeakResult = Result.ToWeakPtr(), FilterBounds = InSettings.FilterBounds, FilterBoundsMode = InSettings.FilterBoundsMode, Transform = InSettings.Transform]
 				{
 					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 					{
 						TSharedPtr<MeshPartition::FMeshData> ResultMesh = Result->Mesh;
 
-						FilterOutOfBoundsTriangles(*ResultMesh, FilterBounds, Transform);
+						FilterOutOfBoundsTriangles(*ResultMesh, FilterBounds, Transform, FilterBoundsMode);
 					}
 				},
 				Tasks::Prerequisites(LastTaskInPipeline)

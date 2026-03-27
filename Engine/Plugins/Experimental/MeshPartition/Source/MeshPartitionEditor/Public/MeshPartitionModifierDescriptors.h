@@ -10,6 +10,8 @@
 
 #include "MeshPartitionModifierDescriptors.generated.h"
 
+#define UE_API MESHPARTITIONEDITOR_API
+
 class FWorldPartitionActorDescInstance;
 class UWorldPartition;
 class ULevelStreaming;
@@ -424,7 +426,7 @@ public:
 
 	void ForEachModifier(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const;
 
-	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> AllResolvedModifierPtrs() const;
+	UE_API TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> AllResolvedModifierPtrs() const;
 
 private:
 	void ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> InModifierPtrs, TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const;
@@ -484,7 +486,9 @@ private:
 	TOptional<MeshPartition::EBuildType> BuildType;
 };
 
-MESHPARTITIONEDITOR_API void SortModifierDescriptors(TConstArrayView<const FName> InModifierTypePriorities, TArray<MeshPartition::FModifierDesc>& InOutModifierDescriptors);
+UE_API void SortModifierDescriptors(TConstArrayView<const FName> InModifierTypePriorities, TArray<MeshPartition::FModifierDesc>& InOutModifierDescriptors);
 TArray<MeshPartition::FModifierGroup> BuildModifierGroups(TConstArrayView<MeshPartition::FModifierDesc> InModifierDescriptors, const MeshPartition::FBuilderSettings& InSettings);
 MeshPartition::FModifierGroup BuildModifierGroupForBase(TConstArrayView<MeshPartition::FModifierDesc> InBaseSet, TConstArrayView<MeshPartition::FModifierDesc> InAllNonBaseModifiersSorted);
 } // namespace UE::MeshPartition
+
+#undef UE_API

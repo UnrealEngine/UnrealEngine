@@ -40,10 +40,19 @@ public:
 	}
 
 	// Bounds to use for editing the modifier.
+	// As opposed to ComputeBounds, these bounds are oriented to allow edited modifiers to more tightly fit their shape.
+	// This is especially important for the tools to generate a nice preview.
 	// Note: Is allowed to differ from ComputeBounds
-	virtual TArray<FBox> GetBoundsForEdit() const
+	virtual TArray<Geometry::FOrientedBox3d> GetBoundsForEdit() const
 	{
-		return ComputeBounds();
+		TArray<FBox> ModifierBounds = ComputeBounds();
+		TArray<Geometry::FOrientedBox3d> OrientedBounds;
+		Algo::Transform(ModifierBounds, OrientedBounds, [](const FBox& Box)
+			{
+				Geometry::FOrientedBox3d OrientedBox(Box); // Boxes returned by ComputeBounds are in world space already and orienting them would cause them to be larger than they should be.
+				return OrientedBox;
+			});
+		return OrientedBounds;
 	}
 
 

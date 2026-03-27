@@ -118,9 +118,8 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescri
 	// TODO: Restore later
 	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
 	
-	// When creating these new MeshComponents, copy the CustomPrimitiveData from the PreviewComponent
-	const FCustomPrimitiveData& PrimData = PreviewMeshComponent->GetDefaultCustomPrimitiveData();
-	MeshComponent->SetDefaultCustomPrimitiveDataFloatArray(0, PrimData.Data);
+	// When creating these new MeshComponents, assign the custom primitive data required for rendering via the channel textures.
+	FChannelPacking::SetCustomPrimitiveData(MeshComponent, ChannelTable, ChannelTexcoordDesc);
 
 	MeshComponents.Emplace(MeshComponent);
 
@@ -149,7 +148,7 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescri
 		VirtualTextureFallbackMeshComponent->SetCastShadow(false);
 		VirtualTextureFallbackMeshComponent->bSelectable = false;
 
-		VirtualTextureFallbackMeshComponent->SetDefaultCustomPrimitiveDataFloatArray(0, PrimData.Data);
+		FChannelPacking::SetCustomPrimitiveData(VirtualTextureFallbackMeshComponent, ChannelTable, ChannelTexcoordDesc);
 
 		VirtualTextureFallbackMeshComponent->RegisterComponent();
 
@@ -178,8 +177,7 @@ void APreviewSection::SetFarFieldMesh(UStaticMesh* InStaticMesh)
 
 	FarFieldMeshComponent->SetStaticMesh(InStaticMesh);
 
-	const FCustomPrimitiveData& PrimData = PreviewMeshComponent->GetDefaultCustomPrimitiveData();
-	FarFieldMeshComponent->SetDefaultCustomPrimitiveDataFloatArray(UE::MeshPartition::PrimitiveDataIndex, PrimData.Data);
+	FChannelPacking::SetCustomPrimitiveData(FarFieldMeshComponent, ChannelTable, ChannelTexcoordDesc);
 
 	InStaticMesh->OnPostMeshBuild().AddUObject(this, &APreviewSection::OnFarFieldStaticMeshBuild);
 }
@@ -259,30 +257,20 @@ void APreviewSection::SetMaterialInstance(UMaterialInstanceDynamic* InMaterialIn
 	});
 }
 
-void APreviewSection::SetChannelTexcoordDesc(const FVector2f& InTexcoordDesc)
-{
-	ChannelTexcoordDesc = InTexcoordDesc;
-
-	const int32 DataIndex = UE::MeshPartition::PrimitiveDataIndex + 4;
-
-	ForAllPrimitiveComponents([DataIndex, InTexcoordDesc](UPrimitiveComponent* PrimitiveComponent)
-	{
-		// StaticMesh component pass the texture slot as PrimitiveData
-		PrimitiveComponent->SetDefaultCustomPrimitiveDataVector2f(DataIndex, InTexcoordDesc);
-		return true;
-	});
-}
-
-void APreviewSection::SetChannelTable(const TArray<uint8>& InChannelTable)
+void APreviewSection::SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc)
 {
 	// Channel table is the channel index to texture slice indirection for the section
 	// unused channels (in this section) are marked -1
 	// used channels have a valid index matching a slice of the section's channel texture array
 	ChannelTable = InChannelTable;
+	ChannelTexcoordDesc = InTexcoordDesc;
 
 	// Channel Table is assigned to all the primitive components of the Section as a custom primitive data used by the Material
-	auto ChannelTableSetter = FChannelPacking::MakeChannelTableSetterToSectionActorPrimitiveComponents(InChannelTable);
-	ForAllPrimitiveComponents(ChannelTableSetter);
+	ForAllPrimitiveComponents([&](UPrimitiveComponent* PrimitiveComponent)
+	{
+		FChannelPacking::SetCustomPrimitiveData(PrimitiveComponent, ChannelTable, ChannelTexcoordDesc);
+		return true;
+	});
 }
 
 void APreviewSection::SetChannelTexture(UTexture* InChannelTexture)
