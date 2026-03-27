@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 #include "PCGContext.h"
 #include "DataTypes/PVMeshData.h"
 #include "DataTypes/PVFoliageMeshData.h"
@@ -11,17 +11,17 @@
 #include "Helpers/PVAnalyticsHelper.h"
 
 
-#define LOCTEXT_NAMESPACE "PVOutputSettings"
+#define LOCTEXT_NAMESPACE "PVExportSettings"
 
 #if WITH_EDITOR
-FText UPVOutputSettings::GetDefaultNodeTitle() const
+FText UPVExportSettings::GetDefaultNodeTitle() const
 {
 	return ExportSettings.MeshName.IsNone() 
-		? LOCTEXT("NodeTitle", "Output") 
+		? LOCTEXT("NodeTitle", "Export") 
 		: FText::FromName(ExportSettings.MeshName);
 }
 
-FText UPVOutputSettings::GetNodeTooltipText() const 
+FText UPVExportSettings::GetNodeTooltipText() const 
 { 
 	return LOCTEXT("NodeTooltip", 
 		"This node allows the user to save the output of the graph as:\n"
@@ -36,23 +36,23 @@ FText UPVOutputSettings::GetNodeTooltipText() const
 }
 #endif
 
-UPVOutputSettings::UPVOutputSettings()
+UPVExportSettings::UPVExportSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		static FString DefaultMeshName = "Output";
+		static FString DefaultMeshName = "Export";
 		static FString DefaultAssetPath = "/Game/ProceduralVegetation/";
 		static FString DefaultWindSettingsPath = "/ProceduralVegetationEditor/SampleAssets/WindSettings/DefaultTreeWindSettings.DefaultTreeWindSettings";
 		ExportSettings.Initialize(DefaultAssetPath, DefaultMeshName, DefaultWindSettingsPath);
 	}
 }
 
-FPCGDataTypeIdentifier UPVOutputSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVExportSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier::Construct(FPVDataTypeInfoMesh::AsId(), FPVDataTypeInfoFoliageMesh::AsId());
 }
 
-TArray<FPCGPinProperties> UPVOutputSettings::OutputPinProperties() const
+TArray<FPCGPinProperties> UPVExportSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
@@ -64,13 +64,13 @@ TArray<FPCGPinProperties> UPVOutputSettings::OutputPinProperties() const
 	return Properties;
 }
 
-FPCGElementPtr UPVOutputSettings::CreateElement() const
+FPCGElementPtr UPVExportSettings::CreateElement() const
 {
-	return MakeShared<FPVOutputElement>();
+	return MakeShared<FPVExportElement>();
 }
 
 #if	WITH_EDITOR
-void UPVOutputSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UPVExportSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
@@ -84,12 +84,12 @@ void UPVOutputSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	}
 }
 
-EPCGChangeType UPVOutputSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+EPCGChangeType UPVExportSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPVOutputSettings, ExportSettings))
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPVExportSettings, ExportSettings))
 	{
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FDirectoryPath, Path)
 			||PropertyName == GET_MEMBER_NAME_CHECKED(FPVExportParams, MeshName))
@@ -103,9 +103,9 @@ EPCGChangeType UPVOutputSettings::GetChangeTypeForProperty(FPropertyChangedEvent
 
 #endif
 
-bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVExportElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	const UPVOutputSettings* Settings = InContext->GetInputSettings<UPVOutputSettings>();
+	const UPVExportSettings* Settings = InContext->GetInputSettings<UPVExportSettings>();
 	check(Settings);
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))

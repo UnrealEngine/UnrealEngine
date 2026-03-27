@@ -17,7 +17,7 @@ class IStructureDetailsView;
 class ITableRow;
 class STableViewBase;
 class UPCGEditorGraphNodeBase;
-class UPVOutputSettings;
+class UPVExportSettings;
 class SScrollBox;
 class UProceduralVegetationGraph;
 class UPCGNode;

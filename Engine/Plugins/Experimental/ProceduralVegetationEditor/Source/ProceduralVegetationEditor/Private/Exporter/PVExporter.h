@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Nodes/PVBaseSettings.h"
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 
 #include "PVExporter.generated.h"
 
@@ -62,7 +62,7 @@ public:
 	FPVOutputEntryStats Stats;
 
 	UPROPERTY(EditAnywhere, Category="Export Settings", meta=(ShowOnlyInnerProperties))
-	TObjectPtr<UPVOutputSettings> Settings = nullptr;
+	TObjectPtr<UPVExportSettings> Settings = nullptr;
 
 	TSharedPtr<FManagedArrayCollection> OutputCollection;
 

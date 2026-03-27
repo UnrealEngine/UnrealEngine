@@ -5,7 +5,7 @@
 #include "Nodes/PVGravitySettings.h"
 #include "Nodes/PVMeshBuilderSettings.h"
 #include "Nodes/PVPresetLoaderSettings.h"
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 #include "ProceduralVegetationPreset.h"
 
 namespace PV
@@ -78,7 +78,7 @@ void UProceduralVegetation::CreateGraphFromPreset(const TObjectPtr<UProceduralVe
 		const UPVGravitySettings* GravitySettings = NewObject<UPVGravitySettings>(Graph);
 		const UPVMeshBuilderSettings* MeshBuilderSettings = NewObject<UPVMeshBuilderSettings>(Graph);
 		const UPVFoliagePaletteSettings* FoliagePaletteSettings = NewObject<UPVFoliagePaletteSettings>(Graph);
-		UPVOutputSettings* OutputSettings = NewObject<UPVOutputSettings>(Graph);
+		UPVExportSettings* OutputSettings = NewObject<UPVExportSettings>(Graph);
 		FString MeshName = *VariantName;
 		PV::SanitizeFolderName(MeshName);
 		OutputSettings->ExportSettings.MeshName = *MeshName;

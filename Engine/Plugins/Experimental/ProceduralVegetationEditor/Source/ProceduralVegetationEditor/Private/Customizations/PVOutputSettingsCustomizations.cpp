@@ -10,7 +10,7 @@
 
 #include "Framework/Docking/TabManager.h"
 
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"

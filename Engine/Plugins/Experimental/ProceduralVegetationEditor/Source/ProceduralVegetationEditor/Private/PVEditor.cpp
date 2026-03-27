@@ -40,7 +40,7 @@
 #include "Misc/UObjectToken.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 
 #include "PCGEditor/Private/PCGEditorGraph.h"
 
@@ -111,7 +111,7 @@ void FPVEditor::Initialize(
 	{
 		if (const UPCGEditorGraphNodeBase* PCGEdNode = Cast<UPCGEditorGraphNodeBase>(EdNode))
 		{
-			if (PCGEdNode->GetPCGNode()->GetSettings()->IsA<UPVOutputSettings>())
+			if (PCGEdNode->GetPCGNode()->GetSettings()->IsA<UPVExportSettings>())
 			{
 				GetMainEditorGraph()->SelectNodeSet({PCGEdNode}, true);
 				break;
@@ -704,7 +704,7 @@ void FPVEditor::OnExport()
 	ProceduralVegetationGraph->ForEachNode(
 		[&](UPCGNode* Node)-> bool
 			{
-				if (!Node->GetSettings()->IsA<UPVOutputSettings>())
+				if (!Node->GetSettings()->IsA<UPVExportSettings>())
 				{
 					return true;
 				}

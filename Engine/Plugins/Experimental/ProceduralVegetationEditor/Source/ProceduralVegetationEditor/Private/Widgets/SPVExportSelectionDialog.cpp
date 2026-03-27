@@ -11,7 +11,7 @@
 #include "Algo/AnyOf.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
-#include "Nodes/PVOutputSettings.h"
+#include "Nodes/PVExportSettings.h"
 
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/STextComboBox.h"

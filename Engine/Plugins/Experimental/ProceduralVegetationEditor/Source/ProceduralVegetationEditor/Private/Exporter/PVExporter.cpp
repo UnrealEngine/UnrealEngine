@@ -65,7 +65,7 @@ void UPVExportEntry::Initialize(
 	bIsNodeSelected = InIsNodeSelected;
 	Node = InNode;
 	bExportFoliage = InHasFoliage;
-	Settings = CastChecked<UPVOutputSettings>(InNode->GetSettings());
+	Settings = CastChecked<UPVExportSettings>(InNode->GetSettings());
 	OutputCollection = InCollection;
 
 	check(Settings && OutputCollection);

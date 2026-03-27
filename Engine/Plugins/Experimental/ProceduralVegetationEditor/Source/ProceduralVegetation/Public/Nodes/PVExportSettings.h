@@ -4,18 +4,18 @@
 #include "CoreMinimal.h"
 #include "Params/PVExportParams.h"
 #include "Nodes/PVBaseSettings.h"
-#include "PVOutputSettings.generated.h"
+#include "PVExportSettings.generated.h"
 
 UCLASS(ClassGroup = (Procedural))
-class UPVOutputSettings : public UPVBaseSettings
+class UPVExportSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPVOutputSettings();
+	UPVExportSettings();
 
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return ExportSettings.MeshName.IsNone() ? "Output" : ExportSettings.MeshName; }
+	virtual FName GetDefaultNodeName() const override { return ExportSettings.MeshName.IsNone() ? "Export" : ExportSettings.MeshName; }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
@@ -39,7 +39,7 @@ public:
 	FPVExportParams ExportSettings;
 };
 
-class FPVOutputElement : public FPVBaseElement
+class FPVExportElement : public FPVBaseElement
 {
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 
