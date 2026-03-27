@@ -5994,11 +5994,6 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 	}
 	GGCStats.bFinishedAsFullPurge = bPerformFullPurge;
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
-	Verse::FIOContext Context = RelinquishVerseHeapAccess(RunningContext);
-#endif
-	
 	if (bPerformFullPurge)
 	{
 		UE::GC::PreCollectGarbageImpl<true>(ObjectKeepFlags);
@@ -6008,6 +6003,12 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 		UE::GC::PreCollectGarbageImpl<false>(ObjectKeepFlags);
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Wait to relinquish access until after PreCollectGarbageImpl calls FlushAsyncLoading.
+	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+	Verse::FIOContext Context = RelinquishVerseHeapAccess(RunningContext);
+#endif
+	
 	const bool bForceNonIncrementalReachability =
 		!GIsIncrementalReachabilityPending &&
 		(bPerformFullPurge || !GAllowIncrementalReachability);

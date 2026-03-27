@@ -6523,8 +6523,20 @@ void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentSta
 	// to this package if they don't belong to any other package.
 	ThreadContext.AsyncPackage = Package;
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FIOContext Context = Verse::FIOContext::CreateForManualStackScanning();
+	Context.SetIsInManuallyEmptyStack(false);
+	Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
+#endif
+
 	EEventLoadNodeExecutionResult Result = Execute(LocalThreadState);
 	check(Result == EEventLoadNodeExecutionResult::Complete);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	RunningContext.RelinquishAccessForManualStackScanning();
+	Context.SetIsInManuallyEmptyStack(true);
+	Context.ReleaseForManualStackScanning();
+#endif
 
 	ThreadContext.AsyncPackage = nullptr;
 
@@ -11964,8 +11976,6 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 
 void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<UObject*> Exports)
 {
-	check(IsInGameThread() && !IsMultithreaded());
-
 	FName PackageName = Package->GetFName();
 	FPackageId PackageId = FPackageId::FromName(PackageName);
 
