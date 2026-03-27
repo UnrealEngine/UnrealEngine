@@ -44,6 +44,7 @@
 #include "InstancedFoliage.h"
 #include "AI/NavigationSystemHelpers.h"
 #include "Engine/CollisionProfile.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -2313,6 +2314,8 @@ void ULandscapeHeightfieldCollisionComponent::ExportCustomProperties(FOutputDevi
 
 void ULandscapeHeightfieldCollisionComponent::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::ImportCustomProperties);
+
 	if (FParse::Command(&SourceText, TEXT("CollisionHeightData")))
 	{
 		int32 CollisionSizeVerts = CollisionSizeQuads + 1;
@@ -2323,27 +2326,41 @@ void ULandscapeHeightfieldCollisionComponent::ImportCustomProperties(const TCHAR
 		uint16* Heights = (uint16*)CollisionHeightData.Realloc(NumHeights);
 		FMemory::Memzero(Heights, sizeof(uint16)*NumHeights);
 
+		// Helper to convert digits to uint (assume FChar::IsDigit(InTChar) == true)
+		auto TCharToDigit = [](TCHAR InTChar) { return static_cast<uint32>(InTChar - TEXT('0')); };
+
 		FParse::Next(&SourceText);
-		int32 i = 0;
+		uint64 NumTokensParsed = 0;
+		int32 Index = 0;
 		while (FChar::IsDigit(*SourceText))
 		{
-			if (i < NumHeights)
+			if (Index < NumHeights)
 			{
-				Heights[i++] = static_cast<uint16>(FCString::Atoi(SourceText));
+				uint32 Value = 0;
+				// Don't use FCString::Atoi as it can be pathologically slow on some platforms because of the StringCast conversion to convert from TCHAR to char string
 				while (FChar::IsDigit(*SourceText))
 				{
-					SourceText++;
+					Value = Value * 10 + TCharToDigit(*SourceText++);
+				}
+				Heights[Index++] = static_cast<uint16>(Value);
+			}
+			else
+			{
+				// If there are more tokens despite the Index having reached NumHeights, then the input is malformed. We still want to advance the parsing in such a case to avoid looping infintely
+				while (FChar::IsDigit(*SourceText))
+				{
+					++SourceText;
 				}
 			}
-
+			++NumTokensParsed;
 			FParse::Next(&SourceText);
 		}
 
 		CollisionHeightData.Unlock();
 
-		if (i != NumHeights)
+		if (NumTokensParsed != NumHeights)
 		{
-			Warn->Log(*NSLOCTEXT("Core", "SyntaxError", "Syntax Error").ToString());
+			Warn->Log(*FText::Format(NSLOCTEXT("Core", "Importing_HeightfieldCollision_SyntaxError", "Syntax Error : num tokens: {0} vs. num height: {1}"), { NumTokensParsed, NumHeights }).ToString());
 		}
 	}
 	else if (FParse::Command(&SourceText, TEXT("DominantLayerData")))

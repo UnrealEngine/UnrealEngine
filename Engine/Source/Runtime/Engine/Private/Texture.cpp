@@ -24,10 +24,11 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "AssetCompilingManager.h"
 #include "Engine/TextureLODSettings.h"
-#include "RenderUtils.h"
 #include "ObjectCacheContext.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/StreamableTextureResource.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatModule.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -3414,6 +3415,8 @@ void FTextureSource::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
 
 void FTextureSource::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureSource::ImportCustomProperties);
+
 #if WITH_EDITOR
 	FScopeLock BulkDataExclusiveScope(&const_cast<FCriticalSection &>(BulkDataLock.Get()));
 #endif
@@ -3435,28 +3438,39 @@ void FTextureSource::ImportCustomProperties(const TCHAR* SourceText, FFeedbackCo
 		bool bSuccess = true;
 		if (PayloadSize > (uint64)0)
 		{
-			TCHAR* StopStr;
 			FUniqueBuffer Buffer = FUniqueBuffer::Alloc(PayloadSize);
 			uint8* DestData = (uint8*)Buffer.GetData();
 			if (DestData)
 			{
+				uint64 NumTokensParsed = 0;
 				uint64 Index = 0;
 				while (FChar::IsHexDigit(*SourceText))
 				{
 					if (Index < PayloadSize)
 					{
-						DestData[Index++] = (uint8)FCString::Strtoi(SourceText, &StopStr, 16);
+						uint8 Value = 0;
+						// Don't use FCString::Strtoi as it can be pathologically slow on some platforms because of the StringCast conversion to convert from TCHAR to char. 
 						while (FChar::IsHexDigit(*SourceText))
 						{
-							SourceText++;
+							Value = (Value << 4) | TCharToNibble(*SourceText++);
+						}
+						DestData[Index++] = Value;
+					}
+					else
+					{
+						// If there are more hex tokens despite the Index having reached PayloadSize, then the input is malformed. We still want to advance the parsing in such to avoid looping infintely
+						while (FChar::IsHexDigit(*SourceText))
+						{
+							++SourceText;
 						}
 					}
+					++NumTokensParsed;
 					FParse::Next(&SourceText);
 				}
 
-				if (Index != PayloadSize)
+				if (NumTokensParsed != PayloadSize)
 				{
-					Warn->Log(*NSLOCTEXT("UnrealEd", "Importing_TextureSource_SyntaxError", "Syntax Error").ToString());
+					Warn->Log(*FText::Format(NSLOCTEXT("UnrealEd", "Importing_TextureSource_SyntaxError", "Syntax Error : num tokens: {0} vs. payload size: {1}"), { NumTokensParsed, PayloadSize}).ToString());
 					bSuccess = false;
 				}
 			}
