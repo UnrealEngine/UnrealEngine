@@ -1881,6 +1881,12 @@ namespace UnrealBuildTool
 		public bool bAdaptiveUnityDisablesOptimizations { get; set; }
 
 		/// <summary>
+		/// Disable optimizations for files that are in the adaptive non-unity working set for the given configurations.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public UnrealTargetConfiguration[] AdaptiveUnityDisablesOptimizationsConfigurations { get; set; } = [];
+
+		/// <summary>
 		/// Disables force-included PCHs for files that are in the adaptive non-unity working set.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]

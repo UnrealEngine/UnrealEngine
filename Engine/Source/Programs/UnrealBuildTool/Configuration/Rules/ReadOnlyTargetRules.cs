@@ -336,6 +336,8 @@ namespace UnrealBuildTool
 
 		public bool bAdaptiveUnityDisablesOptimizations => Inner.bAdaptiveUnityDisablesOptimizations;
 
+		public IReadOnlyList<UnrealTargetConfiguration> AdaptiveUnityDisablesOptimizationsConfigurations => Inner.AdaptiveUnityDisablesOptimizationsConfigurations;
+
 		public bool bAdaptiveUnityDisablesPCH => Inner.bAdaptiveUnityDisablesPCH;
 
 		public bool bAdaptiveUnityDisablesPCHForProject => Inner.bAdaptiveUnityDisablesPCHForProject;

@@ -2072,6 +2072,10 @@ namespace UnrealBuildTool
 				{
 					Graph.AddDiagnostic("[Adaptive Build] Disabling optimizations for excluded files. Set bAdaptiveUnityDisablesOptimizations to false in BuildConfiguration.xml to change this behavior.");
 				}
+				else if (Target.AdaptiveUnityDisablesOptimizationsConfigurations.Contains(Target.Configuration))
+				{
+					Graph.AddDiagnostic($"[Adaptive Build] Disabling optimizations for excluded files in {Target.Configuration} configuration. Adjust {nameof(TargetRules.AdaptiveUnityDisablesOptimizationsConfigurations)} in BuildConfiguration.xml to change this behavior.");
+				}
 				if (Target.bAdaptiveUnityEnablesEditAndContinue)
 				{
 					Graph.AddDiagnostic("[Adaptive Build] Enabling Edit & Continue for excluded files. Set bAdaptiveUnityEnablesEditAndContinue to false in BuildConfiguration.xml to change this behavior.");
@@ -2085,6 +2089,10 @@ namespace UnrealBuildTool
 				AdaptiveUnityEnvironment.UserIncludePaths.UnionWith(CompileEnvironment.SharedUserIncludePaths);
 				AdaptiveUnityEnvironment.bDisableStaticAnalysis = CompileEnvironment.bDisableStaticAnalysis;
 				if (Target.bAdaptiveUnityDisablesOptimizations)
+				{
+					AdaptiveUnityEnvironment.bOptimizeCode = false;
+				}
+				if (Target.AdaptiveUnityDisablesOptimizationsConfigurations.Contains(Target.Configuration))
 				{
 					AdaptiveUnityEnvironment.bOptimizeCode = false;
 				}
