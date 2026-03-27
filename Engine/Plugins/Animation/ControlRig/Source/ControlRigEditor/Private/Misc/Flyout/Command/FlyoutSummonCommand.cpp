@@ -1,5 +1,4 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-// IWYU pragma: begin_exports
 
 #include "FlyoutSummonCommand.h"
 
