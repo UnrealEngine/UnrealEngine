@@ -39,6 +39,128 @@ void FStateTreeEditorNode::InitializeInstanceData(TNotNull<UObject*> InOuter)
 	}
 }
 
+bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotNull<UObject*> Outer)
+{
+	auto NewInstances = [this, Outer](const UStruct* Struct, const UStruct* ExecutionRuntimeStruct) -> bool
+		{
+			bool bDirty = false;
+			if (Struct && !GetInstance().IsValid())
+			{
+				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Struct))
+				{
+					Instance.InitializeAs(InstanceType);
+					bDirty = true;
+				}
+				else if (const UClass* InstanceClass = Cast<const UClass>(Struct))
+				{
+					InstanceObject = NewObject<UObject>(Outer, InstanceClass);
+					bDirty = true;
+				}
+			}
+			if (ExecutionRuntimeStruct && !GetExecutionRuntimeData().IsValid())
+			{
+				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(ExecutionRuntimeStruct))
+				{
+					ExecutionRuntimeData.InitializeAs(InstanceType);
+					bDirty = true;
+				}
+				else if (const UClass* InstanceClass = Cast<const UClass>(ExecutionRuntimeStruct))
+				{
+					ExecutionRuntimeDataObject = NewObject<UObject>(Outer, InstanceClass);
+					bDirty = true;
+				}
+			}
+			return bDirty;
+		};
+	auto FixInstance = [](FInstancedStruct& InInstance, const UStruct* Struct) -> bool
+		{
+			bool bDirty = false;
+			if (InInstance.IsValid())
+			{
+				if (InInstance.GetScriptStruct() != Struct)
+				{
+					InInstance.Reset();
+					bDirty = true;
+				}
+			}
+			return bDirty;
+		};
+	auto FixInstanceObject = [&SeenObjects, Outer](TObjectPtr<UObject>& InInstanceObject, const UStruct* Struct) -> bool
+		{
+			bool bDirty = false;
+			if (InInstanceObject)
+			{
+				if (InInstanceObject->GetClass() != Struct)
+				{
+					InInstanceObject = nullptr;
+					bDirty = true;
+				}
+				// Found a duplicate reference to an object, make unique copy.
+				else if (SeenObjects.Contains(InInstanceObject))
+				{
+					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Making duplicate node instance %s unique."), *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
+					InInstanceObject = DuplicateObject(InInstanceObject, Outer);
+					bDirty = true;
+				}
+				else
+				{
+					// Make sure the instance object is properly outered.
+					if (InInstanceObject->GetOuter() != Outer)
+					{
+						UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on node instance %s."), *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
+						InInstanceObject->Rename(nullptr, Outer, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+						bDirty = true;
+					}
+				}
+				SeenObjects.Add(InInstanceObject);
+			}
+			return bDirty;
+		};
+
+	const FStateTreeNodeBase* NodeBase = GetNode().GetPtr<FStateTreeNodeBase>();
+	bool bDirty = false;
+	if (NodeBase)
+	{
+		if (FixInstance(Instance, NodeBase->GetInstanceDataType()))
+		{
+			bDirty = true;
+		}
+		if (FixInstanceObject(InstanceObject, NodeBase->GetInstanceDataType()))
+		{
+			bDirty = true;
+		}
+		if (FixInstance(ExecutionRuntimeData, NodeBase->GetExecutionRuntimeDataType()))
+		{
+			bDirty = true;
+		}
+		if (FixInstanceObject(ExecutionRuntimeDataObject, NodeBase->GetExecutionRuntimeDataType()))
+		{
+			bDirty = true;
+		}
+		if (NewInstances(NodeBase->GetInstanceDataType(), NodeBase->GetExecutionRuntimeDataType()))
+		{
+			bDirty = true;
+		}
+	}
+	else
+	{
+		if (GetInstance().IsValid())
+		{
+			Instance.Reset();
+			InstanceObject = nullptr;
+			bDirty = true;
+		}
+		if (GetExecutionRuntimeData().IsValid())
+		{
+			ExecutionRuntimeData.Reset();
+			ExecutionRuntimeDataObject = nullptr;
+			bDirty = true;
+		}
+	}
+
+	return bDirty;
+}
+
 FName FStateTreeEditorNode::GetName() const
 {
 	const UScriptStruct* NodeType = Node.GetScriptStruct();

@@ -59,6 +59,21 @@ struct FStateTreeEditorNode
 	 */
 	UE_API void InitializeAs(TNotNull<UObject*> InOuter, TNotNull<const UScriptStruct*> InNodeStruct);
 
+	/**
+	 * Fixes UObject instance data of the node, ensuring proper outers and making duplicates unique.
+	 * Creates any missing instance or execution runtime data.
+	 *
+	 * SeenObjects is threaded through all nodes in a single traversal so that shared UObject references
+	 * (e.g. from copy-paste) are detected and made unique on the spot, without a separate pre-pass to
+	 * collect reference counts. Each node adds its live instance objects to the set after processing,
+	 * so any later node holding the same pointer can immediately DuplicateObject it.
+	 *
+	 * @param SeenObjects Set of UObject instances already assigned to earlier nodes. Updated in place.
+	 * @param Outer Outer used for re-parenting and creating new instances.
+	 * @return true if any changes were made.
+	 */
+	UE_API bool FixObjectInstances(TSet<UObject*>& SeenObjects, TNotNull<UObject*> Outer);
+
 private:
 	UE_API void InitializeInstanceData(TNotNull<UObject*> InOuter);
 

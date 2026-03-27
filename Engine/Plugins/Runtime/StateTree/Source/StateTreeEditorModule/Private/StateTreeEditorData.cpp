@@ -794,132 +794,6 @@ void UStateTreeEditorData::CreateRootProperties(TArrayView<UE::PropertyBinding::
 	UStateTreeEditingSubsystem::MarkAsPubliclyModified(GetTypedOuter<UStateTree>());
 }
 
-void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node)
-{
-	auto NewInstances = [this, &Node, &Outer](const UStruct* Struct, const UStruct* ExecutionRuntimeStruct) -> bool
-		{
-			bool bDirty = false;
-			if (Struct && !Node.GetInstance().IsValid())
-			{
-				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Struct))
-				{
-					Node.Instance.InitializeAs(InstanceType);
-					bDirty = true;
-				}
-				else if (const UClass* InstanceClass = Cast<const UClass>(Struct))
-				{
-					Node.InstanceObject = NewObject<UObject>(&Outer, InstanceClass);
-					bDirty = true;
-				}
-			}
-			if (ExecutionRuntimeStruct && !Node.GetExecutionRuntimeData().IsValid())
-			{
-				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(ExecutionRuntimeStruct))
-				{
-					Node.ExecutionRuntimeData.InitializeAs(InstanceType);
-					bDirty = true;
-				}
-				else if (const UClass* InstanceClass = Cast<const UClass>(ExecutionRuntimeStruct))
-				{
-					Node.ExecutionRuntimeDataObject = NewObject<UObject>(&Outer, InstanceClass);
-					bDirty = true;
-				}
-			}
-
-			return bDirty;
-		};
-	auto FixInstance = [this, &SeenObjects, &Outer](FInstancedStruct& Instance, const UStruct* Struct) -> bool
-		{
-			bool bDirty = false;
-			if (Instance.IsValid())
-			{
-				if (Instance.GetScriptStruct() != Struct)
-				{
-					Instance.Reset();
-					bDirty = true;
-				}
-			}
-			return bDirty;
-		};
-	auto FixInstanceObject = [this, &SeenObjects, &Outer](TObjectPtr<UObject>& InstanceObject, const UStruct* Struct) -> bool
-		{
-			bool bDirty = false;
-			if (InstanceObject)
-			{
-				if (InstanceObject->GetClass() != Struct)
-				{
-					InstanceObject = nullptr;
-					bDirty = true;
-				}
-				// Found a duplicate reference to an object, make unique copy.
-				else if(SeenObjects.Contains(InstanceObject))				
-				{
-					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Making duplicate node instance %s unique."), *GetFullName(), *GetNameSafe(InstanceObject));
-					InstanceObject = DuplicateObject(InstanceObject, &Outer);
-					bDirty = true;
-				}
-				else
-				{
-					// Make sure the instance object is property outered.
-					if (InstanceObject->GetOuter() != &Outer)
-					{
-						UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on node instance %s."), *GetFullName(), *GetNameSafe(InstanceObject));
-						InstanceObject->Rename(nullptr, &Outer, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
-						bDirty = true;
-					}
-				}
-				SeenObjects.Add(InstanceObject);
-			}
-			return bDirty;
-		};
-
-	const FStateTreeNodeBase* NodeBase = Node.GetNode().GetPtr<FStateTreeNodeBase>();
-	bool bDirty = false;
-	if (NodeBase)
-	{
-		if (FixInstance(Node.Instance, NodeBase->GetInstanceDataType()))
-		{
-			bDirty = true;
-		}
-		if (FixInstanceObject(Node.InstanceObject, NodeBase->GetInstanceDataType()))
-		{
-			bDirty = true;
-		}
-		if (FixInstance(Node.ExecutionRuntimeData, NodeBase->GetExecutionRuntimeDataType()))
-		{
-			bDirty = true;
-		}
-		if (FixInstanceObject(Node.ExecutionRuntimeDataObject, NodeBase->GetExecutionRuntimeDataType()))
-		{
-			bDirty = true;
-		}
-		if (NewInstances(NodeBase->GetInstanceDataType(), NodeBase->GetExecutionRuntimeDataType()))
-		{
-			bDirty = true;
-		}
-	}
-	else
-	{
-		if (Node.GetInstance().IsValid())
-		{
-			Node.Instance.Reset();
-			Node.InstanceObject = nullptr;
-			bDirty = true;
-		}
-		if (Node.GetExecutionRuntimeData().IsValid())
-		{
-			Node.ExecutionRuntimeData.Reset();
-			Node.ExecutionRuntimeDataObject = nullptr;
-			bDirty = true;
-		}
-	}
-
-	if (bDirty)
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(GetTypedOuter<UStateTree>());
-	}
-};
-
 void UStateTreeEditorData::FixObjectNodes()
 {
 	// Older version of State Trees had all instances outered to the editor data. This causes issues with State copy/paste.
@@ -928,49 +802,76 @@ void UStateTreeEditorData::FixObjectNodes()
 	// Ensure that all node objects are parented to their states, and make duplicated instances unique.
 
 	TSet<UObject*> SeenObjects;
-	
-	VisitHierarchy([&SeenObjects, TreeData = this](UStateTreeState& State, UStateTreeState* ParentState) mutable 
+	bool bDirty = false;
+	VisitHierarchy([&SeenObjects, &bDirty](UStateTreeState& State, UStateTreeState* ParentState) mutable
 	{
 
 		// Enter conditions
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
-			TreeData->FixObjectInstances(SeenObjects, State, Node);
+			if (Node.FixObjectInstances(SeenObjects, &State))
+			{
+				bDirty = true;
+			}
 		}
 
 		// Consideration Utilities
 		for (FStateTreeEditorNode& Node : State.Considerations)
 		{
-			TreeData->FixObjectInstances(SeenObjects, State, Node);
+			if (Node.FixObjectInstances(SeenObjects, &State))
+			{
+				bDirty = true;
+			}
 		}
-		
+
 		// Tasks
 		for (FStateTreeEditorNode& Node : State.Tasks)
 		{
-			TreeData->FixObjectInstances(SeenObjects, State, Node);
+			if (Node.FixObjectInstances(SeenObjects, &State))
+			{
+				bDirty = true;
+			}
 		}
-		TreeData->FixObjectInstances(SeenObjects, State, State.SingleTask);
+
+		if (State.SingleTask.FixObjectInstances(SeenObjects, &State))
+		{
+			bDirty = true;
+		}
 
 		// Transitions
 		for (FStateTreeTransition& Transition : State.Transitions)
 		{
 			for (FStateTreeEditorNode& Node : Transition.Conditions)
 			{
-				TreeData->FixObjectInstances(SeenObjects, State, Node);
+				if (Node.FixObjectInstances(SeenObjects, &State))
+				{
+					bDirty = true;
+				}
 			}
 		}
-		
+
 		return EStateTreeVisitor::Continue;
 	});
 
 	for (FStateTreeEditorNode& Node : Evaluators)
 	{
-		FixObjectInstances(SeenObjects, *this, Node);
+		if (Node.FixObjectInstances(SeenObjects, this))
+		{
+			bDirty = true;
+		}
 	}
 
 	for (FStateTreeEditorNode& Node : GlobalTasks)
 	{
-		FixObjectInstances(SeenObjects, *this, Node);
+		if (Node.FixObjectInstances(SeenObjects, this))
+		{
+			bDirty = true;
+		}
+	}
+
+	if (bDirty)
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(GetTypedOuter<UStateTree>());
 	}
 }
 

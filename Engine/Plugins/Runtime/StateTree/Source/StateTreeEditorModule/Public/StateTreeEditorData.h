@@ -378,7 +378,6 @@ public:
 	UE_API virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs);
 
 private:
-	UE_API void FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	UE_API void FixObjectNodes();
 	UE_API void DuplicateIDs();
 	UE_API void CallPostLoadOnNodes();

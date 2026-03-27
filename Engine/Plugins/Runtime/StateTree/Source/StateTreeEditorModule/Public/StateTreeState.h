@@ -136,7 +136,6 @@ private:
 	UE_API void OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode);
 
 public:
-
 	/** When to try trigger the transition. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	EStateTreeTransitionTrigger Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
