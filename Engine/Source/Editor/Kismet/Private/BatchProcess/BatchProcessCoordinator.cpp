@@ -523,7 +523,10 @@ void FBatchProcessCoordinator::FindCrashedWorkers()
 		}
 		else
 		{
-			Worker.Socket->Close();
+			if(Worker.Socket)
+			{
+				Worker.Socket->Close();
+			}
 
 			HandleError(FString::Printf(TEXT("Worker crashed: %s"), *Worker.LaunchString));
 
