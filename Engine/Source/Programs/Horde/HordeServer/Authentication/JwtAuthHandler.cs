@@ -41,13 +41,6 @@ namespace HordeServer.Authentication
 			ConfigureNamedOptions<JwtBearerOptions> namedOptions = new (AuthenticationScheme, options =>
 			{
 				options.RequireHttpsMetadata = !settings.OidcDebugMode;
-
-				// This handler bypasses PostConfigureOptions (line below passes empty array), so
-				// TokenHandlers is never populated with a JsonWebTokenHandler. On .NET 8, empty
-				// TokenHandlers fell back to SecurityTokenValidators (which has a default
-				// JwtSecurityTokenHandler). .NET 10 removed that fallback, so without this flag
-				// no token validation occurs and claims are lost.
-				options.UseSecurityTokenValidators = true;
 			});
 			OptionsFactory<JwtBearerOptions> optionsFactory = new (new[] { namedOptions }, Array.Empty<IPostConfigureOptions<JwtBearerOptions>>());
 			return new OptionsMonitor<JwtBearerOptions>(optionsFactory, Array.Empty<IOptionsChangeTokenSource<JwtBearerOptions>>(), optionsCache);
