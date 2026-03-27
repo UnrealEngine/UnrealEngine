@@ -183,9 +183,9 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 		for (const FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
 		{
 			FIKRetargetOpBase* OpInProcessor = Processor.GetRetargetOpByName(OpOverrides.OpName);
-			if (!ensure(OpInProcessor))
+			if (!OpInProcessor)
 			{
-				continue;
+				continue; // can happen on first frame after op deleted
 			}
 			
 			FIKRetargetOpSettingsBase* OpSettings = OpInProcessor->GetSettings();

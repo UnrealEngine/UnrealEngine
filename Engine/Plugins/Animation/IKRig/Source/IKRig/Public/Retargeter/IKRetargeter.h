@@ -143,6 +143,8 @@ public:
 
 	// Get read-only access to all the override sets
 	const TMap<FName, FRetargetOverrideSet>& GetOverrideSets() const { return OverrideSets; };
+	// Get read-write access to all override sets (caution, all modifications should go through the controller)
+	TMap<FName, FRetargetOverrideSet>& GetOverrideSetsWriteable() { return OverrideSets; };
 	// Get all the override sets that are enabled
 	UE_API const TArray<FName>& GetOverrideSetsToApply() const;
 	// Get a set of overrides by name (may be null) 
