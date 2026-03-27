@@ -167,7 +167,7 @@ ENUM_CLASS_FLAGS(EGraphProperties);
 // This enum is used to indicate whether a partial derivative should be taken
 // along the X or Y screen-space direction, corresponding to HLSL's ddx and ddy
 // functions.
-enum class EDerivativeAxis
+enum class EDerivativeAxis : unsigned char
 {
 	X, Y,
 };
