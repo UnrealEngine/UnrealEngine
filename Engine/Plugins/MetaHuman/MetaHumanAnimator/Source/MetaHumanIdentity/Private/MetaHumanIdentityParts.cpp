@@ -17,8 +17,8 @@
 #include "MetaHumanConformer.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
+#include "DNA.h"
 #include "DNAReader.h"
-#include "DNAAsset.h"
 #include "DNAUtils.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAToSkelMeshMap.h"
@@ -2007,6 +2007,16 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 		// Get rid of the physics asset as it interferes with how bounding boxes are calculated
 		RigSkeletalMesh->SetPhysicsAsset(nullptr);
 
+		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(RigSkeletalMesh))
+		{
+			DNAAsset->ConvertDNAReaderToInitialSource();
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigSkeletalMesh))
+		{
+			OldDNAAsset->ConvertDNAReaderToInitialSource();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RigComponent->SetSkeletalMesh(RigSkeletalMesh);
 		RigComponent->UpdateBounds();
 

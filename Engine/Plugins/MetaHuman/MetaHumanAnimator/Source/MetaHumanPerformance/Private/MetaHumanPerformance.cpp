@@ -43,6 +43,7 @@
 #include "Nodes/AnimationUtilNodes.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Async/Async.h"
+#include "DNA.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
 #include "ControlRigBlueprintLegacy.h"
@@ -2982,6 +2983,16 @@ FVector UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(USkeletalMeshCom
 	USkeletalMesh* SkelMesh = InSkelMeshComponent->GetSkeletalMeshAsset();
 	if (SkelMesh)
 	{
+		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkelMesh))
+		{
+			DNAAsset->ConvertDNAReaderToInitialSource();
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(SkelMesh))
+		{
+			OldDNAAsset->ConvertDNAReaderToInitialSource();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FReferenceSkeleton& RefSkel = SkelMesh->GetRefSkeleton();
 		int32 BoneIndex = RefSkel.FindBoneIndex(InBoneName);
 
