@@ -8513,7 +8513,7 @@ private:
             }
             else
             {
-                Effects = DefaultEffects;
+                Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
             }
         }
 
@@ -14419,7 +14419,8 @@ private:
         Invocation->SetResolvedCalleeType(FunctionType);
         Invocation->SetResultType(&FunctionType->GetReturnType());
 
-        if (ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&
+        if (VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion) &&
+            ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&
             FunctionType->GetEffects()[EEffect::diverges] &&
             uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
         {

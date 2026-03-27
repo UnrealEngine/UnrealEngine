@@ -1347,7 +1347,14 @@ private:
             {
                 return GenerateForSupertypeType(TypeType.NegativeType());
             }
-            if (&PositiveType != &NegativeType)
+			// `PositiveType` type is positive with respect to its location
+			// (in `TypeType`), but not absolutely.  Convert it to an absolute
+			// positive type, and similarly for `NegativeType`.
+            const CTypeBase& AbsoluteType = SemanticTypeUtils::AsPositive(PositiveType, {});
+            // `PositiveType` will not equal `NegativeType` if it is a non-
+            // primitive type or aggregate (array, map, option, etc.),
+            // transitively, of non-primitive types.
+            if (&AbsoluteType != &SemanticTypeUtils::AsPositive(NegativeType, {}))
             {
                 _Diagnostics->AppendGlitch(
                     SGlitchResult(
@@ -1355,7 +1362,7 @@ private:
                         CUTF8String("Use of type `%s` in a digest is currently unsupported.", TypeType.AsCode().AsCString())),
                     _CurrentGlitchAst);
             }
-            return GenerateForType(&SemanticTypeUtils::AsPositive(PositiveType, {}));
+            return GenerateForType(&AbsoluteType);
         }
         case ETypeKind::Function:
         {
