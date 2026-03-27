@@ -194,8 +194,8 @@ bool UMeshSculptLayerProperties::RemoveLayer()
 					SetLayerWeights(SculptLayers);
 				}
 				ActiveLayer = SculptLayers->SetActiveLayer(NumLockedBaseLayers + NonZeroLayerIdx);
-				bRemoveSuccessful = true;
 			}
+			bRemoveSuccessful = true;
 		}, true);
 	return bRemoveSuccessful;
 }
