@@ -242,7 +242,16 @@ public:
 	static UE_API void RefreshAllOpenBlueprintEditors();
 
 	/**
-	* Attempts to reparent the given blueprint to the new chosen parent class. 
+	* Returns the parent class of the given Blueprint.
+	*
+	* @param Blueprint			Blueprint to query
+	* @return					The parent class of the Blueprint, or null if the Blueprint is invalid
+	*/
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Editor", meta=(ScriptMethod))
+	static UE_API UClass* GetBlueprintParentClass(const UBlueprint* Blueprint);
+
+	/**
+	* Attempts to reparent the given blueprint to the new chosen parent class.
 	*
 	* @param Blueprint			Blueprint that you would like to reparent
 	* @param NewParentClass		The new parent class to use

@@ -845,6 +845,11 @@ void UBlueprintEditorLibrary::RefreshAllOpenBlueprintEditors()
 	}
 }
 
+UClass* UBlueprintEditorLibrary::GetBlueprintParentClass(const UBlueprint* Blueprint)
+{
+	return Blueprint ? Blueprint->ParentClass : nullptr;
+}
+
 void UBlueprintEditorLibrary::ReparentBlueprint(UBlueprint* Blueprint, UClass* NewParentClass)
 {
 	if (!Blueprint || !NewParentClass)
