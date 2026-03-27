@@ -2384,6 +2384,11 @@ uint ZOrder3DEncode(uint3 Coord, const uint SizeLog2)
     return Index;
 }
 
+uint RoundUpToPowerOfTwo(uint Val)
+{
+	return Val > 1 ? 1u << (firstbithigh(Val - 1) + 1) : 1;
+}
+
 uint DivideAndRoundUp(uint Dividend, uint Divisor)
 {
 	return (Dividend + Divisor - 1) / Divisor;

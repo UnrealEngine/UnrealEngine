@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenScreenProbeImportanceSampling.cpp
-=============================================================================*/
-
 #include "LumenScreenProbeGather.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -69,35 +65,58 @@ FAutoConsoleVariableRef CVarLumenScreenProbeImportanceSamplingHistoryDistanceThr
 	ECVF_RenderThreadSafe
 	);
 
-extern int32 GLumenScreenProbeGatherReferenceMode;
-
-class FScreenProbeComputeBRDFProbabilityDensityFunctionCS : public FGlobalShader
+class FScreenProbeGatherScreenDataCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FScreenProbeComputeBRDFProbabilityDensityFunctionCS)
-	SHADER_USE_PARAMETER_STRUCT(FScreenProbeComputeBRDFProbabilityDensityFunctionCS, FGlobalShader)
+	DECLARE_GLOBAL_SHADER(FScreenProbeGatherScreenDataCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeGatherScreenDataCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWScreenProbeDisocclusion)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWBRDFProbabilityDensityFunction)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, RWBRDFProbabilityDensityFunctionSH)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryFastUpdateMode_NumFramesAccumulated)
+		SHADER_PARAMETER(float, MaxFramesAccumulated)
+		SHADER_PARAMETER(float, SpatialFilterDisocclusionMaxFrames)
+		SHADER_PARAMETER(float, SpatialFilterDisocclusionFraction)
 	END_SHADER_PARAMETER_STRUCT()
+
+	class FScreenProbeDisocclusion : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_DISOCCLUSION");
+	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
+	using FPermutationDomain = TShaderPermutationDomain<FScreenProbeDisocclusion, FValidHistory>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (!PermutationVector.Get<FScreenProbeDisocclusion>())
+		{
+			PermutationVector.Set<FValidHistory>(false);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FScreenProbeComputeBRDFProbabilityDensityFunctionCS, "/Engine/Private/Lumen/LumenScreenProbeImportanceSampling.usf", "ScreenProbeComputeBRDFProbabilityDensityFunctionCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeGatherScreenDataCS, "/Engine/Private/Lumen/LumenScreenProbeGatherScreenData.usf", "ScreenProbeGatherScreenDataCS", SF_Compute);
 
 
 class FScreenProbeComputeLightingProbabilityDensityFunctionCS : public FGlobalShader
@@ -215,6 +234,8 @@ class FScreenProbeGenerateRaysCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeGenerateRaysCS, "/Engine/Private/Lumen/LumenScreenProbeImportanceSampling.usf", "ScreenProbeGenerateRaysCS", SF_Compute);
 
+extern int32 GLumenScreenProbeGatherReferenceMode;
+
 namespace LumenScreenProbeGather
 {
 	int32 IsProbeTracingResolutionSupportedForImportanceSampling(int32 TracingResolution)
@@ -235,52 +256,89 @@ namespace LumenScreenProbeGather
 	}
 }
 
-void GenerateBRDF_PDF(
+/**
+ * Gather 64 pixels from the screen probe's interpolation footprint in order to compute ProbeBRDF_PDF and ProbeDisocclusion
+ */
+void ScreenProbeGatherScreenData(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View, 
 	const FSceneTextures& SceneTextures,
+	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef& BRDFProbabilityDensityFunction,
 	FRDGBufferSRVRef& BRDFProbabilityDensityFunctionSH,
 	FScreenProbeParameters& ScreenProbeParameters,
+	bool bIsHistoryValid,
 	ERDGPassFlags ComputePassFlags)
 {
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
-	{		
-		const uint32 BRDFOctahedronResolution = GLumenScreenProbeBRDFOctahedronResolution;
-		ScreenProbeParameters.ImportanceSampling.ScreenProbeBRDFOctahedronResolution = BRDFOctahedronResolution;
+	const uint32 BRDFOctahedronResolution = GLumenScreenProbeBRDFOctahedronResolution;
+	ScreenProbeParameters.ImportanceSampling.ScreenProbeBRDFOctahedronResolution = BRDFOctahedronResolution;
 
-		FIntPoint PDFBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize * BRDFOctahedronResolution;
-		FRDGTextureDesc BRDFProbabilityDensityFunctionDesc(FRDGTextureDesc::Create2D(PDFBufferSize, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-		BRDFProbabilityDensityFunction = GraphBuilder.CreateTexture(BRDFProbabilityDensityFunctionDesc, TEXT("Lumen.ScreenProbeGather.BRDFProbabilityDensityFunction"));
+	FIntPoint PDFBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize * BRDFOctahedronResolution;
+	FRDGTextureDesc BRDFProbabilityDensityFunctionDesc(FRDGTextureDesc::Create2D(PDFBufferSize, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
+	BRDFProbabilityDensityFunction = GraphBuilder.CreateTexture(BRDFProbabilityDensityFunctionDesc, TEXT("Lumen.ScreenProbeGather.BRDFProbabilityDensityFunction"));
 	
-		const int32 BRDF_SHBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize.X * ScreenProbeParameters.ScreenProbeAtlasBufferSize.Y * 9;
-		FRDGBufferDesc BRDFProbabilityDensityFunctionSHDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(FFloat16), BRDF_SHBufferSize);
-		FRDGBufferRef BRDFProbabilityDensityFunctionSHBuffer = GraphBuilder.CreateBuffer(BRDFProbabilityDensityFunctionSHDesc, TEXT("Lumen.ScreenProbeGather.BRDFProbabilityDensityFunctionSH"));
+	const int32 BRDF_SHBufferSize = ScreenProbeParameters.ScreenProbeAtlasBufferSize.X * ScreenProbeParameters.ScreenProbeAtlasBufferSize.Y * 9;
+	FRDGBufferDesc BRDFProbabilityDensityFunctionSHDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(FFloat16), BRDF_SHBufferSize);
+	FRDGBufferRef BRDFProbabilityDensityFunctionSHBuffer = GraphBuilder.CreateBuffer(BRDFProbabilityDensityFunctionSHDesc, TEXT("Lumen.ScreenProbeGather.BRDFProbabilityDensityFunctionSH"));
 
-		{
-			FScreenProbeComputeBRDFProbabilityDensityFunctionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeComputeBRDFProbabilityDensityFunctionCS::FParameters>();
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			PassParameters->RWBRDFProbabilityDensityFunction = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BRDFProbabilityDensityFunction));
-			PassParameters->RWBRDFProbabilityDensityFunctionSH = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(BRDFProbabilityDensityFunctionSHBuffer, PF_R16F));
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-
-			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeComputeBRDFProbabilityDensityFunctionCS>(0);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ComputeBRDF_PDF"),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				ScreenProbeParameters.ProbeIndirectArgs,
-				(uint32)EScreenProbeIndirectArgs::GroupPerProbe * sizeof(FRHIDispatchIndirectParameters));
-		}
-
-		BRDFProbabilityDensityFunctionSH = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(BRDFProbabilityDensityFunctionSHBuffer, PF_R16F));
+	const bool bProbeDisocclusion = LumenScreenProbeGather::UseDisocclusionSpatialFilter();
+	if (bProbeDisocclusion)
+	{
+		ScreenProbeParameters.ScreenProbeDisocclusion = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(ScreenProbeParameters.ScreenProbeAtlasBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("Lumen.ScreenProbeGather.ScreenProbeDisocclusion"));
 	}
+
+	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = StochasticLighting::GetHistoryScreenParameters(View);
+	HistoryScreenParameters.EncodedHistoryScreenCoordTexture = FrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.GetRenderTarget();
+	HistoryScreenParameters.PackedPixelDataTexture = FrameTemporaries.StochasticLighting.LumenPackedPixelData.GetRenderTarget();
+
+	// Load last frame's history
+	FRDGTextureRef OldFastUpdateMode_NumFramesAccumulatedHistory = nullptr;
+	if (bIsHistoryValid)
+	{
+		const FScreenProbeGatherTemporalState& ScreenProbeGatherState = View.ViewState->Lumen.ScreenProbeGatherState;
+		if (ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT)
+		{
+			OldFastUpdateMode_NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT);
+		}
+	}
+
+	{
+		FScreenProbeGatherScreenDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeGatherScreenDataCS::FParameters>();
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->RWScreenProbeDisocclusion = bProbeDisocclusion ? GraphBuilder.CreateUAV(ScreenProbeParameters.ScreenProbeDisocclusion) : nullptr;
+		PassParameters->RWBRDFProbabilityDensityFunction = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BRDFProbabilityDensityFunction));
+		PassParameters->RWBRDFProbabilityDensityFunctionSH = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(BRDFProbabilityDensityFunctionSHBuffer, PF_R16F));
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
+		PassParameters->HistoryFastUpdateMode_NumFramesAccumulated = OldFastUpdateMode_NumFramesAccumulatedHistory;
+		PassParameters->MaxFramesAccumulated = LumenScreenProbeGather::GetMaxFramesAccumulated(View);
+		PassParameters->SpatialFilterDisocclusionMaxFrames = LumenScreenProbeGather::GetSpatialFilterDisocclusionMaxFrames();
+		PassParameters->SpatialFilterDisocclusionFraction = LumenScreenProbeGather::GetSpatialFilterDisocclusionFraction();
+
+		FScreenProbeGatherScreenDataCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FScreenProbeGatherScreenDataCS::FScreenProbeDisocclusion>(bProbeDisocclusion);
+		PermutationVector.Set<FScreenProbeGatherScreenDataCS::FValidHistory>(OldFastUpdateMode_NumFramesAccumulatedHistory != nullptr);
+		PermutationVector = FScreenProbeGatherScreenDataCS::RemapPermutation(PermutationVector);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeGatherScreenDataCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ScreenProbeGatherScreenData"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			ScreenProbeParameters.ProbeIndirectArgs,
+			(uint32)EScreenProbeIndirectArgs::GroupPerProbe * sizeof(FRHIDispatchIndirectParameters));
+	}
+
+	BRDFProbabilityDensityFunctionSH = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(BRDFProbabilityDensityFunctionSHBuffer, PF_R16F));
 }
 
 void GenerateImportanceSamplingRays(

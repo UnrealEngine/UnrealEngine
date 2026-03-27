@@ -200,6 +200,7 @@ FAutoConsoleVariableRef CVarLumenScreenProbeTemporalMaxFastUpdateModeAmount(
 	TEXT("Maximum amount of fast-responding temporal filter to use when traces hit a moving object.  Values closer to 1 cause more noise, but also faster reaction to scene changes."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
+
 int32 GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp = 0;
 FAutoConsoleVariableRef CVarLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp(
 	TEXT("r.Lumen.ScreenProbeGather.Temporal.FastUpdateModeUseNeighborhoodClamp"),
@@ -564,6 +565,13 @@ namespace LumenScreenProbeGather
 		{
 			return FIntPoint(2, 2);
 		}
+	}
+
+	float GetMaxFramesAccumulated(const FViewInfo& View)
+	{
+		const float MaxFramesAccumulatedScale = 1.0f / FMath::Sqrt(FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 8.0f));
+		const float EditingScale = View.Family->bCurrentlyBeingEdited ? .5f : 1.0f;
+		return FMath::RoundToInt(GLumenScreenProbeTemporalMaxFramesAccumulated * MaxFramesAccumulatedScale * EditingScale);
 	}
 }
 
@@ -1748,7 +1756,7 @@ void UpdateHistoryScreenProbeGather(
 	const FScreenProbeGatherCommonParameters& ScreenProbeGatherCommonParameters,
 	const FLumenUpsampleParameters& UpsampleParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
-	bool bPropagateGlobalLightingChange,
+	bool bIsHistoryValid,
 	FRDGTextureRef& DiffuseIndirect,
 	FRDGTextureRef LightIsMoving,
 	FRDGTextureRef& BackfaceDiffuseIndirect,
@@ -1777,18 +1785,11 @@ void UpdateHistoryScreenProbeGather(
 	FRDGTextureRef OldShortRangeGIHistory = nullptr;
 
 	// Load last frame's history
-	if (View.ViewState)
+	if (bIsHistoryValid)
 	{
-		ensureMsgf(SceneTextures.Velocity->Desc.Format != PF_G16R16, TEXT("Lumen requires 3d velocity.  Update Velocity format code."));
-
 		const FScreenProbeGatherTemporalState& ScreenProbeGatherState = View.ViewState->Lumen.ScreenProbeGatherState;
-		if (GLumenScreenProbeTemporalFilter != 0
-			&& !View.bCameraCut	
-			&& !View.bPrevTransformsReset
-			&& !GLumenScreenProbeClearHistoryEveryFrame
-			&& ScreenProbeGatherState.LumenGatherCvars == GLumenGatherCvars
-			&& !bPropagateGlobalLightingChange
-			&& (ScreenProbeGatherState.RoughSpecularIndirectHistoryRT && LightingDataFormat == ScreenProbeGatherState.RoughSpecularIndirectHistoryRT->GetDesc().Format)
+
+		if ((ScreenProbeGatherState.RoughSpecularIndirectHistoryRT && LightingDataFormat == ScreenProbeGatherState.RoughSpecularIndirectHistoryRT->GetDesc().Format)
 			&& (!bSupportBackfaceDiffuse || ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT)
 			&& (!bSupportShortRangeAO || (ScreenProbeGatherState.ShortRangeAOHistoryRT && ScreenProbeGatherState.ShortRangeAOHistoryRT->GetDesc().Format == ShortRangeAOFormat)))
 		{
@@ -1910,15 +1911,12 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 		PassParameters->InvFractionOfLightingMovingForFastUpdateMode = 1.0f / FMath::Max(GLumenScreenProbeFractionOfLightingMovingForFastUpdateMode, .001f);
 		PassParameters->MaxFastUpdateModeAmount = GLumenScreenProbeTemporalMaxFastUpdateModeAmount;
+		PassParameters->MaxFramesAccumulated = LumenScreenProbeGather::GetMaxFramesAccumulated(View);
 		PassParameters->bIsSubstrateTileHistoryValid = bOverflowTileHistoryValid ? 1u : 0u;
 
 		PassParameters->ShortRangeAOViewMin = ScreenSpaceBentNormalParameters.ShortRangeAOViewMin;
 		PassParameters->ShortRangeAOViewSize = ScreenSpaceBentNormalParameters.ShortRangeAOViewSize;
 		PassParameters->ShortRangeAOTemporalNeighborhoodClampScale = LumenShortRangeAO::GetTemporalNeighborhoodClampScale();
-
-		const float MaxFramesAccumulatedScale = 1.0f / FMath::Sqrt(FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 8.0f));
-		const float EditingScale = View.Family->bCurrentlyBeingEdited ? .5f : 1.0f;
-		PassParameters->MaxFramesAccumulated = FMath::RoundToInt(GLumenScreenProbeTemporalMaxFramesAccumulated * MaxFramesAccumulatedScale * EditingScale);
 
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
 		PassParameters->LightIsMoving = LightIsMoving;
@@ -2438,9 +2436,29 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	ScreenProbeParameters.ProbeIndirectArgs = ScreenProbeIndirectArgs;
 
+	bool bIsHistoryValid = false;
+	if (View.ViewState)
+	{
+		ensureMsgf(SceneTextures.Velocity->Desc.Format != PF_G16R16, TEXT("Lumen requires 3d velocity.  Update Velocity format code."));
+
+		const FScreenProbeGatherTemporalState& ScreenProbeGatherState = View.ViewState->Lumen.ScreenProbeGatherState;
+		const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
+		const EPixelFormat ShortRangeAOFormat = LumenShortRangeAO::GetTextureFormat();
+
+		if (GLumenScreenProbeTemporalFilter != 0
+			&& !View.bCameraCut
+			&& !View.bPrevTransformsReset
+			&& !GLumenScreenProbeClearHistoryEveryFrame
+			&& ScreenProbeGatherState.LumenGatherCvars == GLumenGatherCvars
+			&& !LumenCardRenderer.bPropagateGlobalLightingChange)
+		{
+			bIsHistoryValid = true;
+		}
+	}
+
 	FRDGTextureRef BRDFProbabilityDensityFunction = nullptr;
 	FRDGBufferSRVRef BRDFProbabilityDensityFunctionSH = nullptr;
-	GenerateBRDF_PDF(GraphBuilder, View, SceneTextures, BRDFProbabilityDensityFunction, BRDFProbabilityDensityFunctionSH, ScreenProbeParameters, ComputePassFlags);
+	ScreenProbeGatherScreenData(GraphBuilder, View, SceneTextures, FrameTemporaries, BRDFProbabilityDensityFunction, BRDFProbabilityDensityFunctionSH, ScreenProbeParameters, bIsHistoryValid, ComputePassFlags);
 
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenScreenProbeGatherRadianceCache::SetupRadianceCacheInputs(View);
 
@@ -2701,7 +2719,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		ScreenProbeGatherCommonParameters,
 		UpsampleParameters,
 		ScreenSpaceBentNormalParameters,
-		LumenCardRenderer.bPropagateGlobalLightingChange,
+		bIsHistoryValid,
 		DiffuseIndirect,
 		LightIsMoving,
 		BackfaceDiffuseIndirect,

@@ -303,7 +303,7 @@ void GatherNeighborRadiance(
 	float3 WorldConeDirection,
 	float SceneDepth, 
 	float HitDistance, 
-	float ScreenProbeTracesMoving,
+	bool bRelaxAngleWeight,
 	inout float3 TotalRadiance, 
 	inout float TotalAO,
 	inout float TotalWeight)
@@ -352,8 +352,7 @@ void GatherNeighborRadiance(
 			{
 				float AngleWeight = 1.0f;
 
-				// Increase spatial filtering when temporal filter will be reduced
-				if (ScreenProbeTracesMoving <= .01f)
+				if (!bRelaxAngleWeight)
 				{
 					// Clamp neighbor's hit distance to our own.  This helps preserve contact shadows, as a long neighbor hit distance will cause a small NeighborAngle and bias toward distant lighting.
 					if (HitDistance >= 0)
@@ -364,6 +363,7 @@ void GatherNeighborRadiance(
 					float3 NeighborWorldPosition = GetWorldPositionFromScreenUV(NeighborScreenUV, NeighborSceneDepth);
 					float3 NeighborHitPosition = NeighborWorldPosition + WorldConeDirection * NeighborRadianceDepth;
 					float3 ToNeighborHit = NeighborHitPosition - WorldPosition;
+
 					float NeighborAngle = acosFast(dot(ToNeighborHit, WorldConeDirection) / length(ToNeighborHit));
 					AngleWeight = 1.0f - saturate(NeighborAngle / SpatialFilterMaxRadianceHitAngle);
 				}
@@ -382,6 +382,7 @@ void GatherNeighborRadiance(
 }
 
 int SpatialFilterPassIndex;
+Texture2D<UNORM float> ScreenProbeDisocclusion;
 
 [numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]
 void ScreenProbeFilterGatherTracesCS(
@@ -406,7 +407,25 @@ void ScreenProbeFilterGatherTracesCS(
 			// Using BlueNoiseScalar because this shader is VALU bound. Fetching noise values earlier seem to give better perf.
 			const float E = BlueNoiseScalar(DispatchThreadId.xy, View_StateFrameIndexMod8 + SpatialFilterPassIndex + 11);
 
+			bool bStrongFilter = false;
+			bool bRelaxAngleWeight = false;
+
+			#if SCREEN_PROBE_DISOCCLUSION
+			{
+				float DisoclussionFactor = ScreenProbeDisocclusion[ScreenProbeAtlasCoord];
+				if (DisoclussionFactor > 0.5)
+				{
+					bRelaxAngleWeight = true;
+				}
+			}
+			#endif
+
 			float ScreenProbeTracesMoving = GetScreenProbeMoving(ScreenProbeAtlasCoord);
+			if (ScreenProbeTracesMoving > .01f)
+			{
+				bStrongFilter = true;
+				bRelaxAngleWeight = true;
+			}
 
 			float2 ScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
 			float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, SceneDepth);
@@ -431,20 +450,21 @@ void ScreenProbeFilterGatherTracesCS(
 				TotalWeight = 1.0f;
 			}
 
-			int2 Offsets[4];
-			Offsets[0] = int2(-1, 0);
-			Offsets[1] = int2(1, 0);
-			Offsets[2] = int2(0, -1);
-			Offsets[3] = int2(0, 1);
-
-			LOOP
-			for (uint OffsetIndex = 0; OffsetIndex < 4; OffsetIndex++)
 			{
-				GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, ScreenProbeTracesMoving, TotalRadiance, TotalAO, TotalWeight);
+				int2 Offsets[4];
+				Offsets[0] = int2(-1, 0);
+				Offsets[1] = int2(1, 0);
+				Offsets[2] = int2(0, -1);
+				Offsets[3] = int2(0, 1);
+
+				for (uint OffsetIndex = 0; OffsetIndex < 4; OffsetIndex++)
+				{
+					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalAO, TotalWeight);
+				}				
 			}
 
 			// Increase spatial filtering when temporal filter will be reduced
-			if (ScreenProbeTracesMoving > .01f)
+			if (bStrongFilter)
 			{
 				int2 Offsets[8];
 				Offsets[0] = int2(-2, 0);
@@ -456,10 +476,9 @@ void ScreenProbeFilterGatherTracesCS(
 				Offsets[6] = int2(-1, -1);
 				Offsets[7] = int2(1, -1);
 
-				LOOP
 				for (uint OffsetIndex = 0; OffsetIndex < 8; OffsetIndex++)
 				{
-					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, ScreenProbeTracesMoving, TotalRadiance, TotalAO, TotalWeight);
+					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalAO, TotalWeight);
 				}
 			}
 

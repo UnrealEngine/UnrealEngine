@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenScreenProbeFiltering.cpp
-=============================================================================*/
-
 #include "LumenScreenProbeGather.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -19,6 +15,21 @@ FAutoConsoleVariableRef GVarLumenScreenProbeSpatialFilterNumPasses(
 	TEXT("r.Lumen.ScreenProbeGather.SpatialFilterNumPasses"),
 	GLumenScreenProbeSpatialFilterNumPasses,
 	TEXT("Number of spatial filter passes"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenScreenProbeSpatialFilterDisocclusionMaxFrames(
+	TEXT("r.Lumen.ScreenProbeGather.SpatialFilter.DisocclusionMaxFrames"),
+	4,
+	TEXT("Number of history frames to apply probe spatial filtering on history disocclusion.")
+	TEXT("0 disables any disocclusion spatial filtering."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenScreenProbeSpatialFilterDisocclusionFraction(
+	TEXT("r.Lumen.ScreenProbeGather.SpatialFilter.DisocclusionFraction"),
+	0.4f,
+	TEXT("Fraction of pixels below DisocclusionMaxFrames to apply stronger spatial filtering on probe."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -93,6 +104,24 @@ FAutoConsoleVariableRef CVarLumenScreenProbeFilteringWaveOps(
 	TEXT("Whether to use Wave Ops path for screen probe filtering."),
 	ECVF_RenderThreadSafe
 );
+
+namespace LumenScreenProbeGather
+{
+	float GetSpatialFilterDisocclusionMaxFrames()
+	{
+		return CVarLumenScreenProbeSpatialFilterDisocclusionMaxFrames.GetValueOnRenderThread();
+	}
+
+	float GetSpatialFilterDisocclusionFraction()
+	{
+		return CVarLumenScreenProbeSpatialFilterDisocclusionFraction.GetValueOnRenderThread();
+	}
+
+	bool UseDisocclusionSpatialFilter()
+	{
+		return GetSpatialFilterDisocclusionMaxFrames() > 0;
+	}
+}
 
 class FScreenProbeCompositeTracesWithScatterCS : public FGlobalShader
 {
@@ -206,7 +235,8 @@ class FScreenProbeFilterGatherTracesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FScreenProbeExtraAO : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_EXTRA_AO");
-	using FPermutationDomain = TShaderPermutationDomain<FScreenProbeExtraAO>;
+	class FScreenProbeDisocclusion : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_DISOCCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FScreenProbeExtraAO, FScreenProbeDisocclusion>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -572,7 +602,8 @@ void FilterScreenProbes(
 			PassParameters->SpatialFilterPassIndex = PassIndex;
 
 			FScreenProbeFilterGatherTracesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set< FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO >(LumenScreenProbeGather::UseScreenProbeExtraAO());
+			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO>(LumenScreenProbeGather::UseScreenProbeExtraAO());
+			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeDisocclusion>(LumenScreenProbeGather::UseDisocclusionSpatialFilter());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeFilterGatherTracesCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(

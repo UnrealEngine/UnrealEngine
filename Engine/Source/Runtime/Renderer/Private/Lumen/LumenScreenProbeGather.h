@@ -64,6 +64,11 @@ namespace LumenScreenProbeGather
 	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
 	bool SupportsHairScreenTraces();
 
+	float GetMaxFramesAccumulated(const FViewInfo& View);
+	float GetSpatialFilterDisocclusionMaxFrames();
+	float GetSpatialFilterDisocclusionFraction();
+	bool UseDisocclusionSpatialFilter();
+
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;
 	constexpr uint32 IrradianceProbeWithBorderRes = (IrradianceProbeRes + 2);
@@ -135,6 +140,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeWorldNormal)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeWorldSpeed)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeTranslatedWorldPosition)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, ScreenProbeDisocclusion)
 	
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadiance)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHit)
@@ -174,13 +180,15 @@ namespace LumenScreenProbeGather
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 }
 
-extern void GenerateBRDF_PDF(
-	FRDGBuilder& GraphBuilder, 
+extern void ScreenProbeGatherScreenData(
+	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
+	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef& BRDFProbabilityDensityFunction,
 	FRDGBufferSRVRef& BRDFProbabilityDensityFunctionSH,
 	FScreenProbeParameters& ScreenProbeParameters,
+	bool bIsHistoryValid,
 	ERDGPassFlags ComputePassFlags);
 
 extern void GenerateImportanceSamplingRays(
