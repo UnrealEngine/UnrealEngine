@@ -156,54 +156,6 @@ namespace AutomationTool
 	}
 
 	/// <summary>
-	/// Environment for graph evaluation
-	/// </summary>
-	public class BgEnvironment
-	{
-		/// <summary>
-		/// The stream being built
-		/// </summary>
-		public BgString Stream { get; set; }
-
-		/// <summary>
-		/// Current changelist
-		/// </summary>
-		public BgInt Change { get; }
-
-		/// <summary>
-		/// Current code changelist
-		/// </summary>
-		public BgInt CodeChange { get; }
-
-		/// <summary>
-		/// Whether the graph is being run on a build machine
-		/// </summary>
-		public BgBool IsBuildMachine { get; }
-
-		/// <summary>
-		/// The current engine version
-		/// </summary>
-		public (BgInt Major, BgInt Minor, BgInt Patch) EngineVersion { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="branch">The current branch</param>
-		/// <param name="change">Changelist being built</param>
-		/// <param name="codeChange">Code changelist being built</param>
-		internal BgEnvironment(string? branch, int? change, int? codeChange)
-		{
-			Stream = branch ?? "Unknown";
-			Change = change ?? 0;
-			CodeChange = codeChange ?? 0;
-			IsBuildMachine = CommandUtils.IsBuildMachine;
-
-			ReadOnlyBuildVersion version = ReadOnlyBuildVersion.Current;
-			EngineVersion = (version.MajorVersion, version.MinorVersion, version.PatchVersion);
-		}
-	}
-
-	/// <summary>
 	/// Tool to execute build automation scripts for UE projects, which can be run locally or in parallel across a build farm (assuming synchronization and resource allocation implemented by a separate system).
 	///
 	/// Build graphs are declared using an XML script using syntax similar to MSBuild, ANT or NAnt, and consist of the following components:
@@ -457,7 +409,7 @@ namespace AutomationTool
 				}
 
 				BgGraphBuilder builder = (BgGraphBuilder)Activator.CreateInstance(builderType)!;
-				BgGraph graphSpec = builder.CreateGraph(new BgEnvironment(branch, change, codeChange));
+				BgGraph graphSpec = builder.CreateGraph();
 
 				(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(graphSpec);
 
