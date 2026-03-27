@@ -56,7 +56,8 @@ namespace uba
 	struct DirTableOffset { u32 internal = InvalidTableOffset; };
 	inline bool IsDirectoryEntry(DirTableOffset d) { return (d.internal & DirectoryEntryFlag) != 0; }
 	inline bool IsValidEntry(DirTableOffset d) { return d.internal != InvalidTableOffset; }
-	inline bool IsOverlayOffset(u32 offset) { return (offset & OverlayTableFlag) != 0; }
+	inline bool IsOverlayOffset(DirTableOffset d) { return (d.internal & OverlayTableFlag) != 0; }
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class DirectoryTable
@@ -78,7 +79,7 @@ namespace uba
 
 		inline void Init(const u8* mem, u32 tableCount, u32 tableSize);
 		inline void InitOverlay(const u8* mem, u32 tableSize);
-		inline void DeinitOverlay(const u8* oldMem, u32 size);
+		inline void DeinitOverlay();
 		inline void ParseDirectoryTable(DirTableSize size);
 		inline void ParseDirectoryTableNoLock(DirTableSize size);
 		inline void ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, u32 isOverlayFlag);
@@ -129,6 +130,7 @@ namespace uba
 		inline DirectoryTable(MemoryBlock& block);
 		DirectoryTable(const DirectoryTable&) = delete;
 		void operator=(const DirectoryTable&) = delete;
+		inline bool IsOverlayOffset(u32 offset) { return (offset & OverlayTableFlag) != 0; }
 
 		MemoryBlock& m_memoryBlock;
 		ReaderWriterLock m_lookupLock;
@@ -154,49 +156,41 @@ namespace uba
 
 	void DirectoryTable::InitOverlay(const u8* mem, u32 tableSize)
 	{
-		UBA_ASSERT(u64(mem) > OverlayTableFlag);
 		m_overlayMemory = mem;
 		ParseDirectoryTableNoLock(mem, 0, tableSize, OverlayTableFlag);
 		m_overlaySize = tableSize;
 	}
 
-	void DirectoryTable::DeinitOverlay(const u8* oldMem, u32 size)
+	void DirectoryTable::DeinitOverlay()
 	{
-		if (!size)
+		if (!m_overlaySize)
 			return;
 
-		m_overlayMemory = oldMem;
 		for (auto i=m_lookup.begin(), e=m_lookup.end(); i!=e;)
 		{
 			auto& dir = i->second;
-			if (!IsOverlayOffset(dir.latestOffset))
+
+			// Directory has no overlay
+			if (dir.latestOverlayOffset == InvalidTableOffset)
 			{
 				++i;
 				continue;
 			}
 
-			while (true)
-			{
-				BinaryReader reader(GetReader(dir.latestOffset));
-				dir.latestOffset = u32(reader.Read7BitEncoded());
-				if (!IsOverlayOffset(dir.latestOffset))
-					break;
-			}
+			// Directory was only overlay, just remove it
 			if (dir.latestOffset == InvalidTableOffset)
 			{
 				i = m_lookup.erase(i);
+				e = m_lookup.end();
 				continue;
 			}
 
-			dir.populatedOffset = dir.latestOffset;
+			dir.latestOverlayOffset = InvalidTableOffset;
+			dir.populatedOverlayOffset = InvalidTableOffset;
 
-			for (auto j=dir.files.begin(); j!=dir.files.end();)
-			{
-				if (!IsOverlayOffset(j->second.internal))
-					++j;
-				else
-					j = dir.files.erase(j);
-			}
+			// Let's force a repopulate 
+			dir.files.clear();
+			dir.populatedOffset = InvalidTableOffset;
 
 			++i;
 		}

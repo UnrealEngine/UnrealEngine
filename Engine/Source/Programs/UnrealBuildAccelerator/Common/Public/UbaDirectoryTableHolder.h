@@ -19,7 +19,9 @@ namespace uba
 		u8* memory = nullptr;
 		u32 committed = 0;
 		u32 size = 0;
-		UnorderedMap<StringKey, u32> lookup;
+		struct Dir { u32 offset = 0; UnorderedMap<StringKey, u32> files; };
+		UnorderedMap<StringKey, Dir> lookup;
+		Vector<StringKey> roots;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -31,7 +33,7 @@ namespace uba
 		virtual ~DirectoryTableHolder();
 		void SetTreatTempDirAsEmpty(); // We never want to populate files in Temp
 
-		bool RefreshDirectory(const tchar* dirName, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
+		bool RefreshDirectory(const tchar* dirPath, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
 		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
@@ -44,27 +46,32 @@ namespace uba
 		bool EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize);
 		void DestroyOverlay(DirectoryTableOverlay& overlay);
 
+		void PrintOverlay(DirectoryTableOverlay& overlay);
+		void PrintOverlay(DirectoryTableOverlay& overlay, DirectoryTableOverlay::Dir& dir, StringBufferBase& path);
+
 		MutableLogger m_logger;
 
 	//protected:
 
-		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView fileName, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
-		bool AddOverlayFile(DirectoryTableOverlay& overlay, StringView fileName);
+		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
+		bool AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath);
 		bool MoveOverlayFile(DirectoryTableOverlay& overlay, StringView from, StringView to);
-		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView fileName, const FileInformation& fileInfo);
-		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView fileNameWithoutSlash, const FileInformation& fileInfo);
+		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo);
+		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo);
+		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset);
+		bool WriteOverlayDirectoryEntriesRecursive(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
 
-		bool RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage);
-		bool RegisterDeleteFile(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay);
+		bool RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage);
+		bool RegisterDeleteFile(StringKey filePathKey, StringView filePath, DirectoryTableOverlay* overlay);
 
 		u32 WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset = nullptr);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void EnsureDirectoryTableMemory(u64 neededSize);
 
-		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size);
-		virtual bool ShouldWriteToDisk(StringView fileName);
-		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey);
+		virtual void FileEntryAdded(StringKey filePathKey, u64 lastWritten, u64 size);
+		virtual bool ShouldWriteToDisk(StringView filePath);
+		virtual void InvalidateCachedFileInfo(const StringKey& filePathKey);
 
 		bool m_runningRemote;
 
@@ -80,9 +87,8 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirName, const tchar*& outLastSlash, StringView fileName);
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath, StringKey* outDirKey = nullptr, const tchar** outBaseFileName = nullptr);
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath, StringKey* outDirKey = nullptr, const tchar** outBaseFileName = nullptr);
+	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath);
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

@@ -43,7 +43,6 @@ namespace uba
 
 	SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
 	u8* g_sharedMemory;
-	u32 g_overlayFilesSize;
 }
 
 using namespace uba;
@@ -2956,7 +2955,7 @@ namespace uba
 		GetMappingHandleName(dirTableUidName, directoryTableHandle);
 		int dirTableFd = shm_open(dirTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
 		UBA_ASSERTF(dirTableFd != -1, "shm_open failed (%s)", strerror(errno));
-		u8* dirTableMem = (u8*)mmap(NULL, DirTableMemSize, PROT_READ, MAP_SHARED, dirTableFd, 0);
+		u8* dirTableMem = (u8*)mmap(NULL, DirTableMaxSize, PROT_READ, MAP_SHARED, dirTableFd, 0);
 		UBA_ASSERTF(dirTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
 
@@ -2964,10 +2963,9 @@ namespace uba
 		GetMappingHandleName(overlayTableUidName, overlayTableHandle);
 		int overlayTableFd = shm_open(overlayTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
 		UBA_ASSERTF(overlayTableFd != -1, "shm_open failed (%s)", strerror(errno));
-		u8* overlayTableMem = (u8*)mmap(NULL, OverlayTableMemSize, PROT_READ, MAP_SHARED, overlayTableFd, 0);
+		u8* overlayTableMem = (u8*)mmap(NULL, OverlayTableMaxSize, PROT_READ, MAP_SHARED, overlayTableFd, 0);
 		UBA_ASSERTF(overlayTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
 		g_directoryTable.InitOverlay(overlayTableMem , directoryTableSize.overlay);
-		g_overlayFilesSize = directoryTableSize.overlay;
 
 		if (trackInputs)
 			InitTrackInput();
@@ -3121,14 +3119,6 @@ extern "C"
 		FlushDebugLog();
 		#endif
 
-		Vector<u8> oldOverlayFiles;
-		if (g_overlayFilesSize)
-		{
-			oldOverlayFiles.resize(g_overlayFilesSize);
-			memcpy(oldOverlayFiles.data(), g_directoryTable.m_overlayMemory, g_overlayFilesSize);
-
-		}
-
 		*outArguments = 0;
 		bool newProcess;
 		DirTableSize directoryTableSize;
@@ -3167,14 +3157,13 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
+			g_directoryTable.DeinitOverlay();
+
 			if (u32 overlaySize = directoryTableSize.overlay)
 			{
-				const u8* overlayMem = g_directoryTable.m_overlayMemory;
-				g_directoryTable.DeinitOverlay(oldOverlayFiles.data(), g_overlayFilesSize);
 				directoryTableSize.overlay = 0; // Want to just parse normal directory first
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMem, overlaySize);
-				g_overlayFilesSize = overlaySize;
+				g_directoryTable.InitOverlay(g_directoryTable.m_overlayMemory, overlaySize);
 			}
 		}
 

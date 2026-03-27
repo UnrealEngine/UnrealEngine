@@ -66,8 +66,6 @@ namespace uba
 	SharedMemoryHandle g_permanentFilesHandle;
 	u8* g_permanentFilesMemory;
 
-	u32 g_overlayFilesSize;
-
 
 bool g_useMiMalloc;
 constexpr u64  g_pageSize = 64*1024;
@@ -1190,7 +1188,6 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		TimerScope ts2(g_stats.dirTable);
 		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
 		g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
-		g_overlayFilesSize = directoryTableSize.overlay;
 	}
 
 	if (permanentFilesHandle.IsValid())
@@ -1299,14 +1296,6 @@ extern "C"
 		FlushDebugLog();
 		#endif
 
-		Vector<u8> oldOverlayFiles;
-		if (g_overlayFilesSize)
-		{
-			oldOverlayFiles.resize(g_overlayFilesSize);
-			memcpy(oldOverlayFiles.data(), g_directoryTable.m_overlayMemory, g_overlayFilesSize);
-
-		}
-
 		*outArguments = 0;
 		bool newProcess;
 		DirTableSize directoryTableSize;
@@ -1345,14 +1334,13 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
+			g_directoryTable.DeinitOverlay();
+
 			if (u32 overlaySize = directoryTableSize.overlay)
 			{
-				const u8* overlayMem = g_directoryTable.m_overlayMemory;
-				g_directoryTable.DeinitOverlay(oldOverlayFiles.data(), g_overlayFilesSize);
 				directoryTableSize.overlay = 0; // Want to just parse normal directory first
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMem, overlaySize);
-				g_overlayFilesSize = overlaySize;
+				g_directoryTable.InitOverlay(g_directoryTable.m_overlayMemory, overlaySize);
 			}
 		}
 
