@@ -2148,6 +2148,8 @@ struct FWindowStyle : public FSlateWidgetStyle
 
 	static SLATECORE_API const FWindowStyle& GetDefault();
 
+	static SLATECORE_API const FWindowStyle& GetBorderless();
+
 	/** Style used to draw the window minimize button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FButtonStyle MinimizeButtonStyle;

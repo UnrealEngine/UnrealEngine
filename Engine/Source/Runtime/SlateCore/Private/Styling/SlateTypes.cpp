@@ -838,6 +838,24 @@ const FWindowStyle& FWindowStyle::GetDefault()
 	return Default;
 }
 
+const FWindowStyle& FWindowStyle::GetBorderless()
+{
+	static FWindowStyle BorderlessStyle = []
+	{
+		FWindowStyle NewBorderlessStyle;
+		NewBorderlessStyle
+			.SetActiveTitleBrush(FSlateNoResource())
+			.SetInactiveTitleBrush(FSlateNoResource())
+			.SetFlashTitleBrush(FSlateNoResource())
+			.SetOutlineBrush(FSlateNoResource())
+			.SetBorderBrush(FSlateNoResource())
+			.SetBackgroundBrush(FSlateNoResource())
+			.SetChildBackgroundBrush(FSlateNoResource());
+		return NewBorderlessStyle;
+	}();
+	return BorderlessStyle;
+}
+
 void FInvalidatableBrushAttribute::SetImage(SWidget& ThisWidget, const TAttribute< const FSlateBrush* >& InImage)
 {
 	const bool bImagePointerChanged = SetWidgetAttribute(ThisWidget, Image, InImage, EInvalidateWidgetReason::Layout);

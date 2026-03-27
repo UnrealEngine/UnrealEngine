@@ -661,16 +661,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		MaxWindowHeight = FMath::Max(DisplayMetrics.VirtualDisplayRect.Bottom - DisplayMetrics.VirtualDisplayRect.Top, ResY);
 	}
 
-	static FWindowStyle BorderlessStyle = FWindowStyle::GetDefault();
-	BorderlessStyle
-		.SetActiveTitleBrush(FSlateNoResource())
-		.SetInactiveTitleBrush(FSlateNoResource())
-		.SetFlashTitleBrush(FSlateNoResource())
-		.SetOutlineBrush(FSlateNoResource())
-		.SetBorderBrush(FSlateNoResource())
-		.SetBackgroundBrush(FSlateNoResource())
-		.SetChildBackgroundBrush(FSlateNoResource());
-
 	if (MonitorIndex != -1)
 	{
 		FDisplayMetrics DisplayMetrics;
@@ -709,7 +699,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	}
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
-	.Style(bUseBorderlessWindow ? &BorderlessStyle : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
+	.Style(bUseBorderlessWindow ? &FWindowStyle::GetBorderless() : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
 	.ClientSize(FVector2D(ResX, ResY))
 	.AdjustInitialSizeAndPositionForDPIScale(false)
 	.Title(WindowTitle)
