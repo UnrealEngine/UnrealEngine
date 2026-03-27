@@ -326,23 +326,6 @@ struct FWindowsPlatformMisc
 	}
 
 	/**
-	 * Returns the current network connection type using NLM (Network List Manager).
-	 */
-	static CORE_API ENetworkConnectionType GetNetworkConnectionType();
-
-	/**
-	 * Starts event-driven network connection monitoring via INetworkListManagerEvents.
-	 * Called from PlatformInit(). Updates network connection status on connectivity changes.
-	 */
-	static CORE_API void StartNetworkConnectionMonitoring();
-
-	/**
-	 * Stops network connection monitoring and releases NLM COM resources.
-	 * Called from PlatformTearDown().
-	 */
-	static CORE_API void StopNetworkConnectionMonitoring();
-
-	/**
 	 * Returns whether the device is considered a gaming handheld device. It's not a dynamic property, the status is cached at startup.
 	 */
 	static CORE_API bool IsDeviceGamingHandheld();
