@@ -1887,7 +1887,7 @@ private:
 				// backtracked to the previous line. But the capture would still be
 				// empty since `Scan` would return a `SNothing{}` value.
 				CaptureType ScanCapture = {};
-				if (Scan(ScanCapture, Place) && Gen.CaptureLength(ScanCapture) == 0)
+				if (Scan(ScanCapture, Place) && Gen.CaptureIsEmpty(ScanCapture))
 				{
 					// NOTE: (yiliang.siew) Backtrack here so that the comment can be
 					// associated with the correct capture.
@@ -4346,25 +4346,6 @@ struct TGenerate : GeneratorType
 		}
 		else
 			return this->SyntaxesElement(Block.Elements, 0);
-	}
-	ResultOf<SyntaxType> StringLiteral(const SSnippet& Snippet,
-		const CaptureType& Capture) const
-	{
-		SyntaxesType Characters;
-		uint64_t n = 0u; // Inexplicably gives "warning C4700: uninitialized local
-						 // variable 'Length' used" when not initialized separately
-						 // in Visual Studio 2019 14.29.30139
-		n = this->CaptureLength(Capture);
-		for (uint64_t i = 0; i < n; i++)
-		{
-			ULANG_GRAMMAR_LET(
-				ch, this->Char8(SSnippet{}, this->CaptureElement(Capture, i)));
-			this->SyntaxesAppend(Characters, ch);
-		}
-		ULANG_GRAMMAR_LET(Macro, this->Native(SSnippet{}, u8"array"));
-		return this->Invoke(Snippet, Macro,
-			SBlockInternal{SSnippet{}, Characters, EForm::Commas},
-			nullptr, nullptr);
 	}
 	ResultOf<SyntaxType> StringInterpolate(const SSnippet& Snippet, EPlace Place,
 		bool /*Brace*/,

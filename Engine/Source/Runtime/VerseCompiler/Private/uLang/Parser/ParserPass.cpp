@@ -125,21 +125,6 @@ struct SGenerateVstCapture final
 		}
 	}
 
-	int32_t Length() const
-	{
-		return End - Begin;
-	}
-
-	const UTF8Char& operator[](int32_t Index) const
-	{
-		return (*String)[Begin + Index];
-	}
-
-	bool operator==(const char* const CStr) const
-	{
-		return ToStringView() == CStr;
-	}
-
 	void Reset()
 	{
 		String.Reset();
@@ -399,15 +384,9 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	static uint64_t CaptureLength(const CaptureType& S)
+	static bool CaptureIsEmpty(const CaptureType& S)
 	{
-		return S.Length();
-	}
-
-	//-------------------------------------------------------------------------------------------------
-	static char8_t CaptureElement(const CaptureType& S, uint64_t Index)
-	{
-		return S[static_cast<int32_t>(Index)];
+		return S.IsEmpty();
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -2610,13 +2589,6 @@ protected:
 					{
 						LastElementInBlock->AppendPostfixComment(CurNode);
 					}
-				}
-				// TODO: (yiliang.siew) This should honestly just apply to any node that
-				// has a semicolon after, not just clauses.
-				if (LastElementInBlock->IsA<Clause>() && Block.ElementsTrailing == ";")
-				{
-					LastElementInBlock->As<Clause>().SetForm(
-						Clause::EForm::HasSemicolonOrNewline);
 				}
 			}
 		}
