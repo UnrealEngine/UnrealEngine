@@ -7,6 +7,8 @@
 
 #include "Tasks/Task.h"
 #include "Async/ParallelFor.h"
+
+#include "MaterialCache/MaterialCache.h"
 #include "MeshPartitionChannelRasterizationShaders.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
@@ -36,7 +38,25 @@
 #include "UObject/ConstructorHelpers.h"
 
 #include "UObject/Object.h"
+#include "MeshPartitionCompiledSection.h"
 
+namespace UE::MeshPartition
+{
+
+void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize)
+{
+	InSection->SetChannelTexture(InChannels.Texture.Get());
+	InSection->SetChannelTexcoordDesc(InChannels.TexcoordMetrics);
+	InSection->SetChannelTable(InChannels.Table);
+
+	if (InChannels.Domain.AreaUV > 0)
+	{
+		InSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(InChannels.Domain.Area3D / InChannels.Domain.AreaUV, InMaterialCacheTexelSize));
+		InSection->RecreateMaterialCacheTextures();
+	}
+}
+
+} // namespace UE::MeshPartition
 
 static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),

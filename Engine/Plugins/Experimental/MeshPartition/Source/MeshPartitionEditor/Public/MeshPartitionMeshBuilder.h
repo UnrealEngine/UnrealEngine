@@ -56,6 +56,38 @@ MESHPARTITIONEDITOR_API void Wait(TConstArrayView<MeshPartition::FBuildTaskHandl
 MESHPARTITIONEDITOR_API bool AreAllTasksComplete(TConstArrayView<MeshPartition::FBuildTaskHandle> InTasks);
 }
 
+namespace UE::MeshPartition::GridHelpers
+{
+/** Result of grid dimension computation: snapped origin + per-axis counts. */
+struct FGridDimensions
+{
+	FVector SnappedMin;
+	FIntVector OriginCoord;		// Absolute grid coordinate of the cell at local index (0,0,0): floor(SnappedMin / CellSize)
+	FIntVector CellNumber;
+	int32 TotalCells;
+};
+
+/**
+ * Computes grid dimensions from bounds and cell size.
+ * Snaps bounds min to grid-aligned coordinate (floor), then divides the snapped extents.
+ * This is the single source of truth for grid dimension logic — used by both BuildSections and EstimateGridCells.
+ * @param InBounds The bounding box to subdivide.
+ * @param InCellSize The grid cell size in unreal units. Must be > 0.
+ * @return Grid dimensions including snapped origin and per-axis cell counts.
+ */
+MESHPARTITIONEDITOR_API FGridDimensions ComputeGridDimensions(const FBox& InBounds, double InCellSize);
+
+/**
+ * Splits a mesh into grid-aligned cells and returns a map keyed by absolute world-space grid coordinates.
+ * Each coordinate component = floor(cellWorldMin / InCellSize), making it independent of the input bounds.
+ * Empty cells are excluded from the result.
+ * @param InMesh The mesh to split.
+ * @param InCellSize The grid cell size in unreal units. Must be > 0.
+ * @return Map from absolute grid coordinate to cell mesh. Only non-empty cells are included.
+ */
+MESHPARTITIONEDITOR_API TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, double InCellSize);
+}
+
 namespace UE::MeshPartition::BuildHelpers
 {
 /**
@@ -90,25 +122,14 @@ TArray<MeshPartition::FModifierDesc> InitializeModifierDescriptors(const MeshPar
 
 
 /**
- * Computes how many sections of size InSectionSize can fit into the given bounds.
- * At this moment is method is treating everything as a 2D grid. Will change for 3D.
- * @param InBounds The bounds to divide.
- * @param InSectionSize The section size in unreal units.
- * @param OutNumberOfSectionsX The number of sections for the X axis.
- * @param OutNumberOfSectionsY The number of sections for the Y axis.
- * @param OutNumberOfSectionsZ The number of sections for the Z axis.
- * @return The total number of sections (OutNumberOfSectionsX * OutNumberOfSectionsY * OutNumberOfSectionsZ).
- */
-int32 GetTotalNumberOfSections(const FBox& InBounds, const double InSectionSize, int32& OutNumberOfSectionsX, int32& OutNumberOfSectionsY, int32& OutNumberOfSectionsZ);
-
-/**
  * Splits the given mesh into multiple meshes of maximum InSectionSize * InSectionSize.
  * At this moment is method is treating everything as a 2D grid. Will change for 3D.
  * @param InMesh The mesh to split.
  * @param InSectionSize The section size in unreal units.
+ * @param bInFilterEmptyMeshes When true, empty cells are removed from the output; when false all cells are included.
  * @return An array containing the splitted mesh.
  */
-TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const double InSectionSize);
+TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const double InSectionSize, const bool bInFilterEmptyMeshes = true);
 
 /**
  * Produces a simplified version of the input mesh by collapsing edges whose lengths fall below the requested tolerance.

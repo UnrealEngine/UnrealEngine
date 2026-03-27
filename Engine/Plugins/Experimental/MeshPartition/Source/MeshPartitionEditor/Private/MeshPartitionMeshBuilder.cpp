@@ -153,6 +153,62 @@ namespace UE::MeshPartition::BuildStats
 }
 #endif
 
+namespace UE::MeshPartition::GridHelpers
+{
+	FGridDimensions ComputeGridDimensions(const FBox& InBounds, double InCellSize)
+	{
+		check(InCellSize > 0.0);
+
+		const FVector SnappedMin(FMath::FloorToDouble(InBounds.Min.X / InCellSize) * InCellSize,
+								 FMath::FloorToDouble(InBounds.Min.Y / InCellSize) * InCellSize,
+								 FMath::FloorToDouble(InBounds.Min.Z / InCellSize) * InCellSize);
+
+		const FIntVector OriginCoord(FMath::FloorToInt32(InBounds.Min.X / InCellSize),
+									 FMath::FloorToInt32(InBounds.Min.Y / InCellSize),
+									 FMath::FloorToInt32(InBounds.Min.Z / InCellSize));
+
+		const FBox SnappedBounds(SnappedMin, InBounds.Max);
+		const FVector Extents = SnappedBounds.GetExtent();
+
+		const int32 NumX = FMath::Max(1, FMath::DivideAndRoundUp(Extents.X * 2.0, InCellSize));
+		const int32 NumY = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Y * 2.0, InCellSize));
+		const int32 NumZ = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Z * 2.0, InCellSize));
+
+		const int64 TotalCells64 = static_cast<int64>(NumX) * static_cast<int64>(NumY) * static_cast<int64>(NumZ);
+		check(TotalCells64 > 0 && TotalCells64 <= MAX_int32);
+
+		return { SnappedMin, OriginCoord, { NumX, NumY, NumZ }, static_cast<int32>(TotalCells64) };
+	}
+
+	TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, double InCellSize)
+	{
+		const FGridDimensions Grid = ComputeGridDimensions(FBox(InMesh.GetBounds()), InCellSize);
+
+		constexpr bool bFilterEmptyMeshes = false;
+		TArray<MeshPartition::FMeshData> FlatCells = BuildHelpers::BuildSections(InMesh, InCellSize, bFilterEmptyMeshes);
+
+		TMap<FIntVector, MeshPartition::FMeshData> Result;
+		Result.Reserve(Grid.TotalCells);
+
+		for (int32 FlatIndex = 0; FlatIndex < FlatCells.Num(); ++FlatIndex)
+		{
+			if (FlatCells[FlatIndex].VertexCount() == 0)
+			{
+				continue;
+			}
+
+			const int32 LocalX = FlatIndex % Grid.CellNumber.X;
+			const int32 LocalY = (FlatIndex / Grid.CellNumber.X) % Grid.CellNumber.Y;
+			const int32 LocalZ = FlatIndex / (Grid.CellNumber.X * Grid.CellNumber.Y);
+			const FIntVector Coord = Grid.OriginCoord + FIntVector(LocalX, LocalY, LocalZ);
+
+			Result.Add(Coord, MoveTemp(FlatCells[FlatIndex]));
+		}
+
+		return Result;
+	}
+}
+
 namespace UE::MeshPartition::BuildHelpers
 {
 	namespace Private
@@ -383,7 +439,7 @@ namespace UE::MeshPartition::BuildHelpers
 			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
 		};
 
-		static FGuid VersionKey(TEXT("03c548f6-a408-4725-961c-020947ede321"));
+		static FGuid VersionKey(TEXT("fc71e455-e6cf-46d7-aa1f-7f4c31fc4573"));
 		UpdateHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
@@ -456,26 +512,7 @@ namespace UE::MeshPartition::BuildHelpers
 		return Descriptors;
 	}
 
-	int32 GetTotalNumberOfSections(const FBox& InBounds, const double InSectionSize, int32& OutNumberOfSectionsX, int32& OutNumberOfSectionsY, int32& OutNumberOfSectionsZ)
-	{
-		if (InSectionSize <= 0)
-		{
-			OutNumberOfSectionsX = 1;
-			OutNumberOfSectionsY = 1;
-			OutNumberOfSectionsZ = 1;
-			return 1;
-		}
-
-		const UE::Geometry::FAxisAlignedBox3d MeshBounds(InBounds);
-
-		OutNumberOfSectionsX = FMath::Max(1, FMath::DivideAndRoundUp(MeshBounds.Extents().X * 2., InSectionSize));
-		OutNumberOfSectionsY = FMath::Max(1, FMath::DivideAndRoundUp(MeshBounds.Extents().Y * 2., InSectionSize));
-		OutNumberOfSectionsZ = FMath::Max(1, FMath::DivideAndRoundUp(MeshBounds.Extents().Z * 2., InSectionSize));
-		
-		return OutNumberOfSectionsX * OutNumberOfSectionsY * OutNumberOfSectionsZ;
-	}
-
-	TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const double InSectionSize)
+	TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const double InSectionSize, const bool bInFilterEmptyMeshes)
 	{
 		//todo(luc.eygasier): think about reusing the spatial structure in the builder result.
 		MeshPartition::FMeshABBTree3 Spatial;
@@ -483,14 +520,17 @@ namespace UE::MeshPartition::BuildHelpers
 
 		Spatial.SetMesh(&InMesh, bAutoBuild);
 
-		int32 NumberOfMeshSectionsX;
-		int32 NumberOfMeshSectionsY;
-		int32 NumberOfMeshSectionsZ;
-
 		const FBox MeshBounds(InMesh.GetBounds());
-		const UE::Geometry::FAxisAlignedBox3d AlignedMeshBounds(MeshBounds);
-		const int32 TotalNumberOfSections = GetTotalNumberOfSections(MeshBounds, InSectionSize, NumberOfMeshSectionsX, NumberOfMeshSectionsY, NumberOfMeshSectionsZ);
-			
+		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(MeshBounds, InSectionSize);
+
+		const int32 NumberOfMeshSectionsX = Grid.CellNumber.X;
+		const int32 NumberOfMeshSectionsY = Grid.CellNumber.Y;
+		const int32 NumberOfMeshSectionsZ = Grid.CellNumber.Z;
+		const int32 TotalNumberOfSections = Grid.TotalCells;
+
+		const FBox SnappedMeshBounds(Grid.SnappedMin, MeshBounds.Max);
+		const UE::Geometry::FAxisAlignedBox3d AlignedMeshBounds(SnappedMeshBounds);
+
 		TArray<MeshPartition::FMeshData> Result;
 
 		Result.SetNum(TotalNumberOfSections);
@@ -506,18 +546,17 @@ namespace UE::MeshPartition::BuildHelpers
 				const int32 SectionIndexX = SectionIndex % NumberOfMeshSectionsX;
 				const int32 SectionIndexY = SectionIndex / NumberOfMeshSectionsX % NumberOfMeshSectionsY;
 				const int32 SectionIndexZ = SectionIndex / (NumberOfMeshSectionsX * NumberOfMeshSectionsY);
-		
+
 				const FVector SectionPos = AlignedMeshBounds.Min + FVector(SectionIndexX, SectionIndexY, SectionIndexZ) * InSectionSize;
-		
+
 				const UE::Geometry::FAxisAlignedBox3d SectionBox(SectionPos, SectionPos + InSectionSize);
 				const UE::Geometry::FAxisAlignedBox3d ExpandedSectionBox(SectionPos - KINDA_SMALL_NUMBER, SectionPos + InSectionSize + KINDA_SMALL_NUMBER);
-		
+
 				MeshPartition::FMeshABBTree3::FTreeTraversal Traversal;
 
 				int SelectAllDepth = TNumericLimits<int>::Max();
 				int CurrentDepth = -1;
-		
-		
+
 				{
 					Traversal.NextBoxF = [&ExpandedSectionBox, &CurrentDepth, &SelectAllDepth](const UE::Geometry::FAxisAlignedBox3d& Box, int Depth)
 					{
@@ -538,7 +577,7 @@ namespace UE::MeshPartition::BuildHelpers
 
 						return ExpandedSectionBox.Intersects(Box);
 					};
-		
+
 					Traversal.NextTriangleF = [&TriangleOwners, &SectionBox, &InMesh, &CurrentDepth, &SelectAllDepth, SectionIndex = SectionIndex] (int TriangleID)
 					{
 						auto MarkTriangle = [&](int TriangleID)
@@ -565,7 +604,7 @@ namespace UE::MeshPartition::BuildHelpers
 						FVector3d VertexA;
 						FVector3d VertexB;
 						FVector3d VertexC;
-			
+
 						InMesh.GetTriVertices(TriangleID, VertexA, VertexB, VertexC);
 
 						FVector3d Centroid = (VertexA + VertexB + VertexC) / 3.0;
@@ -575,7 +614,7 @@ namespace UE::MeshPartition::BuildHelpers
 							MarkTriangle(TriangleID);
 						}
 					};
-		
+
 					Spatial.DoTraversal(Traversal);
 				}
 			});
@@ -598,7 +637,7 @@ namespace UE::MeshPartition::BuildHelpers
 				TMap<int, int> SourceToNewVertexIDs;
 				TArray<int> NewToSourceVertexIDs;
 				TArray<int> NewToSourceTriangleIDs;
-		
+
 				MeshPartition::FMeshData& ResultMesh = Result[SectionIndex];
 
 				for (int SourceTriangleID : Triangles)
@@ -611,12 +650,12 @@ namespace UE::MeshPartition::BuildHelpers
 						const int VertexID = Triangle[Index];
 						int NewVertexID = 0;
 						int* NewVertexIDPtr = SourceToNewVertexIDs.Find(VertexID);
-				
+
 						if (NewVertexIDPtr == nullptr)
 						{
 							NewVertexID = ResultMesh.AppendVertex(InMesh.GetVertex(VertexID));
 							SourceToNewVertexIDs.Emplace(VertexID, NewVertexID);
-					
+
 							int NewVertexIDIndex = NewToSourceVertexIDs.Emplace(VertexID);
 							ensure(NewVertexID == NewVertexIDIndex);
 						}
@@ -624,22 +663,25 @@ namespace UE::MeshPartition::BuildHelpers
 						{
 							NewVertexID = *NewVertexIDPtr;
 						}
-		
+
 						NewTriangle[Index] = NewVertexID;
 					}
-		
+
 					int NewTriangleID = ResultMesh.AppendTriangle(NewTriangle);
 					int NewTriangleIDIndex = NewToSourceTriangleIDs.Emplace(SourceTriangleID);
 					ensure(NewTriangleID == NewTriangleIDIndex);
 				}
-		
+
 				constexpr bool bTransferNormals = true;
 				BuildHelpers::Private::TransferVertexAttributes(NewToSourceVertexIDs, InMesh, ResultMesh, bTransferNormals);
 				BuildHelpers::Private::TransferTriangleAttributes(NewToSourceTriangleIDs, InMesh, ResultMesh);
 			});
 		}
 
-		Result.RemoveAll([](const MeshPartition::FMeshData& Mesh) { return Mesh.VertexCount() == 0; });
+		if (bInFilterEmptyMeshes)
+		{
+			Result.RemoveAll([](const MeshPartition::FMeshData& Mesh) { return Mesh.VertexCount() == 0; });
+		}
 		return MoveTemp(Result);
 	}
 

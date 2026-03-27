@@ -30,6 +30,8 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
+	FName GetRuntimeGrid() const { return RuntimeGrid; }
+
 private:
 	void SetActorProperties(const MeshPartition::FTransformerContext& InTransformerContext) const;
 

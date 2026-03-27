@@ -30,6 +30,12 @@ struct FTransformerUnit
 	bool bShouldRecomputeTangents = false;
 };
 
+/** Construct a transformer unit from a section actor and its mesh data. */
+inline FTransformerUnit MakeTransformerUnit(AActor* InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals = true, bool bInRecomputeTangents = true)
+{
+	return FTransformerUnit{InSection, MoveTemp(InMesh), bInRecomputeNormals, bInRecomputeTangents};
+}
+
 struct FTransformerContext
 {
 	UE_API ~FTransformerContext();
@@ -51,7 +57,7 @@ struct FTransformer
 {
 	GENERATED_BODY()
 
-	UE_API virtual ~FTransformer() = default;
+	virtual ~FTransformer() = default;
 
 	/**
 	 * After intantiating the transformer. Initializes it with the definition in use.

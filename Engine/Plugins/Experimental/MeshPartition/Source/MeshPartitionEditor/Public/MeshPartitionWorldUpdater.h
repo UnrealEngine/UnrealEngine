@@ -18,6 +18,7 @@ namespace UE::MeshPartition
 		bool bIsPlaceholder : 1 = false;		// is a PIE placeholder
 		bool bNonTargetVariant : 1 = false;		// corresponds to a build variant that is not a target of this updater
 		bool bMismatchedModifiers : 1 = false;	// modifier set hash does not match any target group (set hash is derived from the modifier paths)
+		bool bBuildVariantHashMatches : 1 = false;	// build variant hash matches (definition/variant settings unchanged)
 		bool bPackageHashMatches : 1 = false;	// package hash matches
 		bool bClassHashMatches : 1 = false;  	// class hash matches
 		bool bCannotFindFile : 1 = false;		// cannot find the compiled section file (asset registry does not know about it)
@@ -34,7 +35,7 @@ namespace UE::MeshPartition
 		friend struct FMeshPartitionUpdater;
 
 	public:
-		FBuildVariantUpdater(const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetModifierGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry);
+		FBuildVariantUpdater(const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetModifierGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry, const UWorld* InWorld);
 
 	private:
 		// partial BuildInfo for this build variant (used to initialize PIE placeholders, and also stores info like BuildVariantName)
@@ -49,11 +50,15 @@ namespace UE::MeshPartition
 		// mapping from modifier set hash to target group (index into TargetGrouping)
 		TMap<FGuid, int32> ModifierSetHashToTargetGroupIndex;
 
-		// This array is 1:1 with the array of groups in TargetGrouping, and provides the best reusable compiled section for each group (or -1 if there is none)
-		TArray<int32> BestReusableCompiledSectionIndexForGroup;
+		// Per-group reuse tracking: maps GridCellCoord → CompiledSectionIndex in the MeshPartitionUpdater's CompiledSections array.
+		// For non-grid sections, the key is InvalidGridCellCoord. Empty map = no reusable sections for that group.
+		TArray<TMap<FIntVector, int32>> ReusableCompiledSectionIndicesForGroup;
 
 		// The set of base modifiers that are not currently represented within an up to date compiled section
 		TMap<FSoftObjectPath, MeshPartition::FModifierDesc> BaseModifiersNeedingCreation;
+
+		// Resolved grid cell size for this build variant (0 if not grid-aligned or resolution failed)
+		uint32 ResolvedGridCellSize = 0;
 
 	public:
 		// Returns the target group index for the group with the specified modifier set hash.  Returns -1 if no matching target group is found.
@@ -64,8 +69,10 @@ namespace UE::MeshPartition
 		const MeshPartition::FModifierGrouping& GetTargetGrouping() const { return TargetGrouping; }
 		const FCompiledSectionBuildInfo& GetBuildInfo() const { return BuildInfo; }
 		const FSoftObjectPath& GetMeshPartitionPath() const { return BuildInfo.MegaMeshPath; }
+		uint32 GetResolvedGridCellSize() const { return ResolvedGridCellSize; }
 
-		int32 GetReusableCompiledSectionForGroup(int32 GroupIndex, const FMeshPartitionUpdater& MeshPartitionUpdater) const;
+		bool HasReusableCompiledSectionsForGroup(int32 InGroupIndex, const FMeshPartitionUpdater& InMeshPartitionUpdater) const;
+		const TMap<FIntVector, int32>& GetReusableCompiledSectionIndicesForGroup(int32 InGroupIndex) const { return ReusableCompiledSectionIndicesForGroup[InGroupIndex]; }
 
 		const TMap<FSoftObjectPath, MeshPartition::FModifierDesc>& GetBaseModifiersNeedingCreation() const { return BaseModifiersNeedingCreation; }
 	};
@@ -96,7 +103,7 @@ namespace UE::MeshPartition
 		mutable int32 RemovedUnknown = 0;						// compiled sections removed because they did not correspond to any compiled section tracked in this updater (unexpected state)
 
 	public:
-		FMeshPartitionUpdater(const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry);
+		FMeshPartitionUpdater(const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry, const UWorld* InWorld);
 		const FBuildVariantUpdater* GetBuildVariantUpdater(const FName& BuildVariantName) const { return BuildVariantUpdaters.Find(BuildVariantName); }
 		void ForAllBuildVariants(TFunctionRef<bool(const MeshPartition::FBuildVariantUpdater&)> InFunc) const;
 
@@ -159,13 +166,14 @@ namespace UE::MeshPartition
 			// the counts here are mutually exclusive, even if a compiled section meets multiple criteria, it will only count towards one
 			// the exception is "Missing" which indicates compiled sections that do not exist (and can overlap with CannotFindFile)
 
-			// these compiled sections should be removed
+			// these compiled sections should be removed (RuntimeCellTransformer actively deletes them)
 			int32 Placeholders = 0;				// compiled sections that are PIE placeholder leftovers (not cleaned up from previous runs)
 			int32 NonTargetVariant = 0;			// compiled sections that do not correspond to any target build variant
 			int32 MismatchedModifiers = 0;		// compiled sections whose modifier sets do not correspond to any target group
 			int32 Duplicates = 0;				// compiled sections that are redundant duplicates of the same build variant + modifier group
+			int32 BuildVariantHashFails = 0;	// compiled sections whose build variant hash is out of date (definition/variant settings changed — section is fundamentally invalid)
 
-			// these compiled sections need to be updated
+			// these compiled sections need to be updated (content is stale but configuration matches)
 			int32 PackageHashFails = 0;			// compiled sections whose package hashes are out of date and need to be rebuilt, but do correspond to a current group
 			int32 ClassHashFails = 0;			// compiled sections whose class hashes are out of date and need to be rebuilt, but do correspond to a current group
 
@@ -183,16 +191,16 @@ namespace UE::MeshPartition
 		};
 		FCompiledSections CompiledSections;
 
-		// groups that have a corresponding existing compiled section that is up to date
-		int32 GroupsUpToDate() { return CompiledSections.Reuse; }
+		// Compiled sections that are up to date and will be reused (grid-split groups contribute N each)
+		int32 SectionsUpToDate() { return CompiledSections.Reuse; }
 
-		// groups that have a corresponding existing compiled section that is NOT up to date
-		int32 GroupsOutOfDate() { return CompiledSections.PackageHashFails + CompiledSections.ClassHashFails; }
+		// Compiled sections whose package or class hash is out of date
+		int32 SectionsOutOfDate() { return CompiledSections.PackageHashFails + CompiledSections.ClassHashFails; }
 
-		// groups that have NO corresponding existing compiled section
+		// Modifier groups that have no corresponding compiled section at all
 		int32 GroupsMissing() { return CompiledSections.Missing; }
 
 		// compiled sections that should be deleted
-		int32 CompiledSectionsToRemove() { return CompiledSections.Placeholders + CompiledSections.NonTargetVariant + CompiledSections.MismatchedModifiers + CompiledSections.Duplicates; }
+		int32 CompiledSectionsToRemove() { return CompiledSections.Placeholders + CompiledSections.NonTargetVariant + CompiledSections.MismatchedModifiers + CompiledSections.Duplicates + CompiledSections.BuildVariantHashFails; }
 	};
 } // namespace UE::MeshPartition

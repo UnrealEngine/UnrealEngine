@@ -453,57 +453,107 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	}
 }
 
-MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareMegaMeshCompiledSection(const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, MeshPartition::ACompiledSection* InReuseCompiledSection, bool bInUseStaticMobility) const
+TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareCompiledSections(const MeshPartition::FCompiledSectionBuildInfo&		InBuildInfo,
+																								const MeshPartition::FCompiledSectionBuildVariant&	InBuildVariant,
+																								MeshPartition::FPrepareCompiledSectionsParams&		InOutParams) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::PrepareMegaMeshCompiledSection);
-	
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::PrepareCompiledSections);
+
 	UWorld* World = GetWorld();
-	const AMeshPartition* MegaMesh = GetOwner<const AMeshPartition>();
+	const AMeshPartition* MeshPartition = GetOwner<const AMeshPartition>();
 
 	if (!ensure(World != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get World."));
-		return nullptr;
+		UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections: Cannot get World."));
+		return {};
 	}
-	
-	if (!ensure(MegaMesh != nullptr))
+
+	if (!ensure(MeshPartition != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get MegaMesh."));
-		return nullptr;
+		UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections: Cannot get MeshPartition."));
+		return {};
 	}
-	
-	MeshPartition::ACompiledSection* CompiledSection = InReuseCompiledSection;
-	if (CompiledSection == nullptr)
+
+	// Resolve the base material once for all sections.
+	UMaterialInterface* BaseMaterial = const_cast<UMaterialInterface*>(GetDefinitionMaterial());
+
+	if (!IsValid(BaseMaterial))
 	{
-		FString BaseName = TEXT("CompiledSection_") + InBuildInfo.BuildVariantName.ToString();
-
-		CompiledSection = GetWorld()->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
-		CompiledSection->SetActorLabel(BaseName);
+		BaseMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 
-	CompiledSection->SetParent(Cast<AMeshPartition>(GetOwner()));
-
-	if (CompiledSection->GetRootComponent())
+	// Spawns or reuses a single ACompiledSection with material setup and build info.
+	auto PrepareSection = [&](const MeshPartition::FCompiledSectionBuildInfo&	InSectionBuildInfo,
+							  MeshPartition::ACompiledSection*					InReuseSection = nullptr,
+							  bool												bInStaticMobility = true) -> MeshPartition::ACompiledSection*
 	{
-		CompiledSection->GetRootComponent()->SetMobility(bInUseStaticMobility ? EComponentMobility::Static : EComponentMobility::Stationary);
-	}
+		MeshPartition::ACompiledSection* Section = InReuseSection;
 
-	// Record BuildInfo on the CompiledSection
-	CompiledSection->SetBuildInfo(InBuildInfo);
+		if (Section == nullptr)
+		{
+			FString BaseName = TEXT("CompiledSection_") + InSectionBuildInfo.BuildVariantName.ToString();
+			Section = World->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
 
-	// Setup the material instance constant:
-	UMaterialInterface* BaseMegaMeshMaterial = const_cast<UMaterialInterface*>(GetDefinitionMaterial());
-	if (!IsValid(BaseMegaMeshMaterial))
+			if (Section == nullptr)
+			{
+				UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to spawn ACompiledSection for variant '%s'"), *InSectionBuildInfo.BuildVariantName.ToString());
+				return nullptr;
+			}
+
+			Section->SetActorLabel(BaseName);
+		}
+
+		Section->SetParent(Cast<AMeshPartition>(GetOwner()));
+
+		if (Section->GetRootComponent())
+		{
+			Section->GetRootComponent()->SetMobility(bInStaticMobility ? EComponentMobility::Static : EComponentMobility::Stationary);
+		}
+
+		Section->SetBuildInfo(InSectionBuildInfo);
+
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section, UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
+		MIC->SetParentEditorOnly(BaseMaterial);
+		Section->SetMaterialInstance(MIC);
+
+		return Section;
+	};
+
+	TArray<MeshPartition::ACompiledSection*> Sections;
+	const bool bIsGridSplitValid = InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && (InOutParams.GridCellSize > 0.0);
+
+	if (InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && !bIsGridSplitValid && !InOutParams.ReuseSection)
 	{
-		BaseMegaMeshMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		UE_LOG(LogMegaMeshEditor, Warning, TEXT("bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridCellSize could not be resolved — falling back to single-section build."));
 	}
-	UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(CompiledSection->GetPackage(), MakeUniqueObjectName(CompiledSection, UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
 
-	MIC->SetParentEditorOnly(BaseMegaMeshMaterial);
+	if (bIsGridSplitValid)
+	{
+		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridCellSize);
 
-	CompiledSection->SetMaterialInstance(MIC);
+		Sections.Reserve(InOutParams.OutCellMeshes.Num());
 
-	return CompiledSection;
+		for (TPair<FIntVector, MeshPartition::FMeshData>& CellEntry : InOutParams.OutCellMeshes)
+		{
+			MeshPartition::FCompiledSectionBuildInfo CellBuildInfo = InBuildInfo;
+			CellBuildInfo.GridCellCoord = CellEntry.Key;
+			CellBuildInfo.ResolvedGridCellSize = static_cast<uint32>(InOutParams.GridCellSize);
+
+			if (MeshPartition::ACompiledSection* Section = PrepareSection(CellBuildInfo))
+			{
+				Sections.Add(Section);
+			}
+		}
+	}
+	else
+	{
+		if (MeshPartition::ACompiledSection* Section = PrepareSection(InBuildInfo, InOutParams.ReuseSection, InOutParams.bUseStaticMobility))
+		{
+			Sections.Add(Section);
+		}
+	}
+
+	return Sections;
 }
 
 void UMeshPartitionEditorComponent::ExecuteTransformers(MeshPartition::UPreviewMeshComponent* InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
@@ -524,7 +574,7 @@ void UMeshPartitionEditorComponent::ExecuteTransformers(MeshPartition::UPreviewM
 	}
 }
 
-TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(MeshPartition::FTransformerUnit&& InTransformerUnit, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
+TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
 {
 	TUniquePtr<MeshPartition::FTransformerContext> TransformersContext;
 
@@ -548,7 +598,7 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 		CopiedTransformer.GetMutable().Initialize(InDefinition, InBuildVariant);
 	}
 
-	MeshPartition::FTransformerUnit& TransformerUnit = TransformersContext->TransformerUnits.Emplace_GetRef(MoveTemp(InTransformerUnit));
+	TransformersContext->TransformerUnits = MoveTemp(InTransformerUnits);
 
 	for (int32 Index = 0; Index < TransformersContext->Transformers.Num(); ++Index)
 	{
@@ -567,7 +617,7 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 			  	{
 					return;
 			  	}
-			  	
+
 				Transformer.Get().Execute(*TransformersContextPtr);
 			}, UE::Tasks::Prerequisites(Prerequsites));
 	}
@@ -581,6 +631,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshCompiledSectionTextures(MeshPar
 	FChannelMap ChannelMap;
 	float ChannelTexelSize = 100;
 	float MaterialCacheTexelSize = 1;
+	
 	if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
 	{
 		ChannelMap = Definition->GetChannelMap();
@@ -591,19 +642,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshCompiledSectionTextures(MeshPar
 	constexpr bool bDownloadToAsset = true;
 	MeshPartition::FSectionChannels SectionChannelTexture = FChannelTextureRenderer::BuildTextureForSection(InOutBuiltMesh, InCompiledSection, bDownloadToAsset, ChannelMap, ChannelTexelSize).GetResult();
 
-	InCompiledSection->SetChannelTexcoordDesc(SectionChannelTexture.TexcoordMetrics); 
-	InCompiledSection->SetChannelTable(SectionChannelTexture.Table);
-	InCompiledSection->SetChannelTexture(SectionChannelTexture.Texture.Get());
-	
-	if (SectionChannelTexture.Domain.AreaUV > 0)
-	{
-		InCompiledSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
-			SectionChannelTexture.Domain.Area3D / SectionChannelTexture.Domain.AreaUV,
-			MaterialCacheTexelSize
-		));
-		
-		InCompiledSection->RecreateMaterialCacheTextures();
-	}
+	MeshPartition::ApplyChannels(InCompiledSection, SectionChannelTexture, MaterialCacheTexelSize);
 
 	// Coming out from the ChannelCollection section generation the ChannelTexture is ready to be used and parented to the CompiledSection
 	if (!SectionChannelTexture.Texture)
@@ -696,9 +735,17 @@ void UMeshPartitionEditorComponent::PostBuildSectionMesh(AActor* InSection, cons
 	// The PostBuildSectionMesh calls are not currently asynchronous
 	ensure(IsInGameThread());
 
+	const FBox SectionBounds(InBuiltMesh.GetBounds());
+
 	for (TWeakObjectPtr<MeshPartition::UModifierComponent> Modifier : InModifiers)
 	{
 		if (!ensure(Modifier.IsValid()))
+		{
+			continue;
+		}
+
+		// When sections are grid-split, a modifier may not overlap this cell — skip it.
+		if (SectionBounds.IsValid && !Modifier->IntersectsAnyBounds({ SectionBounds }))
 		{
 			continue;
 		}
@@ -715,6 +762,8 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 	// The PostProcessSection calls are not currently asynchronous
 	ensure(IsInGameThread());
 
+	const FBox SectionBounds = InSection->GetComponentsBoundingBox();
+
 	for (TWeakObjectPtr<MeshPartition::UModifierComponent> Modifier : InModifiers)
 	{
 		if (!ensure(Modifier.IsValid()))
@@ -722,9 +771,64 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 			continue;
 		}
 
+		// When sections are grid-split, a modifier may not overlap this cell — skip it.
+		if (SectionBounds.IsValid && !Modifier->IntersectsAnyBounds({ SectionBounds }))
+		{
+			continue;
+		}
+
 		Modifier->PostProcessSection(InSection);
 		Modifier->UpdateLastAppliedBounds();
 	}
+}
+
+void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
+															TSharedPtr<const MeshPartition::FMeshData>			InMesh,
+															const MeshPartition::FSectionChannels&				InChannels,
+															const MeshPartition::FModifierGroup&				InModifierGroup)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::ApplyBuiltMeshToSection);
+
+	const MeshPartition::FCompiledSectionBuildInfo& BuildInfo = InSection->GetBuildInfo();
+
+	// Resolve definition and build variant from the section's build info.
+	MeshPartition::UMeshPartitionDefinition* Definition = TSoftObjectPtr<MeshPartition::UMeshPartitionDefinition>(FSoftObjectPath(BuildInfo.MegaMeshDefinitionPath)).Get();
+
+	if (!Definition)
+	{
+		Definition = MeshPartition::UMeshPartitionDefinition::StaticClass()->GetDefaultObject<MeshPartition::UMeshPartitionDefinition>();
+	}
+
+	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
+
+	// Prepare section (material, build info, reuse existing placeholder actor)
+	MeshPartition::FPrepareCompiledSectionsParams Params{.FullMesh = *InMesh, .ReuseSection = InSection, .bUseStaticMobility = true};
+	TArray<MeshPartition::ACompiledSection*> PreparedSections = PrepareCompiledSections(BuildInfo, BuildVariant, Params);
+
+	if (!ensure(!PreparedSections.IsEmpty()))
+	{
+		UE_LOG(LogMegaMeshEditor, Error, TEXT("ApplyBuiltMeshToSection: PrepareCompiledSections returned no sections — skipping."));
+		return;
+	}
+
+	ensureMsgf(PreparedSections[0] == InSection, TEXT("PrepareCompiledSections did not reuse the provided section actor."));
+
+	MeshPartition::ApplyChannels(InSection, InChannels, Definition->GetMaterialCacheTexelSize());
+
+	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = InModifierGroup.AllResolvedModifierPtrs();
+	PostBuildSectionMesh(InSection, *InMesh, ModifierPtrs);
+
+	TArray<MeshPartition::FTransformerUnit> Units;
+	Units.Add(MeshPartition::MakeTransformerUnit(InSection, InMesh));
+
+	TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(Units), Definition, BuildVariant);
+
+	if (TransformerContext.IsValid() && TransformerContext->JoinTask.IsValid() && !TransformerContext->JoinTask.IsCompleted())
+	{
+		MeshPartition::WaitOnGameThread(*TransformerContext);
+	}
+
+	PostProcessSection(InSection, ModifierPtrs);
 }
 
 void UMeshPartitionEditorComponent::OnModifierChanged(MeshPartition::UModifierComponent* InChangedModifier, TConstArrayView<FBox> InBoundingBoxes, const MeshPartition::EChangeType InChangeType)
@@ -1631,24 +1735,28 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			PreviewSection->SetPreviewMesh(ProcessedMesh.ToSharedRef(), UCollisionProfile::BlockAll_ProfileName, /* bCanEverAffectNavigation = */ false);
 			PreviewSection->SetBuildPerfStats(TaskHandle.GetTask()->GetBuildPerfStats());
 
-			PreviewSection->SetChannelTexture(SectionChannel->Texture.Get());
-			PreviewSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
-			PreviewSection->SetChannelTable(SectionChannel->Table);
-			if (SectionChannel->Mesh.IsSet())
+			if (SectionChannel.IsValid())
 			{
-				PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh.GetValue());
-			}
+				PreviewSection->SetChannelTexture(SectionChannel->Texture.Get());
+				PreviewSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
+				PreviewSection->SetChannelTable(SectionChannel->Table);
 
-			if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
-			{
-				if (SectionChannel->Domain.AreaUV > 0)
+				if (SectionChannel->Mesh.IsSet())
 				{
-					PreviewSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
-						SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV,
-						Definition->GetMaterialCacheTexelSize()
-					));
+					PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh.GetValue());
+				}
 
-					PreviewSection->RecreateMaterialCacheTextures();
+				if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
+				{
+					if (SectionChannel->Domain.AreaUV > 0)
+					{
+						PreviewSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
+							SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV,
+							Definition->GetMaterialCacheTexelSize()
+						));
+
+						PreviewSection->RecreateMaterialCacheTextures();
+					}
 				}
 			}
 
@@ -1667,14 +1775,10 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 			if (!bIsTransformerPipelinePaused)
 			{
-				MeshPartition::FTransformerUnit InitialUnit;
+				TArray<MeshPartition::FTransformerUnit> InitialUnits;
+				InitialUnits.Add(MeshPartition::MakeTransformerUnit(PreviewSection, ProcessedMesh, /*bRecomputeNormals=*/ false, ShouldRecomputeTangents()));
 
-				InitialUnit.Section = PreviewSection;
-				InitialUnit.MeshData = ProcessedMesh;
-				InitialUnit.bShouldRecomputeNormals = false;
-				InitialUnit.bShouldRecomputeTangents = ShouldRecomputeTangents();
-
-				TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(InitialUnit), GetMegaMeshDefinition(), GetPreviewBuildVariant());
+				TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(InitialUnits), GetMegaMeshDefinition(), GetPreviewBuildVariant());
 
 				if (TransformerContext.IsValid())
 				{
@@ -1772,20 +1876,16 @@ void UMeshPartitionEditorComponent::SetPauseTransformerPipeline(const bool bInSh
 			{
 				const bool bIsPaused = false;
 
-				MeshPartition::FTransformerUnit InitialUnit;
+				TArray<MeshPartition::FTransformerUnit> InitialUnits;
+				InitialUnits.Add(MeshPartition::MakeTransformerUnit(PreviewSection, PreviewSection->GetPreviewMesh(), /*bRecomputeNormals=*/ false, ShouldRecomputeTangents()));
 
-				InitialUnit.Section = PreviewSection;
-				InitialUnit.MeshData = PreviewSection->GetPreviewMesh();
-				InitialUnit.bShouldRecomputeNormals = false;
-				InitialUnit.bShouldRecomputeTangents = ShouldRecomputeTangents();
-
-				TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(InitialUnit), GetMegaMeshDefinition(), GetPreviewBuildVariant());
+				TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(InitialUnits), GetMegaMeshDefinition(), GetPreviewBuildVariant());
 
 				if (TransformerContext.IsValid())
 				{
 					PreviewSectionTransformerContexts.Emplace(MoveTemp(TransformerContext));
 				}
-				
+
 				PreviewSection->SetIsTransformerPipelinePaused(bIsPaused);
 			}
 

@@ -31,6 +31,8 @@ struct FCustomVersion
 		BuildVariantCleanup = 4,
 		// Added debug checksums to the package and class hashes in the compiled section build infos
 		AddedChecksumsToBuildInfo = 5,
+		// Added GridCellCoord (FIntVector) and ResolvedGridCellSize to FCompiledSectionBuildInfo for WP-grid-aligned sections
+		AddedGridCellCoordToBuildInfo = 6,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

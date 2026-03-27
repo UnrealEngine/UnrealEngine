@@ -36,6 +36,7 @@ class AInteractiveSection;
 class APreviewSection;
 class UMeshPartitionDefinition;
 class UModifierComponent;
+struct FSectionChannels;
 
 extern MESHPARTITIONEDITOR_API TAutoConsoleVariable<bool> CVarMegaMeshEnablePreviewSimplification;
 extern MESHPARTITIONEDITOR_API TAutoConsoleVariable<float> CVarMegaMeshPreviewSimplificationEdgeLength;
@@ -54,6 +55,26 @@ struct FPreviewSectionBuildContext
 	TSet<TObjectPtr<MeshPartition::UModifierComponent>> OutdatedBases;
 
 	TArray<MeshPartition::FBuildTaskHandle> BuildTasks;
+};
+
+/** Parameters for PrepareCompiledSections. */
+struct FPrepareCompiledSectionsParams
+{
+	// Full mesh for this modifier group.
+	const MeshPartition::FMeshData& FullMesh;
+
+	// Resolved WP grid cell size (cm). 0 = no grid splitting.
+	// Set by the builder from ResolveGridCellSizeFromPipeline().
+	double GridCellSize = 0.0;
+
+	// Receives per-cell sub-meshes after the call, keyed by absolute grid coordinate.
+	TMap<FIntVector, MeshPartition::FMeshData> OutCellMeshes;
+
+	// Existing section actor to reuse instead of spawning a new one (single-section only).
+	MeshPartition::ACompiledSection* ReuseSection = nullptr;
+
+	// Mobility for spawned actors (applies to single-section path only; grid always uses static).
+	bool bUseStaticMobility = true;
 };
 
 UCLASS(MinimalAPI, ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
@@ -102,10 +123,19 @@ public:
 	UE_API void BuildMegaMeshPreviewSections(TConstArrayView<const FBox> InBounds);
 
 	/**
-	 * Spawns a MeshPartition::ACompiledSection
-	 * @return The spawned MeshPartition::ACompiledSection
+	 * Spawns one or more ACompiledSection actors for a modifier group.
+	 * Dispatches to a grid-aligned split or a single section based on InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid and InParams.GridCellSize:
+	 *   - Grid path (bSplitSectionsToMatchWorldPartitionRuntimeGrid=true, InParams.GridCellSize>0):
+	 *       Splits FullMesh by GridCellSize, spawns one section per intersecting cell,
+	 *       populates OutCellMeshes with the per-cell sub-meshes.
+	 *   - Single path (all other cases):
+	 *       Spawns one section. Warns if bSplitSectionsToMatchWorldPartitionRuntimeGrid=true but GridCellSize is 0.
+	 * @return Array of spawned/reused sections; never empty on success.
 	 */
-	UE_API MeshPartition::ACompiledSection* PrepareMegaMeshCompiledSection(const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo, const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, MeshPartition::ACompiledSection* InReuseCompiledSection = nullptr, bool bInUseStaticMobility = true) const;
+	UE_API TArray<MeshPartition::ACompiledSection*> PrepareCompiledSections(
+		const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo,
+		const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant,
+		MeshPartition::FPrepareCompiledSectionsParams& InParams) const;
 
 	/**
      * Only used when building a preview section. Executes transformers on a preview mesh component.
@@ -118,13 +148,13 @@ public:
 	UE_API void ExecuteTransformers(MeshPartition::UPreviewMeshComponent* InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant);
 
 	/**
-	 * Launches transformers associated with this build variant.
-	 * @param InTransformerUnit The initial transformer unit for the pipeline. The pipeline will take ownership of this unit.
+	 * Launches transformers associated with this build variant, seeding the pipeline with the provided initial units.
+	 * @param InTransformerUnits The initial transformer units for the pipeline. The pipeline will take ownership of all units.
 	 * @param InDefinition The definition used to launch the transformer pipeline.
 	 * @param InBuildVariant The variant used to launch the transformer pipeline.
 	 * @return If successful, launches the transformer pipeline and returns a new FTransformerContext.
 	 */
-	UE_API TUniquePtr<MeshPartition::FTransformerContext> LaunchTransformers(MeshPartition::FTransformerUnit&& InTransformerUnit, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant);
+	UE_API TUniquePtr<MeshPartition::FTransformerContext> LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant);
 
 	/**
 	* Builds the collection of textures containing the channel map information and binds it to the compiled section's material.
@@ -160,7 +190,22 @@ public:
 	 * @param InModifiers The modifiers applied to this section.
 	 */
 	UE_API void PostProcessSection(AActor* InSection, TConstArrayView<TWeakObjectPtr<MeshPartition::UModifierComponent>> InModifiers) const;
-	
+
+	/**
+	 * Runs the full synchronous post-build pipeline on a compiled section:
+	 * PrepareCompiledSections → ApplyChannels → PostBuildSectionMesh → Transformers (wait) → PostProcessSection.
+	 * Resolves Definition and BuildVariant from the section's BuildInfo internally.
+	 * Callers must ensure the section's BuildInfo is up-to-date before calling.
+	 * @param InSection The section to finalize.
+	 * @param InMesh The built mesh data (shared ownership for transformer pipeline).
+	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table).
+	 * @param InModifierGroup The modifier group for this section.
+	 */
+	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*				InSection,
+										TSharedPtr<const MeshPartition::FMeshData>		InMesh,
+										const MeshPartition::FSectionChannels&			InChannels,
+										const MeshPartition::FModifierGroup&			InModifierGroup);
+
 	/**
 	* Called when a modifier contributing to the MegaMesh changed. Will invalidate and trigger a rebuilt of changed areas.
 	* @param InChangedModifier The modifier which has changed.

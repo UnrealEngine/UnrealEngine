@@ -132,6 +132,10 @@ void FCommonBuildVariant::GatherDependencies(MeshPartition::IDependencyInterface
 void FCompiledSectionBuildVariant::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
 {
 	FCommonBuildVariant::GatherDependencies(InDependencies);
+
+	InDependencies += bSplitSectionsToMatchWorldPartitionRuntimeGrid;
+	// Note: resolved grid cell size is hashed at builder level (not here)
+	// because it requires world context to resolve from the WP runtime partition.
 }
 #endif // WITH_EDITOR
 

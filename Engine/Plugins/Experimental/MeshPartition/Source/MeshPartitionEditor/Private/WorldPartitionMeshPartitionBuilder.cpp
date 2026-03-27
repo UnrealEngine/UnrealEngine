@@ -23,6 +23,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "ObjectTools.h"
 #include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
 #include "UObject/SavePackage.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -47,7 +48,6 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "SourceControlOperations.h"
 
 #define LOCTEXT_NAMESPACE "MeshPartitionBuilder"
 
@@ -136,20 +136,20 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 
 	UE_LOG(LogMegaMeshEditor, Display, TEXT("[%i / %i] Initializing compiled sections build..."), 0, TotalNumberOfSectionsToBuild);
 	
+	int32 TotalFailedMeshPartitions = 0;
+
 	// For each MeshPartition in the world
-	int32 FailedMeshPartitionBuilds = 0;
 	for (const FGuid& MeshPartitionGUID  : AllMeshPartitionGuidsInWorld)
 	{
 		// Use FWorldPartitionReference to ensure the AMeshPartition actor is loaded, then invoke BuildMeshPartition on it
 		FWorldPartitionReference MeshPartitionActorRef(WorldPartition.Get(), MeshPartitionGUID);
-
+		const AMeshPartition* MeshPartition = Cast<AMeshPartition>(MeshPartitionActorRef.GetActor());
+		
 		// Note: Not every MeshPartition GUID references a valid mesh partition actor -- for example, there may be stale compiled sections that reference the GUID of old mesh partitions that have since been deleted
-		if (const AMeshPartition* MeshPartition = Cast<AMeshPartition>(MeshPartitionActorRef.GetActor()))
+		if ((MeshPartition != nullptr) && !BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
 		{
-			if (!BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
-			{
-				FailedMeshPartitionBuilds++;
-			}
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("BuildMeshPartition failed for '%s' (%.6s)"), *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+			TotalFailedMeshPartitions++;
 		}
 	}
 
@@ -215,7 +215,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 							{
 								if (SCCState->IsCheckedOutOther())
 								{
-									// don't attempt to delete if it 
+									// don't attempt to delete if it is exclusively checked out by someone else
 									UE_LOG(LogMegaMeshEditor, Display,
 										TEXT("  Skipping deletion of compiled section %.6s: package '%s' is exclusively checked out by another user (%s)."),
 										*ActorDescGuid.ToString(), *PackageFilename, *SCCState->GetDisplayName().ToString());
@@ -271,71 +271,52 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		}
 	}
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("Finished Build for World %s (Built %d, Reused %d, Failed %d, Removed %d, Could Not Remove %d Compiled Sections)"), *InWorld->GetName(),
-		TotalBuiltCompiledSections,
-		TotalReusedCompiledSections,
-		TotalFailedCompiledSections,
-		TotalRemovedCompiledSections,
-		TotalFailedToRemoveCompiledSections);
-
-	if ((FailedMeshPartitionBuilds == 0) && (TotalFailedCompiledSections == 0))
-	{
-		return true;
-	}
-
-	UE_LOG(LogMegaMeshEditor, Warning, TEXT("Failed to build for World %s (Built %d, Reused %d, Failed %d, Removed %d, Could Not Remove %d Compiled Sections), %d Mesh Partitions Failed"), *InWorld->GetName(),
+	UE_LOG(LogMegaMeshEditor, Display, TEXT("Finished Build for World %s (Built %d, Reused %d, Failed %d, Removed %d, Could Not Remove %d Compiled Sections, %d Failed Mesh Partitions)"), *InWorld->GetName(),
 		TotalBuiltCompiledSections,
 		TotalReusedCompiledSections,
 		TotalFailedCompiledSections,
 		TotalRemovedCompiledSections,
 		TotalFailedToRemoveCompiledSections,
-		FailedMeshPartitionBuilds);
+		TotalFailedMeshPartitions);
 
-	return false;
+	return (TotalFailedCompiledSections == 0) && (TotalFailedMeshPartitions == 0);
 }
 
-bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartition* MeshPartition, const FGuid& BuildKey, MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper)
+bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionMeshPartitionBuilder::BuildMeshPartition);
 
-	if (!ensure(MeshPartition))
+	const FGuid& MeshPartitionGUID = InMeshPartition->GetActorGuid();
+	if (!MeshPartitionGUID.IsValid())
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot build null MeshPartition actor reference."));
 		return false;
 	}
 
-	const FGuid& MeshPartitionGUID = MeshPartition->GetActorGuid();
-	if (!ensure(MeshPartitionGUID.IsValid()))
-	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Invalid MeshPartitionGUID for Mesh Partition '%s'"), *MeshPartition->GetActorNameOrLabel());
-		return false;
-	}
-
-	UWorld* World = MeshPartition->GetWorld();
+	UWorld* World = InMeshPartition->GetWorld();
 	check(World);
 
 	// Create a new build info -- this gets recorded on all compiled sections produced here.
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo;
 	BuildInfo.BuildKey = BuildKey;
 	BuildInfo.MegaMeshGUID = MeshPartitionGUID;
-	BuildInfo.MegaMeshPath = MeshPartition;
+	BuildInfo.MegaMeshPath = InMeshPartition;
 
-	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache.GetCachedDescriptors(MeshPartition);
+	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache.GetCachedDescriptors(InMeshPartition);
 	if (!Descriptors.IsValid())
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not gather descriptors for the Mesh Partition '%s'"), *MeshPartition->GetActorNameOrLabel());
+		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not gather descriptors for the Mesh Partition '%s'"), *InMeshPartition->GetActorNameOrLabel());
 		return false;
 	}
 	TArrayView<const FCompiledSectionDescriptor> OldCompiledSections = Descriptors->GetCompiledSections();
 
 	// Use FWorldPartitionReference to load/unload everything in scope
 	FWorldPartitionReference MeshPartitionActorRef(WorldPartition.Get(), MeshPartitionGUID);
-	check(MeshPartition == CastChecked<AMeshPartition>(MeshPartitionActorRef.GetActor()));
+	check(InMeshPartition == CastChecked<AMeshPartition>(MeshPartitionActorRef.GetActor()));
 
-	const UMeshPartitionDefinition* MeshPartitionDefinition = MeshPartition->GetMeshPartitionDefinition();
+	const UMeshPartitionDefinition* MeshPartitionDefinition = InMeshPartition->GetMeshPartitionDefinition();
 	if (MeshPartitionDefinition == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("No Mesh Partition Definition provided for %s (%.6s), using default settings."), *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("No Mesh Partition Definition provided for %s (%.6s), using default settings."), *InMeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
 		MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
 	}
 	BuildInfo.SetMegaMeshDefinition(MeshPartitionDefinition);
@@ -343,16 +324,15 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 	TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> BuildVariants = MeshPartitionDefinition->GetCompiledSectionBuildVariants();
 	check(BuildVariants.Num() > 0);
 
-	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(InMeshPartition->GetMeshPartitionComponent());
 	check(MeshPartitionEditorComponent != nullptr);
-
 	// avoid level streaming triggering a preview section build while we compiled section resources are being built.
 	MeshPartitionEditorComponent->SetPreviewSectionBuildEnabled(false);
 
-	const FTransform& Transform = MeshPartition->GetTransform();
+	const FTransform& Transform = InMeshPartition->GetTransform();
 
 	UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s Build Mesh Partition %s (%d Variants, %d Existing Compiled Sections"),
-		*MeshPartitionGUID.ToString(), *MeshPartition->GetActorNameOrLabel(),
+		*MeshPartitionGUID.ToString(), *InMeshPartition->GetActorNameOrLabel(),
 		BuildVariants.Num(), OldCompiledSections.Num());
 
 	if (AMeshPartitionDataLayerContainer* Container = AMeshPartitionDataLayerContainer::GetOrCreate(World))
@@ -381,6 +361,16 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 
 		FDependencyHash DependencyHash;
 		BuildInfo.GetMegaMeshDefinition()->GatherDependencies(DependencyHash, BuildVariant.Name);
+
+		// Resolve grid cell size from the pipeline's WP transformer and hash it into the build variant
+		uint32 ResolvedGridCellSize = 0;
+		
+		if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
+		{
+			ResolvedGridCellSize = WorldPartitionHelpers::ResolveGridCellSizeFromPipeline(BuildVariant, World);
+			DependencyHash += ResolvedGridCellSize;
+		}
+
 		BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
 
 		UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- %s Build Variant"), *MeshPartitionGUID.ToString(), *BuildVariant.Name.ToString());
@@ -410,11 +400,12 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 			Algo::Transform(ModifierGroup.BaseDescs(), BuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& BaseDescriptor) { return BaseDescriptor.ModifierPath; });
 
 			FModifierGroupTask* ModifierGroupTask = new FModifierGroupTask(ModifierGroup, Settings, BuildInfo, BuildVariant, MeshPartitionEditorComponent, *this, OldCompiledSections);
+			ModifierGroupTask->ResolvedGridCellSize = ResolvedGridCellSize;
 			ModifierGroupTasks.Add(ModifierGroupTask);
 			ModifierGroupTask->State = ETaskState::Ready;
 		}
 
-		ExecuteModifierGroupTasks(ModifierGroupTasks, World, MeshPartition, InPackageHelper);
+		ExecuteModifierGroupTasks(ModifierGroupTasks, World, InMeshPartition, InPackageHelper);
 
 		int32 BuiltCompiledSections = 0;
 		int32 FailedCompiledSections = 0;
@@ -428,8 +419,12 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 				break;
 			case ETaskResult::ReuseExisting:
 				ReusedCompiledSections++;
-				check(ModifierGroupTask.ReuseCompiledSectionActorDescGuid.IsValid());
-				CompiledSectionActorDescGuidsToKeep.Add(ModifierGroupTask.ReuseCompiledSectionActorDescGuid);
+				check(!ModifierGroupTask.ReuseCompiledSectionActorDescGuids.IsEmpty());
+
+				for (const FGuid& Guid : ModifierGroupTask.ReuseCompiledSectionActorDescGuids)
+				{
+					CompiledSectionActorDescGuidsToKeep.Add(Guid);
+				}
 				break;
 			default:
 				FailedCompiledSections++;
@@ -455,7 +450,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		FWorldPartitionHelpers::DoCollectGarbage();
 	}
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- Finished Mesh Partition Build (%s)"), *MeshPartitionGUID.ToString(), *MeshPartition->GetActorNameOrLabel());
+	UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- Finished Mesh Partition Build (%s)"), *MeshPartitionGUID.ToString(), *InMeshPartition->GetActorNameOrLabel());
 	return true;
 }
 
@@ -560,16 +555,20 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 
 			if (LogReader != nullptr)
 			{
+				// Cap the read to avoid int64->int32 narrowing on TArray size. We only need recent
+				// progress lines, so reading the tail of the log is sufficient.
+				constexpr int64 MaxReadSize = 64 * 1024 * 1024; // 64 MB
+				const int64 BytesAvailable = FileStat.FileSize - LastReadPos;
+				const int64 ReadStart = (BytesAvailable > MaxReadSize) ? (FileStat.FileSize - MaxReadSize) : LastReadPos;
+				const int32 BytesToRead = static_cast<int32>(FMath::Min(BytesAvailable, MaxReadSize));
+
 				TArray<uint8> Buffer;
 
-				LogReader->Seek(LastReadPos);
-				int64 BufferSizeBytes = FileStat.FileSize - LastReadPos;
-				constexpr int64 MaxBufferToProcess = 256*1024*1024;
-				BufferSizeBytes = (BufferSizeBytes > MaxBufferToProcess) ? MaxBufferToProcess : BufferSizeBytes;
-				Buffer.SetNumUninitialized(IntCastChecked<int32>(BufferSizeBytes));
+				LogReader->Seek(ReadStart);
+				Buffer.SetNumUninitialized(BytesToRead);
 				LogReader->Serialize(Buffer.GetData(), Buffer.Num());
 
-				FString LogString = FString(StringCast<TCHAR>(reinterpret_cast<const char*>(Buffer.GetData()), Buffer.Num()));
+				FString LogString = FString(Buffer.Num(), StringCast<TCHAR>(reinterpret_cast<const char*>(Buffer.GetData()), Buffer.Num()).Get());
 				FRegexMatcher Regex(LogProgressPattern, LogString);
 
 				while (Regex.FindNext())
@@ -671,7 +670,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 				case ETaskState::Ready:
 					if (NumTasksInFlight < MaxTasksInFlight && !FWorldPartitionHelpers::HasExceededMaxMemory())
 					{
-						Task.ReuseCompiledSectionActorDescGuid = FGuid();
+						Task.ReuseCompiledSectionActorDescGuids.Empty();
 
 						// TODO [chris.tchou] : this DOES NOT include GUIDs from modifiers inside level instances...	so it doesn't detect adding a new instance inside a level instance.
 						Task.BuildInfo.ModifierSetHash = Task.ModifierGroup.ComputeModifierSetHash();
@@ -679,15 +678,11 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						// try to reuse by package hashes (which doesn't require loading any modifiers, so we can early out if this works)
 						if ((ReuseMode == EMeshPartitionReuseMode::ByPackageHash) || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
 						{
-							if (const FCompiledSectionDescriptor* MatchingCompiledSection = FindMatchingCompiledSectionFromPackageHashes(Task.OldCompiledSectionDescriptors, Task.BuildInfo, AssetRegistry))
-							{
-								// early out, reuse existing
-								Task.ReuseCompiledSectionActorDescGuid = MatchingCompiledSection->ActorDescGuid;
-							}
+							Task.ReuseCompiledSectionActorDescGuids = FindMatchingCompiledSectionsFromPackageHashes(Task.OldCompiledSectionDescriptors, Task.BuildInfo, AssetRegistry);
 						}
 
 						// if we're not early out (or if we're in validate mode)
-						if (!Task.ReuseCompiledSectionActorDescGuid.IsValid() || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
+						if (Task.ReuseCompiledSectionActorDescGuids.IsEmpty() || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
 						{
 							// load the modifiers, including all modifiers within level instances
 							LoadActors(InMeshPartition, Task);
@@ -698,34 +693,61 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 
 							if (ReuseMode == EMeshPartitionReuseMode::ByModifierHash)
 							{
-								Task.ReuseCompiledSectionActorDescGuid = FindMatchingCompiledSectionFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
+								Task.ReuseCompiledSectionActorDescGuids = FindMatchingCompiledSectionsFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
 							}
 							else if (ReuseMode == EMeshPartitionReuseMode::ValidateHashes)
 							{
-								FGuid ModifierHashReuseGuid = FindMatchingCompiledSectionFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
+								TArray<FGuid> ModifierHashReuseGuids = FindMatchingCompiledSectionsFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
 
 								// ModifierHash may find a match when PackageHash does not, that is expected.
 								// But we can check:
 
-								// if PackageHash finds a match, then modifier hash should agree
-								if (Task.ReuseCompiledSectionActorDescGuid.IsValid())
+								// Sort both for set comparison (order may differ between search paths)
+								Task.ReuseCompiledSectionActorDescGuids.Sort();
+								ModifierHashReuseGuids.Sort();
+
+								// if PackageHash finds matches, then modifier hash should agree
+								if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty())
 								{
 									// (if not we have a bug in our hash/dependency calculations)
-									check(Task.ReuseCompiledSectionActorDescGuid == ModifierHashReuseGuid);
+									check(Task.ReuseCompiledSectionActorDescGuids == ModifierHashReuseGuids);
 								}
 
 								// if ModifierHash finds NO match, then PackageHash should agree
-								if (!ModifierHashReuseGuid.IsValid())
+								if (ModifierHashReuseGuids.IsEmpty())
 								{
 									// (if not we have a bug in our hash/dependency calculations)
-									check(!Task.ReuseCompiledSectionActorDescGuid.IsValid());
+									check(Task.ReuseCompiledSectionActorDescGuids.Num() == 0);
 								}
 
 								// TODO: if we record PackageHash and/or ModifierHash per Package/Modifier, then we can provide better info on which is causing the issue here
 							}
 						}
 
-						if (Task.ReuseCompiledSectionActorDescGuid.IsValid())
+						// For grid-split groups, reject partial reuse — all cells must match or none do.
+						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty() && (Task.ResolvedGridCellSize > 0))
+						{
+							int32 TotalStructuralMatches = 0;
+							
+							for (const FCompiledSectionDescriptor& Desc : Task.OldCompiledSectionDescriptors)
+							{
+								if (Desc.Info.TargetsSameCompiledSectionAs(Task.BuildInfo) &&
+									Desc.Info.BuildVariantHash == Task.BuildInfo.BuildVariantHash &&
+									Desc.Info.ModifierSetHash == Task.BuildInfo.ModifierSetHash)
+								{
+									TotalStructuralMatches++;
+								}
+							}
+							
+							if (Task.ReuseCompiledSectionActorDescGuids.Num() < TotalStructuralMatches)
+							{
+								UE_LOG(LogMegaMeshEditor, Warning, TEXT("Grid-split reuse: only %d of %d cells have up-to-date hashes, forcing rebuild"),
+									Task.ReuseCompiledSectionActorDescGuids.Num(), TotalStructuralMatches);
+								Task.ReuseCompiledSectionActorDescGuids.Empty();
+							}
+						}
+
+						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty())
 						{
 							Task.Result = ETaskResult::ReuseExisting;
 							Task.State = ETaskState::Completed;
@@ -789,23 +811,39 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 					break;
 								
 				case ETaskState::ModifiersProcessed:
-					Task.CompiledSection = Task.MeshPartitionEditorComponent->PrepareMegaMeshCompiledSection(Task.BuildInfo, Task.BuildVariant);
-					Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Task.CompiledSection, Task.ModifierGroup, Task.ProcessModifierTask.GetResult());
-
 					{
+						MeshPartition::FMeshData& FullMesh = Task.ProcessModifierTask.GetResult();
+						FPrepareCompiledSectionsParams CompiledSectionsParams {.FullMesh = FullMesh, .GridCellSize = static_cast<double>(Task.ResolvedGridCellSize)};
+
+						Task.CompiledSections = Task.MeshPartitionEditorComponent->PrepareCompiledSections(Task.BuildInfo, Task.BuildVariant, CompiledSectionsParams);
+
+						if (Task.CompiledSections.IsEmpty())
+						{
+							UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections produced no sections for modifier group. Skipping."));
+							Task.Result = ETaskResult::BuildFail;
+							Task.State = ETaskState::Completed;
+							NumTasksInFlight--;
+							break;
+						}
+
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
-						Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Task.CompiledSection, Task.ProcessModifierTask.GetResult(), ModifierPtrs);
+						TArray<MeshPartition::FTransformerUnit> InitialUnits;
+						InitialUnits.Reserve(Task.CompiledSections.Num());
 
-						MeshPartition::FTransformerUnit InitialUnit;
+						for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < Task.CompiledSections.Num(); ++CompiledSectionIndex)
+						{
+							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
+							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
+							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
 
-						InitialUnit.Section = Task.CompiledSection;
-						InitialUnit.MeshData = MakeShared<const MeshPartition::FMeshData>(MoveTemp(Task.ProcessModifierTask.GetResult()));
-						InitialUnit.bShouldRecomputeNormals = true;
-						InitialUnit.bShouldRecomputeTangents = true;
+							Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, SectionMesh, ModifierPtrs);
+
+							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(SectionMesh))));
+						}
 
 						MeshPartition::UMeshPartitionDefinition* Definition = Task.MeshPartitionEditorComponent->GetMegaMeshDefinition();
-
-						Task.TransformerContext = Task.MeshPartitionEditorComponent->LaunchTransformers(MoveTemp(InitialUnit), Definition, Task.BuildVariant);
+						Task.TransformerContext = Task.MeshPartitionEditorComponent->LaunchTransformers(MoveTemp(InitialUnits), Definition, Task.BuildVariant);
 					}
 
 					if (Task.TransformerContext.IsValid())
@@ -828,14 +866,16 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 					break;
 
 				case ETaskState::TransformersExecuted:
-					Task.ModifiedPackages.Emplace(Task.CompiledSection->GetPackage());
-
 					{
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
-						Task.MeshPartitionEditorComponent->PostProcessSection(Task.CompiledSection, ModifierPtrs);
-					}
 
-					AssignSectionToPlatformDataLayers(Task.CompiledSection);
+						for (MeshPartition::ACompiledSection* CellSection : Task.CompiledSections)
+						{
+							Task.ModifiedPackages.Emplace(CellSection->GetPackage());
+							Task.MeshPartitionEditorComponent->PostProcessSection(CellSection, ModifierPtrs);
+							AssignSectionToPlatformDataLayers(CellSection);
+						}
+					}
 
 					// save and reclaim memory
 					SaveAndCollectGarbage(InWorld, InPackageHelper, Task);
@@ -980,15 +1020,19 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage);
 
 	TArray<UObject*> ObjectsToFinish;
-	ForEachObjectWithOuter(InModifierGroupTask.CompiledSection, [&ObjectsToFinish](UObject* Object)
+
+	for (MeshPartition::ACompiledSection* Section : InModifierGroupTask.CompiledSections)
 	{
-		if (const IInterface_AsyncCompilation* AsyncCompilationIF = Cast<IInterface_AsyncCompilation>(Object))
+		ForEachObjectWithOuter(Section, [&ObjectsToFinish](UObject* Object)
 		{
-			ObjectsToFinish.Emplace(Object);
-		}
-	
-		return true;
-	});
+			if (const IInterface_AsyncCompilation* AsyncCompilationIF = Cast<IInterface_AsyncCompilation>(Object))
+			{
+				ObjectsToFinish.Emplace(Object);
+			}
+
+			return true;
+		});
+	}
 
 	if (!ObjectsToFinish.IsEmpty())
 	{
@@ -1000,11 +1044,14 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 		SavePackages(InModifierGroupTask.ModifiedPackages, InPackageHelper);
 	}
 
-	// Destroy the newly created compiled section _after_ the save so that it can be fully unloaded by the next GC.
-	InWorld->DestroyActor(InModifierGroupTask.CompiledSection);
+	// Destroy all newly created compiled sections _after_ the save so they can be fully unloaded by the next GC.
+	for (MeshPartition::ACompiledSection* Section : InModifierGroupTask.CompiledSections)
+	{
+		InWorld->DestroyActor(Section);
+	}
 
 	// clear out pointers, since the objects may be going away in the garbage collection
-	InModifierGroupTask.CompiledSection = nullptr;
+	InModifierGroupTask.CompiledSections.Reset();
 	InModifierGroupTask.ModifiedPackages.Empty();
 	InModifierGroupTask.ModifierOwners.Empty();
 	InModifierGroupTask.ActorRefs.Empty();

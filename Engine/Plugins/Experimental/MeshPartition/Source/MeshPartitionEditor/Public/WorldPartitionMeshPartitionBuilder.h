@@ -94,10 +94,16 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		// and deallocate it  before destroying the array this view references.
 		TArrayView<const FCompiledSectionDescriptor> OldCompiledSectionDescriptors;
 
+		// Resolved WP grid cell size (0 = no grid splitting). Set once per variant, before the task loop.
+		uint32								ResolvedGridCellSize = 0;
+
 		// Results
 		ETaskResult							Result = ETaskResult::None;
-		MeshPartition::ACompiledSection*			CompiledSection = nullptr;
-		FGuid								ReuseCompiledSectionActorDescGuid;
+
+		// All compiled sections produced for this group (N per WP grid cell; 1 for single-section path)
+		TArray<MeshPartition::ACompiledSection*>		CompiledSections;
+
+		TArray<FGuid>						ReuseCompiledSectionActorDescGuids;
 
 		// internal intermediate state
 		ETaskState							State = ETaskState::Invalid;
@@ -147,7 +153,7 @@ private:
 	/**
 	* Build a MeshPartition
 	*/
-	bool BuildMeshPartition(const AMeshPartition* MeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper);
+	bool BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper);
 
 	/**
 	* Executes and manages all modifier group tasks upon completion.

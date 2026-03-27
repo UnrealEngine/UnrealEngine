@@ -16,6 +16,7 @@ enum EPixelFormat : uint8;
 
 namespace UE::MeshPartition
 {
+class ACompiledSection;
 class UMeshPartitionDefinition;
 class UMeshPartitionEditorComponent;
 class UModifierComponent;
@@ -65,6 +66,9 @@ struct FSectionChannels
 	TOptional<FSectionChannelGenerationMeshData> Mesh;
 	FSectionChannelDomainData Domain;
 };
+
+/** Apply pre-built channel data (texture, texcoord metrics, table) to a compiled section. */
+UE_API void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize);
 
 /**
 * FMegaMeshChannelCollection contains functions and objects needed to build the rendering elements 

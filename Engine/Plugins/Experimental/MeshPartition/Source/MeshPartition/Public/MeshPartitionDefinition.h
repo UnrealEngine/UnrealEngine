@@ -75,6 +75,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Build Variant")
 	FName Name = NAME_Default;
 
+	UPROPERTY(EditAnywhere, Category = "WorldPartition")
+	bool bSplitSectionsToMatchWorldPartitionRuntimeGrid = false;
+
 protected:
 #if WITH_EDITOR
 	friend class UMeshPartitionDefinition;

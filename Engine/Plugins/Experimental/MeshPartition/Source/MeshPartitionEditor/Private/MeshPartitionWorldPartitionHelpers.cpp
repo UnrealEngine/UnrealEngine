@@ -6,15 +6,20 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelStreaming.h"
 #include "MeshPartition.h"
-#include "MeshPartitionDefinition.h"
 #include "MeshPartitionCompiledSection.h"
+#include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartitionModifierTaskGraph.h"
+#include "MeshPartitionTransformerPipeline.h"
+#include "MeshPartitionWPActorPropertiesTransformer.h"
 #include "Misc/App.h"
 #include "SourceControlHelpers.h"
 #include "UObject/SavePackage.h"
+#include "WorldPartition/RuntimeHashSet/RuntimePartitionLHGrid.h"
+#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "Algo/ForEach.h"
@@ -23,6 +28,117 @@
 
 namespace UE::MeshPartition::WorldPartitionHelpers
 {
+	uint32 GetGridCellSize(const UWorld* InWorld, FName InGridName)
+	{
+		if (InWorld == nullptr)
+		{
+			return 0;
+		}
+
+		// NAME_None is valid: ResolveRuntimePartition maps it to the first (main) grid.
+
+		const UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
+		
+		if (WorldPartition == nullptr)
+		{
+			return 0;
+		}
+
+		const UWorldPartitionRuntimeHashSet* HashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash);
+		
+		if (HashSet == nullptr)
+		{
+			return 0;
+		}
+
+		const URuntimePartition* Partition = HashSet->ResolveRuntimePartition(InGridName, /*bMainPartitionLayer*/ true);
+		
+		if (const URuntimePartitionLHGrid* LHGrid = Cast<URuntimePartitionLHGrid>(Partition))
+		{
+			return LHGrid->GetCellSize();
+		}
+
+		return 0;
+	}
+
+	uint32 ResolveGridCellSizeFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UWorld* InWorld)
+	{
+		if (InBuildVariant.TransformerPipeline == nullptr)
+		{
+			return 0;
+		}
+
+		// Find the last FWPActorPropertiesTransformer in the pipeline (iterate in reverse)
+		const TArray<TInstancedStruct<MeshPartition::FTransformer>>& Transformers = InBuildVariant.TransformerPipeline->GetTransformers();
+		
+		for (int32 TransformerIndex = Transformers.Num() - 1; TransformerIndex >= 0; --TransformerIndex)
+		{
+			if (Transformers[TransformerIndex].GetScriptStruct() == MeshPartition::FWPActorPropertiesTransformer::StaticStruct())
+			{
+				const FName GridName = Transformers[TransformerIndex].Get<MeshPartition::FWPActorPropertiesTransformer>().GetRuntimeGrid();
+				uint32 CellSize = GetGridCellSize(InWorld, GridName);
+				
+				if (CellSize > 0)
+				{
+					return CellSize;
+				}
+
+				// Fallback: if the named grid was not found, try the main grid
+				if (!GridName.IsNone())
+				{
+					CellSize = GetGridCellSize(InWorld, NAME_None);
+				
+					if (CellSize > 0)
+					{
+						UE_LOG(LogMegaMeshEditor, Warning, TEXT("WP grid '%s' not found — falling back to main grid (cell size %u)."),
+							   *GridName.ToString(), CellSize);
+						
+						return CellSize;
+					}
+				}
+
+				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not resolve WP grid cell size for grid '%s' — skipping grid-aligned splitting."), *GridName.ToString());
+				
+				return 0;
+			}
+		}
+
+		return 0;
+	}
+
+	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, double InCellSize)
+	{
+		TArray<FGridCellEstimate> Cells;
+
+		if (InCellSize <= 0.0 || !InGroupBounds.IsValid)
+		{
+			return Cells;
+		}
+
+		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InCellSize);
+		Cells.Reserve(Grid.TotalCells);
+
+		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%.1f → %dx%dx%d = %d cells"),
+			   InGroupBounds.Min.X, InGroupBounds.Min.Y, InGroupBounds.Min.Z,
+			   InGroupBounds.Max.X, InGroupBounds.Max.Y, InGroupBounds.Max.Z,
+			   InCellSize, Grid.CellNumber.X, Grid.CellNumber.Y, Grid.CellNumber.Z, Grid.TotalCells);
+
+		for (int32 SectionIndex = 0; SectionIndex < Grid.TotalCells; ++SectionIndex)
+		{
+			const int32 IndexX = SectionIndex % Grid.CellNumber.X;
+			const int32 IndexY = (SectionIndex / Grid.CellNumber.X) % Grid.CellNumber.Y;
+			const int32 IndexZ = SectionIndex / (Grid.CellNumber.X * Grid.CellNumber.Y);
+
+			const FIntVector CellCoord = Grid.OriginCoord + FIntVector(IndexX, IndexY, IndexZ);
+			const FVector CellMin = Grid.SnappedMin + FVector(IndexX, IndexY, IndexZ) * InCellSize;
+			const FVector CellMax = CellMin + FVector(InCellSize);
+
+			Cells.Add({ CellCoord, FBox(CellMin, CellMax) });
+		}
+
+		return Cells;
+	}
+
 	TSet<ULevelStreaming*> LoadAllLevelInstances(UWorldPartition* WorldPartition, TSet<FWorldPartitionReference>& InOutActorRefs)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAllLevelInstances);
@@ -85,7 +201,13 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		for (ULevelStreaming* LevelStreaming : ProcessedLevelStreamings)
 		{
 			ULevel* LoadedLevel = LevelStreaming->GetLoadedLevel();
-			check(LoadedLevel);
+			
+			if (LoadedLevel == nullptr)
+			{
+				// The level may not be loaded (e.g. it was streamed out between
+				// LoadAllLevelInstances and this iteration).
+				continue;
+			}
 
 			for (AActor* Actor : LoadedLevel->Actors)
 			{

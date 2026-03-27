@@ -9,6 +9,7 @@
 namespace UE::MeshPartition
 {
 class ACompiledSection;
+struct FModifierGroupBuildCache;
 
 USTRUCT()
 struct FSeparateWorldBuilder
@@ -18,14 +19,14 @@ struct FSeparateWorldBuilder
 	~FSeparateWorldBuilder();
 
 	// Add a compiled section build request to the queue
-	void RequestCompiledSectionBuild(MeshPartition::ACompiledSection* CompiledSection);
+	void RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection);
 
 	// Execute queued compiled section builds
 	void Tick();
 
 private:
 	void InitializeToBuildOutOfWorldPackage(const FString& InWorldPackageName);
-	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* CompiledSection, FName BuildVariantName);
+	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName);
 
 	// Current package used as a container for the separate world
 	UPROPERTY()
@@ -41,5 +42,9 @@ private:
 	// other state that doesn't hold GC refs
 	TArray<MeshPartition::FBuildTaskHandle> TaskHandles;
 	TArray<FGuid> AllMegaMeshGuidsInWorld;
+
+	// Per-group build cache for grid-split sections (avoids N full mesh rebuilds per group).
+	// Created lazily on first grid-split build, cleared after each Tick().
+	TSharedPtr<FModifierGroupBuildCache> GroupBuildCache;
 };
 } // namespace UE::MeshPartition

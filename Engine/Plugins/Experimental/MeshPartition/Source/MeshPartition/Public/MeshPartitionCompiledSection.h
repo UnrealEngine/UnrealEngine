@@ -112,6 +112,22 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
 	FSoftObjectPath MegaMeshPath;
 
+	// Sentinel for sections not produced by a grid-aligned split.
+	static inline const FIntVector InvalidGridCellCoord = FIntVector(MIN_int32, MIN_int32, MIN_int32);
+
+	// Absolute world-space grid coordinate of this section's cell.
+	UPROPERTY(VisibleAnywhere, Category = "MegaMesh", meta = (NoResetToDefault))
+	FIntVector GridCellCoord = InvalidGridCellCoord;
+
+	// Resolved WP grid cell size used to split this section. Set by the builder or WorldUpdater
+	// at creation time so consumers (e.g. SeparateWorldBuilder) don't need to re-resolve from the pipeline.
+	// Not Transient: CPF_Transient causes StaticDuplicateObject to skip the property, which breaks
+	// PIE world duplication (editor -> PIE actor copy). Regular UPROPERTY survives both duplication
+	// and serialization; the default of 0 is harmless for sections loaded from disk.
+	// Not part of identity or equality comparisons.
+	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	uint32 ResolvedGridCellSize = 0;
+
 private:
 	// transient cache of the mega mesh definition pointer (converted from the MegaMeshDefinitionPath)
 	mutable const UMeshPartitionDefinition* MegaMeshDefinition;
@@ -122,6 +138,7 @@ public:
 	MESHPARTITION_API bool TargetsSameCompiledSectionAs(const FCompiledSectionBuildInfo& Other) const;
 	MESHPARTITION_API bool SetMegaMeshDefinition(const UMeshPartitionDefinition* Definition);
 	MESHPARTITION_API const UMeshPartitionDefinition* GetMegaMeshDefinition() const;
+	bool HasValidGridCellCoord() const { return GridCellCoord != InvalidGridCellCoord; }
 };
 
 struct FCompiledSectionDescriptor

@@ -53,25 +53,20 @@ namespace UE::MeshPartition::EditorUtils
 	bool ClassHashIsUpToDate(const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
 
 	/**
-	 * Determine if there is a pre-existing compiled section that has the same PackageHash (and ClassHash) and can be re-used as the build result.
-	 * This does not require loading the modifiers, as we can check the asset registry to determine if the packages have changed, which gives us much faster early out.
-	 * This requires all modifiers to implement GatherDependencies() to produce a valid Package hash.
-	 *
-	 * @param CompiledSectionDescriptorsToSearch the set of compiled section descriptors to search for a match
-	 * @param BuildInfo the build info we are looking to find a compiled section for
-	 * @return the matching compiled section descriptor, if found, or null otherwise
+	 * Find all pre-existing compiled sections that match BuildInfo by identity, BuildVariantHash, ModifierSetHash,
+	 * PackageHash, and ClassHash. Returns GUIDs for all matching siblings (e.g. N grid-split sections from the same group).
+	 * Empty result means no reuse is possible. Does not require loading modifiers.
 	 */
-	const FCompiledSectionDescriptor* FindMatchingCompiledSectionFromPackageHashes(
+	TArray<FGuid> FindMatchingCompiledSectionsFromPackageHashes(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo,
 		IAssetRegistry& AssetRegistry);
 
 	/**
-	 * Determine if there is a pre-existing compiled section that has the same ModifierHash and can be re-used as the build result.
-	 * @param Task the modifier group we're building
-	 * @return a valid ActorDescGuid for a compiled section we can re-use, or an invalid FGuid if no reuse is possible
+	 * Find all pre-existing compiled sections that match BuildInfo by identity, BuildVariantHash, and ModifiersHash.
+	 * Returns GUIDs for all matching siblings. Empty result means no reuse is possible.
 	 */
-	FGuid FindMatchingCompiledSectionFromModifierHash(
+	TArray<FGuid> FindMatchingCompiledSectionsFromModifierHash(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
 

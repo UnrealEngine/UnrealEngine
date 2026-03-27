@@ -168,62 +168,48 @@ namespace UE::MeshPartition::EditorUtils
 		return (BuildInfo.ClassHash == ComputedClassHash);
 	}
 
-	const FCompiledSectionDescriptor* FindMatchingCompiledSectionFromPackageHashes(
+	TArray<FGuid> FindMatchingCompiledSectionsFromPackageHashes(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo,
 		IAssetRegistry& AssetRegistry)
 	{
-		TArray<const FCompiledSectionDescriptor*> MatchingCompiledSectionActorDescGUIDs;
-		if (CompiledSectionDescriptorsToSearch.Num() > 0)
+		TArray<FGuid> MatchingGuids;
+
+		for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
 		{
-			for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
+			if (Desc.Info.TargetsSameCompiledSectionAs(BuildInfo) &&			// ensures we are targeting the same compiled section
+				Desc.Info.BuildVariantHash == BuildInfo.BuildVariantHash &&		// catches changes to build variant
+				Desc.Info.ModifierSetHash == BuildInfo.ModifierSetHash)			// catches additions or removals from the set of modifiers (TODO: DOES NOT WORK IN LEVEL INSTANCES)
 			{
-				if (Desc.Info.TargetsSameCompiledSectionAs(BuildInfo) &&			// ensures we are targeting the same compiled section	
-					Desc.Info.BuildVariantHash == BuildInfo.BuildVariantHash &&		// catches changes to build variant
-					Desc.Info.ModifierSetHash == BuildInfo.ModifierSetHash)			// catches additions or removals from the set of modifiers (TODO: DOES NOT WORK IN LEVEL INSTANCES)
+				if (PackageHashIsUpToDate(Desc.Info, AssetRegistry) &&			// all used packages are unmodified on disk
+					ClassHashIsUpToDate(Desc.Info))								// all used classes have the same MegaMeshClassVersion
 				{
-					if (PackageHashIsUpToDate(Desc.Info, AssetRegistry))			// all used packages are unmodified on disk
-					{
-						if (ClassHashIsUpToDate(Desc.Info))							// all used classes have the same MegaMeshClassVersion
-						{
-							// found a match
-							return &Desc;
-						}
-					}
+					MatchingGuids.Add(Desc.ActorDescGuid);
 				}
 			}
 		}
-		return nullptr;
+		return MatchingGuids;
 	}
 
-	FGuid FindMatchingCompiledSectionFromModifierHash(
+	TArray<FGuid> FindMatchingCompiledSectionsFromModifierHash(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo)
 	{
-		// check if we have a matching compiled section
-		if (CompiledSectionDescriptorsToSearch.Num() > 0)
+		TArray<FGuid> MatchingGuids;
+
+		for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
 		{
-			const FCompiledSectionDescriptor* MatchingExistingCompiledSectionDescriptor =
-				Algo::FindByPredicate(CompiledSectionDescriptorsToSearch, [&BuildInfo](const FCompiledSectionDescriptor& Desc)
-					{
-						check(Desc.Info.MegaMeshGUID == BuildInfo.MegaMeshGUID);				// we should have filtered out mismatches by this point
+			check(Desc.Info.MegaMeshGUID == BuildInfo.MegaMeshGUID);				// we should have filtered out mismatches by this point
 
-						bool bSame =
-							Desc.Info.ModifiersHash == BuildInfo.ModifiersHash &&				// catches change to any modifier hash
-							Desc.Info.BuildVariantHash == BuildInfo.BuildVariantHash &&			// catches changes to build variant
-							Desc.Info.TargetsSameCompiledSectionAs(BuildInfo);					// ensures we are targetting the same compiled section
-							// Desc.Info.ModifierSetHash == BuildInfo.ModifierSetHash			// not necessary: is a subset of changes covered by ModifiersHash
-						return bSame;
-					});
-
-			if (MatchingExistingCompiledSectionDescriptor != nullptr)
+			if (Desc.Info.ModifiersHash == BuildInfo.ModifiersHash &&				// catches change to any modifier hash
+				Desc.Info.BuildVariantHash == BuildInfo.BuildVariantHash &&			// catches changes to build variant
+				Desc.Info.TargetsSameCompiledSectionAs(BuildInfo))					// ensures we are targetting the same compiled section
+				// Desc.Info.ModifierSetHash == BuildInfo.ModifierSetHash			// not necessary: is a subset of changes covered by ModifiersHash
 			{
-				// we can re-use the existing compiled section
-				return MatchingExistingCompiledSectionDescriptor->ActorDescGuid;
+				MatchingGuids.Add(Desc.ActorDescGuid);
 			}
 		}
-
-		return FGuid();
+		return MatchingGuids;
 	}
 
 	bool ValidateObjectsAreUnloaded(TConstArrayView<TWeakObjectPtr<AActor>> InActorsToValidate)

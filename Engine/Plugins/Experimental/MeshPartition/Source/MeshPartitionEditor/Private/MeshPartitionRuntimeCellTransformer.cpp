@@ -180,6 +180,13 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 						return true;
 					}
 
+					if (!Status->bBuildVariantHashMatches)
+					{
+						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING BuildVariantHashFail %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MeshPartitionUpdater->RemovedOutOfDate++;
+						return true;
+					}
+
 					if (!Status->bPackageHashMatches)
 					{
 						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING PackageHashFail %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());

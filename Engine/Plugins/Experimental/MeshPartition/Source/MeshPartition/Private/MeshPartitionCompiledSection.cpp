@@ -498,7 +498,8 @@ bool FCompiledSectionBuildInfo::operator== (const FCompiledSectionBuildInfo& Oth
 		(ClassHash == Other.ClassHash) &&
 		(BuildVariantHash == Other.BuildVariantHash) &&
 		(MegaMeshGUID == Other.MegaMeshGUID) &&
-		(MegaMeshPath == Other.MegaMeshPath);
+		(MegaMeshPath == Other.MegaMeshPath) &&
+		(GridCellCoord == Other.GridCellCoord);
 }
 
 bool FCompiledSectionBuildInfo::SetMegaMeshDefinition(const UMeshPartitionDefinition* Definition)
@@ -563,15 +564,29 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 		}
 #endif // WITH_EDITORONLY_DATA
 	}
+
+	if (Version >= MeshPartition::FCustomVersion::AddedGridCellCoordToBuildInfo)
+	{
+		Ar << GridCellCoord.X;
+		Ar << GridCellCoord.Y;
+		Ar << GridCellCoord.Z;
+		Ar << ResolvedGridCellSize;
+	}
 }
 
 bool FCompiledSectionBuildInfo::TargetsSameCompiledSectionAs(const FCompiledSectionBuildInfo& Other) const
 {
+	// If either side has an invalid grid coordinate (non-grid section), skip the coordinate check
+	// so non-wp-aligned sections remain compatible with the wp aligned pipeline.
+	const bool bGridCoordMatches = (!HasValidGridCellCoord() || !Other.HasValidGridCellCoord()) || (GridCellCoord == Other.GridCellCoord);
+
 	return (BuildVariantName == Other.BuildVariantName) &&
 		(MegaMeshGUID == Other.MegaMeshGUID) &&
 		(MegaMeshDefinitionPath == Other.MegaMeshDefinitionPath) &&
 		(BaseModifierPaths == Other.BaseModifierPaths) &&
-		((!MegaMeshPath.IsValid()) || (MegaMeshPath == Other.MegaMeshPath)); // If the path is not valid, it's likely just an old compiled section, default to accept
+		// If the path is not valid, it's likely just an old compiled section, default to accept
+		((!MegaMeshPath.IsValid()) || (MegaMeshPath == Other.MegaMeshPath)) &&
+		bGridCoordMatches;
 }
 
 #if WITH_EDITOR

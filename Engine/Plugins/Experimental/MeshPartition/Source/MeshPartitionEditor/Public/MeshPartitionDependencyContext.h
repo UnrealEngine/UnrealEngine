@@ -83,6 +83,8 @@ public:
 class FDependencyHash : public IDependencyInterface
 {
 public:
+	using IDependencyInterface::operator+=;
+
 	FDependencyHash() = default;
 	virtual ~FDependencyHash() override = default;
 
