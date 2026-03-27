@@ -163,7 +163,7 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		if (bQueryUpdateRequired)
 		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingQueryRanges", "Rebuilding Training Frame Ranges"));
+			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
 			SlowTask.MakeDialog();
 
 			ActiveFrameRanges = FrameRanges;

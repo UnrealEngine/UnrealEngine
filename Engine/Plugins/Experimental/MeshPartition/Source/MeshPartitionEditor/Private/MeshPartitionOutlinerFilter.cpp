@@ -142,7 +142,7 @@ bool FBaseModifierFilter::PassesFilter(const ISceneOutlinerTreeItem& InItem) con
 }
 
 FBuiltSectionFilter::FBuiltSectionFilter(TSharedPtr<FFilterCategory> InCategory)
-	: FGenericFilter<const ISceneOutlinerTreeItem&>(InCategory, TEXT("MeshPartition"), LOCTEXT("MeshPartitionBases", "Show Built Mesh Partition Sections"), FOnItemFiltered())
+	: FGenericFilter<const ISceneOutlinerTreeItem&>(InCategory, TEXT("MeshPartition"), LOCTEXT("MeshPartitionSections", "Show Built Mesh Partition Sections"), FOnItemFiltered())
 {
 	SetToolTipText(LOCTEXT("MeshPartition_BuiltSectionOutlinerFilter_ToolTip", "Show all built Mesh Partition sections"));
 }

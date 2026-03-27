@@ -83,7 +83,7 @@ UModelContextProtocolEditorToolLibraryFactory::UModelContextProtocolEditorToolLi
 
 FText UModelContextProtocolEditorToolLibraryFactory::GetDisplayName() const
 {
-	return LOCTEXT("ModelContextProtocolToolLibraryFactoryDescription", "MCP Editor Tool Library");
+	return LOCTEXT("ModelContextProtocolEditorToolLibraryFactoryDescription", "MCP Editor Tool Library");
 }
 
 UObject* UModelContextProtocolEditorToolLibraryFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)

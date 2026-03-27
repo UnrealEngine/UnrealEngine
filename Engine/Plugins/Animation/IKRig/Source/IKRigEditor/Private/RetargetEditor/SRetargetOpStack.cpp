@@ -378,7 +378,7 @@ void SRetargetOpItem::GenerateRightClickMenu(FMenuBuilder& InMenuBuilder)
 	if (RootNode.IsValid())
 	{
 		InMenuBuilder.EndSection();
-		InMenuBuilder.BeginSection("OpProperties", LOCTEXT("ProfileHeading", "Add Overrides to Profile"));
+		InMenuBuilder.BeginSection("OpProperties", LOCTEXT("ProfileOverrideHeading", "Add Overrides to Profile"));
 		MakeOverrideSubMenu(InMenuBuilder, RootNode);
 		InMenuBuilder.EndSection();
 	}

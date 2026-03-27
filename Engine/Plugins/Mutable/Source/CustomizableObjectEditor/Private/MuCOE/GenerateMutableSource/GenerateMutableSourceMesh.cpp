@@ -3207,7 +3207,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		else
 		{
-			const FText ErrorMsg = LOCTEXT("RemoveMesh_Remove_Mesh_missing", "The Remove Mesh node requires an input remove mesh.");
+			const FText ErrorMsg = LOCTEXT("RemoveMesh_Remove_RemoveMesh_missing", "The Remove Mesh node requires an input remove mesh.");
 			GenerationContext.Log(ErrorMsg, RemoveMeshNode, EMessageSeverity::Error);
 		}
 		

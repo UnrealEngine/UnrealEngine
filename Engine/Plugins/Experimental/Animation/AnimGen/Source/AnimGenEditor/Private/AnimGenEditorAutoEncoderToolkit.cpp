@@ -210,7 +210,7 @@ namespace UE::AnimGen::Editor
 				.HeaderRow(
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Icon")
-					.DefaultLabel(LOCTEXT("ColumnLabelIcon", ""))
+					.DefaultLabel(FText::GetEmpty())
 					.FillWidth(0.05f)
 					+ SHeaderRow::Column("Sequence")
 					.DefaultLabel(LOCTEXT("ColumnLabelAnimSequence", "Anim Sequence"))
@@ -773,7 +773,7 @@ namespace UE::AnimGen::Editor
 
 				if (TotalRangeNum == 0)
 				{
-					ErrorMessage = LOCTEXT("NoRangesError", "Error: Training Frame Ranges are empty");
+					ErrorMessage = LOCTEXT("TrainingFrameEmptyError", "Error: Training Frame Ranges are empty");
 					return;
 				}
 
@@ -789,7 +789,7 @@ namespace UE::AnimGen::Editor
 
 					if (!AnimSequence)
 					{
-						ErrorMessage = LOCTEXT("AdditiveAnimationError", "Error: Training data contains null animations.");
+						ErrorMessage = LOCTEXT("NullAnimationError", "Error: Training data contains null animations.");
 						return;
 					}
 

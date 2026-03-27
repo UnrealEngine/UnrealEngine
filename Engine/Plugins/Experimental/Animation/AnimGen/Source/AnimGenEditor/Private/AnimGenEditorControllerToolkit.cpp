@@ -225,7 +225,7 @@ namespace UE::AnimGen::Editor
 				.HeaderRow(
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Icon")
-					.DefaultLabel(LOCTEXT("ColumnLabelIcon", ""))
+					.DefaultLabel(FText::GetEmpty())
 					.FillWidth(0.05f)
 					+ SHeaderRow::Column("Sequence")
 					.DefaultLabel(LOCTEXT("ColumnLabelAnimSequence", "Anim Sequence"))
@@ -804,7 +804,7 @@ namespace UE::AnimGen::Editor
 
 				if (TrainingRangesTotalRangeNum == 0)
 				{
-					ErrorMessage = LOCTEXT("NoRangesError", "Error: Training Frame Ranges are empty");
+					ErrorMessage = LOCTEXT("TrainingFrameEmptyError", "Error: Training Frame Ranges are empty");
 					return;
 				}
 
@@ -892,7 +892,7 @@ namespace UE::AnimGen::Editor
 
 				if (DatabaseTotalRangeNum == 0)
 				{
-					ErrorMessage = LOCTEXT("NoRangesError", "Error: Control Sets contain no ranges.");
+					ErrorMessage = LOCTEXT("ControlSetsNoRangesError", "Error: Control Sets contain no ranges.");
 					return;
 				}
 
@@ -900,7 +900,7 @@ namespace UE::AnimGen::Editor
 
 				if (DatabaseTotalFrameNum == 0)
 				{
-					ErrorMessage = LOCTEXT("NoRangesError", "Error: Control Sets contain no frames.");
+					ErrorMessage = LOCTEXT("ControlSetsNoFramesError", "Error: Control Sets contain no frames.");
 					return;
 				}
 

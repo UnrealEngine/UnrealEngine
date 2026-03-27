@@ -1368,7 +1368,7 @@ void SEnhancedInputTab::RebuildDetails()
 			const EMappingContextRegistrationTrackingMode RegMode = IMC->GetRegistrationTrackingMode();
 			AddTextRow(LOCTEXT("DetailRegTracking", "Reg Tracking:"),
 				RegMode == EMappingContextRegistrationTrackingMode::CountRegistrations
-					? LOCTEXT("RegCount",     "Count Registrations")
+					? LOCTEXT("CountRegistrations",     "Count Registrations")
 					: LOCTEXT("RegUntracked", "Untracked"));
 		}
 	}

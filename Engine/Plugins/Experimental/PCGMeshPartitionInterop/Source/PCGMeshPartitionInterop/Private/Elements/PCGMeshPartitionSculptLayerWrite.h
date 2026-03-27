@@ -43,8 +43,8 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MegaMeshSculptLayerWrite")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTitle", "MegaMesh Sculpt Layer Write"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTooltip", 
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshSculptWrite", "NodeTitle", "MegaMesh Sculpt Layer Write"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGMegaMeshSculptWrite", "NodeTooltip", 
 		"Edits vertices in the megamesh by spawning a Sculpt Layers Modifier whose projection mesh is obtained by taking "
 		"vertices at specified positions and moving them. The source positions and destination positions are specified "
 		"either by attributes or positions of the passed-in points. Can also optionally write weight channel values, "

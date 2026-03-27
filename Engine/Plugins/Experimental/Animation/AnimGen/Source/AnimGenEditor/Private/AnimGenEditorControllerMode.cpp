@@ -1459,7 +1459,7 @@ namespace UE::AnimGen::Editor
 			if (ControllerOutputVector.Num<1>() != ControlEncoderInference->GetOutputSize() ||
 				ControlVector.Num<1>() != ControlEncoderInference->GetInputSize())
 			{
-				ViewportClient->SetWarningMessage(LOCTEXT("NetworkSizeWarning", "Warning: Control Encoder Network sizes don't match. Is network asset out-of-date?"));
+				ViewportClient->SetWarningMessage(LOCTEXT("EncoderNetworkSizeWarning", "Warning: Control Encoder Network sizes don't match. Is network asset out-of-date?"));
 				Learning::Array::Zero(ControllerOutputVector);
 			}
 			else
@@ -1487,7 +1487,7 @@ namespace UE::AnimGen::Editor
 
 			if (DenoiserInputVector.Num<1>() != LOD0Inference->GetInputSize() || EncodedPoseVectorSize != LOD0Inference->GetOutputSize())
 			{
-				ViewportClient->SetWarningMessage(LOCTEXT("NetworkSizeWarning", "Warning: Denoiser Network sizes don't match. Is network asset out-of-date?"));
+				ViewportClient->SetWarningMessage(LOCTEXT("DenoiserNetworkSizeWarning", "Warning: Denoiser Network sizes don't match. Is network asset out-of-date?"));
 				Learning::Array::Zero(NextEncodedPoseVector);
 			}
 			else

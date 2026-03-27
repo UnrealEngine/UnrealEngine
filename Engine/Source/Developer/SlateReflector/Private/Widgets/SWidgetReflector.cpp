@@ -1235,7 +1235,7 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 TSharedRef<SDockTab> SWidgetReflector::SpawnVisualElementsTab(const FSpawnTabArgs& Args)
 {
 	return SNew(SDockTab)
-		.Label(LOCTEXT("VisualElementsTab", "Draw Elements"))
+		.Label(LOCTEXT("DrawVisualElementsTab", "Draw Elements"))
 		[
 			SAssignNew(VisualElementsTabWidget, SVisualElementsTab, &VisualCapture)
 			.OnWidgetSelected(this, &SWidgetReflector::SelectLiveWidget)

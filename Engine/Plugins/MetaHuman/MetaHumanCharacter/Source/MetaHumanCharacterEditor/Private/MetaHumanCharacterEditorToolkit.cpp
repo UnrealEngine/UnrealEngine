@@ -1835,7 +1835,7 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 				{
 					FFormatNamedArguments FormatArguments;
 					FormatArguments.Add(TEXT("SubLevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(SubLevelPath.ToString())));
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateStreamingLevel", "Failed to create sub streaming level of ({SubLevelPackage})"), FormatArguments));
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateSubStreamingLevel", "Failed to create sub streaming level of ({SubLevelPackage})"), FormatArguments));
 					FMessageLog(UE::MetaHuman::MessageLogName).Open();
 				}
 			}
