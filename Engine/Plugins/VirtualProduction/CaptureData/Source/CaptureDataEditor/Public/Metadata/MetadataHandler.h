@@ -53,7 +53,7 @@ void SetMetadataObject(UObject* InObject, T* InMetadata)
 			const void* ValueAddr = Property->ContainerPtrToValuePtr<void>(InMetadata);
 
 			FString Value;
-			Property->ExportText_Direct(Value, ValueAddr, nullptr, InMetadata, 0);
+			Property->ExportText_Direct(Value, ValueAddr, ValueAddr, InMetadata, 0);
 
 			FString OldValue;
 			if (Metadata.HasValue(InObject, Property->GetFName()))
