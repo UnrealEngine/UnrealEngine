@@ -31,8 +31,9 @@ bool IsLinkedFilteringActionChecked(TWeakPtr<ILinkedFilterViewModel> InWeakViewM
 	return ViewModelPin && ViewModelPin->GetFilterMode() == ELinkedFilterMode::Linked;
 }
 
+// TODO UE-371833: Remove CVar in 5.9 assuming the system is stable.
 TAutoConsoleVariable<bool> CVarSequencerUseLinkedFiltering(
-	TEXT("Sequencer.UseLinkedFiltering"), false, TEXT("Whether to use the new linked filtering system")
+	TEXT("Sequencer.UseLinkedFiltering"), true, TEXT("Whether to use the new linked filtering system")
 	);
 
 bool IsLinkedFilteringFeatureEnabled()

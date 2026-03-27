@@ -30,8 +30,9 @@ namespace UE::Sequencer
 {
 namespace PresenterDetail
 {
+// TODO UE-371833: Remove CVar in 5.9 assuming the system is stable.
 static TAutoConsoleVariable<bool> CVarUseLinkedFilterUI(
-	TEXT("Sequencer.CurveEditor.UseLinkedFiltering"), false, TEXT("Whether to use the new linked filtering UI in Curve Editor")
+	TEXT("Sequencer.CurveEditor.UseLinkedFiltering"), true, TEXT("Whether to use the new linked filtering UI in Curve Editor")
 	);
 
 static FCurveEditorWidgets MakePresenterWidgets(
