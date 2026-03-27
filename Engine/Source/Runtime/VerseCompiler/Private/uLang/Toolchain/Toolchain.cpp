@@ -386,7 +386,9 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
     VstProject->AccessChildren().Reserve(SourceProject._Packages.Num());
     _ProjectVst = VstProject;
 
+    BuildContext._Diagnostics->BeginPhase(EBuildPhase::Parse);
     FillInVst(VstProject.Get(), BuildResults, SourceProject, BuildContext, ProgramContext);
+    BuildContext._Diagnostics->EndPhase(EBuildPhase::Parse);
 
     if (!BuildResults.HasFailure())
     {
@@ -514,7 +516,9 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                 VstProject->AccessChildren().Reserve(SourceProject._Packages.Num());
                 _ProjectVst = VstProject;
                 const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = false;
+                BuildContext._Diagnostics->BeginPhase(EBuildPhase::Parse);
                 FillInVst(VstProject.Get(), BuildResults, SourceProject, BuildContext, PreQualifyProgramContext);
+                BuildContext._Diagnostics->EndPhase(EBuildPhase::Parse);
                 const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = true;
             }
         }
@@ -531,7 +535,10 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
 
         if (!IsAbortedCompile(BuildResults._CompilerResult) && !BuildContext._Params._bSemanticAnalysisOnly && BuildContext._Params._LinkType != SBuildParams::ELinkParam::Skip)
         {
+            BuildContext._Diagnostics->BeginPhase(EBuildPhase::Link);
             BuildResults._LinkerResult = Link(BuildContext, ProgramContext);
+            BuildContext._Diagnostics->EndPhase(EBuildPhase::Link);
+
             BuildResults._Statistics = BuildContext._Diagnostics->GetStatistics();
         }
     }
@@ -589,24 +596,33 @@ ECompilerResult CToolchain::CompileVst(const TSRef<Verse::Vst::Project>& Vst, co
 {
     CFloatStateSaveRestore FloatStateScopeGuard;
     TOptional<TSRef<CSemanticProgram>> Program;
+
+    BuildContext._Diagnostics->BeginPhase(EBuildPhase::SemanticAnalysis);
     ECompilerResult Result = SemanticAnalyzeVst(Program, Vst, BuildContext, ProgramContext);
+    BuildContext._Diagnostics->EndPhase(EBuildPhase::SemanticAnalysis);
 
     if (!BuildContext._Params._bSemanticAnalysisOnly)
     {
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::Localization);
         if (!IsAbortedCompile(Result))
         {
             Result |= ExtractLocalization(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::Localization);
 
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::IrGeneration);
         if (!IsAbortedCompile(Result))
         {
             Result |= IrGenerateProgram(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::IrGeneration);
 
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::CodeGen);
         if (!IsAbortedCompile(Result))
         {
             Result |= AssembleProgram(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::CodeGen);
     }
 
     return Result;

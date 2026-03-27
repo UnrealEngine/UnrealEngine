@@ -10,6 +10,16 @@
 
 namespace uLang
 {
+enum class EBuildPhase : uint8_t
+{
+    Parse,
+    SemanticAnalysis,
+    Localization,
+    IrGeneration,
+    CodeGen,
+    Link,
+};
+
 enum class EBuildEvent
 {
     PersistentWeakMapDefinition,
@@ -18,7 +28,9 @@ enum class EBuildEvent
     ClassDefinition,
     TopLevelDefinition,
     UseOfExperimentalDefinition,
-    MissingEntitlement
+    MissingEntitlement,
+    PhaseStarted,
+    PhaseCompleted,
 };
 
 struct SBuildEventInfo
@@ -213,6 +225,16 @@ public:
     {
         _Statistics.MissingEntitlements.Emplace(MissingEntitlement);
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, Move(MissingEntitlement)});
+    }
+
+    void BeginPhase(EBuildPhase Phase)
+    {
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PhaseStarted, static_cast<uint32_t>(Phase)});
+    }
+
+    void EndPhase(EBuildPhase Phase)
+    {
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PhaseCompleted, static_cast<uint32_t>(Phase)});
     }
 
     using COnGlitchEvent = TEvent<const TSRef<SGlitch>&>;
