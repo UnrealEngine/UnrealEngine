@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookArtifactReader.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Engine/Level.h"
 #include "JsonUtils/RapidJsonUtils.h"
@@ -72,7 +73,7 @@ void FValidationCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettin
 
 	// Validation doesn't have any settings that affect incremental cooking
 	
-	if (LoadCookArtifactFile(PlatformArtifactData))
+	if (LoadCookArtifactFile(Context, PlatformArtifactData))
 	{
 		UE_LOGF(LogCook, Display, "CookArtifact '%ls' loaded.", *PlatformArtifactData.Filename);
 	}
@@ -207,10 +208,16 @@ void FValidationCookArtifact::InvalidateCache(const ITargetPlatform* TargetPlatf
 	PlatformArtifactData.WorldValidationCache.Reset();
 }
 
-bool FValidationCookArtifact::LoadCookArtifactFile(FArtifactData& PlatformArtifactData)
+bool FValidationCookArtifact::LoadCookArtifactFile(UE::Cook::Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData)
 {
+	TUniquePtr<FArchive> Reader(Context.GetArtifactReader().CreateFileReader(*PlatformArtifactData.Filename));
+	if (!Reader)
+	{
+		return false;
+	}
+
 	FString PlatformArtifactJsonString;
-	if (!FFileHelper::LoadFileToString(PlatformArtifactJsonString, *PlatformArtifactData.Filename))
+	if (!FFileHelper::LoadFileToString(PlatformArtifactJsonString, *Reader.Get()))
 	{
 		return false;
 	}

@@ -60,7 +60,7 @@ private:
 		FString Filename;
 	};
 
-	bool LoadCookArtifactFile(FArtifactData& PlatformArtifactData);
+	bool LoadCookArtifactFile(UE::Cook::Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData);
 	bool SaveCookArtifactFile(FArtifactData& PlatformArtifactData);
 
 	UCookOnTheFlyServer& COTFS;
