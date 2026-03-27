@@ -3124,7 +3124,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	FEmbeddedCommunication::ForceTick(3);
 
-	SlowTask.EnterProgressFrame(10);
+	SlowTask.EnterProgressFrame(5);
 
 #if USE_LOCALIZED_PACKAGE_CACHE
 	FPackageLocalizationManager::Get().InitializeFromLazyCallback([](FPackageLocalizationManager& InPackageLocalizationManager)
@@ -3154,6 +3154,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreRHIInit);
+	SlowTask.EnterProgressFrame(5, LOCTEXT("InitializingRHI", "Initializing Render Hardware Interface..."));
 	{
 		SCOPED_BOOT_TIMING("RHIInit");
 		// Initialize the RHI.

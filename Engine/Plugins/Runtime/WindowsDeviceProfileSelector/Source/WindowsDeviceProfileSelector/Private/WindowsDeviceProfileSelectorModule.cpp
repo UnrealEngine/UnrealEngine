@@ -7,8 +7,42 @@
 #include "DynamicRHI.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Internationalization/Regex.h"
 
 IMPLEMENT_MODULE(FWindowsDeviceProfileSelectorModule, WindowsDeviceProfileSelector);
+
+
+static TSet<FString> GetRHIDeviceProfileNames(const FString& BaseProfileName)
+{
+	// BaseProfileName is embedded directly into a regex pattern, so it must not contain
+	// any regex special characters. Profile names are always plain platform name strings
+	// (e.g. "Windows", "WindowsEditor"), so this would indicate a programming error.
+	for (TCHAR C : BaseProfileName)
+	{
+		checkf(FChar::IsAlnum(C) || C == TCHAR('_'),
+			TEXT("BaseProfileName '%s' contains unexpected character '%c'"), *BaseProfileName, C);
+	}
+
+	TSet<FString> RHIProfileNames;
+	const FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+	if (DeviceProfilesConfig == nullptr)
+	{
+		return RHIProfileNames;
+	}
+
+	const FRegexPattern RHIProfilePattern(
+		FString::Printf(TEXT("^%s_(\\w+) DeviceProfile$"), *BaseProfileName));
+	const int32 DeviceProfileSuffixLen = FString(TEXT(" DeviceProfile")).Len();
+	for (const auto& [SectionName, Section] : *DeviceProfilesConfig)
+	{
+		FRegexMatcher Matcher(RHIProfilePattern, SectionName);
+		if (Matcher.FindNext())
+		{
+			RHIProfileNames.Add(SectionName.Left(SectionName.Len() - DeviceProfileSuffixLen));
+		}
+	}
+	return RHIProfileNames;
+}
 
 
 void FWindowsDeviceProfileSelectorModule::StartupModule()
@@ -41,19 +75,26 @@ const FString FWindowsDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 
 		if (FApp::CanEverRender())
 		{
-			FString TmpProfileName = ProfileName + TCHAR('_') + GetSelectedDynamicRHIModuleName(false);
-			if (GConfig->DoesSectionExist(*FString::Printf(TEXT("%s DeviceProfile"), *TmpProfileName), GDeviceProfilesIni))
+			// Scan all section names to find RHI-specific device profiles for this base profile name.
+			// This avoids calling the expensive GetSelectedDynamicRHIModuleName when no such profiles exist.
+			TSet<FString> ConfigRHIProfileNames = GetRHIDeviceProfileNames(ProfileName);
+
+			if (ConfigRHIProfileNames.Num() > 0)
 			{
-				// Use RHI specific device profile if exist
-				ProfileName = MoveTemp(TmpProfileName);
-			}
-			else if (TmpProfileName.Contains(TEXT("_ES31")))
-			{
-				TmpProfileName = ProfileName + TEXT("_ES31");
-				if (GConfig->DoesSectionExist(*FString::Printf(TEXT("%s DeviceProfile"), *TmpProfileName), GDeviceProfilesIni))
+				FString TmpProfileName = ProfileName + TCHAR('_') + GetSelectedDynamicRHIModuleName(false);
+				if (ConfigRHIProfileNames.Contains(TmpProfileName))
 				{
-					// General ES31 device profile
+					// Use RHI specific device profile if it exists
 					ProfileName = MoveTemp(TmpProfileName);
+				}
+				else if (TmpProfileName.Contains(TEXT("_ES31")))
+				{
+					TmpProfileName = ProfileName + TEXT("_ES31");
+					if (ConfigRHIProfileNames.Contains(TmpProfileName))
+					{
+						// General ES31 device profile
+						ProfileName = MoveTemp(TmpProfileName);
+					}
 				}
 			}
 		}
