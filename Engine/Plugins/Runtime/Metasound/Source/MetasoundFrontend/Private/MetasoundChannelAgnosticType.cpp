@@ -137,20 +137,28 @@ namespace Metasound
 	static_assert(::Metasound::TInputNode<FChannelAgnosticType, EVertexAccessType::Reference>::bCanRegister);
 	static_assert(::Metasound::Frontend::TMetasoundDataTypeRegistration<FChannelAgnosticType>::bCanRegister);
 	
-	REGISTER_METASOUND_DATATYPE(FChannelAgnosticType, "Cat");
+	// Registering of data type is performed in module startup because it should
+	// only be registered if the MetaSoundExperimental plugin is enabled. 
+	DEFINE_METASOUND_DATA_TYPE(FChannelAgnosticType, "Cat"); 
 	REGISTER_METASOUND_POLY_TYPE(FChannelAgnosticType);
 
 	static_assert(TEnableConstructorVertex<FSoundfieldChannelAgnosticType>::Value);
 	static_assert(CHasFactoryFunctionWithSettings<FSoundfieldChannelAgnosticType>);
 	static_assert(TLiteralTraits<FSoundfieldChannelAgnosticType>::bIsParsableFromAnyLiteralType);
 
-	REGISTER_METASOUND_DATATYPE(FCompositeChannelAgnosticType, "Cat:Composite");
+	// Registering of data type is performed in module startup because it should
+	// only be registered if the MetaSoundExperimental plugin is enabled. 
+	DEFINE_METASOUND_DATA_TYPE(FCompositeChannelAgnosticType, "Cat:Composite");
 	REGISTER_METASOUND_POLY_TYPE(FCompositeChannelAgnosticType);
 
-	REGISTER_METASOUND_DATATYPE(FDiscreteChannelAgnosticType, "Cat:Discrete");
+	// Registering of data type is performed in module startup because it should
+	// only be registered if the MetaSoundExperimental plugin is enabled. 
+	DEFINE_METASOUND_DATA_TYPE(FDiscreteChannelAgnosticType, "Cat:Discrete");
 	REGISTER_METASOUND_POLY_TYPE(FDiscreteChannelAgnosticType);
 
-	REGISTER_METASOUND_DATATYPE(FSoundfieldChannelAgnosticType, "Cat:Soundfield");
+	// Registering of data type is performed in module startup because it should
+	// only be registered if the MetaSoundExperimental plugin is enabled. 
+	DEFINE_METASOUND_DATA_TYPE(FSoundfieldChannelAgnosticType, "Cat:Soundfield");
 	REGISTER_METASOUND_POLY_TYPE(FSoundfieldChannelAgnosticType);
 	
 	namespace ChannelAgnosticTypePrivate 

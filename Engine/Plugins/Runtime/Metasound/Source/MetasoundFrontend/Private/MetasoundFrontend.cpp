@@ -8,12 +8,14 @@
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundJsonBackend.h"
@@ -191,6 +193,7 @@ class FMetasoundFrontendModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
+		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
 		RegisterNodeTemplate(MakeUnique<FAudioAnalyzerNodeTemplate>());
@@ -207,10 +210,20 @@ class FMetasoundFrontendModule : public IModuleInterface
 		{
 			FNodeClassRegistry::Get().NotifyPluginUnmounted(Plugin);
 		});
+
+		// Only register/unregister CAT types if the experimental plugin is enabled. 
+		if (IsExperimentalPluginEnabled())
+		{
+			RegisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
 		IPluginManager::Get().OnPluginUnmounted().Remove(OnPluginUnmountedHandle);
@@ -223,6 +236,15 @@ class FMetasoundFrontendModule : public IModuleInterface
 		UnregisterNodeTemplate(FAudioAnalyzerNodeTemplate::ClassName, FAudioAnalyzerNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FInputNodeTemplate::ClassName, FInputNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FRerouteNodeTemplate::ClassName, FRerouteNodeTemplate::VersionNumber);
+
+		// Only register/unregister CAT types if the experimental plugin is enabled. 
+		if (IsExperimentalPluginEnabled())
+		{
+			UnregisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		}
 	}
 
 private:
