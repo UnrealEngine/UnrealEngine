@@ -25,7 +25,7 @@ struct FValueOrBBKey_GameplayTagContainer : public FValueOrBlackboardKeyBase
 	GAMEPLAYBEHAVIORSMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	GAMEPLAYBEHAVIORSMODULE_API FString ToString() const;
+	GAMEPLAYBEHAVIORSMODULE_API virtual FString ToString() const override;
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")
