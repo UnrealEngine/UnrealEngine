@@ -246,18 +246,28 @@ bool FCurlHttpRequest::InitEasyHandle()
 
 void FCurlHttpRequest::DestroyEasyHandle()
 {
-	if (EasyHandle)
+	if (FCurlHttpManager::IsInit())
 	{
-		// cleanup the handle first (that order is used in howtos)
-		curl_easy_cleanup(EasyHandle);
-		EasyHandle = nullptr;
+		if (EasyHandle)
+		{
+			// cleanup the handle first (that order is used in howtos)
+			curl_easy_cleanup(EasyHandle);
+			EasyHandle = nullptr;
+		}
+ 
+		// destroy headers list
+		if (HeaderList)
+		{
+			curl_slist_free_all(HeaderList);
+			HeaderList = nullptr;
+		}
 	}
-
-	// destroy headers list
-	if (HeaderList)
+	else
 	{
-		curl_slist_free_all(HeaderList);
-		HeaderList = nullptr;
+		// Curl library has already been shut down (e.g. user code holds a reference to the request shared ptr).
+		// Curl handles cannot be safely cleaned up; memory is leaked. Flush all HTTP requests before shutting
+		// down the HTTP module to avoid this.
+		UE_LOG(LogHttp, Warning, TEXT("Curl library has already been shut down. Curl handles will be leaked. Flush all HTTP requests before shutting down the HTTP module to avoid this."));
 	}
 }
 
