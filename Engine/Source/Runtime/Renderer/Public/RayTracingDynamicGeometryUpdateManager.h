@@ -48,11 +48,11 @@ public:
 	/** Add dynamic geometry to update including CS shader to deform the vertices */
 	RENDERER_API void AddDynamicGeometryToUpdate(
 		FRHICommandListBase& RHICmdList,
-		const FScene* Scene, 
-		const FSceneView* View, 
-		const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
+		const FScene* Scene,
+		const FSceneView* View,
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FRayTracingDynamicGeometryUpdateParams& Params,
-		uint32 PrimitiveId 
+		uint32 PrimitiveId
 	);
 
 	/** Starts an update batch and returns the current shared buffer generation ID which is used for validation. */
@@ -85,6 +85,7 @@ private:
 		FRayTracingGeometry* Geometry = nullptr;
 		int32 SegmentOffset = -1;
 		float Priority = 0.0;
+		TArray<FRDGBufferRef> ExternalDependencies;
 	};
 
 	void AddDispatchCommands(FRHICommandListBase& RHICmdList,

@@ -33,6 +33,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "GroomVisualizationData.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 
 static float GHairRaytracingRadiusScale = 0;
 static FAutoConsoleVariableRef CVarHairRaytracingRadiusScale(TEXT("r.HairStrands.RaytracingRadiusScale"), GHairRaytracingRadiusScale, TEXT("Override the per instance scale factor for raytracing hair strands geometry (0: disabled, >0:enabled)"));
@@ -51,9 +52,6 @@ static FAutoConsoleVariableRef CVarHairCardsInterpolationType(TEXT("r.HairStrand
 
 static int32 GHairStrandsTransferPositionOnLODChange = 0;
 static FAutoConsoleVariableRef CVarHairStrandsTransferPositionOnLODChange(TEXT("r.HairStrands.Strands.TransferPrevPos"), GHairStrandsTransferPositionOnLODChange, TEXT("Transfer strands prev. position to current position on LOD switching to avoid large discrepancy causing large motion vector"));
-
-static int32 GHairStrands_Raytracing_ForceRebuildBVH = 1;
-static FAutoConsoleVariableRef CVarHairRTGeomForceRebuild(TEXT("r.HairStrands.Strands.Raytracing.ForceRebuildBVH"), GHairStrands_Raytracing_ForceRebuildBVH, TEXT("Force BVH rebuild instead of doing a BVH refit when hair positions changed"));
 
 static int32 GHairStrands_MotionVector_CheckViewID = 1;
 static FAutoConsoleVariableRef CVarHairStrands_MotionVector_CheckViewID(TEXT("r.HairStrands.Strands.MotionVectorCheckViewID"), GHairStrands_MotionVector_CheckViewID, TEXT("Issue motion vector on hair strands only if updates happens on the same view"));
@@ -97,11 +95,6 @@ uint32 GetHairCardsInterpolationType()
 bool IsHairStrandsTransferPositionOnLODChange()
 {
 	return GHairStrandsTransferPositionOnLODChange > 0;
-}
-
-bool IsHairStrandsForceRebuildBVH()
-{
-	return GHairStrands_Raytracing_ForceRebuildBVH > 0;
 }
 
 uint32 GetHairRaytracingProceduralSplits()
@@ -1317,15 +1310,6 @@ public:
 	}
 };
 
-BEGIN_SHADER_PARAMETER_STRUCT(FStrandsResourceBLASParameters, )
-	RDG_BUFFER_ACCESS(PositionBuffer, ERHIAccess::SRVCompute)
-	RDG_BUFFER_ACCESS(IndexBuffer, ERHIAccess::SRVCompute)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FCardsOrMeshesResourceBLASParameters, )
-	RDG_BUFFER_ACCESS(PositionBuffer, ERHIAccess::SRVCompute)
-END_SHADER_PARAMETER_STRUCT()
-
 IMPLEMENT_GLOBAL_SHADER(FHairRaytracingGeometryCS, "/Engine/Private/HairStrands/HairStrandsRaytracingGeometry.usf", "MainCS", SF_Compute);
 
 void AddGenerateRaytracingGeometryPass(
@@ -1435,23 +1419,11 @@ void AddClearAABBPass(
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if RHI_RAYTRACING
-static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTracingGeometry* RayTracingGeometry, EAccelerationStructureBuildMode InMode)
-{
-	SCOPED_DRAW_EVENT(RHICmdList, CommitHairRayTracingGeometryUpdates);
-
-	FRayTracingGeometryBuildParams Params;
-	Params.BuildMode = InMode;
-	Params.Geometry = RayTracingGeometry->GetRHI();
-	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
-
-	RHICmdList.BuildAccelerationStructures(MakeArrayView(&Params, 1));
-}
-
 static void BuildHairAccelerationStructure_Strands(
-	FRHICommandList& RHICmdList, 
-	uint32 RaytracingVertexCount, 
+	FRHICommandList& RHICmdList,
+	uint32 RaytracingVertexCount,
 	uint32 RayTracingIndexCount,
-	FBufferRHIRef& PositionBuffer, 
+	FBufferRHIRef& PositionBuffer,
 	FBufferRHIRef& IndexBuffer,
 	FRayTracingGeometry* OutRayTracingGeometry,
 	const FString& AssetDebugName,
@@ -1460,54 +1432,42 @@ static void BuildHairAccelerationStructure_Strands(
 	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits)
 {
-	FRayTracingGeometryInitializer Initializer;
+	check(OutRayTracingGeometry);
+
+	FRayTracingGeometryInitializer Initializer = OutRayTracingGeometry->GetInitializer();
+
 #if HAIR_RESOURCE_DEBUG_NAME
 	FString DebugName(TEXT("AS_HairStrands_LOD") + FString::FromInt(LODIndex) + TEXT("_") + AssetDebugName);
 	Initializer.DebugName = FName(DebugName);
-#else
-	static const FName DebugName("AS_HairStrands");	
-	static int32 DebugNumber = 0;
-	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 #endif
+
 #if RHI_ENABLE_RESOURCE_INFO
 	const FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *MeshComponentName, LODIndex));
 	Initializer.OwnerName = OwnerName;
 #endif
-	
+
+	check(Initializer.Segments.Num() == 1);
+	FRayTracingGeometrySegment& Segment = Initializer.Segments[0];
+	Segment.VertexBuffer = PositionBuffer;
+	Segment.VertexBufferOffset = 0;
+
 	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
 	{
 		Initializer.IndexBuffer = IndexBuffer;
 		Initializer.IndexBufferOffset = 0;
 		Initializer.GeometryType = RTGT_LinearSweptSpheres;
 		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 2;
-	}
-	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
-	{
-		Initializer.GeometryType = RTGT_Procedural;
-		Initializer.TotalPrimitiveCount = (RaytracingVertexCount / (2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS)) * ProceduralSplits;
-	}
-	else
-	{
-		Initializer.IndexBuffer = IndexBuffer;
-		Initializer.IndexBufferOffset = 0;
-		Initializer.GeometryType = RTGT_Triangles;
-		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 3;
-	}
-	Initializer.bFastBuild = true;
-	Initializer.bAllowUpdate = false; // we won't be using update, so specify this to allow degenerate primitives to be discarded
 
-	FRayTracingGeometrySegment Segment;
-	Segment.VertexBuffer = PositionBuffer;
-	Segment.VertexBufferElementType = FHairStrandsRaytracingFormat::VertexElementType;
-
-	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
-	{
 		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
 		Segment.MaxVertices = RaytracingVertexCount;
 		Segment.NumPrimitives = Initializer.TotalPrimitiveCount;
 	}
 	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
+		Initializer.IndexBuffer = nullptr;
+		Initializer.GeometryType = RTGT_Procedural;
+		Initializer.TotalPrimitiveCount = (RaytracingVertexCount / (2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS)) * ProceduralSplits;
+
 		// stride covers one AABB (which is made up of two vertices)
 		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte * 2;
 		Segment.MaxVertices = RaytracingVertexCount;
@@ -1515,14 +1475,22 @@ static void BuildHairAccelerationStructure_Strands(
 	}
 	else
 	{
+		Initializer.IndexBuffer = IndexBuffer;
+		Initializer.IndexBufferOffset = 0;
+		Initializer.GeometryType = RTGT_Triangles;
+		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 3;
+
 		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
 		Segment.MaxVertices = RaytracingVertexCount;
 		Segment.NumPrimitives = RayTracingIndexCount / 3;
 	}
-	Initializer.Segments.Add(Segment);
+
+	Initializer.bFastBuild = true;
+	Initializer.bAllowUpdate = false; // we won't be using update, so specify this to allow degenerate primitives to be discarded
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+	OutRayTracingGeometry->LODIndex = LODIndex;
+	OutRayTracingGeometry->SetRequiresBuild(true);
 }
 
 static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
@@ -1533,7 +1501,10 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	const FString& MeshComponentName,
 	uint32 LODIndex)
 {
-	FRayTracingGeometryInitializer Initializer;
+	check(OutRayTracingGeometry);
+
+	FRayTracingGeometryInitializer Initializer = OutRayTracingGeometry->GetInitializer();
+
 #if HAIR_RESOURCE_DEBUG_NAME
 	FString DebugName(TEXT("AS_HairCards_LOD") + FString::FromInt(LODIndex) + TEXT("_") + AssetDebugName);
 	Initializer.DebugName = FName(DebugName);
@@ -1542,10 +1513,12 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	static int32 DebugNumber = 0;
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 #endif
+
 #if RHI_ENABLE_RESOURCE_INFO
 	const FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *MeshComponentName, LODIndex));
 	Initializer.OwnerName = OwnerName;
 #endif
+
 	Initializer.IndexBuffer = RestResource->RestIndexBuffer.IndexBufferRHI;
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
@@ -1556,7 +1529,7 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	FBufferRHIRef PositionBuffer = RestResource->RestPositionBuffer.VertexBufferRHI;
 	if (DeformedResource)
 	{
-		PositionBuffer = DeformedResource->GetBuffer(FHairCardsDeformedResource::Current).Buffer->GetRHI(); // This will likely flicker result in half speed motion as everyother frame will use the wrong buffer
+		PositionBuffer = DeformedResource->GetBuffer(FHairCardsDeformedResource::Current).Buffer->GetRHI();
 	}
 
 	FRayTracingGeometrySegment Segment;
@@ -1565,10 +1538,14 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Segment.VertexBufferElementType = FHairCardsPositionFormat::VertexElementType;
 	Segment.NumPrimitives = RestResource->GetPrimitiveCount();
 	Segment.MaxVertices = RestResource->GetVertexCount();
+
+	// Replace segment array (cards don't have pre-existing segments from InternalAllocate)
+	Initializer.Segments.Empty();
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+	OutRayTracingGeometry->LODIndex = LODIndex;
+	OutRayTracingGeometry->SetRequiresBuild(true);
 }
 
 static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
@@ -1578,7 +1555,10 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	const FString& AssetDebugName,
 	uint32 LODIndex)
 {
-	FRayTracingGeometryInitializer Initializer;
+	check(OutRayTracingGeometry);
+
+	FRayTracingGeometryInitializer Initializer = OutRayTracingGeometry->GetInitializer();
+
 #if HAIR_RESOURCE_DEBUG_NAME
 	FString DebugName(TEXT("AS_HairMeshes_LOD") + FString::FromInt(LODIndex) + TEXT("_") + AssetDebugName);
 	Initializer.DebugName = FName(DebugName);
@@ -1587,6 +1567,7 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	static int32 DebugNumber = 0;
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 #endif
+
 	Initializer.IndexBuffer = RestResource->IndexBuffer.IndexBufferRHI;
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
@@ -1596,8 +1577,8 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 
 	FBufferRHIRef PositionBuffer = RestResource->RestPositionBuffer.VertexBufferRHI;
 	if (DeformedResource)
-	{	
-		PositionBuffer = DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current).Buffer->GetRHI(); // This will likely flicker result in half speed motion as everyother frame will use the wrong buffer
+	{
+		PositionBuffer = DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current).Buffer->GetRHI();
 	}
 
 	FRayTracingGeometrySegment Segment;
@@ -1606,156 +1587,258 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Segment.VertexBufferElementType = FHairCardsPositionFormat::VertexElementType;
 	Segment.NumPrimitives = RestResource->GetPrimitiveCount();
 	Segment.MaxVertices = RestResource->GetVertexCount();
+
+	Initializer.Segments.Empty();
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+	OutRayTracingGeometry->LODIndex = LODIndex;
+	OutRayTracingGeometry->SetRequiresBuild(true);
 }
 
-void AddBuildStrandsAccelerationStructurePass(
+void RegisterHairStrandsWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	uint32 ProceduralSplits,
-	bool bNeedUpdate,
+	bool bNeedRaytracingBuild,
+	bool bNeedRaytracingUpdate,
 	FRDGBufferRef Raytracing_PositionBuffer,
 	FRDGBufferRef Raytracing_IndexBuffer)
 {
-	const uint32 HairLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
-	const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType;
+	if (!DynamicGeometryUpdateManager)
+		return;
 
-	FStrandsResourceBLASParameters* Parameters = GraphBuilder.AllocParameters < FStrandsResourceBLASParameters > ();
-	Parameters->PositionBuffer = Raytracing_PositionBuffer;
-	Parameters->IndexBuffer = Raytracing_IndexBuffer;
-	
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("HairStrands::UpdateBLAS(Strands)"),
-		Parameters,
-		ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-		[Instance, HairLODIndex, bNeedUpdate, RayTracingPrimitiveType, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
+	FHairStrandsRaytracingResource* RT = Instance->Strands.RenRaytracingResource;
+	const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = RT->RayTracingPrimitiveType;
+
+	bool bNeedInitializerRebuild = false;
+
+	// Check 1: Geometry not valid (first frame or after reallocation)
+	if (!RT->RayTracingGeometry.IsValid())
+	{
+		bNeedInitializerRebuild = true;
+	}
+
+	// Check 2: ProceduralSplits changed
+	if (Instance->Strands.CachedProceduralSplits != ProceduralSplits)
+	{
+		bNeedInitializerRebuild = true;
+		Instance->Strands.CachedProceduralSplits = ProceduralSplits;
+	}
+
+	// Check 3: LOD changed
+	const int32 CurrentLOD = Instance->HairGroupPublicData ? Instance->HairGroupPublicData->GetIntLODIndex() : 0;
+	if (RT->RayTracingGeometry.LODIndex != CurrentLOD)
+	{
+		bNeedInitializerRebuild = true;
+	}
+
+	// Check 4: Buffer pointer changed (reallocation detected)
+	FBufferRHIRef CurrentPosBuffer = RT->PositionBuffer.Buffer->GetRHI();
+	if (RT->RayTracingGeometry.IsInitialized())
+	{
+		FRayTracingGeometryInitializer ExistingInitializer = RT->RayTracingGeometry.GetInitializer();
+		if (ExistingInitializer.Segments.Num() > 0 &&
+			ExistingInitializer.Segments[0].VertexBuffer != CurrentPosBuffer)
 		{
-			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-	
-			const bool bLocalNeedBuild = !Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized || (Instance->Strands.CachedProceduralSplits != ProceduralSplits);
-			if (bLocalNeedBuild)
-			{
-				FBufferRHIRef PositionBuffer(Instance->Strands.RenRaytracingResource->PositionBuffer.Buffer->GetRHI());
-	
-				// no index buffer needed for procedural primitive
-				FBufferRHIRef IndexBuffer = nullptr;
-				if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle ||
-				    RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
-				{
-					IndexBuffer = Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI();
-				}
+			bNeedInitializerRebuild = true;
+		}
+	}
 
-				Instance->Strands.CachedProceduralSplits = ProceduralSplits;
-				BuildHairAccelerationStructure_Strands(
-					RHICmdList,
-					Instance->Strands.RenRaytracingResource->MaxVertexCount,
-					Instance->Strands.RenRaytracingResource->MaxIndexCount,
-					PositionBuffer,
-					IndexBuffer,
-					&Instance->Strands.RenRaytracingResource->RayTracingGeometry,
-					Instance->Debug.GroomAssetName,
-					Instance->Debug.MeshComponentName,
-					HairLODIndex,
-					RayTracingPrimitiveType,
-					ProceduralSplits
-				);
-			}
-			else if (bNeedUpdate)
-			{
-				// hair strands can move chaotically during simulation which can really tank ray tracing performance
-				// even though a rebuild is more expensive, we can still come out ahead overall, even with a single ray cast per pixel
-				UpdateHairAccelerationStructure(RHICmdList, &Instance->Strands.RenRaytracingResource->RayTracingGeometry, IsHairStrandsForceRebuildBVH() ? EAccelerationStructureBuildMode::Build : EAccelerationStructureBuildMode::Update);
-			}
-			Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized = true;
-		});
+	if (bNeedInitializerRebuild || bNeedRaytracingBuild)
+	{
+		FBufferRHIRef PosBuffer = CurrentPosBuffer;
+		FBufferRHIRef IdxBuffer = (RayTracingPrimitiveType != EHairStrandsRayTracingPrimitiveType::Procedural)
+										? RT->IndexBuffer.Buffer->GetRHI() : nullptr;
+
+		BuildHairAccelerationStructure_Strands(
+			GraphBuilder.RHICmdList,
+			RT->MaxVertexCount,
+			RT->MaxIndexCount,
+			PosBuffer,
+			IdxBuffer,
+			&RT->RayTracingGeometry,
+			Instance->Debug.GroomAssetName,
+			Instance->Debug.MeshComponentName,
+			CurrentLOD,
+			RayTracingPrimitiveType,
+			ProceduralSplits);
+	}
+
+	if (bNeedInitializerRebuild || bNeedRaytracingBuild || bNeedRaytracingUpdate)
+	{
+		FRayTracingDynamicGeometryUpdateParams Params;
+		Params.Geometry = &RT->RayTracingGeometry;
+		Params.ExternalDependencies.Add(Raytracing_PositionBuffer);
+
+		if (RayTracingPrimitiveType != EHairStrandsRayTracingPrimitiveType::Procedural)
+		{
+			Params.ExternalDependencies.Add(Raytracing_IndexBuffer);
+		}
+
+		DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
+			GraphBuilder.RHICmdList, RenderScene, View, Instance->Debug.Proxy, Params, 0);
+	}
 }
 
-void AddBuildHairCardAccelerationStructurePass(
+void RegisterHairCardsWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	int32 HairLODIndex,
-	bool bNeedUpdate)
+	bool bNeedDeformation)
 {
+	if (!DynamicGeometryUpdateManager)
+		return;
+
 	check(Instance);
 	check(Instance->Cards.LODs.IsValidIndex(HairLODIndex));
 
 	FHairGroupInstance::FCards::FLOD& LOD = Instance->Cards.LODs[HairLODIndex];
-	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
-	Parameters->PositionBuffer = LOD.DeformedResource ? Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
 
-	// * When cards are dynamic, RT geometry is built once and then update.
-	// * When cards are static (i.e., no sim, not attached to  skinning()), in which case RT geometry needs only to be built once. This static geometry is shared between all the instances, 
-	//   and owned by the asset, rathter than the component. In this case the RT geometry will be built only once for all the instances
-	const bool bNeedBuild = !LOD.RaytracingResource->bIsRTGeometryInitialized;
-	if (bNeedBuild || bNeedUpdate)
+	// Detect if we need to rebuild initializer
+	bool bNeedInitializerRebuild = false;
+
+	// Check 1: Geometry not valid (first frame or after reallocation)
+	if (!LOD.RaytracingResource->RayTracingGeometry.IsValid())
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("HairStrands::UpdateBLAS(Cards)"),
-			Parameters,
-			ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-			[Instance, HairLODIndex, bNeedUpdate](FRHICommandListImmediate& RHICmdList)
+		bNeedInitializerRebuild = true;
+	}
+
+	// Check 2: LOD changed
+	if (LOD.RaytracingResource->RayTracingGeometry.LODIndex != HairLODIndex)
+	{
+		bNeedInitializerRebuild = true;
+	}
+
+	// Check 3: Buffer pointer changed (reallocation detected)
+	FRHIBuffer* CurrentPosBuffer = LOD.DeformedResource
+		? LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current).Buffer->GetRHI()
+		: LOD.RestResource->RestPositionBuffer.VertexBufferRHI.GetReference();
+
+	if (LOD.RaytracingResource->RayTracingGeometry.IsInitialized())
+	{
+		FRayTracingGeometryInitializer ExistingInitializer = LOD.RaytracingResource->RayTracingGeometry.GetInitializer();
+		if (ExistingInitializer.Segments.Num() > 0 &&
+			ExistingInitializer.Segments[0].VertexBuffer.GetReference() != CurrentPosBuffer)
 		{
-			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+			bNeedInitializerRebuild = true;
+		}
+	}
 
-			FHairGroupInstance::FCards::FLOD& LocalLOD = Instance->Cards.LODs[HairLODIndex];
+	// Rebuild initializer if needed
+	if (bNeedInitializerRebuild)
+	{
+		BuildHairAccelerationStructure_Cards(
+			GraphBuilder.RHICmdList,
+			LOD.RestResource,
+			LOD.DeformedResource,
+			&LOD.RaytracingResource->RayTracingGeometry,
+			Instance->Debug.GroomAssetName,
+			Instance->Debug.MeshComponentName,
+			HairLODIndex);
+	}
 
-			const bool bLocalNeedBuild = !LocalLOD.RaytracingResource->bIsRTGeometryInitialized;
-			if (bLocalNeedBuild)
-			{
-				BuildHairAccelerationStructure_Cards(RHICmdList, LocalLOD.RestResource, LocalLOD.DeformedResource, &LocalLOD.RaytracingResource->RayTracingGeometry, Instance->Debug.GroomAssetName, Instance->Debug.MeshComponentName, HairLODIndex);
-				LocalLOD.RaytracingResource->bIsRTGeometryInitialized = true;
-			}
-			else if (bNeedUpdate)
-			{
-				// TODO: evaluate perf tradeoff of rebuild vs refit
-				UpdateHairAccelerationStructure(RHICmdList, &LocalLOD.RaytracingResource->RayTracingGeometry, EAccelerationStructureBuildMode::Update);
-			}
-		});
+	// Always register with manager (even if initializer unchanged, position data changes each frame)
+	if (bNeedInitializerRebuild || bNeedDeformation)
+	{
+		FRayTracingDynamicGeometryUpdateParams Params;
+		Params.Geometry = &LOD.RaytracingResource->RayTracingGeometry;
+
+		// Add deformed position buffer (index buffers for cards are static)
+		if (LOD.DeformedResource)
+		{
+			FRDGImportedBuffer DeformedBuffer = Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None);
+			Params.ExternalDependencies.Add(DeformedBuffer.Buffer);
+		}
+
+		DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
+			GraphBuilder.RHICmdList, RenderScene, View, Instance->Debug.Proxy, Params, 0);
 	}
 }
 
-void AddBuildHairMeshAccelerationStructurePass(
+void RegisterHairMeshesWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	int32 HairLODIndex,
-	bool bNeedUpdate)
+	bool bNeedDeformation)
 {
+	if (!DynamicGeometryUpdateManager)
+		return;
+
 	check(Instance);
 	check(Instance->Meshes.LODs.IsValidIndex(HairLODIndex));
 
 	FHairGroupInstance::FMeshes::FLOD& LOD = Instance->Meshes.LODs[HairLODIndex];
-	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
-	Parameters->PositionBuffer = LOD.DeformedResource ? Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
 
-	const bool bNeedBuid = !LOD.RaytracingResource->bIsRTGeometryInitialized;
-	if (bNeedBuid || bNeedUpdate)
+	// Detect if we need to rebuild initializer
+	bool bNeedInitializerRebuild = false;
+
+	// Check 1: Geometry not valid (first frame or after reallocation)
+	if (!LOD.RaytracingResource->RayTracingGeometry.IsValid())
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("HairStrands::UpdateBLAS(Meshes)"),
-			Parameters,
-			ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-			[Instance, HairLODIndex, bNeedUpdate](FRHICommandListImmediate& RHICmdList)
-			{
-				SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+		bNeedInitializerRebuild = true;
+	}
 
-				FHairGroupInstance::FMeshes::FLOD& LocalLOD = Instance->Meshes.LODs[HairLODIndex];	
-				const bool bLocalNeedBuild = !LocalLOD.RaytracingResource->bIsRTGeometryInitialized;
-				if (bLocalNeedBuild)
-				{
-					BuildHairAccelerationStructure_Meshes(RHICmdList, LocalLOD.RestResource, LocalLOD.DeformedResource,  &LocalLOD.RaytracingResource->RayTracingGeometry, Instance->Debug.GroomAssetName, HairLODIndex);
-					LocalLOD.RaytracingResource->bIsRTGeometryInitialized = true;
-				}
-				else if (bNeedUpdate)
-				{
-					// TODO: evaluate perf tradeoff of rebuild vs refit
-					UpdateHairAccelerationStructure(RHICmdList, &LocalLOD.RaytracingResource->RayTracingGeometry, EAccelerationStructureBuildMode::Update);
-				}
-			});
+	// Check 2: LOD changed
+	if (LOD.RaytracingResource->RayTracingGeometry.LODIndex != HairLODIndex)
+	{
+		bNeedInitializerRebuild = true;
+	}
+
+	// Check 3: Buffer pointer changed (reallocation detected)
+	FRHIBuffer* CurrentPosBuffer = LOD.DeformedResource
+		? LOD.DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current).Buffer->GetRHI()
+		: LOD.RestResource->RestPositionBuffer.VertexBufferRHI.GetReference();
+
+	if (LOD.RaytracingResource->RayTracingGeometry.IsInitialized())
+	{
+		FRayTracingGeometryInitializer ExistingInitializer = LOD.RaytracingResource->RayTracingGeometry.GetInitializer();
+		if (ExistingInitializer.Segments.Num() > 0 &&
+			ExistingInitializer.Segments[0].VertexBuffer.GetReference() != CurrentPosBuffer)
+		{
+			bNeedInitializerRebuild = true;
+		}
+	}
+
+	// Rebuild initializer if needed
+	if (bNeedInitializerRebuild)
+	{
+		BuildHairAccelerationStructure_Meshes(
+			GraphBuilder.RHICmdList,
+			LOD.RestResource,
+			LOD.DeformedResource,
+			&LOD.RaytracingResource->RayTracingGeometry,
+			Instance->Debug.GroomAssetName,
+			HairLODIndex);
+	}
+
+	// Always register with manager (even if initializer unchanged, position data changes each frame)
+	if (bNeedInitializerRebuild || bNeedDeformation)
+	{
+		FRayTracingDynamicGeometryUpdateParams Params;
+		Params.Geometry = &LOD.RaytracingResource->RayTracingGeometry;
+
+		// Add deformed position buffer (index buffers for meshes are static)
+		if (LOD.DeformedResource)
+		{
+			FRDGImportedBuffer DeformedBuffer = Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current), ERDGImportedBufferFlags::None);
+			Params.ExternalDependencies.Add(DeformedBuffer.Buffer);
+		}
+
+		DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
+			GraphBuilder.RHICmdList, RenderScene, View, Instance->Debug.Proxy, Params, 0);
 	}
 }
+
 #endif // RHI_RAYTRACING
 
 static void ConvertHairStrandsVFParameters(

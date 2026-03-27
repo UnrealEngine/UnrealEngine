@@ -2394,6 +2394,15 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 		CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, HairStrandsBookmarkParameters);
+#if RHI_RAYTRACING
+		// Only set DynamicGeometryUpdateManager when an RT pass is active this frame.
+		// The manager's BeginUpdate/Clear only runs under the bRayTracing guard, so registering
+		// without an active RT pass would accumulate stale state and assert when RT activates.
+		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
+		{
+			HairStrandsBookmarkParameters.DynamicGeometryUpdateManager = Scene->GetRayTracingDynamicGeometryUpdateManager();
+		}
+#endif
 		check(Scene->HairStrandsSceneData.TransientResources);
 		HairStrandsBookmarkParameters.TransientResources = Scene->HairStrandsSceneData.TransientResources;
 		RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessTasks, HairStrandsBookmarkParameters);
@@ -2956,9 +2965,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			TranslucencyLightingVolumeTextures.Init(GraphBuilder, Views, ERDGPassFlags::AsyncCompute);
 		}
 
+		// Run strands interpolation early to ensure it completes before DispatchRayTracingWorldUpdates and base pass
+		if (bHairStrandsEnable && !IsForwardShadingEnabled(ShaderPlatform))
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Hair");
+			RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessStrandsInterpolation, HairStrandsBookmarkParameters);
+		}
+
 		FRDGBufferRef DynamicGeometryScratchBuffer = nullptr;
 #if RHI_RAYTRACING
-		
+
 		ERHIPipeline DynamicRTResourceAccessPipelines = Lumen::UseAsyncCompute(ViewFamily) ? ERHIPipeline::All : ERHIPipeline::Graphics;
 
 		// Async AS builds can potentially overlap with BasePass.
@@ -3133,7 +3149,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Hair");
 
-			RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessStrandsInterpolation, HairStrandsBookmarkParameters);
+			// Interpolation already ran earlier (before DispatchRayTracingWorldUpdates / base pass)
 			if (!bHasRayTracedOverlay)
 			{
 				RenderHairPrePass(GraphBuilder, Scene, SceneTextures, Views, InstanceCullingManager, HairStrandsBookmarkParameters.CullingResults);

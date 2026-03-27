@@ -1494,6 +1494,8 @@ struct FRayTracingDynamicGeometryUpdateParams
 
 	bool bAlphaMasked = false;
 	FBufferRHIRef IndexBuffer = nullptr;
+
+	TArray<FRDGBufferRef> ExternalDependencies;
 };
 
 namespace RayTracing

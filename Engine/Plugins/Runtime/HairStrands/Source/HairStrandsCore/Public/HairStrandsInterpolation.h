@@ -16,6 +16,7 @@ class FRDGBuilder;
 class FSkeletalMeshRenderData;
 class UGroomBindingAsset;
 class FRHIShaderResourceView;
+class FRayTracingDynamicGeometryUpdateManager;
 
 struct FHairGroupInstance;
 struct FHairStrandClusterData;
@@ -209,25 +210,35 @@ void AddGenerateRaytracingGeometryPass(
 	const FRDGBufferUAVRef& OutPositionBuffer,
 	const FRDGBufferUAVRef& OutIndexBuffer);
 
-void AddBuildStrandsAccelerationStructurePass(
+void RegisterHairStrandsWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	uint32 ProceduralSplits,
-	bool bNeedUpdate,
+	bool bNeedRaytracingBuild,
+	bool bNeedRaytracingUpdate,
 	FRDGBufferRef Raytracing_PositionBuffer,
 	FRDGBufferRef Raytracing_IndexBuffer);
 
-void AddBuildHairCardAccelerationStructurePass(
+void RegisterHairCardsWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	int32 HairLODIndex,
-	bool bNeedUpdate);
+	bool bNeedDeformation);
 
-void AddBuildHairMeshAccelerationStructurePass(
+void RegisterHairMeshesWithRayTracingManager(
 	FRDGBuilder& GraphBuilder,
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager,
+	FScene* RenderScene,
+	const FSceneView* View,
 	FHairGroupInstance* Instance,
 	int32 HairLODIndex,
-	bool bNeedUpdate);
+	bool bNeedDeformation);
 #endif
 
 void AddHairCardsDeformationPass(

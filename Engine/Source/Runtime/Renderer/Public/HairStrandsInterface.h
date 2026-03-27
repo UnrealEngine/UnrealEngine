@@ -31,6 +31,7 @@
 class UTexture2D;
 class FSceneInterface;
 class FGlobalShaderMap;
+class FRayTracingDynamicGeometryUpdateManager;
 
 class FViewInfo;
 struct FShaderPrintData;
@@ -604,7 +605,9 @@ struct FHairStrandsBookmarkParameters
 	FSceneInterface* Scene = nullptr;
 	TArray<const FSceneView*> AllViews;
 	FRDGTextureRef SceneColorTexture = nullptr;
-	FRDGTextureRef SceneDepthTexture = nullptr; 
+	FRDGTextureRef SceneDepthTexture = nullptr;
+
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = nullptr;
 
 	inline bool HasInstances() const { return Instances != nullptr && Instances->Num() > 0; }
 };
