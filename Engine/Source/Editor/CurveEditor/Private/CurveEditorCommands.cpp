@@ -80,6 +80,8 @@ void FCurveEditorCommands::RegisterCommands()
 	UI_COMMAND(PasteRelative, "Paste Relative", "Pastes the keys from the clipboard and aligns them to the nearest key to the left of the scrubber.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::V));
 	
 	UI_COMMAND(AddKeyToAllCurves, "Add Key", "Add a new key to all curves at the current time.", EUserInterfaceActionType::Button, FInputChord(EKeys::Enter) );
+	UI_COMMAND(AddKeyToSelectedCurves, "Add Key to Selected Curves", "Add a new key to all curves that have selected keys at the current time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ResetKeysToDefaultValues, "Reset to Default", "Reset selected keys to their default value", EUserInterfaceActionType::Button, FInputChord());
 
 	// Curve Editor Colors
 	UI_COMMAND(SetRandomCurveColorsForSelected, "Set Random Curve Colors", "Set random colors on the selected curves. Note they are stored in the Level Sequence Actor Editor Preferences.", EUserInterfaceActionType::Button, FInputChord());

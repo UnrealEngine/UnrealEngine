@@ -21,6 +21,7 @@ UCurveEditorSettings::UCurveEditorSettings()
 	SnapAxis = ECurveEditorSnapAxis::CESA_None;
 	bSnapTimeToSelection = false;
 	bScrubTimeStartFromCursor = true;
+	bCubicAddKeyPrefersUserTangent = false;
 
 	SelectionColor = FLinearColor::White;
 	ParentSpaceCustomColor = FLinearColor(.93, .31, .19); //pastel orange
@@ -158,6 +159,20 @@ void UCurveEditorSettings::SetShowBufferedCurves(bool InbShowBufferedCurves)
 	if (bShowBufferedCurves != InbShowBufferedCurves)
 	{
 		bShowBufferedCurves = InbShowBufferedCurves;
+		SaveConfig();
+	}
+}
+
+bool UCurveEditorSettings::GetCubicAddKeyPrefersUserTangent() const
+{
+	return bCubicAddKeyPrefersUserTangent;
+}
+
+void UCurveEditorSettings::SetCubicAddKeyPrefersUserTangent(bool bInCubicAddKeyPrefersUserTangent)
+{
+	if (bCubicAddKeyPrefersUserTangent != bInCubicAddKeyPrefersUserTangent)
+	{
+		bCubicAddKeyPrefersUserTangent = bInCubicAddKeyPrefersUserTangent;
 		SaveConfig();
 	}
 }

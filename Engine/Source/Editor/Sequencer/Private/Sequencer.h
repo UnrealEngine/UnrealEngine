@@ -438,6 +438,9 @@ public:
 	/** Zooms to the edges of all currently selected sections and keys. */
 	void ZoomToFit();
 
+	/** Zooms to the movie scene selection range, or falls back to time bounds if empty. */
+	void ZoomToFitSelectionRange();
+
 	/** Gets the overlay fading animation curve lerp. */
 	float GetOverlayFadeCurve() const;
 

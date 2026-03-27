@@ -24,6 +24,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> SetFocusPlaybackTime;
 	TSharedPtr<FUICommandInfo> SetFocusPlaybackRange;
+	TSharedPtr<FUICommandInfo> SetFocusSelectionRange;
+	TSharedPtr<FUICommandInfo> SetKeysInSelectionRange;
 	TSharedPtr<FUICommandInfo> ActivateTransformTool;
 	TSharedPtr<FUICommandInfo> ActivateRetimeTool;
 	TSharedPtr<FUICommandInfo> ActivateMultiScaleTool;

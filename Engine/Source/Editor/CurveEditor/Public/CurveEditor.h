@@ -595,6 +595,16 @@ public:
 	UE_API void DeleteSelection();
 
 	/**
+	 * Reset selected keys to their curve's default value, for curves that support it.
+	 */
+	UE_API void ResetSelectedKeysToDefaultValues();
+
+	/**
+	 * Returns true if any selected key belongs to a curve that has a default value.
+	 */
+	UE_API bool CanResetSelectedKeysToDefaultValues() const;
+
+	/**
 	 * Flatten the tangents on the selected keys
 	 */
 	UE_API void FlattenSelection();

@@ -98,6 +98,9 @@ public:
 	TSharedPtr<FUICommandInfo> PasteRelative;
 
 	TSharedPtr<FUICommandInfo> AddKeyToAllCurves;
+	TSharedPtr<FUICommandInfo> AddKeyToSelectedCurves;
+	TSharedPtr<FUICommandInfo> ResetKeysToDefaultValues;
+
 
 	TSharedPtr<FUICommandInfo> SetViewModeAbsolute;
 	TSharedPtr<FUICommandInfo> SetViewModeStacked;

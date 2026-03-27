@@ -6,6 +6,8 @@
 #include "CurveEditor.h"
 #include "ICurveEditorBounds.h"
 #include "AnimatedRange.h"
+#include "CurveModel.h"
+#include "CurveEditorSelection.h"
 
 void FCurveEditorFocusExtension::BindCommands(TSharedRef<FUICommandList> CommandBindings)
 {
@@ -13,9 +15,17 @@ void FCurveEditorFocusExtension::BindCommands(TSharedRef<FUICommandList> Command
 	FCanExecuteAction CanFocus = FCanExecuteAction::CreateSP(this, &FCurveEditorFocusExtension::CanUseFocusExtensions);
 	FExecuteAction FocusPlaybackTime = FExecuteAction::CreateSP(this, &FCurveEditorFocusExtension::FocusPlaybackTime);
 	FExecuteAction FocusPlaybackRange = FExecuteAction::CreateSP(this, &FCurveEditorFocusExtension::FocusPlaybackRange);
+	FExecuteAction FocusSelectionRange = FExecuteAction::CreateSP(this, &FCurveEditorFocusExtension::FocusSelectionRange);
 
 	CommandBindings->MapAction(FCurveEditorToolCommands::Get().SetFocusPlaybackTime, FocusPlaybackTime, CanFocus);
 	CommandBindings->MapAction(FCurveEditorToolCommands::Get().SetFocusPlaybackRange, FocusPlaybackRange, CanFocus);
+	CommandBindings->MapAction(FCurveEditorToolCommands::Get().SetFocusSelectionRange, FocusSelectionRange, CanFocus);
+
+	FExecuteAction SelectKeysInSelectionRangeAction = FExecuteAction::CreateSP(
+		this, &FCurveEditorFocusExtension::SelectKeysInSelectionRange);
+	CommandBindings->MapAction(
+		FCurveEditorToolCommands::Get().SetKeysInSelectionRange,
+		SelectKeysInSelectionRangeAction, CanFocus);
 }
 
 void FCurveEditorFocusExtension::FocusPlaybackRange()
@@ -44,6 +54,36 @@ void FCurveEditorFocusExtension::FocusPlaybackRange()
 			// Add 5% padding to each side
 			double Padding = (OutTime - InTime) * 0.05;
 			InTime -= Padding;
+			OutTime += Padding;
+
+			CurveEditor->GetBounds().SetInputBounds(InTime, OutTime);
+		}
+	}
+}
+
+void FCurveEditorFocusExtension::FocusSelectionRange()
+{
+	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (CurveEditor)
+	{
+		TSharedPtr<ITimeSliderController> TimeSliderController = CurveEditor->GetTimeSliderController();
+		if (TimeSliderController)
+		{
+			TRange<FFrameNumber> Range = TimeSliderController->GetSelectionRange();
+			if (Range.IsEmpty())
+			{
+				Range = TimeSliderController->GetPlayRange();
+			}
+
+			CurveEditor->ZoomToFit(EAxisList::Type::Y);
+
+			FFrameNumber InFrame  = Range.GetLowerBoundValue();
+			FFrameNumber OutFrame = Range.GetUpperBoundValue();
+			double InTime  = InFrame  / TimeSliderController->GetTickResolution();
+			double OutTime = OutFrame / TimeSliderController->GetTickResolution();
+
+			double Padding = (OutTime - InTime) * 0.05;
+			InTime  -= Padding;
 			OutTime += Padding;
 
 			CurveEditor->GetBounds().SetInputBounds(InTime, OutTime);
@@ -93,6 +133,65 @@ void FCurveEditorFocusExtension::FocusPlaybackTime()
 			}
 
 			CurveEditor->GetBounds().SetInputBounds(InTime, OutTime);
+		}
+	}
+}
+
+void FCurveEditorFocusExtension::SelectKeysInSelectionRange()
+{
+	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	TSharedPtr<ITimeSliderController> TimeSliderController =
+		CurveEditor->GetTimeSliderController();
+	if (!TimeSliderController)
+	{
+		return;
+	}
+
+	// Resolve the time range: selection range first, play range as fallback
+	TRange<FFrameNumber> FrameRange = TimeSliderController->GetSelectionRange();
+	if (FrameRange.IsEmpty())
+	{
+		FrameRange = TimeSliderController->GetPlayRange();
+	}
+	if (FrameRange.IsEmpty())
+	{
+		return;
+	}
+
+	FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	double InTime  = FrameRange.GetLowerBoundValue() / TickResolution;
+	double OutTime = FrameRange.GetUpperBoundValue() / TickResolution;
+
+	// Collect keys that fall within the range for every edited curve
+	TMap<FCurveModelID, TArray<FKeyHandle>> KeysPerCurve;
+	for (FCurveModelID ID : CurveEditor->GetEditedCurves())
+	{
+		if (FCurveModel* Curve = CurveEditor->FindCurve(ID))
+		{
+			TArray<FKeyHandle> KeyHandles;
+			Curve->GetKeys(InTime, OutTime,
+				TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(),
+				KeyHandles);
+			if (KeyHandles.Num() > 0)
+			{
+				KeysPerCurve.Add(ID, MoveTemp(KeyHandles));
+			}
+		}
+	}
+
+	// Only modify selection if at least one key was found
+	if (KeysPerCurve.Num() > 0)
+	{
+		FCurveEditorSelection& Selection = CurveEditor->GetSelection();
+		Selection.Clear();
+		for (auto& Pair : KeysPerCurve)
+		{
+			Selection.Add(Pair.Key, ECurvePointType::Key, Pair.Value);
 		}
 	}
 }

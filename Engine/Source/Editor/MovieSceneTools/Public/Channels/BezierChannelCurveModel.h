@@ -79,6 +79,9 @@ public:
 	virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
 	virtual void GetValueRange(double InMinTime, double InMaxTime, double& MinValue, double& MaxValue) const override;
 
+	virtual bool HasDefaultValue() const override;
+	virtual double GetDefaultValue() const override;
+
 protected:
 	// FChannelCurveModel
 	virtual double GetKeyValue(TArrayView<const ChannelValue> Values, int32 Index) const override;

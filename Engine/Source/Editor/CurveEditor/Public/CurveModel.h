@@ -398,13 +398,24 @@ public:
 		return FTransform2d();
 	}
 
-	/** 
+	/**
 	 * Returns whether the curve model should be edited or not
 	 */
 	virtual bool IsReadOnly() const
 	{
 		return false;
 	}
+
+	/**
+	 * Returns whether this curve has a default value that selected keys can be reset to.
+	 */
+	virtual bool HasDefaultValue() const { return false; }
+
+	/**
+	 * Returns the default value for this curve. Only meaningful when HasDefaultValue() returns true.
+	 */
+	virtual double GetDefaultValue() const { return 0.0; }
+
 	/**
 	* Get the UObject that owns this CurveModel, for example for Sequencer this would be the UMovieSceneSection
 	*/

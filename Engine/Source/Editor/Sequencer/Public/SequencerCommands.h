@@ -108,6 +108,9 @@ public:
 	/** Zoom to fit the selected sections and keys */
 	TSharedPtr< FUICommandInfo > ZoomToFit;
 
+	/** Zoom to fit the selection range (falls back to time bounds if selection is empty) */
+	TSharedPtr< FUICommandInfo > ZoomToFitSelectionRange;
+
 	/** Zoom into the view range */
 	TSharedPtr< FUICommandInfo > ZoomInViewRange;
 

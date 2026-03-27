@@ -149,6 +149,12 @@ public:
 	/** Sets whether or not to show buffered curves in the curve editor. */
 	UE_API void SetShowBufferedCurves(bool InbShowBufferedCurves);
 
+
+	/** Get whether inserted key will be user tangent when possible. */
+	UE_API bool GetCubicAddKeyPrefersUserTangent() const;
+	/** Sets wGet whether inserted key will be user tangent when possible. */
+	UE_API void SetCubicAddKeyPrefersUserTangent(bool bInCubicAddKeyPrefersUserTangent);
+
 	/** Gets whether or not to show curve tool tips in the curve editor. */
 	UE_API bool GetShowCurveEditorCurveToolTips() const;
 	/** Sets whether or not to show curve tool tips in the curve editor. */
@@ -287,6 +293,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bScrubTimeStartFromCursor;
 
+	/** When enabled, inserted key will be user tangent when possible */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bCubicAddKeyPrefersUserTangent;
 	/**
 	 * Determines how close you must move the selection marque to the center of a point in order to select it.
 	 * 

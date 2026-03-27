@@ -689,6 +689,29 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyValue(i
 	}
 }
 
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+bool FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::HasDefaultValue() const
+{
+	if (const ChannelType* Channel = this->GetChannelHandle().Get())
+	{
+		return Channel->GetDefault().IsSet();
+	}
+	return false;
+}
+
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+double FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetDefaultValue() const
+{
+	if (const ChannelType* Channel = this->GetChannelHandle().Get())
+	{
+		if (HasDefaultValue())
+		{
+			return static_cast<double>(Channel->GetDefault().GetValue());
+		}
+	}
+	return 0.0;
+}
+
 template class FBezierChannelCurveModel<FMovieSceneFloatChannel, FMovieSceneFloatValue, float>;
 template class FBezierChannelCurveModel<FMovieSceneDoubleChannel, FMovieSceneDoubleValue, double>;
 

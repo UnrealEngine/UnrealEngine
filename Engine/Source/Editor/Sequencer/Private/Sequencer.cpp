@@ -7481,11 +7481,58 @@ void FSequencer::ZoomToFit()
 	}
 }
 
+void FSequencer::ZoomToFitSelectionRange()
+{
+	FFrameRate TickResolution = GetFocusedTickResolution();
+
+	// Use the movie scene selection range if set, otherwise fall back to time bounds
+	TRange<FFrameNumber> BoundsHull = TRange<FFrameNumber>::Empty();
+	if (const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence())
+	{
+		if (const UMovieScene* MovieScene = FocusedSequence->GetMovieScene())
+		{
+			BoundsHull = MovieScene->GetSelectionRange();
+		}
+	}
+	if (BoundsHull.IsEmpty())
+	{
+		BoundsHull = GetTimeBounds();
+	}
+
+	if (!BoundsHull.IsEmpty() && !BoundsHull.IsDegenerate())
+	{
+		const double Tolerance = KINDA_SMALL_NUMBER;
+
+		if (!ViewRangeBeforeZoom.IsEmpty() &&
+			FMath::IsNearlyEqual(BoundsHull.GetLowerBoundValue() / TickResolution,
+			                      GetViewRange().GetLowerBoundValue(), Tolerance) &&
+			FMath::IsNearlyEqual(BoundsHull.GetUpperBoundValue() / TickResolution,
+			                      GetViewRange().GetUpperBoundValue(), Tolerance))
+		{
+			SetViewRange(ViewRangeBeforeZoom, EViewRangeInterpolation::Animated);
+		}
+		else
+		{
+			ViewRangeBeforeZoom = GetViewRange();
+
+			TRange<double> BoundsHullSeconds = BoundsHull / TickResolution;
+			const double OutputViewSize = BoundsHullSeconds.Size<double>();
+			const double OutputChange   = OutputViewSize * 0.1f;
+
+			if (OutputChange > 0)
+			{
+				BoundsHullSeconds = UE::MovieScene::ExpandRange(BoundsHullSeconds, OutputChange);
+				SetViewRange(BoundsHullSeconds, EViewRangeInterpolation::Animated);
+			}
+		}
+	}
+}
+
 bool FSequencer::CanKeyProperty(FCanKeyPropertyParams CanKeyPropertyParams) const
 {
 	FPropertyPath PropertyPath;
 	return ObjectChangeListener->CanKeyProperty(CanKeyPropertyParams, PropertyPath);
-} 
+}
 
 
 void FSequencer::KeyProperty(FKeyPropertyParams KeyPropertyParams) 
@@ -12322,6 +12369,10 @@ void FSequencer::BindCommands()
 	SequencerCommandBindings->MapAction(
 		Commands.ZoomToFit,
 		FExecuteAction::CreateSP( this, &FSequencer::ZoomToFit ) );
+
+	SequencerCommandBindings->MapAction(
+		Commands.ZoomToFitSelectionRange,
+		FExecuteAction::CreateSP( this, &FSequencer::ZoomToFitSelectionRange) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ZoomInViewRange,

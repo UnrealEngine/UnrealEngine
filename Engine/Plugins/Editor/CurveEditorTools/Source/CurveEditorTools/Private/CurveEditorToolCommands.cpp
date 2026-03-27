@@ -9,6 +9,10 @@ void FCurveEditorToolCommands::RegisterCommands()
 	// Focus Tools
 	UI_COMMAND(SetFocusPlaybackTime, "Focus Playback Time", "Focuses the Curve Editor on the current Playback Time without changing zoom level.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SetFocusPlaybackRange, "Focus Playback Range", "Focuses the Curve Editor on the current Playback Range with zoom based on visible curves.", EUserInterfaceActionType::Button, FInputChord(EKeys::A));
+	UI_COMMAND(SetFocusSelectionRange, "Focus Selection Range", "Focuses the Curve Editor on the current Selection Range with zoom based on visible curves.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SetKeysInSelectionRange, "Select Keys in Selection Range",
+		"Selects all keys within the current Selection Range (or Playback Range if no selection range is set).",
+		EUserInterfaceActionType::Button, FInputChord());
 
 	// Tool Modes
 	UI_COMMAND(ActivateTransformTool, "Transform", "The Transform tool allows translation, scale and rotation of selected keys.", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Control, EKeys::T));
