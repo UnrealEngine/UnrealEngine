@@ -220,13 +220,14 @@ FLumenMaterialCoord GetLumenMaterialCoord(uint2 DispatchThreadId, uint2 GroupId,
 		bIsValid = all(Out.SvPosition < View.ViewRectMinAndSize.zw);
 		bIsAnyValid = true;
 	}
-#else
-	bIsValid = all(DispatchThreadId < View.ViewRectMinAndSize.zw);
-	bIsAnyValid = true;
-	Out.SvPosition = DispatchThreadId;
-	Out.ClosureIndex = 0;
-#endif
 	Out.SvPosition += bAddMinRect ? View.ViewRectMinAndSize.xy /*ViewMin*/ : 0;
+#else
+	bIsAnyValid = true;
+	Out.ClosureIndex = 0;
+	Out.SvPosition = DispatchThreadId + (bAddMinRect ? View.ViewRectMinAndSize.xy : 0);
+	bIsValid = all(Out.SvPosition >= View.ViewRectMinAndSize.xy)
+			&& all(Out.SvPosition < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw);
+#endif
 	Out.SvPositionFlatten = uint3(Out.SvPosition, Out.ClosureIndex);
 	return Out;
 }

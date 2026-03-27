@@ -89,6 +89,13 @@ namespace StochasticLighting
 		FLumenSharedRT MegaLightsPackedPixelData;
 	};
 
+	// Optional compact tile list buffers used for indirect dispatch
+	struct FTileDispatchParameters
+	{
+		FRDGBufferRef TileData = nullptr;
+		FRDGBufferRef TileIndirectArgs = nullptr;
+	};
+
 	struct FRunConfig
 	{
 		const FViewInfo& View;
@@ -105,6 +112,7 @@ namespace StochasticLighting
 		bool bReprojectLumen = false;
 		bool bReprojectMegaLights = false;
 		bool bOutputDownsampledDepthAndNormal = true;
+		FTileDispatchParameters TileDispatchParams;
 
 		FRunConfig(const FViewInfo& InView)
 			: View(InView)

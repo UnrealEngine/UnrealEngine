@@ -11,6 +11,14 @@
 class FScene;
 class FPrimitiveSceneProxy;
 
+// Per-view compact tile list produced from MegaLightsTileMask for indirect dispatch.
+struct FMegaLightsTileList
+{
+	FRDGBufferRef TileAllocator = nullptr;
+	FRDGBufferRef TileData = nullptr;
+	FRDGBufferRef TileIndirectArgs = nullptr;
+};
+
 struct FFrontLayerTranslucencyData
 {
 	bool IsValid() const { return SceneDepth != nullptr; }
@@ -18,6 +26,13 @@ struct FFrontLayerTranslucencyData
 	FRDGTextureRef GBufferA = nullptr;
 	FRDGTextureRef GBufferB = nullptr;
 	FRDGTextureRef GBufferC = nullptr;
+
+	// Single shared tile mask written by all views (each into their own non-overlapping rect).
+	FRDGTextureRef MegaLightsTileMask = nullptr;
+
+	// Per-view compact tile lists built from MegaLightsTileMask; indexed by view index.
+	// Entry is null for views that do not use MegaLights front-layer direct lighting.
+	TArray<FMegaLightsTileList, TInlineAllocator<2>> PerViewMegaLightsTileLists;
 
 	StochasticLighting::FFrameTemporaries StochasticLighting;
 };

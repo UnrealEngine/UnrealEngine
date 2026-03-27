@@ -31,6 +31,10 @@ Texture2D<float4> NormalAndShadingInfoHistory;
 Texture2D<uint> ClosureHistory;
 Texture2D<UNORM half> MegaLightsNumFramesAccumulatedHistory;
 
+#if TILE_INDIRECT_DISPATCH
+StructuredBuffer<uint> TileIndirectDispatchData;
+#endif
+
 RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
 RWTexture2D<uint> RWClosureTexture;
@@ -520,6 +524,13 @@ void StochasticLightingTileClassificationMarkCS(
 
 	bool bIsValid = false;
 	bool bIsAnyValid = false;
+
+#if TILE_INDIRECT_DISPATCH
+	// TileIndirectDispatchData stores view-relative tile coords.
+	const uint PackedTileCoord = TileIndirectDispatchData[GroupId.x];
+	GroupId = uint2(PackedTileCoord & 0xFFFFu, PackedTileCoord >> 16u);
+	DispatchThreadId = GroupId * THREADGROUP_SIZE + GroupThreadId;
+#endif
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
 
 	if (bIsValid)

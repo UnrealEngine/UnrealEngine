@@ -146,6 +146,7 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, TileDrawIndirectDataBufferUAV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, TileListBufferUAV)
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileIndirectDispatchData)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FCopyDepthAndNormal : SHADER_PERMUTATION_BOOL("COPY_DEPTH_AND_NORMAL");
@@ -158,6 +159,7 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 	class FHistoryRejectBasedOnNormal : SHADER_PERMUTATION_BOOL("HISTORY_REJECT_BASED_ON_NORMAL");
 	class FMaterialSource : SHADER_PERMUTATION_ENUM_CLASS("MATERIAL_SOURCE", StochasticLighting::EMaterialSource);
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
+	class FTileIndirectDispatch : SHADER_PERMUTATION_BOOL("TILE_INDIRECT_DISPATCH");
 	using FPermutationDomain = TShaderPermutationDomain<
 		FCopyDepthAndNormal,
 		FStochasticSampleOffset,
@@ -168,7 +170,8 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		FReprojectMegaLights,
 		FHistoryRejectBasedOnNormal,
 		FMaterialSource,
-		FOverflowTile>;
+		FOverflowTile,
+		FTileIndirectDispatch>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform InPlatform)
 	{
@@ -214,6 +217,11 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			PermutationVector.Set<FCopyDepthAndNormal>(false);
 			PermutationVector.Set<FStochasticSampleOffset>(StochasticLighting::EStochasticSampleOffset::None);
 			PermutationVector.Set<FTileClassifyMegaLights>(false);
+		}
+
+		if (PermutationVector.Get<FMaterialSource>() != StochasticLighting::EMaterialSource::FrontLayerGBuffer)
+		{
+			PermutationVector.Set<FTileIndirectDispatch>(false);
 		}
 
 		if (!PermutationVector.Get<FTileClassifyLumen>())
@@ -359,6 +367,8 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 
 	Validate(RunConfig);
 
+	checkf((View.ViewRect.Min.X % TileSize) == 0 && (View.ViewRect.Min.Y % TileSize) == 0, TEXT("Viewport rect must be %d-pixel aligned."), TileSize);
+
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
@@ -481,6 +491,7 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FHistoryRejectBasedOnNormal>(bHistoryRejectBasedOnNormal);
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FMaterialSource>(MaterialSource);
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FOverflowTile>(RunConfig.bSubstrateOverflow);
+	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FTileIndirectDispatch>(RunConfig.TileDispatchParams.TileIndirectArgs != nullptr);
 	PermutationVector = FStochasticLightingTileClassificationMarkCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 	auto ComputeShader = View.ShaderMap->GetShader<FStochasticLightingTileClassificationMarkCS>(PermutationVector);
 
@@ -561,6 +572,19 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 			PassParameters,
 			View.SubstrateViewData.ClosureTileDispatchIndirectBuffer,
 			Substrate::GetClosureTileIndirectArgsOffset(/*InDownsampleFactor*/ 1));
+	}
+	else if (RunConfig.TileDispatchParams.TileIndirectArgs != nullptr)
+	{
+		PassParameters->TileIndirectDispatchData = GraphBuilder.CreateSRV(RunConfig.TileDispatchParams.TileData);
+		PassParameters->TileIndirectBuffer = RunConfig.TileDispatchParams.TileIndirectArgs;
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("TileClassificationMark(Indirect)"),
+			RunConfig.ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			RunConfig.TileDispatchParams.TileIndirectArgs,
+			/* offset */ 0);
 	}
 	else
 	{
@@ -751,6 +775,22 @@ StochasticLighting::FFrameTemporaries StochasticLighting::TileClassificationMark
 	StochasticLightingContext.EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoord ? GraphBuilder.CreateUAV(EncodedHistoryScreenCoord, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.LumenPackedPixelDataUAV = LumenPackedPixelData ? GraphBuilder.CreateUAV(LumenPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelData ? GraphBuilder.CreateUAV(MegaLightsPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	// When using the compact tile list, only tiles in the list are processed by the CS.
+	// Since other tiles are never written, their bitmask values are uninitialized.
+	// Clear the bitmasks upfront so unprocessed tiles correctly read as 0 for downstream MegaLights/Lumen.
+	const bool bAnyViewHasIndirectDispatch = RunConfigs.ContainsByPredicate(
+		[](const FRunConfig& RC) { return RC.TileDispatchParams.TileIndirectArgs != nullptr; });
+	if (bAnyViewHasIndirectDispatch)
+	{
+		if (StochasticLightingContext.LumenTileBitmaskUAV)
+		{
+			AddClearUAVPass(GraphBuilder, StochasticLightingContext.LumenTileBitmaskUAV, 0u);
+		}
+		if (StochasticLightingContext.MegaLightsTileBitmaskUAV)
+		{
+			AddClearUAVPass(GraphBuilder, StochasticLightingContext.MegaLightsTileBitmaskUAV, 0u);
+		}
+	}
 
 	bool bNeedsClear = true;
 
@@ -961,6 +1001,13 @@ void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTile
 		RunConfig.bTileClassifySubstrate = false;
 		RunConfig.bReprojectLumen = false;
 		RunConfig.bReprojectMegaLights = bTileClassifyMegaLights;
+
+		if (!bTileClassifyLumen && bTileClassifyMegaLights && ViewIndex < FrontLayerTranslucencyData.PerViewMegaLightsTileLists.Num())
+		{
+			const FMegaLightsTileList& ViewTileList = FrontLayerTranslucencyData.PerViewMegaLightsTileLists[ViewIndex];
+			RunConfig.TileDispatchParams.TileData = ViewTileList.TileData;
+			RunConfig.TileDispatchParams.TileIndirectArgs = ViewTileList.TileIndirectArgs;
+		}
 	}
 
 	FrontLayerTranslucencyData.StochasticLighting = StochasticLighting::TileClassificationMark(

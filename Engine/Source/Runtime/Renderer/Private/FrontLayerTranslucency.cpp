@@ -17,6 +17,8 @@
 
 DECLARE_GPU_DRAWCALL_STAT(FrontLayerTranslucencyGBuffer);
 
+static constexpr int32 FRONT_LAYER_TILE_SIZE = 8;
+
 // Whether to enable Front Layer Translucency reflections from scalability
 int32 GLumenFrontLayerTranslucencyReflectionsEnabled = 0;
 FAutoConsoleVariableRef CVarLumenTranslucencyReflectionsFrontLayerEnabled(
@@ -49,6 +51,15 @@ static TAutoConsoleVariable<float> CVarFrontLayerTranslucencyDepthThreshold(
 	TEXT("Depth test threshold used to determine whether the fragments being rendered match the single layer of translucency for which lighting was calculated in a dedicated pass. In float ULP units."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<bool> CVarFrontLayerTranslucencyIndirectDispatch(
+	TEXT("r.FrontLayerTranslucency.IndirectTileClassificationDispatch"),
+	true,
+	TEXT("Whether to use a compact tile list for the front-layer translucency tile classification pass:\n")
+	TEXT("    0 - Dispatch over the full view rect (always processes all tiles)\n")
+	TEXT("    1 - Build a compact tile list from the tile mask and dispatch only over valid tiles (default)")
+	TEXT("(currently only supported by MegaLights)"),
+	ECVF_RenderThreadSafe);
 
 FAutoConsoleVariableDeprecated CVarLumenFrontLayerDepthThreshold(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.DepthThreshold"), TEXT("r.FrontLayerTranslucency.DepthThreshold"), TEXT("5.8"));
 
@@ -137,6 +148,7 @@ IMPLEMENT_GLOBAL_SHADER(FFrontLayerTranslucencyClearGBufferPS, "/Engine/Private/
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER(uint32, OutputExtendedGBuffer)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWMegaLightsTileMask)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, "FrontLayerTranslucencyGBufferPass", SceneTextures);
@@ -184,6 +196,8 @@ public:
 			OutEnvironment.SetRenderTargetOutputFormat(1, GetFrontLayerTranslucencyGBufferBFormat());
 			OutEnvironment.SetRenderTargetOutputFormat(2, GetFrontLayerTranslucencyGBufferCFormat());
 		}
+
+		OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TILE_SIZE"), FRONT_LAYER_TILE_SIZE);
 	}
 
 	FFrontLayerTranslucencyGBufferPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -389,6 +403,117 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+class FBuildFrontLayerTileListCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FBuildFrontLayerTileListCS)
+	SHADER_USE_PARAMETER_STRUCT(FBuildFrontLayerTileListCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, FrontLayerTileMask)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileData)
+		SHADER_PARAMETER(FIntPoint, TileViewRectMin)
+		SHADER_PARAMETER(FIntPoint, TileViewRectSize)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileMegaLightsShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FBuildFrontLayerTileListCS, "/Engine/Private/FrontLayerTranslucency.usf", "BuildFrontLayerTileListCS", SF_Compute);
+
+class FInitFrontLayerTileIndirectArgsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FInitFrontLayerTileIndirectArgsCS)
+	SHADER_USE_PARAMETER_STRUCT(FInitFrontLayerTileIndirectArgsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileIndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileMegaLightsShaders(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FInitFrontLayerTileIndirectArgsCS, "/Engine/Private/FrontLayerTranslucency.usf", "InitFrontLayerTileIndirectArgsCS", SF_Compute);
+
+static void BuildMegaLightsTileList(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef SharedTileMask,
+	FMegaLightsTileList& OutTileList)
+{
+	checkf((View.ViewRect.Min.X % FRONT_LAYER_TILE_SIZE) == 0 && (View.ViewRect.Min.Y % FRONT_LAYER_TILE_SIZE) == 0, TEXT("Viewport rect must be %d-pixel aligned."), FRONT_LAYER_TILE_SIZE);
+
+	const FIntPoint TileViewRectMin = FIntPoint::DivideAndRoundDown(View.ViewRect.Min, FRONT_LAYER_TILE_SIZE);
+	const FIntPoint TileViewRectMax = FIntPoint::DivideAndRoundUp(View.ViewRect.Max, FRONT_LAYER_TILE_SIZE);
+	const FIntPoint TileViewRectSize = TileViewRectMax - TileViewRectMin;
+	const int32 MaxTiles = TileViewRectSize.X * TileViewRectSize.Y;
+
+	OutTileList.TileAllocator = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1),
+		TEXT("FrontLayerTranslucency.MegaLightsTileAllocator"));
+
+	OutTileList.TileData = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxTiles),
+		TEXT("FrontLayerTranslucency.MegaLightsTileData"));
+
+	OutTileList.TileIndirectArgs = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1),
+		TEXT("FrontLayerTranslucency.MegaLightsTileIndirectArgs"));
+
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OutTileList.TileAllocator), 0u);
+
+	{
+		FBuildFrontLayerTileListCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFrontLayerTileListCS::FParameters>();
+		PassParameters->FrontLayerTileMask = SharedTileMask;
+		PassParameters->RWTileAllocator = GraphBuilder.CreateUAV(OutTileList.TileAllocator);
+		PassParameters->RWTileData = GraphBuilder.CreateUAV(OutTileList.TileData);
+		PassParameters->TileViewRectMin = TileViewRectMin;
+		PassParameters->TileViewRectSize = TileViewRectSize;
+
+		auto ComputeShader = View.ShaderMap->GetShader<FBuildFrontLayerTileListCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("BuildFrontLayerMegaLightsTileList"),
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(TileViewRectSize, FBuildFrontLayerTileListCS::GetGroupSize()));
+	}
+
+	{
+		FInitFrontLayerTileIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitFrontLayerTileIndirectArgsCS::FParameters>();
+		PassParameters->TileAllocator = GraphBuilder.CreateSRV(OutTileList.TileAllocator);
+		PassParameters->RWTileIndirectArgs = GraphBuilder.CreateUAV(OutTileList.TileIndirectArgs);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FInitFrontLayerTileIndirectArgsCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("InitFrontLayerMegaLightsTileIndirectArgs"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(1, 1, 1));
+	}
+}
+
+// -----------------------------------------
+
 void RenderFrontLayerTranslucencyGBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
@@ -406,6 +531,8 @@ void RenderFrontLayerTranslucencyGBuffer(
 	{
 		return;
 	}
+
+	checkf((GBufferViewRect.Min.X % FRONT_LAYER_TILE_SIZE) == 0 && (GBufferViewRect.Min.Y % FRONT_LAYER_TILE_SIZE) == 0, TEXT("Viewport rect must be %d-pixel aligned."), FRONT_LAYER_TILE_SIZE);
 
 	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(SceneRenderer.ShaderPlatform);
 
@@ -464,6 +591,20 @@ void RenderFrontLayerTranslucencyGBuffer(
 		FFrontLayerTranslucencyGBufferPassUniformParameters& GBufferPassParameters = *GraphBuilder.AllocParameters<FFrontLayerTranslucencyGBufferPassUniformParameters>();
 		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, GBufferPassParameters.SceneTextures);
 		GBufferPassParameters.OutputExtendedGBuffer = bOutputExtendedGBuffer ? 1 : 0;
+
+		// Bind the tile mask UAV through the uniform buffer (matching the LumenTranslucencyRadianceCacheMark pattern).
+		// The shader only writes to it under #if PROJECT_SUPPORTS_MEGALIGHTS, so a placeholder suffices otherwise.
+		FRDGTextureUAVRef TileMaskUAV = (bOutputExtendedGBuffer && FrontLayerTranslucencyData.MegaLightsTileMask)
+			? GraphBuilder.CreateUAV(FrontLayerTranslucencyData.MegaLightsTileMask)
+			: nullptr;
+		if (!TileMaskUAV)
+		{
+			FRDGTextureRef PlaceholderTileMask = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("FrontLayerTranslucency.MegaLightsTileMask.Placeholder"));
+			TileMaskUAV = GraphBuilder.CreateUAV(PlaceholderTileMask);
+		}
+		GBufferPassParameters.RWMegaLightsTileMask = TileMaskUAV;
 
 		PassParameters->GBufferPass = GraphBuilder.CreateUniformBuffer(&GBufferPassParameters);
 	}
@@ -594,6 +735,15 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 					FRDGTextureDesc TextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PixelFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
 					Out.GBufferC = GraphBuilder.CreateTexture(TextureDesc, TEXT("FrontLayerTranslucency.GBufferC"));
 				}
+
+				if(CVarFrontLayerTranslucencyIndirectDispatch.GetValueOnRenderThread())
+				{
+					const FIntPoint TileGridSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FRONT_LAYER_TILE_SIZE);
+					FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(TileGridSize, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
+					Out.MegaLightsTileMask = GraphBuilder.CreateTexture(TextureDesc, TEXT("FrontLayerTranslucency.MegaLightsTileMask"));
+					
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.MegaLightsTileMask), 0u);
+				}
 			}
 
 			Out.SceneDepth = GraphBuilder.CreateTexture(SceneTextures.Depth.Target->Desc, TEXT("FrontLayerTranslucency.SceneDepth"));
@@ -674,6 +824,21 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			View.FrontLayerTranslucency.SceneDepth = Out.SceneDepth;
 
 			View.FrontLayerTranslucency.RelativeDepthThreshold = CVarFrontLayerTranslucencyDepthThreshold.GetValueOnRenderThread();
+		}
+
+		// Build a per-view compact tile list from the shared tile mask for use as indirect dispatch args in TileClassificationMarkCS.
+		if (Out.MegaLightsTileMask)
+		{
+			Out.PerViewMegaLightsTileLists.SetNum(InViews.Num()); // null-initialized
+			for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
+			{
+				const FViewInfo& View = InViews[ViewIndex];
+				const bool bIsMegaLightsFrontLayerEnabled = IsMegaLightsFrontLayerTranslucencyEnabled(View);
+				if (bIsMegaLightsFrontLayerEnabled)
+				{
+					BuildMegaLightsTileList(GraphBuilder, View, Out.MegaLightsTileMask, Out.PerViewMegaLightsTileLists[ViewIndex]);
+				}
+			}
 		}
 	}
 	return Out;
