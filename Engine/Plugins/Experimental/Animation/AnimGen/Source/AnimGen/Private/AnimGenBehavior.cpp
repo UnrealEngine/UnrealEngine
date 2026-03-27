@@ -266,11 +266,12 @@ FAnimGenControlSchemaElement UAnimGenBehavior_TrajectoryFollow::SpecifyControl_I
 
 void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
-	// Trim TrajectoryFutureTime from all anim sequences since we don't have the future trajectory
+	// Trim TrajectoryFutureTime and TrajectoryPastTime from all anim sequences since we don't have those trajectories
 	const FAnimDatabaseFrameRanges TrimmedRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(
 		InFrameRanges, 
-		UAnimDatabaseFrameRangesLibrary::FrameRangesTrimEnd(
+		UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(
 			UAnimDatabaseFrameRangesLibrary::FrameRangesAll(InDatabase),
+			FMath::RoundToInt(TrajectoryPastTime * InDatabase->GetFrameRate().AsDecimal()),
 			FMath::RoundToInt(TrajectoryFutureTime * InDatabase->GetFrameRate().AsDecimal())));
 
 	const int32 TagNum = TagRanges.Num();
@@ -299,7 +300,7 @@ void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FA
 			TEXT("Tags")
 		},
 		{
-			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryForwardVector),
+			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector),
 			UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(InControlObject, TrimmedRanges, TagNames, TagFrameRanges),
 		}));
 }
@@ -560,11 +561,12 @@ FAnimGenControlSchemaElement UAnimGenBehavior_TrajectoryInteraction::SpecifyCont
 
 void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
 {
-	// Trim TrajectoryFutureTime from all anim sequences since we don't have the future trajectory
+	// Trim TrajectoryFutureTime and TrajectoryPastTime from all anim sequences since we don't have those trajectories
 	const FAnimDatabaseFrameRanges TrimmedRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(
 		InFrameRanges,
-		UAnimDatabaseFrameRangesLibrary::FrameRangesTrimEnd(
+		UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(
 			UAnimDatabaseFrameRangesLibrary::FrameRangesAll(InDatabase),
+			FMath::RoundToInt(TrajectoryPastTime * InDatabase->GetFrameRate().AsDecimal()),
 			FMath::RoundToInt(TrajectoryFutureTime * InDatabase->GetFrameRate().AsDecimal())));
 
 	const int32 TagNum = TagRanges.Num();
@@ -612,7 +614,7 @@ void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArr
 			TEXT("Interaction")
 		},
 		{
-			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryForwardVector),
+			UAnimGenControls::MakeTrajectoryControlSetFromDatabase(InControlObject, InDatabase, TrimmedRanges, TrajectorySampleNum, TrajectoryFutureTime, TrajectoryPastTime, TrajectoryForwardVector),
 			UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(InControlObject, TrimmedRanges, TagNames, TagFrameRanges),
 			UAnimGenControls::MakeOptionalControlSet(InControlObject, UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject, 
 					{
@@ -840,6 +842,7 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehavi
 	const TArrayView<const FName> DesiredTags,
 	const int32 InTrajectorySampleNum,
 	const float InTrajectoryFutureTime,
+	const float InTrajectoryPastTime,
 	const FVector InTrajectoryForwardVector)
 {
 	return UAnimGenControls::MakeStructControlFromArrayViews(InControlObject,
@@ -848,7 +851,7 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehavi
 			TEXT("Tags")
 		},
 		{
-			UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryForwardVector),
+			UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector),
 			UAnimGenControls::MakeNamedInclusiveDiscreteControlFromArrayView(InControlObject, DesiredTags),
 		});
 }
@@ -860,9 +863,10 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehavi
 	const TArray<FName>& DesiredTags,
 	const int32 InTrajectorySampleNum,
 	const float InTrajectoryFutureTime,
+	const float InTrajectoryPastTime,
 	const FVector InTrajectoryForwardVector)
 {
-	return MakeTrajectoryFollowBehaviorControlFromArrayView(InControlObject, TransformTrajectory, RootBoneTransform, DesiredTags, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryForwardVector);
+	return MakeTrajectoryFollowBehaviorControlFromArrayView(InControlObject, TransformTrajectory, RootBoneTransform, DesiredTags, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector);
 }
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMoveToTargetBehaviorControl(
@@ -909,9 +913,10 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryInteractionB
 	const bool bInteractionActive,
 	const int32 InTrajectorySampleNum,
 	const float InTrajectoryFutureTime,
+	const float InTrajectoryPastTime,
 	const FVector InTrajectoryForwardVector)
 {
-	return MakeTrajectoryInteractionBehaviorControlFromArrayView(InControlObject, TransformTrajectory, RootBoneTransform, DesiredTags, InteractionLocation, InteractionDirection, bInteractionActive, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryForwardVector);
+	return MakeTrajectoryInteractionBehaviorControlFromArrayView(InControlObject, TransformTrajectory, RootBoneTransform, DesiredTags, InteractionLocation, InteractionDirection, bInteractionActive, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector);
 }
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryInteractionBehaviorControlFromArrayView(
@@ -924,6 +929,7 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryInteractionB
 	const bool bInteractionActive,
 	const int32 InTrajectorySampleNum,
 	const float InTrajectoryFutureTime,
+	const float InTrajectoryPastTime,
 	const FVector InTrajectoryForwardVector)
 {
 	return UAnimGenControls::MakeStructControlFromArrayViews(InControlObject,
@@ -933,7 +939,7 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryInteractionB
 			TEXT("Interaction")
 		},
 		{
-			UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryForwardVector),
+			UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(InControlObject, TransformTrajectory, RootBoneTransform, InTrajectorySampleNum, InTrajectoryFutureTime, InTrajectoryPastTime, InTrajectoryForwardVector),
 			UAnimGenControls::MakeNamedInclusiveDiscreteControlFromArrayView(InControlObject, DesiredTags),
 			bInteractionActive ? 
 				UAnimGenControls::MakeOptionalValidControl(InControlObject, UAnimGenControls::MakeStructControlFromArrayViews(InControlObject,
@@ -1400,26 +1406,26 @@ void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromArrayViews(FTransformTr
 	}
 }
 
-void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromPath(FTransformTrajectory& OutTransformTrajectory, const TArray<FVector>& Path, const float StartDistance, const float PathPointDistance, const float PathSpeed, const float FutureTime, const float SampleInterval)
+void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromPath(FTransformTrajectory& OutTransformTrajectory, const TArray<FVector>& Path, const float StartDistance, const float PathPointDistance, const float PathSpeed, const float FutureTime, const float PastTime, const float SampleInterval)
 {
-	return MakeTransformTrajectoryFromPathArrayView(OutTransformTrajectory, Path, StartDistance, PathPointDistance, PathSpeed, FutureTime, SampleInterval);
+	return MakeTransformTrajectoryFromPathArrayView(OutTransformTrajectory, Path, StartDistance, PathPointDistance, PathSpeed, FutureTime, PastTime, SampleInterval);
 }
 
-void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromPathArrayView(FTransformTrajectory& OutTransformTrajectory, const TArrayView<const FVector> Path, const float StartDistance, const float PathPointDistance, const float PathSpeed, const float FutureTime, const float SampleInterval)
+void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromPathArrayView(FTransformTrajectory& OutTransformTrajectory, const TArrayView<const FVector> Path, const float StartDistance, const float PathPointDistance, const float PathSpeed, const float FutureTime, const float PastTime, const float SampleInterval)
 {
-	const int32 SampleNum = FMath::Max(FMath::RoundToInt(FutureTime / FMath::Max(SampleInterval, UE_SMALL_NUMBER)), 0);
+	const int32 SampleNum = FMath::Max(FMath::RoundToInt((FutureTime + PastTime) / FMath::Max(SampleInterval, UE_SMALL_NUMBER)), 0);
 	OutTransformTrajectory.Samples.SetNumUninitialized(SampleNum);
 	for (int32 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
-		const float SamplePathTime = StartDistance + PathSpeed * SampleIdx * SampleInterval;
+		const float SamplePathTime = StartDistance + PathSpeed * (SampleIdx * SampleInterval - PastTime);
 
 		OutTransformTrajectory.Samples[SampleIdx].Position = PathLocationAtTimeFromArrayView(Path, SamplePathTime / FMath::Max(PathPointDistance, UE_SMALL_NUMBER));
 		OutTransformTrajectory.Samples[SampleIdx].Facing = PathRotationAtTimeFromArrayView(Path, SamplePathTime / FMath::Max(PathPointDistance, UE_SMALL_NUMBER)).Quaternion();
-		OutTransformTrajectory.Samples[SampleIdx].TimeInSeconds = SampleIdx * SampleInterval;
+		OutTransformTrajectory.Samples[SampleIdx].TimeInSeconds = SampleIdx * SampleInterval - PastTime;
 	}
 }
 
-void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromTrajectory(FTransformTrajectory& OutTransformTrajectory, const FAnimGenTrajectory& Trajectory, const float FutureTime)
+void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromTrajectory(FTransformTrajectory& OutTransformTrajectory, const FAnimGenTrajectory& Trajectory, const float FutureTime, const float PastTime)
 {
 	const int32 SampleNum = FMath::Min(Trajectory.Locations.Num(), Trajectory.Rotations.Num());
 
@@ -1428,7 +1434,7 @@ void UAnimGenBehaviorLibrary::MakeTransformTrajectoryFromTrajectory(FTransformTr
 	{
 		OutTransformTrajectory.Samples[SampleIdx].Position = Trajectory.Locations[SampleIdx];
 		OutTransformTrajectory.Samples[SampleIdx].Facing = Trajectory.Rotations[SampleIdx].Quaternion();
-		OutTransformTrajectory.Samples[SampleIdx].TimeInSeconds = FutureTime * (((float)SampleIdx) / FMath::Max(SampleNum - 1, 1));
+		OutTransformTrajectory.Samples[SampleIdx].TimeInSeconds = (FutureTime + PastTime) * (((float)SampleIdx) / FMath::Max(SampleNum - 1, 1)) - PastTime;
 	}
 }
 
@@ -1842,6 +1848,7 @@ FAnimGenControlObjectElement UAnimGenBehaviorPreview_TrajectoryFollow::MakeContr
 		DesiredTags,
 		TrajectorySampleNum,
 		TrajectoryFutureTime,
+		TrajectoryPastTime,
 		TrajectoryForwardVector);
 }
 

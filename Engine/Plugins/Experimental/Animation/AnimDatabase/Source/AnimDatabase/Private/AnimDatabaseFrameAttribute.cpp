@@ -1821,6 +1821,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeTrajectoryFrameAttribute(
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const int32 SampleNum,
 	const float FutureTime,
+	const float PastTime,
 	const FVector ForwardVector)
 {
 	if (SampleNum < 0)
@@ -1835,12 +1836,12 @@ void UAnimDatabaseFrameAttributeLibrary::MakeTrajectoryFrameAttribute(
 	OutDirectionFrameAttributes.SetNum(SampleNum);
 
 	ParallelFor(SampleNum, [
-		SampleNum, FutureTime, ForwardVector, Database,
+		SampleNum, FutureTime, PastTime, ForwardVector, Database,
 		&OutLocationFrameAttributes,
 		&OutDirectionFrameAttributes,
 		&FrameRanges](const int32 SampleIdx) {
 
-			const float RelativeTime = (FutureTime / FMath::Max(SampleNum - 1, 1)) * SampleIdx;
+			const float RelativeTime = ((FutureTime + PastTime) / FMath::Max(SampleNum - 1, 1)) * SampleIdx - PastTime;
 
 			MakeRootLocationAndDirectionFrameAttribute(
 				OutLocationFrameAttributes[SampleIdx],
@@ -1855,7 +1856,8 @@ void UAnimDatabaseFrameAttributeLibrary::MakeLocationTrajectoryFrameAttribute(
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const int32 SampleNum,
-	const float FutureTime)
+	const float FutureTime,
+	const float PastTime)
 {
 	if (SampleNum < 0)
 	{
@@ -1867,11 +1869,11 @@ void UAnimDatabaseFrameAttributeLibrary::MakeLocationTrajectoryFrameAttribute(
 	OutLocationFrameAttributes.SetNum(SampleNum);
 
 	ParallelFor(SampleNum, [
-		SampleNum, FutureTime, Database,
+		SampleNum, FutureTime, PastTime, Database,
 		&OutLocationFrameAttributes,
 		&FrameRanges](const int32 SampleIdx) {
 
-			const float RelativeTime = (FutureTime / FMath::Max(SampleNum - 1, 1)) * SampleIdx;
+			const float RelativeTime = ((FutureTime + PastTime) / FMath::Max(SampleNum - 1, 1)) * SampleIdx - PastTime;
 			OutLocationFrameAttributes[SampleIdx] = MakeRootLocationFrameAttribute(Database, FrameRanges, RelativeTime);
 
 		});
@@ -1885,6 +1887,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeLookAtTrajectoryFrameAttribute(
 	const int32 LookAtBoneIndex,
 	const int32 SampleNum,
 	const float FutureTime,
+	const float PastTime,
 	const FVector LocalDirection,
 	const float DirectionSmoothingAmount)
 {
@@ -1900,12 +1903,12 @@ void UAnimDatabaseFrameAttributeLibrary::MakeLookAtTrajectoryFrameAttribute(
 	OutDirectionFrameAttributes.SetNum(SampleNum);
 
 	ParallelFor(SampleNum, [
-		SampleNum, FutureTime, Database, LookAtBoneIndex, LocalDirection, DirectionSmoothingAmount,
+		SampleNum, FutureTime, PastTime, Database, LookAtBoneIndex, LocalDirection, DirectionSmoothingAmount,
 		&OutLocationFrameAttributes,
 		&OutDirectionFrameAttributes,
 		&FrameRanges](const int32 SampleIdx) {
 
-			const float RelativeTime = (FutureTime / FMath::Max(SampleNum - 1, 1)) * SampleIdx;
+			const float RelativeTime = ((FutureTime + PastTime) / FMath::Max(SampleNum - 1, 1)) * SampleIdx - PastTime;
 
 			OutLocationFrameAttributes[SampleIdx] = MakeRootLocationFrameAttribute(Database, FrameRanges, RelativeTime);
 			OutDirectionFrameAttributes[SampleIdx] = FrameAttributeFilterGaussian(FrameAttributeProject(
@@ -1922,13 +1925,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeRootLocalTrajectoryFrameAttributeAn
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const int32 SampleNum,
 	const float FutureTime,
+	const float PastTime,
 	const FVector ForwardVector)
 {
 	FAnimDatabaseFrameAttribute RootLocation, RootRotation;
 	MakeRootLocationAndRotationFrameAttribute(RootLocation, RootRotation, Database, FrameRanges);
 
 	TArray<FAnimDatabaseFrameAttribute> LocationFrameAttributes, DirectionFrameAttributes;
-	MakeTrajectoryFrameAttribute(LocationFrameAttributes, DirectionFrameAttributes, Database, FrameRanges, SampleNum, FutureTime, ForwardVector);
+	MakeTrajectoryFrameAttribute(LocationFrameAttributes, DirectionFrameAttributes, Database, FrameRanges, SampleNum, FutureTime, PastTime, ForwardVector);
 
 	FrameAttributesSubtractAndUnrotate(OutLocationFrameAttributes, LocationFrameAttributes, RootLocation, RootRotation);
 	FrameAttributesUnrotate(OutDirectionFrameAttributes, RootRotation, DirectionFrameAttributes);
@@ -1944,6 +1948,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeRootLocalLookAtTrajectoryFrameAttri
 	const int32 LookAtBoneIndex,
 	const int32 SampleNum,
 	const float FutureTime,
+	const float PastTime,
 	const FVector LocalDirection,
 	const float DirectionSmoothingAmount)
 {
@@ -1951,7 +1956,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeRootLocalLookAtTrajectoryFrameAttri
 	MakeRootLocationAndRotationFrameAttribute(RootLocation, RootRotation, Database, FrameRanges);
 
 	TArray<FAnimDatabaseFrameAttribute> LocationFrameAttributes, DirectionFrameAttributes;
-	MakeLookAtTrajectoryFrameAttribute(LocationFrameAttributes, DirectionFrameAttributes, Database, FrameRanges, LookAtBoneIndex, SampleNum, FutureTime, LocalDirection);
+	MakeLookAtTrajectoryFrameAttribute(LocationFrameAttributes, DirectionFrameAttributes, Database, FrameRanges, LookAtBoneIndex, SampleNum, FutureTime, PastTime, LocalDirection);
 
 	FrameAttributesSubtractAndUnrotate(OutLocationFrameAttributes, LocationFrameAttributes, RootLocation, RootRotation);
 	FrameAttributesUnrotate(OutDirectionFrameAttributes, RootRotation, DirectionFrameAttributes);

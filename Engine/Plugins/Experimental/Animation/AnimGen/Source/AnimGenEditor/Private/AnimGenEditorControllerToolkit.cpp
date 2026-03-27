@@ -191,7 +191,8 @@ namespace UE::AnimGen::Editor
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, AutoEncoder), UAnimGenControllerTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Behavior), UAnimGenControllerTrainingSettings::StaticClass());
 
-		if (TrainingSettings->Behavior && (
+		if (TrainingSettings->Database.Get() &&
+			TrainingSettings->Behavior && (
 			!TrainingSettings->ControlSchema.IsValid() || 
 			!TrainingSettings->ControlSchema.IsElementValid(TrainingSettings->ControlSchemaElement)))
 		{
@@ -444,7 +445,7 @@ namespace UE::AnimGen::Editor
 				];
 		}
 
-		if (Controller->IsValid() && Controller->AutoEncoder && Controller->AutoEncoder->TrainedContentHash != Controller->TrainedAutoEncoderContentHash)
+		if (Controller->IsValid() && Controller->AutoEncoder && Controller->AutoEncoder->GetContentHash() != Controller->TrainedAutoEncoderContentHash)
 		{
 			FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
 				.WholeRowContent()
@@ -453,7 +454,7 @@ namespace UE::AnimGen::Editor
 						.Padding(FMargin(0.0f, 4.0f))
 						[
 							SNew(SWarningOrErrorBox)
-								.MessageStyle(EMessageStyle::Warning)
+								.MessageStyle(EMessageStyle::Error)
 								.Message(LOCTEXT("AutoEncoderModifiedWarningMessage",
 									"Auto-Encoder appears to have changed since Controller was last trained. Controller may no longer function correctly."))
 						]
@@ -474,7 +475,7 @@ namespace UE::AnimGen::Editor
 							.Padding(FMargin(0.0f, 4.0f))
 							[
 								SNew(SWarningOrErrorBox)
-									.MessageStyle(EMessageStyle::Warning)
+									.MessageStyle(EMessageStyle::Error)
 									.Message(LOCTEXT("BehaviorModifiedWarningMessage",
 										"Behavior appears to have changed since Controller was last trained."))
 							]
@@ -1615,7 +1616,7 @@ namespace UE::AnimGen::Editor
 
 		TOptional<FTimespan> GetEstimateTimeRemaining() const
 		{
-			if (Iteration > 200 && StartTrainingTimeIteration != -1)
+			if (StartTrainingTimeIteration != -1 && Iteration > StartTrainingTimeIteration + 250)
 			{
 				const FTimespan ElapsedTime = FDateTime::Now() - StartTrainingTime;
 				const int32 ElapsedIteration = Iteration - StartTrainingTimeIteration;
@@ -1641,7 +1642,7 @@ namespace UE::AnimGen::Editor
 
 					// Update Estimated Time
 
-					if (Iteration > 100 && StartTrainingTimeIteration == -1)
+					if (Iteration > 250 && StartTrainingTimeIteration == -1)
 					{
 						StartTrainingTimeIteration = Iteration;
 						StartTrainingTime = FDateTime::Now();

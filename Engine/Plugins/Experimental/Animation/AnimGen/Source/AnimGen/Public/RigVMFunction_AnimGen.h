@@ -90,6 +90,10 @@ struct FRigVMFunction_MakeTrajectoryControl : public FRigVMFunction_AnimGenBase
 	UPROPERTY(meta = (Input))
 	float FutureTime = 1.0f;
 
+	// Time in the past for the trajectory
+	UPROPERTY(meta = (Input))
+	float PastTime = 0.0f;
+
 	// Local forward vector of the trajectory
 	UPROPERTY(meta = (Input))
 	FVector ForwardVector = FVector(0,1,0);
@@ -187,6 +191,10 @@ struct FRigVMFunction_MakeTrajectoryFollowBehaviorControl : public FRigVMFunctio
 	// Time in the future to look for the trajectory
 	UPROPERTY(meta = (Input))
 	float TrajectoryFutureTime = 1.0f;
+
+	// Time in the past for the trajectory
+	UPROPERTY(meta = (Input))
+	float TrajectoryPastTime = 0.0f;
 
 	// Local forward vector of the trajectory
 	UPROPERTY(meta = (Input))

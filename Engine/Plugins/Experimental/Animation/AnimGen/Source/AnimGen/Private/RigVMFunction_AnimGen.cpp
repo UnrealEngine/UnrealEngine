@@ -11,7 +11,7 @@ FRigVMFunction_MakeControlObject_Execute()
 
 FRigVMFunction_MakeTrajectoryControl_Execute()
 {
-	Result = UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(Object, TransformTrajectory, RelativeTransform, SampleNum, FutureTime, ForwardVector, Tag);
+	Result = UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(Object, TransformTrajectory, RelativeTransform, SampleNum, FutureTime, PastTime, ForwardVector, Tag);
 }
 
 FRigVMFunction_MakeStructControl_Execute()
@@ -45,5 +45,6 @@ FRigVMFunction_MakeTrajectoryFollowBehaviorControl_Execute()
 		DesiredTags,
 		TrajectorySampleNum,
 		TrajectoryFutureTime,
+		TrajectoryPastTime,
 		TrajectoryForwardVector);
 }

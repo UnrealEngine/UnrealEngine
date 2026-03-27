@@ -333,6 +333,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Trajectory")
 	float TrajectoryFutureTime = 1.0f;
 
+	/** Past time for the trajectory */
+	UPROPERTY(EditAnywhere, Category = "Trajectory")
+	float TrajectoryPastTime = 0.0f;
+
 	/** Number of samples to use for the trajectory */
 	UPROPERTY(EditAnywhere, Category = "Trajectory")
 	int32 TrajectorySampleNum = 4;
@@ -467,6 +471,10 @@ public:
 	/** Future lookahead time for the trajectory */
 	UPROPERTY(EditAnywhere, Category = "Trajectory")
 	float TrajectoryFutureTime = 1.0f;
+
+	/** Past time for the trajectory */
+	UPROPERTY(EditAnywhere, Category = "Trajectory")
+	float TrajectoryPastTime = 0.0f;
 
 	/** Number of samples to use for the trajectory */
 	UPROPERTY(EditAnywhere, Category = "Trajectory")
@@ -645,6 +653,7 @@ public:
 		const TArray<FName>& DesiredTags,
 		const int32 InTrajectorySampleNum = 4,
 		const float InTrajectoryFutureTime = 1.0f,
+		const float InTrajectoryPastTime = 0.0f,
 		const FVector InTrajectoryForwardVector = FVector::RightVector);
 
 	static UE_API FAnimGenControlObjectElement MakeTrajectoryFollowBehaviorControlFromArrayView(
@@ -654,6 +663,7 @@ public:
 		const TArrayView<const FName> DesiredTags = {},
 		const int32 InTrajectorySampleNum = 4,
 		const float InTrajectoryFutureTime = 1.0f,
+		const float InTrajectoryPastTime = 0.0f,
 		const FVector InTrajectoryForwardVector = FVector::RightVector);
 
 	/** Make a control object element for the Move To Target Behavior */
@@ -686,6 +696,7 @@ public:
 		const bool bInteractionActive = false,
 		const int32 InTrajectorySampleNum = 4,
 		const float InTrajectoryFutureTime = 1.0f,
+		const float InTrajectoryPastTime = 0.0f,
 		const FVector InTrajectoryForwardVector = FVector::RightVector);
 
 	static UE_API FAnimGenControlObjectElement MakeTrajectoryInteractionBehaviorControlFromArrayView(
@@ -698,6 +709,7 @@ public:
 		const bool bInteractionActive = false,
 		const int32 InTrajectorySampleNum = 4,
 		const float InTrajectoryFutureTime = 1.0f,
+		const float InTrajectoryPastTime = 0.0f,
 		const FVector InTrajectoryForwardVector = FVector::RightVector);
 
 	/** Make a control object element for the Multi Behavior */
@@ -936,12 +948,12 @@ public:
 
 	/** Make a transform trajectory from an AnimGenTrajectory */
 	UFUNCTION(BlueprintPure = true, Category = "AnimGen")
-	static UE_API void MakeTransformTrajectoryFromTrajectory(FTransformTrajectory& OutTransformTrajectory, const FAnimGenTrajectory& Trajectory, const float FutureTime = 1.0f);
+	static UE_API void MakeTransformTrajectoryFromTrajectory(FTransformTrajectory& OutTransformTrajectory, const FAnimGenTrajectory& Trajectory, const float FutureTime = 1.0f, const float PastTime = 0.0f);
 
 	/** Make a transform trajectory from a path */
 	UFUNCTION(BlueprintPure = true, Category = "AnimGen")
-	static UE_API void MakeTransformTrajectoryFromPath(FTransformTrajectory& OutTransformTrajectory, const TArray<FVector>& Path, const float StartDistance = 0.0f, const float PathPointDistance = 50.0f, const float PathSpeed = 150.0f, const float FutureTime = 1.0f, const float SampleInterval = 0.01666666666f);
-	static UE_API void MakeTransformTrajectoryFromPathArrayView(FTransformTrajectory& OutTransformTrajectory, const TArrayView<const FVector> Path, const float StartDistance = 0.0f, const float PathPointDistance = 50.0f, const float PathSpeed = 150.0f, const float FutureTime = 1.0f, const float SampleInterval = 0.01666666666f);
+	static UE_API void MakeTransformTrajectoryFromPath(FTransformTrajectory& OutTransformTrajectory, const TArray<FVector>& Path, const float StartDistance = 0.0f, const float PathPointDistance = 50.0f, const float PathSpeed = 150.0f, const float FutureTime = 1.0f, const float PastTime = 0.0f, const float SampleInterval = 0.01666666666f);
+	static UE_API void MakeTransformTrajectoryFromPathArrayView(FTransformTrajectory& OutTransformTrajectory, const TArrayView<const FVector> Path, const float StartDistance = 0.0f, const float PathPointDistance = 50.0f, const float PathSpeed = 150.0f, const float FutureTime = 1.0f, const float PastTime = 0.0f, const float SampleInterval = 0.01666666666f);
 
 	/** Project a transform trajectory onto the ground */
 	UFUNCTION(BlueprintPure = false, Category = "AnimGen")
@@ -1145,6 +1157,10 @@ public:
 	/** Future lookahead time for the trajectory */
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (ForceUnits = "s"))
 	float TrajectoryFutureTime = 1.0f;
+
+	/** Past time for the trajectory */
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (ForceUnits = "s"))
+	float TrajectoryPastTime = 0.0f;
 
 	/** Number of samples to use for the trajectory */
 	UPROPERTY(EditAnywhere, Category = "Trajectory")

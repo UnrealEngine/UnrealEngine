@@ -2342,7 +2342,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFrom
 	return MakeLocationsStaticArrayControlFromArrayView(Object, Locations, RelativeTransform, Tag);
 }
 
-FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const FVector ForwardVector, const FName Tag)
+FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const FName Tag)
 {
 	if (SampleNum < 0)
 	{
@@ -2357,7 +2357,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransfor
 
 	for (int32 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
-		const float Time = FutureTime * ((float)(SampleIdx) / FMath::Max(SampleNum - 1, 1));
+		const float Time = (FutureTime + PastTime) * ((float)(SampleIdx) / FMath::Max(SampleNum - 1, 1)) - PastTime;
 		FTransformTrajectorySample Sample = TransformTrajectory.GetSampleAtTime(Time);
 		Locations[SampleIdx] = Sample.Position;
 		Directions[SampleIdx] = Sample.Facing.RotateVector(ForwardVector);
@@ -2366,7 +2366,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransfor
 	return MakeTrajectoryControlFromArrayViews(Object, Locations, Directions, RelativeTransform, Tag);
 }
 
-FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const FName Tag)
+FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFromTransformTrajectory(FAnimGenControlObject& Object, const FTransformTrajectory& TransformTrajectory, const FTransform& RelativeTransform, const int32 SampleNum, const float FutureTime, const float PastTime, const FName Tag)
 {
 	if (SampleNum < 0)
 	{
@@ -2379,7 +2379,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFrom
 
 	for (int32 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
-		const float Time = FutureTime * ((float)(SampleIdx) / FMath::Max(SampleNum - 1, 1));
+		const float Time = (FutureTime + PastTime) * ((float)(SampleIdx) / FMath::Max(SampleNum - 1, 1)) - PastTime;
 		FTransformTrajectorySample Sample = TransformTrajectory.GetSampleAtTime(Time);
 		Locations[SampleIdx] = Sample.Position;
 	}
@@ -5824,11 +5824,11 @@ FAnimGenControlSet UAnimGenControls::MakeRootDirectionAtRangeEndControlSetFromDa
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const FVector ForwardVector, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector ForwardVector, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryDirections;
-	UAnimDatabaseFrameAttributeLibrary::MakeTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, SampleNum, FutureTime, ForwardVector);
+	UAnimDatabaseFrameAttributeLibrary::MakeTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, SampleNum, FutureTime, PastTime, ForwardVector);
 
 	return MakeTrajectoryControlSet(Object, 
 		TrajectoryLocations, 
@@ -5837,11 +5837,11 @@ FAnimGenControlSet UAnimGenControls::MakeTrajectoryControlSetFromDatabase(FAnimG
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLookAtTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 LookAtBoneIndex, const int32 SampleNum, const float FutureTime, const FVector LocalDirection, const float DirectionSmoothingAmount, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLookAtTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 LookAtBoneIndex, const int32 SampleNum, const float FutureTime, const float PastTime, const FVector LocalDirection, const float DirectionSmoothingAmount, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryDirections;
-	UAnimDatabaseFrameAttributeLibrary::MakeLookAtTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, LookAtBoneIndex, SampleNum, FutureTime, LocalDirection, DirectionSmoothingAmount);
+	UAnimDatabaseFrameAttributeLibrary::MakeLookAtTrajectoryFrameAttribute(TrajectoryLocations, TrajectoryDirections, Database, FrameRanges, LookAtBoneIndex, SampleNum, FutureTime, PastTime, LocalDirection, DirectionSmoothingAmount);
 
 	return MakeTrajectoryControlSet(Object,
 		TrajectoryLocations,
@@ -5850,10 +5850,10 @@ FAnimGenControlSet UAnimGenControls::MakeLookAtTrajectoryControlSetFromDatabase(
 		Tag);
 }
 
-FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const FName Tag)
+FAnimGenControlSet UAnimGenControls::MakeLocationTrajectoryControlSetFromDatabase(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 SampleNum, const float FutureTime, const float PastTime, const FName Tag)
 {
 	TArray<FAnimDatabaseFrameAttribute> TrajectoryLocations;
-	UAnimDatabaseFrameAttributeLibrary::MakeLocationTrajectoryFrameAttribute(TrajectoryLocations, Database, FrameRanges, SampleNum, FutureTime);
+	UAnimDatabaseFrameAttributeLibrary::MakeLocationTrajectoryFrameAttribute(TrajectoryLocations, Database, FrameRanges, SampleNum, FutureTime, PastTime);
 
 	return MakeLocationTrajectoryControlSet(Object,
 		TrajectoryLocations,

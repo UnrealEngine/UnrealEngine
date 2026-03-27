@@ -1332,7 +1332,7 @@ namespace UE::AnimGen::Editor
 
 		TOptional<FTimespan> GetEstimateTimeRemaining() const
 		{
-			if (Iteration > 200 && StartTrainingTimeIteration != -1)
+			if (StartTrainingTimeIteration != -1 && Iteration > StartTrainingTimeIteration + 250)
 			{
 				const FTimespan ElapsedTime = FDateTime::Now() - StartTrainingTime;
 				const int32 ElapsedIteration = Iteration - StartTrainingTimeIteration;
@@ -1358,7 +1358,7 @@ namespace UE::AnimGen::Editor
 
 					// Update Estimated Time
 
-					if (Iteration > 100 && StartTrainingTimeIteration == -1)
+					if (Iteration > 250 && StartTrainingTimeIteration == -1)
 					{
 						StartTrainingTimeIteration = Iteration;
 						StartTrainingTime = FDateTime::Now();

@@ -479,7 +479,7 @@ public:
 public:
 	
 	/** Makes an array of location and direction frame attributes for the root at the given sample times into the future */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 7))
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 8))
 	static UE_API void MakeTrajectoryFrameAttribute(
 		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
 		TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes,
@@ -487,22 +487,24 @@ public:
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const int32 SampleNum = 4,
 		const float FutureTime = 1.0f,
+		const float PastTime = 0.0f,
 		const FVector ForwardVector = FVector(0.0f, 1.0f, 0.0f));
 
 	/** Makes an array of location frame attributes for the root at the given sample times into the future */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 5))
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 6))
 	static UE_API void MakeLocationTrajectoryFrameAttribute(
 		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
 		const UAnimDatabase* Database,
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const int32 SampleNum = 4,
-		const float FutureTime = 1.0f);
+		const float FutureTime = 1.0f,
+		const float PastTime = 0.0f);
 
 	/**
 	 * Makes an array of location and direction frame attributes for the root location and look-at-direction of the provided bone at the given 
 	 * sample times into the future
 	 */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 9))
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 10))
 	static UE_API void MakeLookAtTrajectoryFrameAttribute(
 		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
 		TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes,
@@ -511,6 +513,7 @@ public:
 		const int32 LookAtBoneIndex,
 		const int32 SampleNum = 4,
 		const float FutureTime = 1.0f,
+		const float PastTime = 0.0f,
 		const FVector LocalDirection = FVector(0.0f, 1.0f, 0.0f),
 		const float DirectionSmoothingAmount = 15.0f);
 
@@ -518,7 +521,7 @@ public:
 	 * Makes trajectory frame attributes transformed local to the character's root location and rotation. Computes the overall scale of locations -
 	 * which is useful for scaling distance costs for use with matching.
 	 */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 8))
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 9))
 	static UE_API void MakeRootLocalTrajectoryFrameAttributeAndScale(
 		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
 		TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes,
@@ -527,13 +530,14 @@ public:
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const int32 SampleNum = 4,
 		const float FutureTime = 1.0f,
+		const float PastTime = 0.0f,
 		const FVector ForwardVector = FVector(0.0f, 1.0f, 0.0f));
 
 	/**
 	 * Makes look-at trajectory frame attributes transformed local to the character's root location and rotation. Computes the overall scale of 
 	 * locations - which is useful for scaling distance costs for use with matching.
 	 */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 10))
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 11))
 	static UE_API void MakeRootLocalLookAtTrajectoryFrameAttributeAndScale(
 		TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
 		TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes,
@@ -543,6 +547,7 @@ public:
 		const int32 LookAtBoneIndex,
 		const int32 SampleNum = 4,
 		const float FutureTime = 1.0f,
+		const float PastTime = 0.0f,
 		const FVector LocalDirection = FVector(0.0f, 1.0f, 0.0f),
 		const float DirectionSmoothingAmount = 15.0f);
 
