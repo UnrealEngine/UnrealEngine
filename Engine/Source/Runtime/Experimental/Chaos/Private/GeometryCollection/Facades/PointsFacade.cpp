@@ -57,8 +57,7 @@ namespace GeometryCollection::Facades
 	{
 		if (IsValid())
 		{
-			const TManagedArray<FVector3f>& Point = ConstCollection.GetAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
-			return Point.Num();
+			return ConstCollection.NumElements(FPointsFacade::PointsGroup);
 		}
 
 		return 0;
@@ -160,6 +159,56 @@ namespace GeometryCollection::Facades
 			for (int32 Idx = 0; Idx < NumPoints; ++Idx)
 			{
 				Point[Idx] = FVector3f(InPoints[Idx]);
+			}
+		}
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	void FPointsFacade::AppendPoints(const TArray<FVector3f>& InPoints)
+	{
+		if (ensure(MutableCollection))
+		{
+			const int32 NumNewPoints = InPoints.Num();
+
+			if (ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
+				ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+			{
+				const int32 NumExistingPoints = ConstCollection.NumElements(FPointsFacade::PointsGroup);
+
+				MutableCollection->AddElements(NumNewPoints, FPointsFacade::PointsGroup);
+
+				TManagedArray<FVector3f>& Point = MutableCollection->ModifyAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
+
+				for (int32 Idx = 0; Idx < NumNewPoints; ++Idx)
+				{
+					Point[NumExistingPoints + Idx] = InPoints[Idx];
+				}
+			}
+		}
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	void FPointsFacade::AppendPoints(const TArray<FVector>& InPoints)
+	{
+		if (ensure(MutableCollection))
+		{
+			const int32 NumNewPoints = InPoints.Num();
+
+			if (ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
+				ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+			{
+				const int32 NumExistingPoints = ConstCollection.NumElements(FPointsFacade::PointsGroup);
+
+				MutableCollection->AddElements(NumNewPoints, FPointsFacade::PointsGroup);
+
+				TManagedArray<FVector3f>& Point = MutableCollection->ModifyAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
+
+				for (int32 Idx = 0; Idx < NumNewPoints; ++Idx)
+				{
+					Point[NumExistingPoints + Idx] = FVector3f(InPoints[Idx]);
+				}
 			}
 		}
 	}

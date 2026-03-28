@@ -76,6 +76,9 @@ namespace GeometryCollection::Facades
 		CHAOS_API void AddPoints(const TArray<FVector3f>& InPoints);
 		CHAOS_API void AddPoints(const TArray<FVector>& InPoints);
 
+		CHAOS_API void AppendPoints(const TArray<FVector3f>& InPoints);
+		CHAOS_API void AppendPoints(const TArray<FVector>& InPoints);
+
 		/**
 		* Delete points from the collection
 		*/
