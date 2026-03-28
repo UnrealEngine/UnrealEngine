@@ -19,7 +19,7 @@ public:
 	}
 	
 	/**
-	 * Number of worker thread to decode tiles (0 = automatically use the available number of cores).
+	 * Number of worker thread to decode tiles (0 = automatically use the available number of cores up to a max of 32).
 	 */
 	UPROPERTY(config, EditAnywhere, Category = Decoder)
 	uint32 DecoderThreads = 0;

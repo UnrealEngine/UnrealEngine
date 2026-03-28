@@ -49,10 +49,10 @@ void FApvMediaTmvDecoderFactory::GetDecoderOptions(TMap<FString, FVariant>& OutO
 TSharedPtr<ITmvMediaDecoder, ESPMode::ThreadSafe> FApvMediaTmvDecoderFactory::CreateDecoder(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions)
 {
 	const UApvMediaSettings* Settings = GetDefault<UApvMediaSettings>();
-	int32 NumThreads = (Settings && Settings->DecoderThreads > 0) ? Settings->DecoderThreads : FPlatformMisc::NumberOfCores();
+	int32 NumThreads = (Settings && Settings->DecoderThreads > 0) ? Settings->DecoderThreads : FMath::Min(FPlatformMisc::NumberOfCores(), OAPV_MAX_THREADS);
 	if (NumThreads > OAPV_MAX_THREADS)
 	{
-		UE_LOG(LogApvMedia, Warning, TEXT("Requested number of threads (%d) exceeds maximum OpenAPV threads (%d)."), NumThreads, OAPV_MAX_THREADS);
+		UE_LOG(LogApvMedia, Warning, TEXT("Explicitly requested number of threads (%d) exceeds maximum OpenAPV threads (%d)."), NumThreads, OAPV_MAX_THREADS);
 	}
 	NumThreads = FMath::Clamp(NumThreads, 1, OAPV_MAX_THREADS);
 	return MakeShared<FApvMediaTmvDecoder, ESPMode::ThreadSafe>(NumThreads);
