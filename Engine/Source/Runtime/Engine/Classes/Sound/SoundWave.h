@@ -6,10 +6,6 @@
  * Playable sound object for raw wave files
  */
 
-#ifndef UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-#define UE_USOUNDWAVE_HOT_RELOADING_ENABLED PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
-#endif // #ifndef UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-
 #include "CoreMinimal.h"
 #include "Containers/IndirectArray.h"
 #include "Sound/AudioSettings.h"
@@ -416,7 +412,6 @@ struct ISoundWaveClient
 	virtual bool OnIsReadyForFinishDestroy(class USoundWave* Wave) const = 0;
 	virtual void OnFinishDestroy(class USoundWave* Wave) = 0;
 };
-
 UCLASS(hidecategories=Object, editinlinenew, BlueprintType, meta= (LoadBehavior = "LazyOnDemand"), MinimalAPI)
 class USoundWave : public USoundBase, public IAudioProxyDataFactory, public IInterface_AsyncCompilation
 {
@@ -523,19 +518,8 @@ public:
 	ENGINE_API void ResetInvalidTemplateArguments();
 
 private:
-	/** if UE_USOUNDWAVE_HOT_RELOADING_ENABLED is true, the sound wave will have
-		its own, un-published copy of sound wave data (TSharedRef<FSoundWaveData> WorkingSoundWaveData)
-		Otherwise, we use and make changes to the Proxy->PublishedSoundWaveData directly.
-
-		This getter will return the correct one.
-	*/
-	const TSharedRef<FSoundWaveData>& GetWorkingSoundWaveData() const;
-
-	TSharedRef<FSoundWaveProxy> Proxy = MakeShared<FSoundWaveProxy>();
-	
-#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	TSharedRef<FSoundWaveData> WorkingSoundWaveData = MakeShared<FSoundWaveData>();
-#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	// cached proxy
+	FSoundWaveProxyPtr Proxy{ nullptr };
 
 public:
 
@@ -1174,6 +1158,9 @@ private:
 	/**  Utility function used internally to wait or poll a task while maintaining thread-safety. */
 	ENGINE_API bool WaitAsyncTaskWithTimeout(float InTimeoutInSeconds);
 
+	/** Creates and initializes a new FSoundWaveData and FSoundWaveProxy. */
+	void CreateNewSoundWaveData();
+
 public:
 #endif // WITH_EDITOR
 
@@ -1201,10 +1188,7 @@ public:
 	virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
 	//~ End USoundBase Interface.
 
-	UE_DEPRECATED(5.8, "Mutable access to proxy is deprecated. Use GetSoundWaveProxy()")
 	ENGINE_API FSoundWaveProxyPtr CreateSoundWaveProxy();
-
-	ENGINE_API TSharedRef<const FSoundWaveProxy> GetSoundWaveProxy();
 
 	//~Begin IAudioProxyDataFactory Interface.
 	ENGINE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
@@ -1585,12 +1569,19 @@ public:
 	ENGINE_API void OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate);
 
 private:
+#if PLATFORM_DESKTOP
+	TSharedRef<TDataSnapshotProducer<FSoundWaveData>> SoundWaveData = MakeShared<TDataSnapshotProducer<FSoundWaveData>>();
+	TDataSnapshotProducer<FSoundWaveData>& SoundWaveDataPtr = *SoundWaveData;
+#else // #if PLATFORM_DESKTOP
+	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr{ MakeShared<FSoundWaveData>() };
+#endif // #if PLATFORM_DESKTOP
+
 	friend class FSoundWaveProxy;
 	friend class USoundFactory;
 };
 
 
-class FSoundWaveData : public TSharedFromThis<FSoundWaveData>
+class FSoundWaveData
 {
 public:
 	UE_NONCOPYABLE(FSoundWaveData);
@@ -1610,13 +1601,11 @@ public:
 	{
 	}
 
-	FSoundWaveData(const USoundWave& InWave);
-
 	// dtor
 	ENGINE_API ~FSoundWaveData();
 
 	// non-const arg for internal call to FAudioDevice::GetRuntimeFormat
-	ENGINE_API void InitializeDataFromSoundWave(const USoundWave& InWave);
+	ENGINE_API void InitializeDataFromSoundWave(USoundWave& InWave);
 
 	ENGINE_API void OverrideRuntimeFormat(const FName& InRuntimeFormat);
 
@@ -1637,10 +1626,7 @@ public:
 	int32 GetNumFrames() const { return NumFrames; }
 	float GetDuration() const { return Duration; }
 
-	ENGINE_API void ReleaseCompressedAudio() const;
-
-	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
-	ENGINE_API TArrayView<const uint8> GetZerothChunk(bool bForImmediatePlayback = false) const;
+	ENGINE_API void ReleaseCompressedAudio();
 
 	ENGINE_API void SetError(const TCHAR* InErrorMsg=nullptr);  
 	ENGINE_API bool HasError() const;
@@ -1653,15 +1639,15 @@ public:
 	bool IsSeekable() const {  return bIsSeekable; }
 	bool IsRetainingAudio() const {  return FirstChunk.IsValid(); }
 	bool WasLoadingBehaviorOverridden() const { return bLoadingBehaviorOverridden; }
+	bool HasSubtitleAssetUserData() const { return bHasSubtitleAssetUserData; }
 	ESoundWaveLoadingBehavior GetLoadingBehavior() const { return LoadingBehavior; }
 
 	bool IsTemplate() const { return bIsTemplate; }
-	bool HasSubtitleAssetUserData() const { return bHasSubtitleAssetUserData; }
 
  	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
- 	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform()) const;
+ 	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
  
-	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false) const;
+	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
  
  	ENGINE_API bool IsZerothChunkDataLoaded() const;
  	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
@@ -1672,22 +1658,21 @@ public:
 	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
 	// returning true if the load was successful. Can return false if either an error was encountered
 	// in attempting to load the chunk or if stream caching is not enabled for the given sound.
-	// (const because this call is used to lazy-init zeroth chunk in GetZerothChunkData())
-	ENGINE_API bool LoadZerothChunk() const;
+	ENGINE_API bool LoadZerothChunk();
  
  #if WITH_EDITOR
  	ENGINE_API int32 GetCurrentChunkRevision() const;
  #endif // #if WITH_EDITOR
  
- 	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex) const;
- 	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded) const;
+ 	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
+ 	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
 
 #if WITH_EDITORONLY_DATA
  	ENGINE_API FString GetDerivedDataKey() const;
 	FPerPlatformFloat GetSizeOfFirstAudioChunkInSeconds() const { return SizeOfFirstAudioChunkInSeconds; }
 #endif // #if WITH_EDITORONLY_DATA
 
-	int32 GetResourceSize() const { return ResourceSize; }
+	int32 GetResourceSize() { return ResourceSize; }
 	const uint8* GetResourceData() const { return ResourceData.GetView().GetData(); }
 	uint32 GetNumChannels() { return NumChannels; }
 
@@ -1707,8 +1692,7 @@ private:
 	ENGINE_API void CacheRuntimeFormatDependentState(const FName InFormatName);
 
 	/** Zeroth Chunk of audio for sources that use Load On Demand. */
-	// mutable for lazy-init in GetZerothChunkData()
-	mutable FBulkDataBuffer<uint8> ZerothChunkData;
+	FBulkDataBuffer<uint8> ZerothChunkData;
 #if WITH_EDITOR
 	mutable FCriticalSection LoadZerothChunkDataCriticalSection;
 #endif
@@ -1716,16 +1700,12 @@ private:
 	/* Accessor to get the zeroth chunk which might perform additional work in editor to handle async tasks. */
 	ENGINE_API FBulkDataBuffer<uint8>& GetZerothChunkData() const;
 
-
-	// The following members are mutable to allow lazy initialization in const getters
-	// (This way we can hand out immutable refrences to objects of this type)
-
 	/** The streaming derived data for this sound on this platform. */
-	mutable FStreamedAudioPlatformData RunningPlatformData;
+	FStreamedAudioPlatformData RunningPlatformData;
 
-	mutable FAudioChunkHandle FirstChunk;
+	FAudioChunkHandle FirstChunk;
 
-	mutable FFormatContainer CompressedFormatData;
+	FFormatContainer CompressedFormatData;
 
 	int32 ResourceSize = 0;
 
@@ -1774,159 +1754,98 @@ private:
 	friend class USoundWave;
 }; // class FSoundWaveData
 
-
-
-// i.e.: "FSoundWaveProxy is a shared object between USoundWave and other systems which utilize FSoundWaveData"
-/**
-	The proxy acts as a broker between the USoundWave and Proxy Readers.
-	if UE_USOUNDWAVE_HOT_RELOADING_ENABLED is true, then proxy clients can use this to query the availablity
-	of new FSoundWaveData, and optionally update to that data.
-
-	This lets editor changes and re-imports take effect on even playing sounds.
-
-	In these scenarios, the owning USoundWave has its "working" (un-published) copy of FSoundWaveData
-	For changes, and then calls "Publish()" to make this available
-*/
 using FSoundWaveProxyPtr = TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe>;
 class FSoundWaveProxy : public Audio::TProxyData<FSoundWaveProxy>
-					  , public TSharedFromThis<FSoundWaveProxy, ESPMode::ThreadSafe>	
 {
 public:
 	IMPL_AUDIOPROXY_CLASS(FSoundWaveProxy);
 
-	ENGINE_API FSoundWaveProxy();
-	
 	ENGINE_API explicit FSoundWaveProxy(USoundWave* InWave);
 
+	ENGINE_API FSoundWaveProxy(const FSoundWaveProxy& Other);
+
 	ENGINE_API ~FSoundWaveProxy();
-	
-	static ENGINE_API TSharedRef<FSoundWaveProxy> CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveProxy>& Other);
-	static ENGINE_API TSharedRef<const FSoundWaveProxy> CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveData>& Other);
+
+	// USoundWave Interface
+	ENGINE_API void ReleaseCompressedAudio();
+
+	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
+	// returning true if the load was successful. Can return false if either an error was encountered
+	// in attempting to load the chunk or if stream caching is not enabled for the given sound.
+	ENGINE_API bool LoadZerothChunk();
+	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
+
+	// Getters
+	ENGINE_API const FName& GetFName() const;
+	ENGINE_API const FName& GetPackageName() const;
+	ENGINE_API const FName& GetRuntimeFormat() const;
+	ENGINE_API const FObjectKey& GetFObjectKey() const;
+
+	ENGINE_API float GetDuration() const;
+	ENGINE_API float GetSampleRate() const;
+
+	ENGINE_API int32 GetNumFrames() const;
+	ENGINE_API uint32 GetNumChunks() const;
+	ENGINE_API uint32 GetNumChannels() const;
+	ENGINE_API uint32 GetSizeOfChunk(uint32 ChunkIndex) const;
+	ENGINE_API const TArray<FSoundWaveCuePoint>& GetCuePoints() const;
+	ENGINE_API const TArray<FSoundWaveCuePoint>& GetLoopRegions() const;
+	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
+
+	ENGINE_API bool IsLooping() const;
+	ENGINE_API bool IsTemplate() const;
+	ENGINE_API bool IsStreaming() const;
+	ENGINE_API bool IsRetainingAudio() const;
+	ENGINE_API bool ShouldUseStreamCaching() const;
+	ENGINE_API bool IsSeekable() const;
+	ENGINE_API bool IsZerothChunkDataLoaded() const;
+	ENGINE_API bool WasLoadingBehaviorOverridden() const;
+	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
+	ENGINE_API bool HasSubtitleAssetUserData() const;
+
+	ENGINE_API ESoundWaveLoadingBehavior GetLoadingBehavior() const;
+
+	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
+
+	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
+
+	static ENGINE_API TArrayView<const uint8> GetZerothChunk(const FSoundWaveProxyPtr& SoundWaveProxy, bool bForImmediatePlayback = false);
+
+
+#if WITH_EDITOR
+	ENGINE_API int32 GetCurrentChunkRevision() const;
+#endif // #if WITH_EDITOR
+
+	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
+	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
+
+#if WITH_EDITORONLY_DATA
+	ENGINE_API FString GetDerivedDataKey() const;
+#endif // #if WITH_EDITORONLY_DATA
+
+	ENGINE_API int32 GetResourceSize() const;
+	ENGINE_API const uint8* GetResourceData() const;
+
+	ENGINE_API const FSoundWavePtr GetSoundWaveData();
 	
 	friend inline uint32 GetTypeHash(const FSoundWaveProxy& InProxy)
 	{
 		return InProxy.TypeHash;
 	}
 
-	// USoundWave Interface
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	static ENGINE_API TArrayView<const uint8> GetZerothChunk(const FSoundWaveProxyPtr& SoundWaveProxy, bool bForImmediatePlayback = false);
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API void ReleaseCompressedAudio();
-
-	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
-	// returning true if the load was successful. Can return false if either an error was encountered
-	// in attempting to load the chunk or if stream caching is not enabled for the given sound
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool LoadZerothChunk();
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
-	
-	// Getters
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const FName& GetFName() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const FName& GetPackageName() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const FName& GetRuntimeFormat() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const FObjectKey& GetFObjectKey() const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API float GetDuration() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API float GetSampleRate() const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API int32 GetNumFrames() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API uint32 GetNumChunks() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API uint32 GetNumChannels() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API uint32 GetSizeOfChunk(uint32 ChunkIndex) const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const TArray<FSoundWaveCuePoint>& GetCuePoints() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const TArray<FSoundWaveCuePoint>& GetLoopRegions() const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsLooping() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsTemplate() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsStreaming() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsRetainingAudio() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool ShouldUseStreamCaching() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsSeekable() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool IsZerothChunkDataLoaded() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool WasLoadingBehaviorOverridden() const;
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API ESoundWaveLoadingBehavior GetLoadingBehavior() const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
-	
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API int32 GetCurrentChunkRevision() const;
-#endif // #if WITH_EDITOR
-
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API FString GetDerivedDataKey() const;
-#endif // #if WITH_EDITORONLY_DATA
-
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API int32 GetResourceSize() const;
-
-	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
-	ENGINE_API const uint8* GetResourceData() const;
-
-	UE_DEPRECATED(5.8, "mutable access to sound wave data is deprecated. please use GetSoundWaveDataRef()")
-	TSharedPtr<FSoundWaveData> GetSoundWaveData() const
+#if PLATFORM_DESKTOP
+	bool TryGetLatest()
 	{
-		return ConstCastSharedRef<FSoundWaveData>(PublishedSoundWaveData).ToSharedPtr();
+		return SoundWaveDataPtr.GetLatest();
 	}
-	
-	ENGINE_API TSharedRef<const FSoundWaveData> GetSoundWaveDataRef() const;
-
-#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	bool ENGINE_API IsLatestData(const FSoundWaveData* InData) const;
-#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+#endif // #if PLATFORM_DESKTOP
 	
 private:
-	friend USoundWave;
-	void InitializeFromWave(USoundWave& InWave);
-
-#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED	
-	void Publish(const TSharedRef<FSoundWaveData>& InNewData);
-#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	
-	TSharedRef<FSoundWaveData> PublishedSoundWaveData = MakeShared<FSoundWaveData>();
-
-#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	mutable FRWLock PublishedSoundWaveDataLock;
-#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+#if PLATFORM_DESKTOP
+	TDataSnapshot<FSoundWaveData> SoundWaveDataPtr;
+#else // #if PLATFORM_DESKTOP
+	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr;
+#endif // #if PLATFORM_DESKTOP
 	
 	uint32 TypeHash = uint32(INDEX_NONE);
 };

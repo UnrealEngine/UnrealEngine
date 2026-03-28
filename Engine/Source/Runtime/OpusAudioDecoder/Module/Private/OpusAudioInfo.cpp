@@ -338,7 +338,7 @@ void FOpusAudioInfo::PrepareToLoop()
 
 void FOpusAudioInfo::SeekToTime(const float InSeekTime)
 {
-	if (GetStreamingSoundWaveData().IsValid())
+	if (GetStreamingSoundWave().IsValid())
 	{
 		IStreamedCompressedInfo::SeekToTime(InSeekTime);
 	}
@@ -357,7 +357,7 @@ void FOpusAudioInfo::SeekToTime(const float InSeekTime)
 void FOpusAudioInfo::SeekToFrame(const uint32 InSeekFrame)
 {
 	int32 NumSamplesToSkipInChunk = 0;
-	if (GetStreamingSoundWaveData().IsValid())
+	if (GetStreamingSoundWave().IsValid())
 	{
 		IStreamedCompressedInfo::SeekToFrame(InSeekFrame);
 	}

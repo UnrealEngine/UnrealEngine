@@ -300,7 +300,7 @@ static FAutoConsoleCommand GDisableProfilingAudioCacheCommand(
 })
 );
 
-FAudioChunkCache::FChunkKey::FChunkKey(const TSharedRef<const FSoundWaveData>& InSoundWave, uint32 InChunkIndex
+FAudioChunkCache::FChunkKey::FChunkKey(const FSoundWavePtr& InSoundWave, uint32 InChunkIndex
 #if WITH_EDITOR
 	, uint32 InChunkRevision
 #endif // #if WITH_EDITOR
@@ -311,8 +311,11 @@ FAudioChunkCache::FChunkKey::FChunkKey(const TSharedRef<const FSoundWaveData>& I
 	, ChunkRevision(InChunkRevision)
 #endif // #if WITH_EDITOR
 {
-	SoundWaveName = InSoundWave->GetFName();
-	ObjectKey = InSoundWave->GetGUID();
+	if (InSoundWave.IsValid())
+	{
+		SoundWaveName = InSoundWave->GetFName();
+		ObjectKey = InSoundWave->GetGUID();
+	}
 }
 
 FAudioChunkCache::FChunkKey::FChunkKey(const FName& InSoundWaveName , const FGuid& InSoundWaveObjectKey , uint32 InChunkIndex
@@ -402,7 +405,7 @@ void FAudioChunkCache::FCacheElement::UpdateDebugInfoLoadingBehavior()
 
 uint32 FAudioChunkCache::FCacheElement::GetNumChunks() const
 {
-	if (TSharedPtr<const FSoundWaveData> SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
+	if (FSoundWavePtr SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
 	{
 		return SoundWaveDataPtr->GetNumChunks();
 	}
@@ -412,7 +415,7 @@ uint32 FAudioChunkCache::FCacheElement::GetNumChunks() const
 
 FStreamedAudioChunk* FAudioChunkCache::FCacheElement::GetChunk(uint32 InChunkIndex) const
 {
-	TSharedPtr<const FSoundWaveData> SoundWaveDataPtr = SoundWaveWeakPtr.Pin();
+	FSoundWavePtr SoundWaveDataPtr = SoundWaveWeakPtr.Pin();
 
 	// the Weakptr should be valid here since it's from a shared ptr up the stack
 	if (ensure(SoundWaveDataPtr))
@@ -433,7 +436,7 @@ FStreamedAudioChunk* FAudioChunkCache::FCacheElement::GetChunk(uint32 InChunkInd
 #if WITH_EDITOR
 bool FAudioChunkCache::FCacheElement::IsChunkStale()
 {
-	if(TSharedPtr<const FSoundWaveData> SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
+	if(FSoundWavePtr SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
 	{
 		return !SoundWaveDataPtr.IsValid() || (SoundWaveDataPtr->GetCurrentChunkRevision() != Key.ChunkRevision);
 	}
@@ -444,7 +447,7 @@ bool FAudioChunkCache::FCacheElement::IsChunkStale()
 
 void FAudioChunkCache::FCacheElement::ReleaseRetainedAudioOnSoundWave()
 {
-	if (TSharedPtr<const FSoundWaveData> SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
+	if (FSoundWavePtr SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
 	{
 		UE_CLOG(WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("[%s] - Release Retained Audio, chunk %d, ObjectKey=%s"), *WriteToString<128>(Key.SoundWaveName), Key.ChunkIndex, *WriteToString<40>(Key.ObjectKey));
 		check(SoundWaveDataPtr.IsValid());
@@ -454,7 +457,7 @@ void FAudioChunkCache::FCacheElement::ReleaseRetainedAudioOnSoundWave()
 
 bool FAudioChunkCache::FCacheElement::IsSoundWaveRetainingAudio() const
 {
-	if (TSharedPtr<const FSoundWaveData> SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
+	if (FSoundWavePtr SoundWaveDataPtr = SoundWaveWeakPtr.Pin())
 	{
 		return SoundWaveDataPtr->IsRetainingAudio();
 	}
@@ -529,7 +532,7 @@ void FCachedAudioStreamingManager::NotifyLevelOffset(class ULevel* Level, const 
 	// Unused.
 }
 
-void FCachedAudioStreamingManager::AddForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& SoundWave)
+void FCachedAudioStreamingManager::AddForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave)
 {
 	// add the sound wave to the first cache
 	if (ensure(CacheArray.Num() > 0))
@@ -538,7 +541,7 @@ void FCachedAudioStreamingManager::AddForceInlineSoundWave(const TSharedRef<cons
 	}
 }
 
-void FCachedAudioStreamingManager::RemoveForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& SoundWave)
+void FCachedAudioStreamingManager::RemoveForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave)
 {
 	// remove the sound wave from the first cache
 	if (ensure(CacheArray.Num() > 0))
@@ -565,22 +568,33 @@ void FCachedAudioStreamingManager::RemoveMemoryCountedFeature(const FAudioStream
 	}
 }
 
-void FCachedAudioStreamingManager::HandleStarvation(const TSharedRef<const FSoundWaveData>& SoundWaveData, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected) 
+void FCachedAudioStreamingManager::HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected) 
 {
 	// If this sound wave is managed by a cache, use that to get the chunk:
-	if (FAudioChunkCache* Cache = GetCacheForWave(SoundWaveData))
+	if (FAudioChunkCache* Cache = GetCacheForWave(SoundWave))
 	{
-		Cache->HandleStarvation(SoundWaveData, ChunkIndex, InBytesProduced, InBytesExpected);
+		Cache->HandleStarvation(SoundWave, ChunkIndex, InBytesProduced, InBytesExpected);
 	}
 }
 
-FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<const FSoundWaveData> SoundWaveData, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
+FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
 	bBlockForLoad |= (ForceBlockForLoadCVar != 0);
 
+	if (!ensure(SoundWave.IsValid()))
+	{
+		return {};
+	}
+
+	TSharedPtr<FSoundWaveData> SoundWaveData = SoundWave->GetSoundWaveData();
+	if (!ensure(SoundWaveData.IsValid()))
+	{
+		return {};
+	}
+
 	// If this sound wave is managed by a cache, use that to get the chunk:
-	FAudioChunkCache* Cache = GetCacheForWave(SoundWaveData);
+	FAudioChunkCache* Cache = GetCacheForWave(SoundWave);
 	if (Cache)
 	{
 		// With this code, the zeroth chunk should never get hit.
@@ -590,13 +604,13 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<
 			  SoundWaveData
 			, ChunkIndex
 #if WITH_EDITOR
-			, (uint32)SoundWaveData->GetCurrentChunkRevision()
+			, (uint32)SoundWave->GetCurrentChunkRevision()
 #endif
 		);
 
 		if (!FAudioChunkCache::DoesKeyContainValidChunkIndex(ChunkKey, *SoundWaveData))
 		{
-			UE_LOG(LogAudioStreamCaching, Warning, TEXT("Invalid Chunk Index %d Requested for Wave %s!"), ChunkIndex, *SoundWaveData->GetFName().ToString());
+			UE_LOG(LogAudioStreamCaching, Warning, TEXT("Invalid Chunk Index %d Requested for Wave %s!"), ChunkIndex, *SoundWave->GetFName().ToString());
 			return FAudioChunkHandle();
 		}
 
@@ -605,15 +619,15 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<
 		TArrayView<uint8> LoadedChunk = Cache->GetChunk(ChunkKey, SoundWaveData, bBlockForLoad, (bForImmediatePlayback || bBlockForLoad), LookupIDForChunk);
 
 		// Ensure that, if we requested a synchronous load of this chunk, we didn't fail to load said chunk.
-		UE_CLOG(bBlockForLoad && !LoadedChunk.GetData(), LogAudioStreamCaching, Display, TEXT("Synchronous load of chunk index %d for SoundWave %s failed to return any data. Likely because the cache was blown."), ChunkIndex, *SoundWaveData->GetFName().ToString());
+		UE_CLOG(bBlockForLoad && !LoadedChunk.GetData(), LogAudioStreamCaching, Display, TEXT("Synchronous load of chunk index %d for SoundWave %s failed to return any data. Likely because the cache was blown."), ChunkIndex, *SoundWave->GetFName().ToString());
 
 		// Set the updated cache offset for this chunk index.
 		Cache->SetCacheLookupIDForChunk(ChunkKey, LookupIDForChunk);
 
-		UE_CLOG(!bBlockForLoad && !LoadedChunk.GetData(), LogAudioStreamCaching, Verbose, TEXT("GetLoadedChunk called for chunk index %d of SoundWave %s when audio was not loaded yet. This will result in latency."), ChunkIndex, *SoundWaveData->GetFName().ToString());
+		UE_CLOG(!bBlockForLoad && !LoadedChunk.GetData(), LogAudioStreamCaching, Verbose, TEXT("GetLoadedChunk called for chunk index %d of SoundWave %s when audio was not loaded yet. This will result in latency."), ChunkIndex, *SoundWave->GetFName().ToString());
 
 		// Finally, if there's a chunk after this in the sound, request that it is in the cache.
-		const int32 NextChunk = GetNextChunkIndex(SoundWaveData, ChunkIndex);
+		const int32 NextChunk = GetNextChunkIndex(SoundWave, ChunkIndex);
 
 		if (NextChunk != INDEX_NONE)
 		{
@@ -621,14 +635,14 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<
 				  SoundWaveData
 				, ((uint32)NextChunk)
 #if WITH_EDITOR
-				, (uint32)SoundWaveData->GetCurrentChunkRevision()
+				, (uint32)SoundWave->GetCurrentChunkRevision()
 #endif
 			);
 
 			const uint64 LookupIDForNextChunk = Cache->AddOrTouchChunk(NextChunkKey, SoundWaveData, [](EAudioChunkLoadResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback); 
 			if (LookupIDForNextChunk == InvalidAudioStreamCacheLookupID)
 			{
-				UE_LOG(LogAudioStreamCaching, Warning, TEXT("Failed to add follow-up chunk for %s. This should not happen with our current TrimMemory() logic"), *SoundWaveData->GetFName().ToString());
+				UE_LOG(LogAudioStreamCaching, Warning, TEXT("Failed to add follow-up chunk for %s. This should not happen with our current TrimMemory() logic"), *SoundWave->GetFName().ToString());
 			}
 			else
 			{
@@ -636,21 +650,21 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<
 			}
 		}
 
-		return BuildChunkHandle(LoadedChunk.GetData(), LoadedChunk.Num(), SoundWaveData, SoundWaveData->GetFName(), ChunkIndex, LookupIDForChunk);
+		return BuildChunkHandle(LoadedChunk.GetData(), LoadedChunk.Num(), SoundWave, SoundWave->GetFName(), ChunkIndex, LookupIDForChunk);
 	}
 	else
 	{
-		ensureMsgf(false, TEXT("Failed to find cache for wave %s. Are you sure this is a streaming wave?"), *SoundWaveData->GetFName().ToString());
+		ensureMsgf(false, TEXT("Failed to find cache for wave %s. Are you sure this is a streaming wave?"), *SoundWave->GetFName().ToString());
 		return FAudioChunkHandle();
 	}
 }
 
-FAudioChunkCache* FCachedAudioStreamingManager::GetCacheForWave(const TSharedRef<const FSoundWaveData>& InSoundWave) const
+FAudioChunkCache* FCachedAudioStreamingManager::GetCacheForWave(const FSoundWaveProxyPtr&  InSoundWave) const
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
 
 	// We only cache chunks beyond the zeroth chunk of audio (which is inlined directly on the asset)
-	if (InSoundWave->GetNumChunks() > 1)
+	if (ensure(InSoundWave.IsValid()) && InSoundWave->GetNumChunks() > 1)
 	{
 		const int32 SoundWaveChunkSize = InSoundWave->GetChunk(1).AudioDataSize;
 		return GetCacheForChunkSize(SoundWaveChunkSize);
@@ -681,14 +695,19 @@ FAudioChunkCache* FCachedAudioStreamingManager::GetCacheForChunkSize(uint32 InCh
 	return nullptr;
 }
 
-int32 FCachedAudioStreamingManager::GetNextChunkIndex(const TSharedRef<const FSoundWaveData>& InSoundWaveData, uint32 InCurrentChunkIndex)
+int32 FCachedAudioStreamingManager::GetNextChunkIndex(const FSoundWaveProxyPtr& InSoundWave, uint32 InCurrentChunkIndex)
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
 
 	// TODO: Figure out a way to tell whether this wave is looping or not. For now we always prime the first chunk
 	// during the playback of the last chunk.
 	// if(bNotLooping) return ((int32) CurrentChunkIndex) < (InSoundWave->GetNumChunks() - 1);
-	const int32 NumChunksTotal = InSoundWaveData->GetNumChunks();
+	if (!ensure(InSoundWave.IsValid()))
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 NumChunksTotal = InSoundWave->GetNumChunks();
 	if (NumChunksTotal <= 2)
 	{
 		// If there's only one chunk to cache (besides the zeroth chunk, which is inlined),
@@ -743,22 +762,22 @@ void FCachedAudioStreamingManager::RemoveReferenceToChunk(const FAudioChunkHandl
 	Cache->RemoveReferenceToChunk(ChunkKey);
 }
 
-bool FCachedAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWaveData>& SoundWaveData, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type ThreadToCallOnLoadCompletedOn, bool bForImmediatePlayback)
+bool FCachedAudioStreamingManager::RequestChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type ThreadToCallOnLoadCompletedOn, bool bForImmediatePlayback)
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
-	FAudioChunkCache* Cache = GetCacheForWave(SoundWaveData);
+	FAudioChunkCache* Cache = GetCacheForWave(SoundWave);
 
-	if (Cache)
+	if (Cache && ensure(SoundWave.IsValid()))
 	{
 		FAudioChunkCache::FChunkKey ChunkKey(
-			  SoundWaveData
+			  SoundWave->GetSoundWaveData()
 			, ChunkIndex
 #if WITH_EDITOR
-			, (uint32)SoundWaveData->GetCurrentChunkRevision()
+			, (uint32)SoundWave->GetCurrentChunkRevision()
 #endif
 		);
 
-		uint64 LookupIDForChunk = Cache->AddOrTouchChunk(ChunkKey, SoundWaveData, OnLoadCompleted, ThreadToCallOnLoadCompletedOn, bForImmediatePlayback);
+		uint64 LookupIDForChunk = Cache->AddOrTouchChunk(ChunkKey, SoundWave->GetSoundWaveData(), OnLoadCompleted, ThreadToCallOnLoadCompletedOn, bForImmediatePlayback);
 
 		// Update the map entry through the streaming cache
 		Cache->SetCacheLookupIDForChunk(ChunkKey, LookupIDForChunk);
@@ -767,7 +786,7 @@ bool FCachedAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWav
 	else
 	{
 		// This can hit if an out of bounds chunk was requested, or the zeroth chunk was requested from the streaming manager.
-		ensureMsgf(false, TEXT("GetCacheForWave failed for SoundWave %s!"), *SoundWaveData->GetFName().ToString());
+		ensureMsgf(false, TEXT("GetCacheForWave failed for SoundWave %s!"), *SoundWave->GetFName().ToString());
 
 		return false;
 	}
@@ -811,23 +830,16 @@ FAudioChunkCache::~FAudioChunkCache()
 
 uint64 FAudioChunkCache::AddOrTouchChunk(const FChunkKey& InKey, const TSharedPtr<FSoundWaveData>& InSoundWaveData, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type CallbackThread, bool bNeededForPlayback)
 {
-	if (!InSoundWaveData.IsValid())
-	{
-		ExecuteOnLoadCompleteCallback(EAudioChunkLoadResult::ChunkOutOfBounds, OnLoadCompleted, CallbackThread);
-		return InvalidAudioStreamCacheLookupID;
-	}
-
-	TSharedRef<const FSoundWaveData> SoundWaveDataRef = InSoundWaveData.ToSharedRef();
-
-	return AddOrTouchChunk(InKey, SoundWaveDataRef, OnLoadCompleted, CallbackThread, bNeededForPlayback);
-}
-
-uint64 FAudioChunkCache::AddOrTouchChunk(const FChunkKey& InKey, const TSharedRef<const FSoundWaveData>& InSoundWaveData, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted, ENamedThreads::Type CallbackThread, bool bNeededForPlayback)
-{
 	// Update cache limit if needed.
 	if (!FMath::IsNearlyZero(StreamCacheSizeOverrideMBCVar) && StreamCacheSizeOverrideMBCVar > 0.0f)
 	{
 		MemoryLimitBytes = ((uint64)(StreamCacheSizeOverrideMBCVar * 1024)) * 1024;
+	}
+
+	if (!InSoundWaveData.IsValid())
+	{
+		ExecuteOnLoadCompleteCallback(EAudioChunkLoadResult::ChunkOutOfBounds, OnLoadCompleted, CallbackThread);
+		return InvalidAudioStreamCacheLookupID;
 	}
 
 	if (!DoesKeyContainValidChunkIndex(InKey, *InSoundWaveData))
@@ -924,17 +936,6 @@ uint64 FAudioChunkCache::AddOrTouchChunk(const FChunkKey& InKey, const TSharedRe
 }
 
 TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TSharedPtr<FSoundWaveData>& InSoundWavePtr, bool bBlockForLoadCompletion, bool bNeededForPlayback, uint64& OutCacheOffset)
-{
-	if (ensure(InSoundWavePtr.IsValid()))
-	{
-		TSharedRef<const FSoundWaveData> SoundWaveDataRef = InSoundWavePtr.ToSharedRef();
-			return GetChunk(InKey, SoundWaveDataRef, bBlockForLoadCompletion, bNeededForPlayback, OutCacheOffset);
-	}
-
-	return {};
-}
-
-TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TSharedRef<const FSoundWaveData>& InSoundWavePtr, bool bBlockForLoadCompletion, bool bNeededForPlayback, uint64& OutCacheOffset)
 {
 	FScopeLock ScopeLock(&CacheMutationCriticalSection.Get());
 	FCacheElement* FoundElement = FindElementForKey(InKey);
@@ -1102,24 +1103,25 @@ void FAudioChunkCache::ClearCache()
 	ChunksInUse = 0;
 }
 
-void FAudioChunkCache::AddForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& InSoundWaveData)
+void FAudioChunkCache::AddForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave)
 {
-	ensureMsgf(InSoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline, 
-		TEXT("AudioStreamingCache::AddForceInlineSoundWave: Attempted to add SoundWave not set to ForceInline: %s"), *InSoundWaveData->GetFName().ToString());
+	check(SoundWave.IsValid());
+	ensureMsgf(SoundWave->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline, 
+		TEXT("AudioStreamingCache::AddForceInlineSoundWave: Attempted to add SoundWave not set to ForceInline: %s"), *SoundWave->GetFName().ToString());
 
-	if (InSoundWaveData->GetLoadingBehavior() != ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWave->GetLoadingBehavior() != ESoundWaveLoadingBehavior::ForceInline)
 	{
 		return;
 	}
 	
-	FName Format = InSoundWaveData->GetRuntimeFormat();
-	FByteBulkData* Data = InSoundWaveData->GetCompressedData(Format);
+	FName Format = SoundWave->GetRuntimeFormat();
+	FByteBulkData* Data = SoundWave->GetCompressedData(Format);
 	int64 MemoryCount = Data ? Data->GetBulkDataSize() : 0;
 	int32 RefCount = 0;
 	{
 		FScopeLock Lock(&SoundWaveMemoryTrackerCritSec.Get());
-		FSoundWaveMemoryTracker& Tracker = SoundWaveTracker.FindOrAdd(&InSoundWaveData.Get());
-		checkf(Tracker.RefCount >= 0, TEXT("AudioStreamCache::AddForceInlineSoundWave: ref count for Added sound wave is negative!: %s"), *InSoundWaveData->GetFName().ToString());
+		FSoundWaveMemoryTracker& Tracker = SoundWaveTracker.FindOrAdd(SoundWave);
+		checkf(Tracker.RefCount >= 0, TEXT("AudioStreamCache::AddForceInlineSoundWave: ref count for Added sound wave is negative!: %s"), *SoundWave->GetFName().ToString());
 		RefCount = ++Tracker.RefCount;
 		if (RefCount == 1)
 		{
@@ -1155,13 +1157,14 @@ void FAudioChunkCache::AddForceInlineSoundWave(const TSharedRef<const FSoundWave
 	}
 }
 
-void FAudioChunkCache::RemoveForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& InSoundWaveData)
+void FAudioChunkCache::RemoveForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave)
 {
-	ensureMsgf(InSoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline,
-		TEXT("AudioStreamingCache::RemoveForceInlineSoundWave: Attempted to remove SoundWave not set to ForceInline: %s"), *InSoundWaveData->GetFName().ToString());
+	check(SoundWave.IsValid());
+	ensureMsgf(SoundWave->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline,
+		TEXT("AudioStreamingCache::RemoveForceInlineSoundWave: Attempted to remove SoundWave not set to ForceInline: %s"), *SoundWave->GetFName().ToString());
 
-	if (InSoundWaveData->GetLoadingBehavior() != ESoundWaveLoadingBehavior::ForceInline)
-	{ 
+	if (SoundWave->GetLoadingBehavior() != ESoundWaveLoadingBehavior::ForceInline)
+	{
 		return;
 	}
 
@@ -1172,15 +1175,15 @@ void FAudioChunkCache::RemoveForceInlineSoundWave(const TSharedRef<const FSoundW
 	{
 		FScopeLock Lock(&SoundWaveMemoryTrackerCritSec.Get());
 
-		FSoundWaveMemoryTracker* Tracker = SoundWaveTracker.Find(&InSoundWaveData.Get());
-		checkf(Tracker != nullptr, TEXT("AudioStreamCache::RemoveForceInlineSoundWave: Attempted to remove SoundWave that was never added, or has already been removed: %s"), *InSoundWaveData->GetFName().ToString());
-		checkf(Tracker->RefCount > 0, TEXT("AudioStreamCache::RemoveForceInlineSoundWve: Attempted to remove SoundWave that has a ref count of zero or less. Something has gone horribly wrong: %s"), *InSoundWaveData->GetFName().ToString());
+		FSoundWaveMemoryTracker* Tracker = SoundWaveTracker.Find(SoundWave);
+		checkf(Tracker != nullptr, TEXT("AudioStreamCache::RemoveForceInlineSoundWave: Attempted to remove SoundWave that was never added, or has already been removed: %s"), *SoundWave->GetFName().ToString());
+		checkf(Tracker->RefCount > 0, TEXT("AudioStreamCache::RemoveForceInlineSoundWve: Attempted to remove SoundWave that has a ref count of zero or less. Something has gone horribly wrong: %s"), *SoundWave->GetFName().ToString());
 		MemoryCount = Tracker->MemoryCount;
 		RefCount = --Tracker->RefCount;
 		// use the memory count we cached from the last sound wave add
 		if (RefCount == 0)
 		{
-			SoundWaveTracker.Remove(&InSoundWaveData.Get());
+			SoundWaveTracker.Remove(SoundWave);
 		}
 	}
 	
@@ -1242,7 +1245,7 @@ uint64 FAudioChunkCache::TrimMemory(uint64 BytesToFree, bool bInAllowRetainedChu
 		{
 			UE_CLOG(CurrentElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("[%s] - Evicting for trim, chunk %d, ObjectKey=%s"), *WriteToString<128>(CurrentElement->Key.SoundWaveName), CurrentElement->Key.ChunkIndex, *WriteToString<40>(CurrentElement->Key.ObjectKey));
 
-			uint32 ChunkSize = CurrentElement->ChunkDataSize; 
+			uint32 ChunkSize = CurrentElement->ChunkDataSize;
 			BytesFreed += ChunkSize;
 			*MemoryCounterBytes -= ChunkSize;
 
@@ -1624,7 +1627,7 @@ bool FAudioChunkCache::ShouldAddNewChunk() const
 	return (ChunksInUse < CachePool.Num()) && (GetCurrentMemoryUsageBytes() < MemoryLimitBytes);
 }
 
-FAudioChunkCache::FCacheElement* FAudioChunkCache::InsertChunk(const FChunkKey& InKey, const TSharedRef<const FSoundWaveData>& InSoundWavePtr)
+FAudioChunkCache::FCacheElement* FAudioChunkCache::InsertChunk(const FChunkKey& InKey, const TSharedPtr<FSoundWaveData>& InSoundWavePtr)
 {
 	FCacheElement* CacheElement = nullptr;
 
@@ -1672,13 +1675,16 @@ FAudioChunkCache::FCacheElement* FAudioChunkCache::InsertChunk(const FChunkKey& 
 		CacheElement->SoundWaveWeakPtr = InSoundWavePtr;
 		TouchElement(CacheElement);
 #if DEBUG_STREAM_CACHE
-		CacheElement->DebugInfo.Format = InSoundWavePtr->GetRuntimeFormat();
-		const FStreamedAudioChunk& Chunk=InSoundWavePtr->GetChunk(InKey.ChunkIndex);
-		const float SampleRate = InSoundWavePtr->GetSampleRate();
-		const int32 NumChunks = InSoundWavePtr->GetNumChunks();
-		const uint32 OffsetInFrames = Chunk.SeekOffsetInAudioFrames;
-		CacheElement->DebugInfo.OffsetInSeconds = OffsetInFrames != INDEX_NONE ? OffsetInFrames / SampleRate : -1.f;
-		CacheElement->DebugInfo.NumTotalChunks = NumChunks - 1; //(exclude chunk 0)
+		if (InSoundWavePtr.IsValid())
+		{
+			CacheElement->DebugInfo.Format = InSoundWavePtr->GetRuntimeFormat();
+			const FStreamedAudioChunk& Chunk=InSoundWavePtr->GetChunk(InKey.ChunkIndex);
+			const float SampleRate = InSoundWavePtr->GetSampleRate();
+			const int32 NumChunks = InSoundWavePtr->GetNumChunks();
+			const uint32 OffsetInFrames = Chunk.SeekOffsetInAudioFrames;
+			CacheElement->DebugInfo.OffsetInSeconds = OffsetInFrames != INDEX_NONE ? OffsetInFrames / SampleRate : -1.f;
+			CacheElement->DebugInfo.NumTotalChunks = NumChunks - 1; //(exclude chunk 0)
+		}
 #endif //DEBUG_STREAM_CACHE		
 
 		// If we've got multiple chunks, we can not cache the least recent chunk
@@ -2113,18 +2119,18 @@ void FAudioChunkCache::SetCacheLookupIDForChunk(const FChunkKey& InChunkKey, uin
 
 
 void FAudioChunkCache::HandleStarvation(
-	const TSharedRef<const FSoundWaveData>& InSoundWaveData, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected)
+	const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected)
 {
 	const FChunkKey Key(
-		InSoundWaveData
+		SoundWave->GetSoundWaveData()
 		, ChunkIndex
 #if WITH_EDITOR
-		, (uint32)InSoundWaveData->GetCurrentChunkRevision()
+		, (uint32)SoundWave->GetCurrentChunkRevision()
 #endif
 	);
 	if (FCacheElement* FoundElement = FindElementForKey(Key))
 	{
-		const float PercentProduced = InBytesExpected > 0.f ? InBytesProduced / (float)InBytesExpected : 0.f;
+		const float PercentProduced = InBytesExpected > 0.f ? InBytesProduced / InBytesExpected : 0.f;
 		const float Starvometer = 1.f - PercentProduced;
 		
 		// Stream is playing, and we're starving, crank priority of read
@@ -2134,7 +2140,7 @@ void FAudioChunkCache::HandleStarvation(
 #if DEBUG_STREAM_CACHE
 			const float TimeStartedSecs = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64()-FoundElement->DebugInfo.TimeLoadStartedCycles);
 			UE_CLOG(FoundElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("FAudioChunkCache::HandleStarvation Wave:%s, Chunk:%d, LoadRequested=-%.2f (secs), OldPriority=%s, NewPriority=%s, Starvometer=%2.f"),
-				*InSoundWaveData->GetFName().ToString(), ChunkIndex, TimeStartedSecs, LexToString(FoundElement->Priority), LexToString(StarvingPriority), Starvometer);
+				*SoundWave->GetFName().ToString(), ChunkIndex, TimeStartedSecs, LexToString(FoundElement->Priority), LexToString(StarvingPriority), Starvometer);
 #endif //DEBUG_STREAM_CACHE
 
 			FoundElement->Read.UpdatePriority(AIOP_MAX);
@@ -2143,7 +2149,7 @@ void FAudioChunkCache::HandleStarvation(
 		
 		return;
 	}
-	UE_LOG(LogAudioTiming, Verbose, TEXT("Decoder Starving waiting for Wave:%s, Chunk:%d (not in cache!)"), *InSoundWaveData->GetFName().ToString(), ChunkIndex)
+	UE_LOG(LogAudioTiming, Verbose, TEXT("Decoder Starving waiting for Wave:%s, Chunk:%d (not in cache!)"), *SoundWave->GetFName().ToString(), ChunkIndex)
 }
 
 int32 FCachedAudioStreamingManager::RenderStatAudioStreaming(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)

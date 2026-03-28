@@ -233,7 +233,7 @@ TUniquePtr<ICompressedAudioInfo> SoundWaveProxyDecodeCache::CreateDecoderInstanc
 {
 	FSoundWaveProxyDecodeCache* DecodeCache = FSoundWaveProxyDecodeCache::Get();
 	float AutoDurationThresholdHold = DecodeCache->GetAutoDurationThreshold();
-	if (InSoundWaveProxy->GetSoundWaveDataRef()->GetDuration() <= AutoDurationThresholdHold)
+	if (InSoundWaveProxy->GetDuration() <= AutoDurationThresholdHold)
 	{
 		return DecodeCache->CreateDecoderInstance(InSoundWaveProxy);
 	}

@@ -867,10 +867,10 @@ TSharedPtr<const Audio::FChannelTypeFamily> UMetaSoundSource::CalculateAutoSourc
 		{
 			if (const TSharedPtr<FSoundWaveProxy>* Greatest = Algo::MaxElementBy(ProxyEntry.Value, [](const TSharedPtr<FSoundWaveProxy>& WaveProxy) -> int32
 				{
-					return WaveProxy->GetSoundWaveDataRef()->GetNumChannels();
+					return WaveProxy->GetNumChannels();
 				}))
 			{
-				GreatestNumChannels = FMath::Max<int32>(GreatestNumChannels, (*Greatest)->GetSoundWaveDataRef()->GetNumChannels());
+				GreatestNumChannels = FMath::Max<int32>(GreatestNumChannels, (*Greatest)->GetNumChannels());
 			}
 		}
 		

@@ -3,29 +3,20 @@
 #include "HarmonixDsp/AudioDataRenderer.h"
 #include "Sound/SoundWave.h"
 
-void IAudioDataRenderer::SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings)
-{
-}
-
-TSharedPtr<const FSoundWaveData> IAudioDataRenderer::GetSoundWaveData() const
-{
-	return {};
-}
-
 double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, double InInc) const
 {
 	check(InNumPoints >= (int32)InNumOutFrames);
 	FMemory::Memset(LerpArray, 0, sizeof(FLerpData) * InNumPoints);
 
-	const TSharedPtr<const FSoundWaveData> SoundWaveData = GetSoundWaveData();
-	if (!SoundWaveData)
+	const TSharedPtr<FSoundWaveProxy> SoundWaveProxy = GetAudioData();
+	if (!SoundWaveProxy)
 	{
 		return 0.0;
 	}
 
-	if (InMaxFrame < 0 || InMaxFrame > (int32)SoundWaveData->GetNumFrames())
+	if (InMaxFrame < 0 || InMaxFrame > (int32)SoundWaveProxy->GetNumFrames())
 	{
-		InMaxFrame = (int32)SoundWaveData->GetNumFrames();
+		InMaxFrame = (int32)SoundWaveProxy->GetNumFrames();
 	}
 
 	double NumSourceFrames = (double)InMaxFrame;
@@ -33,10 +24,10 @@ double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPo
 	uint32 LoopStartFrameIndex = 0;
 	uint32 LoopEndFrameIndex = 0;
 	bool IsLooping = false;
-	if (SoundWaveData->GetLoopRegions().Num() > 0)
+	if (SoundWaveProxy->GetLoopRegions().Num() > 0)
 	{
 		IsLooping = true;
-		const FSoundWaveCuePoint& LoopRegion = SoundWaveData->GetLoopRegions()[0];
+		const FSoundWaveCuePoint& LoopRegion = SoundWaveProxy->GetLoopRegions()[0];
 		LoopStartFrameIndex = LoopRegion.FramePosition;
 		LoopEndFrameIndex = LoopRegion.FramePosition + LoopRegion.FrameLength;
 	}

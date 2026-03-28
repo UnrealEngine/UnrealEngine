@@ -19,9 +19,9 @@ FKeyzoneSettings::FKeyzoneSettings()
 
 FKeyzoneSettings::~FKeyzoneSettings()
 {
-	if (SoundWaveData.IsValid() && SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWaveProxy && SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
 	{
-		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveData.ToSharedRef());
+		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveProxy);
 	}
 }
 
@@ -37,24 +37,19 @@ void FKeyzoneSettings::InitProxyData(const Audio::FProxyDataInitParams& InitPara
 		return;
 	}
 
-	if (SoundWaveData.IsValid() && SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWaveProxy && SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
 	{
 		// I don't think we'de ever hit this code, but let's just do this to be sure.
-		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveData.ToSharedRef());
+		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveProxy);
 	}
 	
 	TSharedPtr<Audio::IProxyData> AudioProxy = SoundWave->CreateProxyData(InitParams);
-	TSharedPtr<FSoundWaveProxy> TempSoundWaveProxy = StaticCastSharedPtr<FSoundWaveProxy>(AudioProxy);
-	if (!ensureMsgf(TempSoundWaveProxy, TEXT("FKeyzoneSettings::InitProxyData: CreateProxyData did not return an FSoundWaveProxy for '%s'"), *SoundWave->GetName()))
-	{
-		return;
-	}
-	SoundWaveData = TempSoundWaveProxy->GetSoundWaveDataRef();
-	check(SoundWaveData);
+	SoundWaveProxy = StaticCastSharedPtr<FSoundWaveProxy>(AudioProxy);
+	check(SoundWaveProxy);
 		
-	if (SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
 	{
-		IStreamingManager::Get().GetAudioStreamingManager().AddForceInlineSoundWave(SoundWaveData.ToSharedRef());
+		IStreamingManager::Get().GetAudioStreamingManager().AddForceInlineSoundWave(SoundWaveProxy);
 	}
 
 	// nulling out sound wave asset for this Keyzone

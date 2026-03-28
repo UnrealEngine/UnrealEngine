@@ -78,7 +78,7 @@ protected:
 public:
 	bool IsStreaming() const
 	{
-		return GetStreamingSoundWaveData().IsValid() && GetStreamingSoundWaveData()->IsStreaming();
+		return GetStreamingSoundWave().IsValid() && GetStreamingSoundWave()->IsStreaming();
 	}
 	void SeekToAbs(const uint64 InAbsPosition, const uint64 InSeekFrame);	
 	void SetErrorFlag() const { bHasError = true; }
@@ -93,11 +93,9 @@ private:
 	
 	void SetSeekBlockIndex(const uint32 InStreamSeekBlockIndex)
 	{
-		if (ensure(GetStreamingSoundWaveData().IsValid() && GetStreamingSoundWaveData()->IsStreaming()
-			&& InStreamSeekBlockIndex < GetStreamingSoundWaveData()->GetNumChunks()))
-		{
-			StreamSeekBlockIndex = InStreamSeekBlockIndex;
-		}
+		ensure(GetStreamingSoundWave().IsValid() && GetStreamingSoundWave()->IsStreaming()
+			&& InStreamSeekBlockIndex < GetStreamingSoundWave()->GetNumChunks());
+		StreamSeekBlockIndex = InStreamSeekBlockIndex;
 	};
 	void SetSeekBlockOffset(const int32 InStreamSeekBlockOffset)
 	{

@@ -17,7 +17,6 @@
 #include "AudioResampler.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "Sound/SoundSourceBus.h"
-#include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/MultichannelBuffer.h"
@@ -2347,7 +2346,8 @@ FString FDerivedAudioDataCompressor::GetDebugContextString() const
 
 void USoundWave::CleanupCachedRunningPlatformData()
 {
-	GetWorkingSoundWaveData()->RunningPlatformData = FStreamedAudioPlatformData();
+	check(SoundWaveDataPtr);
+	SoundWaveDataPtr->RunningPlatformData = FStreamedAudioPlatformData();
 }
 
 
@@ -2388,17 +2388,20 @@ void USoundWave::SerializeCookedPlatformData(FArchive& Ar)
 #endif // #if WITH_EDITORONLY_DATA
 	{
 		check(!FPlatformProperties::IsServerOnly());
+		check(SoundWaveDataPtr);
 
 		CleanupCachedRunningPlatformData();
 
 		// Don't serialize streaming data on servers, even if this platform supports streaming in theory
-		GetWorkingSoundWaveData()->RunningPlatformData.Serialize(Ar, this);
+		SoundWaveDataPtr->RunningPlatformData.Serialize(Ar, this);
 	}
 }
 
 #if WITH_EDITORONLY_DATA
 void USoundWave::CachePlatformData(bool bAsyncCache)
 {
+	check(SoundWaveDataPtr);
+
 	// don't interact with the DDC if we were loaded from cooked data in editor
 	if (bLoadedFromCookedData)
 	{
@@ -2410,10 +2413,10 @@ void USoundWave::CachePlatformData(bool bAsyncCache)
 	const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 	GetStreamedAudioDerivedDataKey(*this, AudioFormat, CompressionOverrides, GetRunningPlatform(),  DerivedDataKey);
 
-	if (GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey != DerivedDataKey)
+	if (SoundWaveDataPtr->RunningPlatformData.DerivedDataKey != DerivedDataKey)
 	{
 		const uint32 CacheFlags = bAsyncCache ? (EStreamedAudioCacheFlags::Async | EStreamedAudioCacheFlags::AllowAsyncBuild) : EStreamedAudioCacheFlags::None;
-		GetWorkingSoundWaveData()->RunningPlatformData.Cache(*this, CompressionOverrides, AudioFormat, CacheFlags, GetRunningPlatform());
+		SoundWaveDataPtr->RunningPlatformData.Cache(*this, CompressionOverrides, AudioFormat, CacheFlags, GetRunningPlatform());
 	}
 }
 
@@ -2576,13 +2579,16 @@ void USoundWave::WillNeverCacheCookedPlatformDataAgain()
 	// so need to keep the cached platform data around
 	Super::WillNeverCacheCookedPlatformDataAgain();
 
-	GetWorkingSoundWaveData()->CompressedFormatData.FlushData();
+	check(SoundWaveDataPtr);
+	SoundWaveDataPtr->CompressedFormatData.FlushData();
 }
 #endif
 
 void USoundWave::FinishCachePlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::FinishCachePlatformData);
+
+	check(SoundWaveDataPtr);
 
 	// Removed the call to CachePlatformData here since the role of FinishCachePlatformData
 	// should only be to finish any outstanding task. The only place that was relying on
@@ -2592,27 +2598,28 @@ void USoundWave::FinishCachePlatformData()
 	// obviously don't want to start performing new work, just finish the outstanding one.
 
 	// Make sure async requests are finished
-	GetWorkingSoundWaveData()->RunningPlatformData.FinishCache();
+	SoundWaveDataPtr->RunningPlatformData.FinishCache();
 
 #if DO_CHECK
 	// If we're allowing cooked data to be loaded then the derived data key will not have been serialized, so won't match and that's fine
-	if (!GAllowCookedDataInEditorBuilds && GetWorkingSoundWaveData()->RunningPlatformData.GetNumChunks())
+	if (!GAllowCookedDataInEditorBuilds && SoundWaveDataPtr->RunningPlatformData.GetNumChunks())
 	{
 		FString DerivedDataKey;
 		FName AudioFormat = GetWaveFormatForRunningPlatform(*this);
 		const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 		GetStreamedAudioDerivedDataKey(*this, AudioFormat,CompressionOverrides, GetRunningPlatform(), DerivedDataKey);
 
-		UE_CLOG(GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey != DerivedDataKey, LogAudio, Warning, TEXT("Audio was cooked with the DDC key %s but should've had the DDC key %s. the cook overrides/codec used may be incorrect."), *GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey, *DerivedDataKey);
+		UE_CLOG(SoundWaveDataPtr->RunningPlatformData.DerivedDataKey != DerivedDataKey, LogAudio, Warning, TEXT("Audio was cooked with the DDC key %s but should've had the DDC key %s. the cook overrides/codec used may be incorrect."), *SoundWaveDataPtr->RunningPlatformData.DerivedDataKey, *DerivedDataKey);
 	}
 #endif
 }
 
 void USoundWave::ForceRebuildPlatformData()
 {
+	check(SoundWaveDataPtr);
 	const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 
-	GetWorkingSoundWaveData()->RunningPlatformData.Cache(
+	SoundWaveDataPtr->RunningPlatformData.Cache(
 		*this,
 		CompressionOverrides,
 		GetWaveFormatForRunningPlatform(*this),

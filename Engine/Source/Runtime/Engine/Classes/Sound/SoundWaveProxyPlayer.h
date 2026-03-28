@@ -83,17 +83,15 @@ public:
 	UE_API static TUniquePtr<FSoundWaveProxyPlayer> Create(const FSettings& InSettings);
 
 	/**
-	 * Set the SoundWave Data to play
+	 * Set the SoundWave Proxy to play
 	 * 
-	* if the FSoundWaveData has invalid data or is unabled to be decoded,
+	 * if Null, will reset the Proxy Player and return 'false'
+	 * if the WaveProxy has invalid data or is unabled to be decoded,
 	 * the player will be reset and this will return 'false'
 	 * 
-	 * @param InWaveData 
+	 * @param InWaveProxy 
 	 * @return whether the player is valid for playback
 	 */
-	UE_API bool SetSoundWave(const TSharedRef<const FSoundWaveData>& InWaveData); 
-	
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
 	UE_API bool SetSoundWave(FSoundWaveProxyPtr InWaveProxy);
 
 	/**
@@ -284,12 +282,12 @@ private:
 	FSoundWaveProxyPlayer(const FSettings& InSettings);
 
 	/**
-	 * Check whether the Wave Proxy has valid data (valid Sample Rate, Num Channels, Num Frames)
+	 * Check wether the Wave Proxy has valid data (valid Sample Rate, Num Channels, Num Frames)
 	 * 
-	 * @param InWaveData
+	 * @param InWaveProxy 
 	 * @return whether the WaveProxy is valid
 	 */
-	static bool IsValidSoundWaveData(const FSoundWaveData& InWaveData);
+	static bool IsValidSoundWaveProxy(FSoundWaveProxyRef InWaveProxy);
 
 	// 
 	/**
@@ -344,14 +342,15 @@ private:
 	/**
 	 * Initialize the Decoder with the given wave proxy
 	 * also initialize the decode buffers
+	 * @param WaveProxy
 	 * @param MaxDecodeSizeInFrames 
 	 * @return whether the decoder was successfully initialized
 	 */
-	bool InitializeDecoder(int32 MaxDecodeSizeInFrames);
+	bool InitializeDecoder(const FSoundWaveProxyRef& InWaveProxy, int32 MaxDecodeSizeInFrames);
 
 	void InitializeResampler(int32 NumChannels);
 
-	TSharedPtr<const FSoundWaveData> SoundWaveDataPtr;
+	FSoundWaveProxyPtr SoundWave;
 	FSettings Settings;
 	TUniquePtr<ICompressedAudioInfo> CompressedAudioInfo;
 	TUniquePtr<Audio::IConvertDeinterleave> ConvertDeinterleave;

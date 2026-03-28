@@ -12,7 +12,6 @@ AudioStreaming.h: Definitions of classes used for audio streaming.
 #include "HAL/ThreadSafeCounter.h"
 
 class FSoundWaveProxy;
-
 using FSoundWaveProxyPtr = TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe>;
 
 /**

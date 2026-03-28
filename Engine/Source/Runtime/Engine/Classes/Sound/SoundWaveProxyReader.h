@@ -21,7 +21,6 @@ class FSoundWaveProxyReader
 
 public:
 	using FSoundWaveProxyRef = TSharedRef<FSoundWaveProxy, ESPMode::ThreadSafe>;
-	using FSoundWaveDataRef = TSharedRef<const FSoundWaveData, ESPMode::ThreadSafe>;
 
 	/** Minimum number of frames to decode per a call to the decoder.  */
 	static constexpr uint32 DefaultMinDecodeSizeInFrames = 128;
@@ -59,24 +58,17 @@ public:
 private:
 	/** Construct a wave proxy reader.
 	 *
-	 * @param InWaveData - A TSharedRef of a const FSoundWaveData which is to be played.
+	 * @param InWaveProxy - A TSharedRef of a FSoundWaveProxy which is to be played.
 	 * @param InSettings - Reader settings.
 	 */
-	FSoundWaveProxyReader(FSoundWaveDataRef InWaveData, const FSettings& InSettings);
-	
-	UE_DEPRECATED(5.8, "Please use the FSoundWaveDataRef overload instead")
 	FSoundWaveProxyReader(FSoundWaveProxyRef InWaveProxy, const FSettings& InSettings);
-	
 
 public:
 	/** Create a wave proxy reader.
 	 *
-	 * @param InWaveProxy - A TSharedRef of a const FSoundWaveData which is to be played.
+	 * @param InWaveProxy - A TSharedRef of a FSoundWaveProxy which is to be played.
 	 * @param InSettings - Reader settings.
 	 */
-	static ENGINE_API TUniquePtr<FSoundWaveProxyReader> Create(FSoundWaveDataRef InWaveProxy, const FSettings& InSettings);
-	
-	UE_DEPRECATED(5.8, "Please use the FSoundWaveDataRef overload instead")
 	static ENGINE_API TUniquePtr<FSoundWaveProxyReader> Create(FSoundWaveProxyRef InWaveProxy, const FSettings& InSettings);
 
 	/** Set whether the reader should loop the audio or not. */
@@ -189,7 +181,7 @@ private:
 	float ClampLoopDuration(float InDurationInSeconds);
 	void UpdateLoopBoundaries();
 
-	FSoundWaveDataRef WaveDataRef;
+	FSoundWaveProxyRef WaveProxy;
 
 	FSettings Settings;
 

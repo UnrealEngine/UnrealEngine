@@ -342,7 +342,7 @@ bool FPcmAudioInfoHybrid::AbsPositionToChunkIndexAndOffset(const uint64 InAbsPos
 	// But we could make this faster by just special casing zero, first, rest, and last.
 	
 	// If we're streaming, grab the streaming wave instance.
-	if (const TSharedPtr<const FSoundWaveData>& Wave = GetStreamingSoundWaveData(); Wave.IsValid() && Wave->IsStreaming())
+	if (const FSoundWaveProxyPtr& Wave = GetStreamingSoundWave(); Wave.IsValid() && Wave->IsStreaming())
 	{
 		const int32 NumChunks = Wave->GetNumChunks();
 		uint64 AbsChunkOffset = AudioDataOffset;
@@ -369,7 +369,7 @@ bool FPcmAudioInfoHybrid::ParseHeader(const uint8* InSrcBufferData, uint32 InSrc
 	CurrentSampleCount = 0;
 
 	// We only have the header if we're streaming, so just parse that.
-	const bool bParseJustHeader = GetStreamingSoundWaveData().IsValid() && GetStreamingSoundWaveData()->IsStreaming();
+	const bool bParseJustHeader = GetStreamingSoundWave().IsValid() && GetStreamingSoundWave()->IsStreaming();
 
 	void* FormatHeader = nullptr;
 	FWaveModInfo WaveInfo;
@@ -473,7 +473,6 @@ void FPcmAudioInfoHybrid::SeekToAbs(const uint64 InAbsPosition, const uint64 InS
 
 void FPcmAudioInfoHybrid::FHybridImpl::SeekToTime(const float InSeekTime)
 {
-	check(TotalSamplesPerChannel > 0);
 	const uint32 SeekFrame = InSeekTime * SampleRate;
 	const uint32 SeekFrameClamped = FMath::Clamp<uint32>( SeekFrame, 0, TotalSamplesPerChannel - 1);
 	SeekToFrame(SeekFrameClamped);

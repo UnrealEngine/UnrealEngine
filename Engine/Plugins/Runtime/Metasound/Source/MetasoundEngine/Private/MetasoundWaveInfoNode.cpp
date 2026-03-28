@@ -60,7 +60,7 @@ namespace Metasound
 		FStringWriteRef PathOutput;
 
 		// other
-		TSharedPtr<const FSoundWaveData> SoundWaveData;
+		FSoundWaveProxyPtr SoundWaveProxy;
 
 	}; // class FWaveInfoNodeOperator
 
@@ -143,26 +143,21 @@ namespace Metasound
 
 	void FWaveInfoNodeOperator::Execute()
 	{
-		TSharedPtr<const FSoundWaveProxy> ProxyPtr = (*WaveAsset).GetWaveProxy();
-		TSharedPtr<const FSoundWaveData> DataPtr;
-		if (ProxyPtr)
-		{
-			DataPtr = ProxyPtr->GetSoundWaveDataRef();
-		}
+		FSoundWaveProxyPtr ProxyPtr = (*WaveAsset).GetSoundWaveProxy();
 
-		if (SoundWaveData != DataPtr)
+		if (SoundWaveProxy != ProxyPtr)
 		{
-			SoundWaveData = DataPtr;
+			SoundWaveProxy = ProxyPtr;
 
-			if (SoundWaveData.IsValid() && (*WaveAsset).IsSoundWaveValid())
+			if (SoundWaveProxy.IsValid() && (*WaveAsset).IsSoundWaveValid())
 			{
-				*DurationSeconds = FTime::FromSeconds(SoundWaveData->GetDuration());
+				*DurationSeconds = FTime::FromSeconds((*WaveAsset)->GetDuration());
 
-				FName AssetName = SoundWaveData->GetFName();
+				FName AssetName = SoundWaveProxy->GetFName();
 				*NameOutput = AssetName.ToString();
 
 				FString FullPath;
-				SoundWaveData->GetPackageName().AppendString(FullPath);
+				SoundWaveProxy->GetPackageName().AppendString(FullPath);
 				if (!AssetName.IsNone())
 				{
 					FullPath += TEXT(".");

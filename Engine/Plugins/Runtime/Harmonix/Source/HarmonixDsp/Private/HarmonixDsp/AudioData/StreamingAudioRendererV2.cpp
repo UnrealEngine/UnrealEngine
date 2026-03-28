@@ -24,16 +24,18 @@ void FStreamingAudioRendererV2::Reset()
 	Shifter = nullptr;
 }
 
-void FStreamingAudioRendererV2::SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings)
+void FStreamingAudioRendererV2::SetAudioData(TSharedRef<FSoundWaveProxy> InSoundWave, const FSettings& InSettings)
 {
-	SoundWaveData = InSoundWaveData.ToSharedPtr();
+	SoundWaveProxy = InSoundWave.ToSharedPtr();
 
 	WavePlayer.Reset();
-	WavePlayer = CreateWavePlayer(InSoundWaveData);
+	WavePlayer = CreateWavePlayer(InSoundWave);
 
 	check(WavePlayer->IsPlayerValid())
-
-	NumDeinterleaveChannels = SoundWaveData->GetNumChannels();
+	
+	int32 WaveProxyNumChannels = SoundWaveProxy->GetNumChannels();
+	
+	NumDeinterleaveChannels = WaveProxyNumChannels;
 
 	LastLoopFrameCache.SetNumUninitialized(NumDeinterleaveChannels);
 	bLastLoopFrameCached = false;
@@ -44,13 +46,13 @@ void FStreamingAudioRendererV2::SetSoundWaveData(const TSharedRef<const FSoundWa
 
 	if (Shifter)
 	{
-		Shifter->SetSampleSourceReset(InSoundWaveData, AsShared(), InSettings.ShifterSettings);
+		Shifter->SetSampleSourceReset(SoundWaveProxy, AsShared(), InSettings.ShifterSettings);
 	}
 }
 
-TSharedPtr<const FSoundWaveData> FStreamingAudioRendererV2::GetSoundWaveData() const
+const TSharedPtr<FSoundWaveProxy> FStreamingAudioRendererV2::GetAudioData() const
 {
-	return SoundWaveData;
+	return SoundWaveProxy;
 }
 
 void FStreamingAudioRendererV2::MigrateToSampler(const FFusionSampler* InSampler)
@@ -68,7 +70,7 @@ void FStreamingAudioRendererV2::SetFrame(uint32 InFrameNum)
 
 double FStreamingAudioRendererV2::Render(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InResampleInc, double InPitchShift, double InSpeed, bool MaintainPitchWhenSpeedChanges, const FGainMatrix& InGain)
 {
-	if (!SoundWaveData || SoundWaveData->GetNumFrames() == 0)
+	if (!SoundWaveProxy || SoundWaveProxy->GetNumFrames() == 0)
 	{
 		OutBuffer.ZeroValidFrames();
 		return InPos;
@@ -91,7 +93,7 @@ double FStreamingAudioRendererV2::RenderInternal(TAudioBuffer<float>& OutBuffer,
 {
 	check(OutBuffer.GetNumValidFrames() <= AudioRendering::kMicroSliceSize);
 
-	if (!SoundWaveData || SoundWaveData->GetNumFrames() < FMath::FloorToInt32(InPos))
+	if (!SoundWaveProxy || SoundWaveProxy->GetNumFrames() < FMath::FloorToInt32(InPos))
 	{
 		OutBuffer.ZeroValidFrames();
 		return InPos;
@@ -106,7 +108,7 @@ double FStreamingAudioRendererV2::RenderInternal(TAudioBuffer<float>& OutBuffer,
 	{
 		RenderMultiChannelRoutedUnshifted(OutBuffer, LerpArray, NumOutFrames, InGain, InInc);
 	}
-	else if (SoundWaveData->GetNumChannels() <= 2)
+	else if (SoundWaveProxy->GetNumChannels() <= 2)
 	{
 		RenderSimpleUnshifted(OutBuffer, LerpArray, NumOutFrames, InGain, InInc);
 	}
@@ -120,7 +122,7 @@ double FStreamingAudioRendererV2::RenderInternal(TAudioBuffer<float>& OutBuffer,
 
 double FStreamingAudioRendererV2::RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc, const FGainMatrix& InGain)
 {
-	if (!SoundWaveData)
+	if (!SoundWaveProxy)
 	{
 		OutBuffer.ZeroValidFrames();
 		return InPos;
@@ -143,12 +145,12 @@ int32 FStreamingAudioRendererV2::CalculateNumFramesNeeded(const FLerpData* LerpD
 	}
 
 	// Fail-safe for if we got what appears to be a loop, but we don't have a loop in the audio data
-	if (SoundWaveData->GetLoopRegions().IsEmpty())
+	if (SoundWaveProxy->GetLoopRegions().IsEmpty())
 	{
-		return SoundWaveData->GetNumFrames() - LerpData[0].PosA;
+		return SoundWaveProxy->GetNumFrames() - LerpData[0].PosA;
 	}
 
-	const FSoundWaveCuePoint& LoopRegion = SoundWaveData->GetLoopRegions()[0];
+	const FSoundWaveCuePoint& LoopRegion = SoundWaveProxy->GetLoopRegions()[0];
 
 	// loop in lerp. 
 	// we need all the samples from LerpData[0].PosA to the end of the loop, 
@@ -169,7 +171,7 @@ void FStreamingAudioRendererV2::RenderSimpleUnshifted(TAudioBuffer<float>& OutBu
 	OutBuffer.ZeroValidFrames();
 
 	int32 NumOutChannels = OutBuffer.GetNumValidChannels();
-	int32 NumInputChannels = SoundWaveData->GetNumChannels();
+	int32 NumInputChannels = SoundWaveProxy->GetNumChannels();
 
 	uint32 StartFrameIndex = LerpArray[0].PosA;
 	int32 NumSourceFramesNeeded = CalculateNumFramesNeeded(LerpArray, InNumFrames);
@@ -225,7 +227,7 @@ void FStreamingAudioRendererV2::RenderMultiChannelUnshifted(TAudioBuffer<float>&
 	OutBuffer.ZeroValidFrames();
 
 	int32 NumOutChannels = OutBuffer.GetNumValidChannels();
-	int32 NumInputChannels = SoundWaveData->GetNumChannels();
+	int32 NumInputChannels = SoundWaveProxy->GetNumChannels();
 
 	// interleaved
 	Audio::FAlignedFloatBuffer ResampleBuffer;
@@ -298,7 +300,7 @@ void FStreamingAudioRendererV2::RenderMultiChannelRoutedUnshifted(TAudioBuffer<f
 	OutBuffer.ZeroValidFrames();
 
 	int32 NumOutChannels = OutBuffer.GetNumValidChannels();
-	int32 NumInputChannels = SoundWaveData->GetNumChannels();
+	int32 NumInputChannels = SoundWaveProxy->GetNumChannels();
 
 	// interleaved
 	Audio::FAlignedFloatBuffer ResampleBuffer;
@@ -448,34 +450,34 @@ uint32 FStreamingAudioRendererV2::GetSourceAudioFrameIndex()
 
 }
 
-TUniquePtr<FSoundWaveProxyPlayer> FStreamingAudioRendererV2::CreateWavePlayer(const TSharedRef<const FSoundWaveData>& WaveData)
+TUniquePtr<FSoundWaveProxyPlayer> FStreamingAudioRendererV2::CreateWavePlayer(TSharedRef<FSoundWaveProxy> WaveProxy)
 {
-	float SampleRate = WaveData->GetSampleRate();
-	int32 NumChannels = WaveData->GetNumChannels();
+	float SampleRate = WaveProxy->GetSampleRate();
+	int32 NumChannels = WaveProxy->GetNumChannels();
 	FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
 	PlayerSettings.MaxDecodeSizeFrames = MaxDecodeSizeInFrames;
 	PlayerSettings.bMaintainAudioSync = true;
 	TUniquePtr<FSoundWaveProxyPlayer> NewWavePlayer = FSoundWaveProxyPlayer::Create(PlayerSettings);
-	NewWavePlayer->SetSoundWave(WaveData);
+	NewWavePlayer->SetSoundWave(WaveProxy);
 	return MoveTemp(NewWavePlayer);
 }
 
 bool FStreamingAudioRendererV2::HasLoopSection() const
 {
-	check(SoundWaveData);
-	return SoundWaveData->GetLoopRegions().Num() > 0;
+	check(SoundWaveProxy);
+	return SoundWaveProxy->GetLoopRegions().Num() > 0;
 }
 
 uint32 FStreamingAudioRendererV2::GetLoopStartFrame() const
 {
 	check(HasLoopSection());
-	return SoundWaveData->GetLoopRegions()[0].FramePosition;
+	return SoundWaveProxy->GetLoopRegions()[0].FramePosition;
 }
 
 uint32 FStreamingAudioRendererV2::GetLoopEndFrame() const
 {
 	check(HasLoopSection());
-	const FSoundWaveCuePoint& LoopRegion = SoundWaveData->GetLoopRegions()[0];
+	const FSoundWaveCuePoint& LoopRegion = SoundWaveProxy->GetLoopRegions()[0];
 	return LoopRegion.FramePosition + LoopRegion.FrameLength;
 }
 
@@ -593,6 +595,6 @@ void FStreamingAudioRendererV2::GenerateSourceAudioInternal(uint32 StartFrameInd
 		FMemory::Memzero(OutAudio.GetData() + BufferIdx, sizeof(float) * NumSamplesRequested);
 
 		UE_LOG(LogHarmonixStreamingAudioRendererV2, Verbose, TEXT("%s: Failed to generated samples: StartFrameIndex: %d, NumSamplesRequested: %d"), 
-			*SoundWaveData->GetFName().ToString(), StartFrameIndex, NumSamplesRequested);
+			*SoundWaveProxy->GetFName().ToString(), StartFrameIndex, NumSamplesRequested);
 	}
 }

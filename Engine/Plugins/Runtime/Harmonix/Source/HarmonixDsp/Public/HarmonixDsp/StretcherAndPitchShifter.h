@@ -6,7 +6,6 @@
 #include "HarmonixDsp/AudioBuffer.h"
 #include "HarmonixDsp/PitchShifterName.h"
 #include "HarmonixDsp/Containers/TypedParameter.h"
-#include "Sound/SoundWave.h"
 
 #include "StretcherAndPitchShifter.generated.h"
 
@@ -41,10 +40,7 @@ class IStretcherAndPitchShifter
 {
 public:
 	IStretcherAndPitchShifter(FName InFactoryName) : MyFactoryName(InFactoryName) {}
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~IStretcherAndPitchShifter() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName GetFactoryName() const { return MyFactoryName; };
 
@@ -57,27 +53,9 @@ public:
 	virtual bool HasCurrentSampleFrame() const { return false; }
 	virtual int32  GetCurrentSampleFrame() const { return 0; }
 
-
-	void SetSampleSourceReset(const TSharedRef<const FSoundWaveData> InSoundWaveData, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
-	{ 
-		MySoundWaveData = InSoundWaveData;
-
-		MyAudioRenderer = InAudioRenderer;
-
-		SetupAndResetImpl(ShifterSettings);
-	}
-
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData> overload instead")
 	void SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
-	{
-		if (InSoundWave.IsValid())
-		{
-			SetSampleSourceReset(InSoundWave->GetSoundWaveDataRef(), InAudioRenderer, ShifterSettings);
-
-			return;
-		}
-
-		MySoundWaveData.Reset();
+	{ 
+		MyAudioData = InSoundWave;
 		MyAudioRenderer = InAudioRenderer;
 
 		SetupAndResetImpl(ShifterSettings);
@@ -96,11 +74,7 @@ public:
 
 	virtual void Cleanup() = 0;
 protected:
-	TSharedPtr<const FSoundWaveData> MySoundWaveData;
-	
-	UE_DEPRECATED(5.8, "Please use MySoundWaveData instead")
 	TSharedPtr<FSoundWaveProxy> MyAudioData;
-	
 	TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> MyAudioRenderer;
 
 	virtual void SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings) { }

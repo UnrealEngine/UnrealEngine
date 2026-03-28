@@ -30,7 +30,6 @@ enum class EStreamableRenderAssetType : uint8;
 struct FCompressedAnimSequence;
 class UStreamableSparseVolumeTexture;
 
-using FSoundWavePtr = TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe>;
 using FSoundWaveProxyPtr = TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe>;
 
 /*-----------------------------------------------------------------------------
@@ -136,7 +135,7 @@ public:
 
 private:
 	// This constructor should only be called by an implementation of IAudioStreamingManager.
-	ENGINE_API FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>& InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID);
+	ENGINE_API FAudioChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr&  InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 InCacheLookupID);
 
 	const uint8*  CachedData;
 	int32 CachedDataNumBytes;
@@ -148,7 +147,7 @@ private:
 	int32 ChunkIndex;
 
 #if WITH_EDITOR
-	TWeakPtr<const FSoundWaveData, ESPMode::ThreadSafe> CorrespondingWave;
+	TWeakPtr<FSoundWaveData, ESPMode::ThreadSafe> CorrespondingWave;
 	uint32 ChunkRevision;
 #endif
 
@@ -524,31 +523,21 @@ enum class EAudioChunkLoadResult : uint8
 struct IAudioStreamingManager : public IStreamingManager
 {
 	/** Adds the memory usage of the force inline sound to the streaming cache budget */
-	virtual void AddForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& SoundWaveData) { };
-	
-	/** Removes the memory usage of the force inline sound from the streaming cache budget */
-	virtual void RemoveForceInlineSoundWave(const TSharedRef<const FSoundWaveData>& SoundWaveData) { };
-	
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
-	virtual void AddForceInlineSoundWave(const TSharedPtr<FSoundWaveProxy>& SoundWave) { };
+	virtual void AddForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave) { };
 
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
-	virtual void RemoveForceInlineSoundWave(const TSharedPtr<FSoundWaveProxy>& SoundWave) { };
+	/** Removes the memory usage of the force inline sound from the streaming cache budget */
+	virtual void RemoveForceInlineSoundWave(const FSoundWaveProxyPtr& SoundWave) { };
 	
 	/** 
-	 * Manually prepare a chunk to start playing back. This should only be used when the Load On Demand feature is enabled, and returns false on failure. t
+	 * Manually prepare a chunk to start playing back. This should only be used when the Load On Demand feature is enabled, and returns false on failure. 
 	 * @param SoundWave SoundWave we would like to request a chunk of.
 	 * @param ChunkIndex the index of that soundwave we'd like to request a chunk of.
 	 * @param OnLoadCompleted optional callback when the load completes.
 	 * @param ThreadToCallOnLoadCompleteOn. Optional specifier for which thread OnLoadCompleted should be called on.
-	 * @param bForImmediatePlayback if true, this will optionally reprioritize this chunk's load request.
+	 * @param bForImmediatePlaybac if true, this will optionally reprioritize this chunk's load request.
 	 */
 	constexpr static auto LoadCompletedDefault = [](EAudioChunkLoadResult) {};
-	virtual bool RequestChunk(const TSharedRef<const FSoundWaveData>& SoundWave, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted = LoadCompletedDefault, ENamedThreads::Type ThreadToCallOnLoadCompletedOn = ENamedThreads::AnyThread, bool bForImmediatePlayback = false);
-	
-	UE_DEPRECATED(5.8, "Please use the const TSharedRef<const FSoundWaveData>& overload instead, that will become pure virtual when this function is deleted")
-	virtual bool RequestChunk(const TSharedPtr<const FSoundWaveProxy>& SoundWave, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted = LoadCompletedDefault, ENamedThreads::Type ThreadToCallOnLoadCompletedOn = ENamedThreads::AnyThread, bool bForImmediatePlayback = false) { return false; }
-	
+	virtual bool RequestChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted = LoadCompletedDefault, ENamedThreads::Type ThreadToCallOnLoadCompletedOn = ENamedThreads::AnyThread, bool bForImmediatePlayback = false) = 0;
 
 	/**
 	 * Gets a pointer to a chunk of audio data
@@ -559,10 +548,7 @@ struct IAudioStreamingManager : public IStreamingManager
 	 * @param bForImmediatePlayback if true, will optionally reprioritize this chunk's load request. See au.streamcaching.PlaybackRequestPriority.
 	 * @return a handle to the loaded chunk. Can return a default constructed FAudioChunkHandle if the chunk is not loaded yet.
 	 */
-	virtual FAudioChunkHandle GetLoadedChunk(const TSharedRef<const FSoundWaveData> SoundWave, uint32 ChunkIndex,  bool bBlockForLoad = false, bool bForImmediatePlayback = false) const;
-	
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData> overload instead")
-	virtual FAudioChunkHandle GetLoadedChunk(const TSharedPtr<const FSoundWaveProxy>&  SoundWave, uint32 ChunkIndex,  bool bBlockForLoad = false, bool bForImmediatePlayback = false) const { return {}; }
+	virtual FAudioChunkHandle GetLoadedChunk(const FSoundWaveProxyPtr&  SoundWave, uint32 ChunkIndex,  bool bBlockForLoad = false, bool bForImmediatePlayback = false) const = 0;
 
 	/**
 	 * This will start evicting elements from the cache until either hit our target of bytes or run out of chunks we can free.
@@ -591,20 +577,14 @@ struct IAudioStreamingManager : public IStreamingManager
 	 * In the event that the decoder playing back the chunks is in a starvation state due
 	 * to an outstanding chunk load, handle that here.
 	 */
-	virtual void HandleStarvation(const TSharedRef<const FSoundWaveData>& SoundWaveData, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected ) {}
-
-	UE_DEPRECATED(5.8, "Please use the const TSharedRef<const FSoundWaveData>& overload instead")
-	virtual void HandleStarvation(const TSharedPtr<FSoundWaveProxy>& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected );
+	virtual void HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected ) {}
 
 protected:
 	friend FAudioChunkHandle;
 	friend FAudioStreamCacheMemoryHandle;
 
 	/** This can be called by implementers of IAudioStreamingManager to construct an FAudioChunkHandle using an otherwise inaccessible constructor. */
-	static FAudioChunkHandle BuildChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FName& SoundWaveName, uint32 InChunkIndex, uint64 CacheLookupID);
-	
-	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
-	static FAudioChunkHandle BuildChunkHandle(const uint8* InData, uint32 NumBytes, const TSharedPtr<FSoundWaveProxy>& InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 CacheLookupID);
+	static FAudioChunkHandle BuildChunkHandle(const uint8* InData, uint32 NumBytes, const FSoundWaveProxyPtr& InSoundWave, const FName& SoundWaveName, uint32 InChunkIndex, uint64 CacheLookupID);
 
 	/**
 	 * This can be used to increment reference counted handles to audio chunks. Called by the copy constructor of FAudioChunkHandle.
@@ -648,8 +628,8 @@ struct FDummyAudioStreamingManager final : public IAudioStreamingManager
 
 	virtual void AddMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override {}
 	virtual void RemoveMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override {}
-	virtual bool RequestChunk(const TSharedRef<const FSoundWaveData>& SoundWaveData, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted = LoadCompletedDefault, ENamedThreads::Type ThreadToCallOnLoadCompletedOn = ENamedThreads::AnyThread, bool bForImmediatePlayback = false) override { return false; }
-	virtual FAudioChunkHandle GetLoadedChunk(const TSharedRef<const FSoundWaveData> SoundWave, uint32 ChunkIndex,  bool bBlockForLoad = false, bool bForImmediatePlayback = false) const override { return FAudioChunkHandle(); }
+	virtual bool RequestChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, TFunction<void(EAudioChunkLoadResult)> OnLoadCompleted = LoadCompletedDefault, ENamedThreads::Type ThreadToCallOnLoadCompletedOn = ENamedThreads::AnyThread, bool bForImmediatePlayback = false) override { return false; }
+	virtual FAudioChunkHandle GetLoadedChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, bool bBlockForLoad = false, bool bForImmediatePlayback = false) const override { return FAudioChunkHandle(); }
 	virtual uint64 TrimMemory(uint64 NumBytesToFree) override { return 0; }
 	virtual int32 RenderStatAudioStreaming(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation) override { return 0; }
 	virtual FString GenerateMemoryReport() override { return TEXT(""); }

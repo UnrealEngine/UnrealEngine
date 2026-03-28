@@ -277,34 +277,23 @@ namespace Metasound
 			check(!bPlaying);
 
  			CurrentWaveAsset = *WaveAsset;
-			const TSharedPtr<const FSoundWaveProxy> Proxy = CurrentWaveAsset.GetWaveProxy();
-
-			if (Proxy)
+			SoundWaveProxyPtr = CurrentWaveAsset.GetSoundWaveProxy();
+			if (!SoundWaveProxyPtr)
 			{
-				SoundWaveDataPtr = Proxy->GetSoundWaveDataRef();
-			}
-			else
-			{
-				SoundWaveDataPtr.Reset();
 				return false;
 			}
 
-			SourceFileSampleRate = SoundWaveDataPtr->GetSampleRate();
-			SourceFileDurationSeconds = SoundWaveDataPtr->GetDuration();
-			SourceFileNumFrames = SoundWaveDataPtr->GetNumFrames();
-			SourceFileNumChannels = SoundWaveDataPtr->GetNumChannels();
+			SourceFileSampleRate = SoundWaveProxyPtr->GetSampleRate();
+			SourceFileDurationSeconds = SoundWaveProxyPtr->GetDuration();
+			SourceFileNumFrames = SoundWaveProxyPtr->GetNumFrames();
+			SourceFileNumChannels = SoundWaveProxyPtr->GetNumChannels();
 
 			FSoundWaveProxyReader::FSettings ProxyReaderSettings;
 			ProxyReaderSettings.MaxDecodeSizeInFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
 			ProxyReaderSettings.StartTimeInSeconds = 0.0f;
 			ProxyReaderSettings.bIsLooping = true;
 			ProxyReaderSettings.LoopDurationInSeconds = SourceFileDurationSeconds;
-			SoundWaveProxyReaderPtr = FSoundWaveProxyReader::Create(SoundWaveDataPtr.ToSharedRef(), ProxyReaderSettings);
-			
-			if (!SoundWaveProxyReaderPtr)
-			{
-				return false;
-			}
+			SoundWaveProxyReaderPtr = FSoundWaveProxyReader::Create(SoundWaveProxyPtr.ToSharedRef(), ProxyReaderSettings);
 
 			DecodedChunks.Reset();
 			DecodedChunks.AddDefaulted(3);
@@ -353,7 +342,7 @@ namespace Metasound
 			check(SourceFileSampleRate > 0.0f);
 			check(InDecoderSeekTimeSeconds >= 0.0f);
 			check(SourceFileNumChannels > 0);
-			check(SoundWaveDataPtr.IsValid());
+			check(SoundWaveProxyPtr.IsValid());
 
 			check(SoundWaveProxyReaderPtr.IsValid());
 			float DecoderSeekTimeSeconds = FMath::Max(InDecoderSeekTimeSeconds - 0.5f * DecodedAudioSizeInSeconds, 0.0f);
@@ -941,7 +930,7 @@ namespace Metasound
 		int32 GrainCount = 0;
 
 		FWaveAsset CurrentWaveAsset;
-		TSharedPtr<const FSoundWaveData> SoundWaveDataPtr;
+		FSoundWaveProxyPtr SoundWaveProxyPtr;
 		TUniquePtr<FSoundWaveProxyReader> SoundWaveProxyReaderPtr;
 		TUniquePtr<Audio::ISampleRateConverter> SRC;
 		EGranularEnvelope GranularEnvelopeType = EGranularEnvelope::Hann;
