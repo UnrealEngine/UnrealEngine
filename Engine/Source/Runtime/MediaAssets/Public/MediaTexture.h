@@ -331,6 +331,9 @@ private:
 	/** Current width and height of the resource (in pixels). */
 	FIntPoint Dimensions;
 
+	/** Last Tick's width and height of the resource (in pixels). */
+	FIntPoint LastDimensions;
+
 	/** The previously clear color. */
 	FLinearColor LastClearColor;
 
