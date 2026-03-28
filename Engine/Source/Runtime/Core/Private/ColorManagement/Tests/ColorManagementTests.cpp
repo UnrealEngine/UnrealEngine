@@ -278,6 +278,83 @@ static void TestLuminance()
 	CHECK_MESSAGE(TEXT("Rec2020 luminance factors equality test"), LuminanceFactors.Equals(FLinearColor(0.262700212011f, 0.677998071519f, 0.0593017164699f), UE_SMALL_NUMBER));
 }
 
+TEST_CASE_NAMED(FHLG2100TransferFunctionsTest, "System::ColorManagement::HLG2100TransferFunctions", "[EditorContext][EngineFilter]")
+{
+	using namespace UE::Color;
+
+	SECTION("OETF piecewise boundary")
+	{
+		// Verify the piecewise boundary maps correctly: E = 1/12 <-> E' = 0.5
+		CHECK_MESSAGE(TEXT("HLG OETF at boundary (1/12) should equal 0.5"), FMath::IsNearlyEqual(EncodeHLG(1.0f / 12.0f), 0.5f, UE_SMALL_NUMBER));
+		CHECK_MESSAGE(TEXT("HLG inverse OETF at boundary (0.5) should equal 1/12"), FMath::IsNearlyEqual(DecodeHLG(0.5f), 1.0f / 12.0f, UE_SMALL_NUMBER));
+	}
+
+	SECTION("OETF negative values")
+	{
+		// HLG OETF should handle negative values via CopySign
+		float Positive = EncodeHLG(0.5f);
+		float Negative = EncodeHLG(-0.5f);
+		CHECK_MESSAGE(TEXT("HLG OETF negative value should mirror positive"), FMath::IsNearlyEqual(Negative, -Positive, UE_SMALL_NUMBER));
+	}
+
+	SECTION("BT.2100 round-trip at default luminance")
+	{
+		// Encode then decode should produce identity for display-referred colors.
+		// Note: black and single-channel colors are excluded because the OOTF luminance weighting
+		// (Ys^(gamma-1)) is degenerate at zero luminance, making round-trip undefined.
+		const FLinearColor TestColors[] = {
+			FLinearColor(100.0f, 200.0f, 50.0f),
+			FLinearColor(500.0f, 500.0f, 500.0f),
+			FLinearColor(1000.0f, 1000.0f, 1000.0f),
+			FLinearColor(10.0f, 50.0f, 30.0f),
+		};
+
+		for (const FLinearColor& Src : TestColors)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Src);
+			FLinearColor Decoded = DecodeHLG_2100(Encoded);
+
+			bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+			bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+			bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+			CHECK_MESSAGE(TEXT("BT.2100 round-trip should preserve color values"), bRClose && bGClose && bBClose);
+		}
+	}
+
+	SECTION("BT.2100 round-trip at various peak luminances")
+	{
+		const FLinearColor Src(200.0f, 400.0f, 100.0f);
+		const float PeakLuminances[] = { 400.0f, 1000.0f, 2000.0f, 4000.0f };
+
+		for (float Peak : PeakLuminances)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Src, Peak);
+			FLinearColor Decoded = DecodeHLG_2100(Encoded, Peak);
+
+			bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+			bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+			bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+			CHECK_MESSAGE(TEXT("BT.2100 round-trip at varying peak luminance should preserve color values"), bRClose && bGClose && bBClose);
+		}
+	}
+
+	SECTION("BT.2100 round-trip with black luminance")
+	{
+		const FLinearColor Src(300.0f, 600.0f, 150.0f);
+		const float PeakLuminance = 1000.0f;
+		const float BlackLuminance = 0.01f;
+
+		FLinearColor Encoded = EncodeHLG_2100(Src, PeakLuminance, BlackLuminance);
+		FLinearColor Decoded = DecodeHLG_2100(Encoded, PeakLuminance, BlackLuminance);
+
+		bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+		bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+		bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+		CHECK_MESSAGE(TEXT("BT.2100 round-trip with black luminance should preserve color values"), bRClose && bGClose && bBClose);
+	}
+
+}
+
 TEST_CASE_NAMED(FColorSpaceTest, "System::ColorManagement::ColorSpace", "[EditorContext][EngineFilter]")
 {
 	using namespace UE::Color;

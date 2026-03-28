@@ -634,8 +634,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 				break;
 			case EAjaHDRMetadataEOTF::HLG:
-				UE_MEDIA_IO_LOG_THROTTLE(LogAjaMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::HLG);
 				break;
 			default:
 				checkNoEntry();

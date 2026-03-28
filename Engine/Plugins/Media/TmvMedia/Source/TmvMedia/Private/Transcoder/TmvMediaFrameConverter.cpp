@@ -143,6 +143,26 @@ namespace UE::TmvMedia::FrameConverter
 		}
 	};
 
+	/** Implements HLG transfer function */
+	struct FHLGEncoder
+	{
+		static float Encode(float InValue)
+		{
+			return Color::EncodeHLG(InValue);
+		}
+
+		static VectorRegister4Float EncodeVector(VectorRegister4Float InVec)
+		{
+			// HLG OETF is piecewise (sqrt + log), no simple SIMD form — fall back to scalar.
+			alignas(16) float Values[4];
+			VectorStoreAligned(InVec, Values);
+			Values[0] = Encode(Values[0]);
+			Values[1] = Encode(Values[1]);
+			Values[2] = Encode(Values[2]);
+			return VectorLoadAligned(Values);
+		}
+	};
+
 	/** Implements slog3 transfer function */
 	struct FSLog3Encoder
 	{
@@ -253,6 +273,10 @@ namespace UE::TmvMedia::FrameConverter
 
 		case Color::EEncoding::SLog3:
 			ConvertYUVInPlace<FSLog3Encoder>(InImage, Rgb2YuvMatrix);
+			break;
+
+		case Color::EEncoding::HLG:
+			ConvertYUVInPlace<FHLGEncoder>(InImage, Rgb2YuvMatrix);
 			break;
 
 		default:

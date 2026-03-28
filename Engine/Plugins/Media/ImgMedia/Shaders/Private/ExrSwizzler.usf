@@ -48,6 +48,8 @@ float4x4 ColorSpaceMatrix;
 #define UE_Color_EEncoding_sRGB			2u
 #define UE_Color_EEncoding_ST2084		3u
 #define UE_Color_EEncoding_SLog3		12u
+#define UE_Color_EEncoding_HLG			17u
+#define UE_Color_EEncoding_HLG_OOTF		128u // Sentinel, deliberately outside EEncoding range
 
 float3 ApplyColorTransform(float3 Color, float3x3 InColorSpaceMatrix, uint InEOTF)
 {
@@ -57,6 +59,8 @@ float3 ApplyColorTransform(float3 Color, float3x3 InColorSpaceMatrix, uint InEOT
 	case UE_Color_EEncoding_sRGB:	Color = sRGBToLinear(Color); break;
 	case UE_Color_EEncoding_ST2084: Color = ST2084ToLinear(Color); break;
 	case UE_Color_EEncoding_SLog3:	Color = SLog3ToLinear(Color); break;
+	case UE_Color_EEncoding_HLG:	Color = HLGToLinear(Color); break;
+	case UE_Color_EEncoding_HLG_OOTF:	Color = HLGToLinearWithOOTF(Color); break;
 	default: break;
 	}
 

@@ -35,6 +35,7 @@ enum class EEncoding : uint8
 	CanonLog,
 	ProTune,
 	VLog,
+	HLG,
 	Max,
 };
 

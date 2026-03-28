@@ -12,6 +12,7 @@
 #include "ExrReaderGpu.h"
 #include "RHICommandList.h"
 #include "ExrSwizzlingShader.h"
+#include "MediaShaders.h"
 #include "SceneUtils.h"
 
 
@@ -510,7 +511,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			if (ConverterParams.SourceColorSettings.IsValid())
 			{
 				Parameters.bApplyColorTransform = 1u;
-				Parameters.EOTF = static_cast<uint32>(ConverterParams.SourceColorSettings->GetEncodingOverride());
+				Parameters.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(ConverterParams.SourceColorSettings->GetEncodingOverride());
 
 				const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
 				const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);

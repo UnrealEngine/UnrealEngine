@@ -319,8 +319,7 @@ namespace BlackmagicMediaPlayerHelpers
 							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 							break;
 						case EBlackmagicHDRMetadataEOTF::HLG:
-							UE_MEDIA_IO_LOG_THROTTLE(LogBlackmagicMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::HLG);
 							break;
 						default:
 							checkNoEntry();

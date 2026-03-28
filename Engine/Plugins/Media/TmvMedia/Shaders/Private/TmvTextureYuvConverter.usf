@@ -67,7 +67,11 @@ float3 EncodeTransferFunction(float3 InColor, uint InEOTF)
 	case UE_Color_EEncoding_SLog3:
 		InColor = LinearToSLog3(InColor);
 		break;
-		
+
+	case UE_Color_EEncoding_HLG:
+		InColor = LinearToHLG(InColor);
+		break;
+
 	default:
 		break;
 	}

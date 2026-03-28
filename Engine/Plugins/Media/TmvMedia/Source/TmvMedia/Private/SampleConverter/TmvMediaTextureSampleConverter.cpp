@@ -210,12 +210,12 @@ namespace UE::TmvMedia::Converter
 		}
 		
 		OutColorParams.bApplyColorTransform = 0u;
-		
+
 		// Note: we always decode to linear, if the destination RT is sRGB, it will encode to that automatically.
 		if (SourceEncoding != Color::EEncoding::Linear && SourceEncoding != Color::EEncoding::None)
 		{
 			OutColorParams.bApplyColorTransform = 1u;
-			OutColorParams.EOTF = static_cast<uint32>(SourceEncoding);
+			OutColorParams.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(SourceEncoding);
 		}
 		else
 		{

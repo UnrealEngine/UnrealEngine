@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ColorManagement/TransferFunctions.h"
+#include "ColorManagement/ColorSpace.h"
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTransferFunctions, Log, All);
@@ -28,6 +29,7 @@ inline TFunction<float(float)> GetTransferFunction(EEncoding SourceEncoding, boo
 	case EEncoding::CanonLog:    return bIsEncode ? &EncodeCanonLog : &DecodeCanonLog;
 	case EEncoding::ProTune:     return bIsEncode ? &EncodeGoProProTune : &DecodeGoProProTune;
 	case EEncoding::VLog:        return bIsEncode ? &EncodePanasonicVLog : &DecodePanasonicVLog;
+	case EEncoding::HLG:         return bIsEncode ? &EncodeHLG : &DecodeHLG;
 	default:
 		check(false);
 		break;
@@ -36,6 +38,127 @@ inline TFunction<float(float)> GetTransferFunction(EEncoding SourceEncoding, boo
 	UE_LOG(LogTransferFunctions, Warning, TEXT("Failed to find valid transfer function for enum value %d."), int(SourceEncoding));
 
 	return nullptr;
+}
+
+namespace
+{
+
+float HLG_SystemGamma(const float PeakLuminance)
+{
+	return 1.2f + 0.42f * FMath::LogX(10.0f, PeakLuminance / 1000.0f);
+}
+
+float HLG_SystemGamma_Extended(const float PeakLuminance)
+{
+	// See ITU-R BT.2100-3 Note 5f: adjusted formula for displays with a nominal peak luminance other than 1000 cd/m^2.
+	constexpr float Kappa = 1.111f;
+	const float Exponent = FMath::Log2(PeakLuminance / 1000.0f);
+
+	return 1.2f * FMath::Pow(Kappa, Exponent);
+}
+
+FLinearColor HLG_OOTF(const FLinearColor& Value, const float PeakLuminance, const float Gamma)
+{
+	const float Alpha = PeakLuminance;
+	const float Ys = FColorSpace::GetRec2020().GetLuminance(Value);
+
+	return Alpha * FMath::Pow(Ys, Gamma - 1.0f) * Value;
+}
+
+FLinearColor HLG_InverseOOTF(const FLinearColor& Value, const float PeakLuminance, const float Gamma)
+{
+	const float Alpha = PeakLuminance;
+	const float Yd = FColorSpace::GetRec2020().GetLuminance(Value);
+
+	if (Yd <= 0.0f)
+	{
+		return FLinearColor::Black;
+	}
+
+	return FMath::Pow(Yd / Alpha, (1.0f - Gamma) / Gamma) * Value / Alpha;
+}
+
+} // anonymous namespace
+
+FLinearColor EncodeHLG_2100(const FLinearColor& LinearDisplayReferred, const float PeakLuminance, const float BlackLuminance)
+{
+	if (!ensureMsgf(PeakLuminance > 0.0f, TEXT("Peak luminance should be positive, aborting.")))
+	{
+		return LinearDisplayReferred;
+	}
+
+	if (!ensureMsgf(BlackLuminance >= 0.0f && BlackLuminance < PeakLuminance, TEXT("Black luminance is out of range, aborting.")))
+	{
+		return LinearDisplayReferred;
+	}
+
+	const float Gamma =
+		(PeakLuminance < 400.0f || PeakLuminance > 2000.0f)
+		? HLG_SystemGamma_Extended(PeakLuminance)
+		: HLG_SystemGamma(PeakLuminance);
+
+	float Beta = FMath::Sqrt(3.0f * FMath::Pow(BlackLuminance / PeakLuminance, 1.0f / Gamma));
+
+	// Beta must be in [0, 1) for valid black lift. Values >= 1 arise from non-physical BlackLuminance
+	// and would cause division by zero or signal inversion in the affine mapping below.
+	if (!ensureMsgf(Beta < 1.0f, TEXT("HLG Beta (%.4f) >= 1 from BlackLuminance=%.2f, PeakLuminance=%.2f. Clamping."
+		" Reduce BlackLuminance so that Lb/Lw < (1/3)^gamma."), Beta, BlackLuminance, PeakLuminance))
+	{
+		Beta = 1.0f - UE_SMALL_NUMBER;
+	}
+
+	// The inverse OOTF maps relative display to scene
+	FLinearColor Output = HLG_InverseOOTF(LinearDisplayReferred, PeakLuminance, Gamma);
+
+	// Encode into HLG signal using OETF
+	Output.R = EncodeHLG(Output.R);
+	Output.G = EncodeHLG(Output.G);
+	Output.B = EncodeHLG(Output.B);
+
+	// Invert user black lift
+	return (Output - FLinearColor::White * Beta) / (1.0f - Beta);
+}
+
+FLinearColor DecodeHLG_2100(const FLinearColor& EncodedSceneReferred, const float PeakLuminance, const float BlackLuminance)
+{
+	if (!ensureMsgf(PeakLuminance > 0.0f, TEXT("Peak luminance should be positive, aborting.")))
+	{
+		return EncodedSceneReferred;
+	}
+
+	if (!ensureMsgf(BlackLuminance >= 0.0f && BlackLuminance < PeakLuminance, TEXT("Black luminance is out of range, aborting.")))
+	{
+		return EncodedSceneReferred;
+	}
+
+	const float Gamma =
+		(PeakLuminance < 400.0f || PeakLuminance > 2000.0f)
+		? HLG_SystemGamma_Extended(PeakLuminance)
+		: HLG_SystemGamma(PeakLuminance);
+
+	float Beta = FMath::Sqrt(3.0f * FMath::Pow(BlackLuminance / PeakLuminance, 1.0f / Gamma));
+
+	// Beta must be in [0, 1) for valid black lift. Values >= 1 arise from non-physical BlackLuminance
+	// and would cause signal inversion in the affine mapping below.
+	if (!ensureMsgf(Beta < 1.0f, TEXT("HLG Beta (%.4f) >= 1 from BlackLuminance=%.2f, PeakLuminance=%.2f. Clamping."
+		" Reduce BlackLuminance so that Lb/Lw < (1/3)^gamma."), Beta, BlackLuminance, PeakLuminance))
+	{
+		Beta = 1.0f - UE_SMALL_NUMBER;
+	}
+
+	// Apply user black lift, clamping to zero per BT.2100-3 EOTF: max(0, (1-beta)*E' + beta)
+	FLinearColor Output = (1.0f - Beta) * EncodedSceneReferred + FLinearColor::White * Beta;
+	Output.R = FMath::Max(0.0f, Output.R);
+	Output.G = FMath::Max(0.0f, Output.G);
+	Output.B = FMath::Max(0.0f, Output.B);
+
+	// Decode HLG signal using inverse OETF
+	Output.R = DecodeHLG(Output.R);
+	Output.G = DecodeHLG(Output.G);
+	Output.B = DecodeHLG(Output.B);
+
+	// The OOTF maps relative scene to relative display
+	return HLG_OOTF(Output, PeakLuminance, Gamma);
 }
 
 TFunction<float(float)> GetEncodeFunction(EEncoding SourceEncoding)

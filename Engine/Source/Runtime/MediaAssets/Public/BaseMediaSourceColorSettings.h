@@ -18,6 +18,7 @@ enum class EMediaSourceEncoding : uint8
 	MSE_sRGB	= 2 UMETA(DisplayName = "sRGB", ToolTip = "sRGB source encoding to be linearized"),
 	MSE_ST2084	= 3 UMETA(DisplayName = "ST 2084/PQ", ToolTip = "SMPTE ST 2084/PQ source encoding to be linearized"),
 	MSE_SLog3	= 12 UMETA(DisplayName = "SLog3", ToolTip = "Sony SLog3 source encoding to be linearized"),
+	MSE_HLG		= 17 UMETA(DisplayName = "HLG", ToolTip = "HLG (OETF) source encoding to be linearized."),
 
 	MSE_MAX,
 };

@@ -88,4 +88,40 @@ bool FOpenColorIOTransferFunctionsTest::RunTest(const FString& Parameters)
 	return bSuccess;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenColorIOHLGTest, "System.OpenColorIO.HLGDecodeMatchesEngine", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOpenColorIOHLGTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Color;
+
+	// Test multiple values across the HLG range, including the piecewise boundary at 0.5
+	// and values in both the quadratic (<=0.5) and exponential (>0.5) regions.
+	const float TestValues[] = { 0.0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f };
+
+	FOpenColorIOWrapperSourceColorSettings HLGSettings;
+	HLGSettings.EncodingOverride = EEncoding::HLG;
+
+	FOpenColorIOWrapperProcessor Processor = FOpenColorIOWrapperProcessor::CreateTransformToWorkingColorSpace(HLGSettings);
+
+	bool bSuccess = true;
+
+	for (float V : TestValues)
+	{
+		FLinearColor TestColor(V, V, V, 1.0f);
+		FLinearColor Expected = UE::Color::Decode(EEncoding::HLG, TestColor);
+
+		FLinearColor Actual = TestColor;
+		Processor.TransformColor(Actual);
+
+		const float Tolerance = FMath::Max(UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER * 0.5f * (Actual.R + Expected.R));
+
+		if (!Actual.Equals(Expected, Tolerance))
+		{
+			AddError(FString::Printf(TEXT("HLG decode mismatch at value %.4f: expected %s, got %s."), V, *Expected.ToString(), *Actual.ToString()), 1);
+			bSuccess = false;
+		}
+	}
+
+	return bSuccess;
+}
+
 #endif

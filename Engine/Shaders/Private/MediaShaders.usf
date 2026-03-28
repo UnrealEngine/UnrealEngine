@@ -69,6 +69,8 @@ void BMPConvertPS(
 #define UE_Color_EEncoding_CanonLog		14u
 #define UE_Color_EEncoding_ProTune		15u
 #define UE_Color_EEncoding_VLog			16u
+#define UE_Color_EEncoding_HLG			17u
+#define UE_Color_EEncoding_HLG_OOTF		128u // Sentinel, deliberately outside EEncoding range
 
 #define ToneMapMethod_None           0u
 #define ToneMapMethod_Hable          1u
@@ -82,6 +84,8 @@ float3 ApplyColorProcessingRGB(float3 Color, float4x4 CSMtx, uint EOTF, uint Ton
 	case UE_Color_EEncoding_sRGB:	Color = sRGBToLinear(Color); break;
 	case UE_Color_EEncoding_ST2084: Color = ST2084ToLinear(Color); break;
 	case UE_Color_EEncoding_SLog3:	Color = SLog3ToLinear(Color); break;
+	case UE_Color_EEncoding_HLG:	Color = HLGToLinear(Color); break;
+	case UE_Color_EEncoding_HLG_OOTF:	Color = HLGToLinearWithOOTF(Color); break;
 	default: break;
 	}
 

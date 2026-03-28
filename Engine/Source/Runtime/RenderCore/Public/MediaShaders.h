@@ -84,6 +84,13 @@ namespace MediaShaders
 
 	/** Combine color transform matrix with yuv offset in a single matrix */
 	RENDERCORE_API FMatrix CombineColorTransformAndOffset(const FMatrix& InMatrix, const FVector& InYUVOffset);
+
+	/**
+	 * Returns the shader-side EOTF value for a given encoding.
+	 * Accounts for runtime CVars (e.g. r.Media.HLG.ApplyOOTF) that remap encodings to
+	 * shader-only variants. Must be called on the render thread.
+	 */
+	RENDERCORE_API uint32 GetMediaShaderEOTF_RenderThread(UE::Color::EEncoding Encoding);
 }
 
 

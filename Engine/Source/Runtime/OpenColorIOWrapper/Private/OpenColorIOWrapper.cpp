@@ -918,6 +918,25 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 			ParentTransform->setEncoding("log");
 		}
 		break;
+		case EEncoding::HLG:
+		{
+			/**
+			 * OCIO's built-in CURVE - HLG-OETF expects input scaled to [0, 3] (or equivalently computes
+			 * standard_OETF(E/3)). Post-multiplying by 1/3 via a MatrixTransform after the inverse OETF
+			 * gives an exact match to the ITU-R BT.2100 standard.
+			 */
+			BuiltinTransformRcPtr ChildTransform = BuiltinTransform::Create();
+			ChildTransform->setStyle("CURVE - HLG-OETF-INVERSE");
+			TransformToWCS->appendTransform(ChildTransform);
+
+			MatrixTransformRcPtr MatrixTransform = MatrixTransform::Create();
+			FMatrix44d ScaleMat = FMatrix44d::Identity * (1.0 / 3.0);
+			ScaleMat.M[3][3] = 1.0;
+			MatrixTransform->setMatrix(&ScaleMat.M[0][0]);
+			TransformToWCS->appendTransform(MatrixTransform);
+			ParentTransform->setEncoding("hdr-video");
+		}
+		break;
 
 		default:
 			checkNoEntry();

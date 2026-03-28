@@ -514,6 +514,89 @@ inline float DecodePanasonicVLog(float Value)
 	}
 }
 
+/** HLG (Hybrid Log-Gamma) constants per ITU-R BT.2100-3. */
+namespace HLG
+{
+	constexpr float a = 0.17883277f;
+	constexpr float b = 1.0f - 4.0f * a;
+	constexpr float c = 0.559910729529562f; // 0.5 - a * ln(4a)
+}
+
+/**
+ * HLG reference OETF (Opto-Electronic Transfer Function) per ITU-R BT.2100-3.
+ * Maps a scene-referred linear value E in [0,1] to a non-linear signal E' in [0,1].
+ * Negative values are supported via sign mirroring.
+ *
+ * @param Value Scene-referred linear value.
+ * @return Non-linear HLG signal.
+ */
+inline float EncodeHLG(float Value)
+{
+	const float E = FMath::Abs(Value);
+	float Out = 0.0f;
+
+	if (E <= 1.0f / 12.0f)
+	{
+		Out = FMath::Sqrt(3.0f * E);
+	}
+	else
+	{
+		Out = HLG::a * FMath::Loge(12.0f * E - HLG::b) + HLG::c;
+	}
+
+	return FMath::CopySign(Out, Value);
+}
+
+/**
+ * HLG reference inverse OETF per ITU-R BT.2100-3.
+ * Maps a non-linear HLG signal E' in [0,1] back to a scene-referred linear value E in [0,1].
+ * Negative values are supported via sign mirroring.
+ *
+ * @param Value Non-linear HLG signal.
+ * @return Scene-referred linear value.
+ */
+inline float DecodeHLG(float Value)
+{
+	const float Eprime = FMath::Abs(Value);
+	float Out = 0.0f;
+
+	if (Eprime <= 0.5f)
+	{
+		Out = Eprime * Eprime / 3.0f;
+	}
+	else
+	{
+		Out = FMath::Exp((Eprime - HLG::c) / HLG::a) + HLG::b;
+		Out /= 12.0f;
+	}
+
+	return FMath::CopySign(Out, Value);
+}
+
+/**
+ * Full BT.2100-3 HLG encoding: inverse OOTF followed by OETF, with optional black lift.
+ * Converts display-referred linear light (cd/m2) to a non-linear HLG signal.
+ *
+ * @param LinearDisplayReferred Display-referred linear color in cd/m2.
+ * @param PeakLuminance Display peak luminance in cd/m2 (default 1000).
+ * @param BlackLuminance Display black luminance in cd/m2 (default 0).
+ * @return Encoded HLG signal.
+ */
+CORE_API FLinearColor EncodeHLG_2100(const FLinearColor& LinearDisplayReferred, const float PeakLuminance = 1000.0f, const float BlackLuminance = 0.0f);
+
+/**
+ * Full BT.2100-3 HLG decoding (EOTF): black lift, inverse OETF, then OOTF.
+ * Converts a non-linear HLG signal to display-referred linear light (cd/m2).
+ * The shader equivalent (HLGToLinearWithOOTF in GammaCorrectionCommon.ush) is a
+ * reference-display specialization of this function with PeakLuminance=1000 and no black lift.
+ *
+ * @param EncodedSceneReferred Encoded HLG signal.
+ * @param PeakLuminance Display peak luminance in cd/m2 (default 1000).
+ * @param BlackLuminance Display black luminance in cd/m2 (default 0).
+ * @return Display-referred linear color in cd/m2.
+ */
+CORE_API FLinearColor DecodeHLG_2100(const FLinearColor& EncodedSceneReferred, const float PeakLuminance = 1000.0f, const float BlackLuminance = 0.0f);
+
 /** Get the encode function that matches the encoding type. */
 CORE_API TFunction<float(float)> GetEncodeFunction(EEncoding Encoding);
 
