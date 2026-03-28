@@ -12,6 +12,7 @@
 #include "Serialization/JsonSerializer.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
 #include "AIAssistantSubsystem.h"
@@ -256,6 +257,12 @@ namespace UE::AIAssistant
 						const auto& Conversation = Result.GetValue();
 						// Track tool calls that have already been handled.
 						This->TrackToolResponses(Conversation.Messages);
+						// A new conversation update means a new generation round;
+						// clear any previous cancellation for this conversation.
+						{
+							UE::TUniqueLock StateLock(This->StateMutex);
+							This->CancelledConversationIds.Remove(ConversationId.Id);
+						}
 						// Process each message in the conversation.
 						for (const FMessage& Message : Conversation.Messages)
 						{
@@ -271,9 +278,10 @@ namespace UE::AIAssistant
 		return Promise->GetFuture();
 	}
 
-	// Processes tool calls sequentially, aborting remaining calls if one fails.
-	// Allocated via MakeShared and shared across RunSequential iterations so that
-	// bToolCallAborted state is visible to all iterations without boxing.
+	// Processes tool calls sequentially, aborting remaining calls if one fails
+	// or if the user stops generation. Allocated via MakeShared and shared across
+	// RunSequential iterations so that abort state is visible to all iterations
+	// without boxing.
 	class FSequentialToolCallProcessor
 	{
 	public:
@@ -293,11 +301,21 @@ namespace UE::AIAssistant
 			{
 				return MakeFulfilledPromise<void>().GetFuture();
 			}
-			if (bToolCallAborted)
+
+			// Check if the user has stopped generation for this conversation.
+			if (CancellationReason == ECancellationReason::None &&
+				WebApplication->IsConversationCancelled(ConversationId))
 			{
-				// A previous tool call failed. Send an error response without executing.
-				TValueOrError<FString, FString> AbortResult =
-					MakeError(FString(TEXT("Tool call aborted due to previous failure")));
+				CancellationReason = ECancellationReason::User;
+			}
+
+			if (CancellationReason != ECancellationReason::None)
+			{
+				// Abort: send an error response without executing.
+				FString AbortReason = CancellationReason == ECancellationReason::User
+					? TEXT("Tool call aborted: user stopped generation")
+					: TEXT("Tool call aborted due to previous failure");
+				TValueOrError<FString, FString> AbortResult = MakeError(AbortReason);
 				if (ToolCall.ToolCallId.IsSet())
 				{
 					WebApplication->AddUserMessageToConversation(CreateToolResponseMessage(
@@ -310,21 +328,41 @@ namespace UE::AIAssistant
 				{
 					if (Result.HasError())
 					{
-						bToolCallAborted = true;
+						CancellationReason = ECancellationReason::ToolCallFailure;
 						UE_LOGF(
 							LogAIAssistant, Error,
 							"Error processing tool call for message %ls: %ls",
 							*Message.MessageId.Get(FMessageId()).Id,
 							*Result.GetError());
 					}
+
+					// Check for user cancellation after tool execution so that
+					// the next tool call in the sequence will be aborted.
+					TSharedPtr<FWebApplication> WebApp = WeakWebApplication.Pin();
+					if (CancellationReason == ECancellationReason::None &&
+						WebApp && WebApp->IsConversationCancelled(ConversationId))
+					{
+						CancellationReason = ECancellationReason::User;
+					}
 				});
 		}
 
 	private:
+		// Reason tool call execution was aborted.
+		// Written in a .Next() continuation and read in the subsequent operator() call.
+		// No synchronization is needed because RunSequential guarantees strict sequential
+		// execution operator() is never called concurrently with the previous continuation.
+		enum class ECancellationReason
+		{
+			None,            // No cancellation; continue executing tool calls.
+			ToolCallFailure, // A previous tool call failed.
+			User,            // The user requested stop generation.
+		};
+
 		TWeakPtr<FWebApplication> WeakWebApplication;
 		FString ConversationId;
 		FMessage Message;
-		bool bToolCallAborted = false;
+		ECancellationReason CancellationReason = ECancellationReason::None;
 	};
 
 	void FWebApplication::TrackToolResponses(const TArray<FMessage>& Messages)
@@ -469,6 +507,22 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		CancelledConversationIds.Add(ConversationId.Id);
+		UE_LOGF(
+			LogAIAssistant, Display,
+			"Stop generating requested for conversation: %ls",
+			*ConversationId.Id);
+	}
+
+	bool FWebApplication::IsConversationCancelled(const FString& ConversationId) const
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		return CancelledConversationIds.Contains(ConversationId);
+	}
+
 	void FWebApplication::EnsureInitialized()
 	{
 		UE::TUniqueLock Lock(InitializationMutex);
@@ -528,7 +582,7 @@ namespace UE::AIAssistant
 				if (!This->OnConversationUpdateHandle.IsSet())
 				{
 					WebApi.RegisterOnConversationUpdate(
-						[WeakThis](FConversationId Id) ->
+						[WeakThis](FConversationUpdateEvent Event) ->
 							UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 						{
 							auto This = WeakThis.Pin();
@@ -538,12 +592,49 @@ namespace UE::AIAssistant
 									UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 							}
 
-							This->OnConversationUpdate(Id).Next(
-								[WeakThis](const auto& Result) {
-									auto This = WeakThis.Pin();
-									return This && !This->HandleErrorResult(
-										TEXT("OnConversationUpdate"), Result);
-								});
+							switch (Event.UpdateType)
+							{
+							case EConversationUpdateType::GenerationStopped:
+							{
+								This->OnStopGenerating(Event.ConversationId);
+								break;
+							}
+							case EConversationUpdateType::MessagesUpdated:
+							{
+								This->OnConversationUpdate(Event.ConversationId).Next(
+									[WeakThis](const auto& Result) {
+										auto This = WeakThis.Pin();
+										if (!This) return;
+										// A "canceled" result means the frontend aborted the
+										// request (e.g., AbortController to discard a stale
+										// fetch). This is benign -- a subsequent
+										// "messagesUpdated" event will trigger a fresh fetch.
+										if (Result.HasError() && Result.GetError() ==
+											UAIAssistantWebJavaScriptResultDelegate::CanceledError)
+										{
+											return;
+										}
+										(void)This->HandleErrorResult(
+											TEXT("OnConversationUpdate"), Result);
+									});
+								break;
+							}
+							case EConversationUpdateType::Complete:
+							{
+								// "complete" signals end-of-generation on the frontend.
+								// No C++ action is required.
+								break;
+							}
+							case EConversationUpdateType::Unknown:
+							{
+								// Unknown types are expected when a newer frontend sends event
+								// types this build doesn't know about. This is not an error.
+								UE_LOGF(
+									LogAIAssistant, Verbose,
+									"Unknown conversation update type received");
+								break;
+							}
+							}
 							return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 						}).Next([WeakThis](auto HandleOrError) {
 							auto This = WeakThis.Pin();
@@ -633,6 +724,8 @@ namespace UE::AIAssistant
 		ResetConversationState();
 		ProcessedMessageIds.Empty();
 		ProcessedToolCallIds.Empty();
+		CancelledConversationIds.Empty();
+		MaybeWebApi.Reset();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;
@@ -644,7 +737,6 @@ namespace UE::AIAssistant
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetPageState();
 		OnToolsetRegisteredCallbackHandle.Reset();
-		MaybeWebApi.Reset();
 		if (NewLoadState.IsSet()) LoadState = NewLoadState.GetValue();
 	}
 

@@ -22,6 +22,7 @@ class FToolCallProcessorSpyWebApplication : public FWebApplication
 public:
 	using FWebApplication::FWebApplication;
 	using FWebApplication::ProcessMessage;
+	using FWebApplication::OnStopGenerating;
 
 	void AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options) override
@@ -189,8 +190,23 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 				Spy->ProcessedToolCalls[0].Name, TEXT("ToolA"));
 
 			// B and C should both receive abort responses.
-			(void)TestEqual(TEXT("AbortMessageCount"),
-				Spy->AddMessageCalls.Num(), 2);
+			if (!TestEqual(TEXT("AbortMessageCount"),
+				Spy->AddMessageCalls.Num(), 2))
+			{
+				return;
+			}
+			FAddMessageToConversationOptions ExpectedAbortB = CreateToolResponseMessage(
+				B.Name, MakeToolCallId(1, 2),
+				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
+			(void)TestEqual(TEXT("BAbortContent"),
+				Spy->AddMessageCalls[0].ToJson(true),
+				ExpectedAbortB.ToJson(true));
+			FAddMessageToConversationOptions ExpectedAbortC = CreateToolResponseMessage(
+				C.Name, MakeToolCallId(1, 3),
+				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
+			(void)TestEqual(TEXT("CAbortContent"),
+				Spy->AddMessageCalls[1].ToJson(true),
+				ExpectedAbortC.ToJson(true));
 		});
 	});
 
@@ -218,6 +234,121 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 
 			// If we reach here without crashing, the test passes.
 			(void)TestTrue(TEXT("CompletedWithoutCrash"), true);
+		});
+	});
+
+	Describe(TEXT("when user stops generation"), [this]
+	{
+		It(TEXT("should abort all tool calls with user cancellation message"), [this]
+		{
+			auto Spy = CreateSpy();
+			FToolCallContent A = MakeToolCallContent(
+				TEXT("ToolA"), TEXT("{}"), MakeTuple(1, 1));
+			FToolCallContent B = MakeToolCallContent(
+				TEXT("ToolB"), TEXT("{}"), MakeTuple(1, 2));
+			FToolCallContent C = MakeToolCallContent(
+				TEXT("ToolC"), TEXT("{}"), MakeTuple(1, 3));
+			FMessage Message = MakeAgentToolCallMessage(1, { A, B, C });
+
+			EnqueueSuccess(Spy);
+			EnqueueSuccess(Spy);
+			EnqueueSuccess(Spy);
+
+			// Cancel the conversation before processing.
+			FConversationId StopConversationId;
+			StopConversationId.Id = TEXT("conv");
+			StopConversationId.Type = TEXT("ConversationId");
+			Spy->OnStopGenerating(StopConversationId);
+
+			Spy->ProcessMessage(Message, TEXT("conv"));
+
+			// No tool calls should have been processed.
+			(void)TestEqual(TEXT("ProcessedCount"),
+				Spy->ProcessedToolCalls.Num(), 0);
+
+			// All three should receive user cancellation abort responses.
+			if (!TestEqual(TEXT("AbortMessageCount"),
+				Spy->AddMessageCalls.Num(), 3))
+			{
+				return;
+			}
+			FString AToolCallId = MakeToolCallId(1, 1);
+			auto ExpectedAbort = CreateToolResponseMessage(
+				A.Name, AToolCallId,
+				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+			(void)TestEqual(TEXT("AbortResponseContent"),
+				Spy->AddMessageCalls[0].ToJson(true),
+				ExpectedAbort.ToJson(true));
+		});
+
+		It(TEXT("should abort subsequent tool calls after mid-flight cancellation"), [this]
+		{
+			auto Spy = CreateSpy();
+			FToolCallContent A = MakeToolCallContent(TEXT("ToolA"), TEXT("{}"), MakeTuple(1, 1));
+			FToolCallContent B = MakeToolCallContent(TEXT("ToolB"), TEXT("{}"), MakeTuple(1, 2));
+			FToolCallContent C = MakeToolCallContent(TEXT("ToolC"), TEXT("{}"), MakeTuple(1, 3));
+			FMessage Message = MakeAgentToolCallMessage(1, { A, B, C });
+
+			// A succeeds immediately, B is pending.
+			EnqueueSuccess(Spy);
+			auto PendingPromise = EnqueuePending(Spy);
+
+			Spy->ProcessMessage(Message, TEXT("conv"));
+
+			// Cancel the conversation while B is pending.
+			FConversationId StopConversationId;
+			StopConversationId.Id = TEXT("conv");
+			StopConversationId.Type = TEXT("ConversationId");
+			Spy->OnStopGenerating(StopConversationId);
+
+			// Complete B successfully.
+			PendingPromise->SetValue(MakeValue());
+
+			// A and B should have been processed.
+			(void)TestEqual(TEXT("ProcessedCount"), Spy->ProcessedToolCalls.Num(), 2);
+			(void)TestEqual(TEXT("FirstProcessed"), Spy->ProcessedToolCalls[0].Name, TEXT("ToolA"));
+			(void)TestEqual(
+				TEXT("SecondProcessed"), Spy->ProcessedToolCalls[1].Name, TEXT("ToolB"));
+
+			// C should receive user cancellation abort response.
+			if (!TestEqual(TEXT("AbortMessageCount"), Spy->AddMessageCalls.Num(), 1))
+			{
+				return;
+			}
+			FString CToolCallId = MakeToolCallId(1, 3);
+			auto ExpectedAbort = CreateToolResponseMessage(
+				C.Name, CToolCallId,
+				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+			(void)TestEqual(TEXT("AbortResponseContent"),
+				Spy->AddMessageCalls[0].ToJson(true),
+				ExpectedAbort.ToJson(true));
+		});
+
+		It(TEXT("should not affect tool calls for a different conversation"), [this]
+		{
+			auto Spy = CreateSpy();
+			FToolCallContent A = MakeToolCallContent(
+				TEXT("ToolA"), TEXT("{}"), MakeTuple(1, 1));
+			FToolCallContent B = MakeToolCallContent(
+				TEXT("ToolB"), TEXT("{}"), MakeTuple(1, 2));
+			FMessage Message = MakeAgentToolCallMessage(1, { A, B });
+
+			EnqueueSuccess(Spy);
+			EnqueueSuccess(Spy);
+
+			// Cancel a different conversation.
+			FConversationId StopConversationId;
+			StopConversationId.Id = TEXT("other-conv");
+			StopConversationId.Type = TEXT("ConversationId");
+			Spy->OnStopGenerating(StopConversationId);
+
+			Spy->ProcessMessage(Message, TEXT("conv"));
+
+			// Both tool calls for "conv" should have been processed normally.
+			(void)TestEqual(TEXT("AllProcessed"), Spy->ProcessedToolCalls.Num(), 2);
+			(void)TestEqual(TEXT("FirstTool"), Spy->ProcessedToolCalls[0].Name, TEXT("ToolA"));
+			(void)TestEqual(TEXT("SecondTool"),Spy->ProcessedToolCalls[1].Name, TEXT("ToolB"));
+			(void)TestEqual(TEXT("NoAbortMessages"), Spy->AddMessageCalls.Num(), 0);
 		});
 	});
 }

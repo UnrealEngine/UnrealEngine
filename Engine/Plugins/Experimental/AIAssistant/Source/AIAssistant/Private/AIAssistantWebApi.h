@@ -18,6 +18,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include "AIAssistantEnum.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantJsonVariantSerializer.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
@@ -30,11 +31,13 @@ namespace UE::AIAssistant
 	// Role of the message author / source.
 	enum class EMessageRole
 	{
+		Unknown, // Default; used for roles not recognized by this build.
 		Agent,
 		User,
 	};
 
 	#define UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM(X) \
+		X(EMessageRole::Unknown, "unknown"), \
 		X(EMessageRole::Agent, "agent"), \
 		X(EMessageRole::User, "user")
 
@@ -43,17 +46,36 @@ namespace UE::AIAssistant
 	// Type of content added to a message (text and tool calls now, images etc. in future)
 	enum class EMessageContentType
 	{
+		Unknown,      // Default; used for content types not recognized by this build.
 		Text,
 		ToolCall,
 		ToolResponse,
 	};
 
 	#define UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM(X) \
+		X(EMessageContentType::Unknown, "unknown"), \
 		X(EMessageContentType::Text, "text"), \
 		X(EMessageContentType::ToolCall, "tool_call"), \
 		X(EMessageContentType::ToolResponse, "tool_response")
 
 	UE_ENUM_METADATA_DECLARE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
+
+	// Type of update delivered by OnConversationUpdate callbacks.
+	enum class EConversationUpdateType
+	{
+		Unknown,           // Default; used for update types not recognized by this build.
+		MessagesUpdated,   // New messages are available for the conversation.
+		GenerationStopped, // The user requested that generation be stopped.
+		Complete,          // Generation has finished on the frontend.
+	};
+
+	#define UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM(X) \
+		X(EConversationUpdateType::Unknown, "unknown"), \
+		X(EConversationUpdateType::MessagesUpdated, "messagesUpdated"), \
+		X(EConversationUpdateType::GenerationStopped, "generationStopped"), \
+		X(EConversationUpdateType::Complete, "complete")
+
+	UE_ENUM_METADATA_DECLARE(EConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
 
 	// Text message content.
 	struct FTextMessageContent : public FJsonSerializable
@@ -112,7 +134,15 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Placeholder for message content whose type is not recognized by this build.
+	struct FUnknownMessageContent : public FJsonSerializable
+	{
+		BEGIN_JSON_SERIALIZER
+		END_JSON_SERIALIZER
+	};
+
 	using FMessageContentVariant = TVariant<
+		FUnknownMessageContent,
 		FTextMessageContent,
 		FToolCallContent,
 		FToolResponseContent
@@ -122,7 +152,7 @@ namespace UE::AIAssistant
 	struct FMessageContent : public FJsonSerializable
 	{
 		// Type of the messageContent field.
-		EMessageContentType ContentType;
+		EMessageContentType ContentType = EMessageContentType::Unknown;
 		// Content of the message, this can be extended in future to support additional types of content.
 		FMessageContentVariant Content;
 		// Whether the message is visible to the user.
@@ -130,6 +160,7 @@ namespace UE::AIAssistant
 
 		BEGIN_JSON_SERIALIZER
 			UE_JSON_SERIALIZE_ENUM_VARIANT_BEGIN("contentType", ContentType, "content", Content);
+				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Unknown, FUnknownMessageContent);
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Text, FTextMessageContent);
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolCall, FToolCallContent);
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolResponse, FToolResponseContent);
@@ -167,7 +198,7 @@ namespace UE::AIAssistant
 		// specified on the client side.
 		TOptional<FDateTime> Date;
 		// Role or source of the message.
-		EMessageRole MessageRole;
+		EMessageRole MessageRole = EMessageRole::Unknown;
 		// Content of the message.
 		TArray<FMessageContent> MessageContent;
 
@@ -320,6 +351,20 @@ namespace UE::AIAssistant
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("conversationId", ConversationId);
 			JSON_SERIALIZE("accepted", bAccepted);
+		END_JSON_SERIALIZER
+	};
+
+	// Event delivered to OnConversationUpdate callbacks describing what changed.
+	struct FConversationUpdateEvent : public FJsonSerializable
+	{
+		// Unique ID of the conversation that was updated.
+		FConversationId ConversationId;
+		// Type of update. Unknown is used for types not recognized by this build.
+		EConversationUpdateType UpdateType = EConversationUpdateType::Unknown;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_OBJECT_SERIALIZABLE("conversationId", ConversationId);
+			JSON_SERIALIZE_ENUM("updateType", UpdateType);
 		END_JSON_SERIALIZER
 	};
 
@@ -481,38 +526,34 @@ namespace UE::AIAssistant
 		// Update the global locale state.
 		void UpdateGlobalLocale(const FString& LocaleString);
 
-		// Opaque handle to data needed to unregister conversation update callback.
-		using FConversationUpdateHandle = TTuple<FString, FString>;
+		// Opaque handle to data needed to unregister an event callback.
+		using FEventCallbackHandle = TTuple<FString, FString>;
 
-		using FOnConversationUpdateCallback = 
-			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(FConversationId)>;
+		using FOnConversationUpdateCallback =
+			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(FConversationUpdateEvent)>;
 
 		// Register for conversation updates. To unregister the callback return
 		// EHandlerStatus::Unregister or explicitly call UnregisterOnConversationUpdate.
-		TFuture<TValueOrError<FConversationUpdateHandle, FString>> RegisterOnConversationUpdate(
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnConversationUpdate(
 			FOnConversationUpdateCallback OnConversationUpdate);
 
 		// Unregister conversation update callback using the CallbackRegistration returned from
 		// RegisterOnConversationUpdate.
-		void UnregisterOnConversationUpdate(const FConversationUpdateHandle& Registration);
+		void UnregisterOnConversationUpdate(const FEventCallbackHandle& Registration);
 
 		// Update the list of pending files modified by tool calls for a conversation.
 		// Called by the C++ backend after each tool call to report which files were modified.
 		void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
 
-		// Opaque handle to data needed to unregister pending file decision callback.
-		using FPendingFileDecisionHandle = TTuple<FString, FString>;
-
-		// Register for pending file decision events.
 		using FOnPendingFileDecisionCallback = TFunction<void(FOnPendingFileDecisionOptions)>;
 
 		// Register a callback for when the user approves or rejects pending file changes.
-		TFuture<TValueOrError<FPendingFileDecisionHandle, FString>> RegisterOnPendingFileDecision(
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnPendingFileDecision(
 			FOnPendingFileDecisionCallback OnPendingFileDecision);
 
 		// Unregister pending file decision callback using the handle returned from
 		// RegisterOnPendingFileDecision.
-		void UnregisterOnPendingFileDecision(const FPendingFileDecisionHandle& Registration);
+		void UnregisterOnPendingFileDecision(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.
@@ -635,6 +676,64 @@ namespace UE::AIAssistant
 		{
 			return MakeValue();
 		}
+
+		// Register a callback for a JavaScript event, parsing the result JSON into
+		// OptionsType. InternalCallback returns EHandlerStatus to control whether
+		// the callback remains registered.
+		template<typename OptionsType>
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterEventCallback(
+			const TCHAR* JsFunctionName,
+			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
+				const OptionsType&)> InternalCallback)
+		{
+			using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
+			FString HandlerId = RegisterCallback(
+				[InternalCallback = MoveTemp(InternalCallback)](FResult Result) {
+					OptionsType ParsedOptions;
+					if (Result.bJsonIsError || !ParsedOptions.FromJson(Result.Json))
+					{
+						UE_LOG(
+							LogAIAssistant, Error,
+							TEXT("Javascript Error running callback: %s"),
+							*Result.Json);
+						return UAIAssistantWebJavaScriptResultDelegate::
+							EHandlerStatus::Unregister;
+					}
+					return InternalCallback(ParsedOptions);
+				});
+
+			TFuture<FResult> Future = ExecuteFunction(
+				*WebApiObjectName, JsFunctionName,
+				*FormatFunctionCallback(HandlerId));
+
+			TWeakObjectPtr<UAIAssistantWebJavaScriptResultDelegate> WeakDelegate(
+				WebJavaScriptResultDelegate.Get());
+
+			return Future.Next(
+				[HandlerId, WeakDelegate](const FResult& Result)
+					-> TValueOrError<FEventCallbackHandle, FString>
+				{
+					if (Result.bJsonIsError)
+					{
+						// The JS registration failed; the handler will never fire.
+						// Clean it up to avoid leaking it in the delegate's map.
+						if (UAIAssistantWebJavaScriptResultDelegate* Delegate = WeakDelegate.Get())
+						{
+							Delegate->UnregisterResultHandler(HandlerId);
+						}
+						return MakeError(Result.Json);
+					}
+					return MakeValue(FEventCallbackHandle
+						{
+							HandlerId,
+							Result.Json
+						});
+				});
+		}
+
+		// Unregister a previously registered event callback.
+		void UnregisterEventCallback(
+			const TCHAR* JsFunctionName, const FEventCallbackHandle& Handle);
 
 	private:
 		// Call the underlying binder.

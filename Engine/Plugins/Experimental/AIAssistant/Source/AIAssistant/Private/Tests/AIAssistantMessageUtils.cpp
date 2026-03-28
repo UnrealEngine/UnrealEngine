@@ -123,6 +123,28 @@ namespace UE::AIAssistant
 		}
 		return Message;
 	}
+
+	FString MakeConversationUpdateEventJson(const TCHAR* ConversationId)
+	{
+		return MakeConversationUpdateEventJson(
+			ConversationId, EConversationUpdateType::MessagesUpdated);
+	}
+
+	FString MakeConversationUpdateEventJson(
+		const TCHAR* ConversationId,
+		EConversationUpdateType UpdateType)
+	{
+		return MakeConversationUpdateEventJson(ConversationId, *LexToString(UpdateType));
+	}
+
+	FString MakeConversationUpdateEventJson(
+		const TCHAR* ConversationId,
+		const TCHAR* UpdateTypeString)
+	{
+		return FString::Printf(
+			TEXT(R"js({"conversationId":{"id":"%s","type":"ConversationId"},"updateType":"%s"})js"),
+			ConversationId, UpdateTypeString);
+	}
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

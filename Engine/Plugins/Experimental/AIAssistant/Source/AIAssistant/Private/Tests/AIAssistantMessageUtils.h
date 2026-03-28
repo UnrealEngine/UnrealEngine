@@ -36,6 +36,18 @@ namespace UE::AIAssistant
 
 	FMessage MakeUserToolResponseMessage(
 		int Index, const TArray<FToolResponseContent>& ToolResponses);
+
+	// Build the JSON payload sent by the frontend for a conversation update event.
+	// The enum overload is preferred for known update types; the string overload
+	// is for tests that deliberately send an unrecognized type string.
+	FString MakeConversationUpdateEventJson(const TCHAR* ConversationId);
+	FString MakeConversationUpdateEventJson(
+		const TCHAR* ConversationId,
+		EConversationUpdateType UpdateType);
+
+	FString MakeConversationUpdateEventJson(
+		const TCHAR* ConversationId,
+		const TCHAR* UpdateTypeString);
 }
 
 #endif  // DEV_AUTOMATION_TESTS

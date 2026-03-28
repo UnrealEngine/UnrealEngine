@@ -109,6 +109,7 @@ namespace UE::AIAssistant
 		// Navigate to the main URL.
 		void NavigateToMainUrl()
 		{
+			WebApiCountBeforeNavigation = WebApiTracker.WebApis.Num();
 			WebApplication->OnBeforeNavigation(
 				Config.MainUrl, CreateWebNavigationRequestForLink());
 			WebApplication->OnPageLoadComplete();
@@ -183,8 +184,8 @@ namespace UE::AIAssistant
 		// Verify the application was initialized.
 		bool TestInitialized()
 		{
-			bool bIsInitialized = 
-				TestBase.TestEqual(TEXT("CreatedOneWebApi"), WebApiTracker.WebApis.Num(), 1);
+			bool bIsInitialized =
+				TestBase.TestEqual(TEXT("CreatedOneWebApi"), WebApiTracker.WebApis.Num(), WebApiCountBeforeNavigation + 1);
 			bIsInitialized = TestExpectIsInitialized() && bIsInitialized;
 			bIsInitialized = TestExpectUpdateGlobalLocale() && bIsInitialized;
 			bIsInitialized = TestBase.TestEqual(
@@ -231,6 +232,7 @@ namespace UE::AIAssistant
 		FConfig Config;
 		TSharedPtr<FWebApplicationType> WebApplication;
 		FAutomationTestBase& TestBase;
+		int32 WebApiCountBeforeNavigation = 0;
 	};
 
 	class FSpyWebApplication : public FWebApplication
@@ -258,6 +260,7 @@ namespace UE::AIAssistant
 
 		using FWebApplication::OnConversationUpdate;
 		using FWebApplication::OnPendingFileDecision;
+		using FWebApplication::IsConversationCancelled;
 		using FWebApplication::BuildPendingFileListOptions;
 
 		void AddUserMessageToConversation(
@@ -1805,6 +1808,182 @@ namespace UE::AIAssistant
 
 			// Clean up.
 			FTransactionBufferManager::DestroyTransactionBuffer(ConversationId);
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationConversationUpdateRouting,
+		"AI.Assistant.WebApplication.ConversationUpdateRouting",
+		AIAssistantTest::Flags)
+
+		// Invoke the registered conversation-update callback with a JSON event payload.
+		// Must be called after EnsureInitialized() so that the handler is registered.
+		void FireConversationUpdateEvent(
+			const FString& ConversationId,
+			EConversationUpdateType UpdateType)
+		{
+			FireConversationUpdateEventRaw(ConversationId, *LexToString(UpdateType));
+		}
+
+		// Overload for tests that deliberately send an unrecognized type string.
+		void FireConversationUpdateEvent(
+			const FString& ConversationId,
+			const TCHAR* UpdateTypeString)
+		{
+			FireConversationUpdateEventRaw(ConversationId, UpdateTypeString);
+		}
+
+	private:
+		void FireConversationUpdateEventRaw(
+			const FString& ConversationId,
+			const TCHAR* UpdateTypeString)
+		{
+			TSharedPtr<FFakeWebApi> FakeWebApi = WebApplicationWithTracker->GetWebApi();
+			if (!FakeWebApi) return;
+			FString EventJson = MakeConversationUpdateEventJson(*ConversationId, UpdateTypeString);
+			// RegisteredCallbackHandlerIds[0] is the conversation-update handler;
+			// it is registered synchronously during RegisterForConversationUpdates().
+			if (!TestTrue(TEXT("HasConversationUpdateHandler"),
+				FakeWebApi->RegisteredCallbackHandlerIds.Num() > 0))
+			{
+				return;
+			}
+			FakeWebApi->InvokeCallback(
+				FakeWebApi->RegisteredCallbackHandlerIds[0], EventJson, false);
+		}
+
+	private:
+		TOptional<FSpyWebApplicationWithTracker> WebApplicationWithTracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+		TSharedPtr<FFakeWebApi> WebApi;
+
+	END_DEFINE_SPEC(FAIAssistantWebApplicationConversationUpdateRouting)
+
+	void FAIAssistantWebApplicationConversationUpdateRouting::Define()
+	{
+		BeforeEach([this]()
+		{
+			WebApplicationWithTracker.Emplace(*this);
+			WebApplication = WebApplicationWithTracker->WebApplication;
+			WebApplication->SetRegistry(
+				MakeShared<UE::ToolsetRegistry::FToolsetRegistry>());
+			if (!WebApplicationWithTracker->EnsureInitialized()) return;
+			WebApi = WebApplicationWithTracker->GetWebApi();
+			TestTrue(TEXT("HasWebApi"), WebApi.IsValid());
+		});
+
+		AfterEach([this]()
+		{
+			WebApi.Reset();
+			WebApplication.Reset();
+			WebApplicationWithTracker.Reset();
+		});
+
+		Describe(TEXT("when a generationStopped event arrives"), [this]
+		{
+			It(TEXT("should mark the conversation as cancelled"), [this]
+			{
+				FString ConversationId = TEXT("conv-123");
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::GenerationStopped);
+				if (!WebApplication) return;
+				(void)TestTrue(
+					TEXT("ConversationCancelled"),
+					WebApplication->IsConversationCancelled(ConversationId));
+			});
+
+			It(TEXT("should not trigger getConversation"), [this]
+			{
+				if (!WebApi) return;
+				WebApi->ExecutedAsyncFunctions.Empty();
+				FireConversationUpdateEvent(FString(TEXT("conv-123")), EConversationUpdateType::GenerationStopped);
+				(void)TestEqual(
+					TEXT("GetConversationNotCalled"),
+					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
+					0);
+			});
+		});
+
+		Describe(TEXT("when a messagesUpdated event arrives"), [this]
+		{
+			It(TEXT("should trigger getConversation"), [this]
+			{
+				if (!WebApi) return;
+				WebApi->ExecutedAsyncFunctions.Empty();
+				FString ConversationId = TEXT("conv-456");
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+				(void)TestEqual(
+					TEXT("GetConversationCalled"),
+					WebApi->FindExecutedAsyncFunctions(
+						nullptr, TEXT("getConversation")).Num(),
+					1);
+			});
+
+			It(TEXT("should not mark the conversation as cancelled"), [this]
+			{
+				if (!WebApplication || !WebApi) return;
+				FString ConversationId = TEXT("conv-456");
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+				(void)TestFalse(
+					TEXT("ConversationNotCancelled"),
+					WebApplication->IsConversationCancelled(ConversationId));
+			});
+
+			It(TEXT("should clear a prior cancellation once the conversation fetch completes"),
+				[this]
+			{
+				if (!WebApplication || !WebApi) return;
+				FString ConversationId = TEXT("conv-456");
+
+				// Simulate a prior stop-generation for this conversation.
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::GenerationStopped);
+				if (!TestTrue(TEXT("CancelledBeforeUpdate"),
+					WebApplication->IsConversationCancelled(ConversationId)))
+				{
+					return;
+				}
+
+				// Now a new messagesUpdated event arrives (new generation round).
+				WebApi->ExecutedAsyncFunctions.Empty();
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+
+				// Complete the getConversation call with an empty conversation.
+				FConversationId Id;
+				Id.Id = ConversationId;
+				Id.Type = TEXT("ConversationId");
+				FConversation EmptyConversation;
+				EmptyConversation.Descriptor.ConversationId.Emplace(Id);
+				(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
+					*EmptyConversation.ToJson(false), false);
+
+				(void)TestFalse(
+					TEXT("CancellationCleared"),
+					WebApplication->IsConversationCancelled(ConversationId));
+			});
+		});
+
+		Describe(TEXT("when an unknown event kind arrives"), [this]
+		{
+			It(TEXT("should not trigger getConversation"), [this]
+			{
+				if (!WebApi) return;
+				WebApi->ExecutedAsyncFunctions.Empty();
+				FireConversationUpdateEvent(TEXT("conv-789"), TEXT("someUnknownKind"));
+				(void)TestEqual(
+					TEXT("GetConversationNotCalled"),
+					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
+					0);
+			});
+
+			It(TEXT("should not mark the conversation as cancelled"), [this]
+			{
+				if (!WebApplication) return;
+				FString ConversationId = TEXT("conv-789");
+				FireConversationUpdateEvent(ConversationId, TEXT("someUnknownKind"));
+				(void)TestFalse(
+					TEXT("ConversationNotCancelled"),
+					WebApplication->IsConversationCancelled(ConversationId));
+			});
 		});
 	}
 }

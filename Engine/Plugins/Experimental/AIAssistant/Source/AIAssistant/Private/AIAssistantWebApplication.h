@@ -153,6 +153,12 @@ namespace UE::AIAssistant
 		// Handle pending file decision (accept/reject) from the user.
 		void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
 
+		// Handle stop generating notification from the frontend.
+		void OnStopGenerating(const FConversationId& ConversationId);
+
+		// Check whether a conversation has been cancelled by the user.
+		bool IsConversationCancelled(const FString& ConversationId) const;
+
 		// Process a message from the conversation.
 		virtual bool ProcessMessage(const FMessage& Message, const FString& ConversationId);
 
@@ -184,13 +190,16 @@ namespace UE::AIAssistant
 		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
 
 		// Handle for conversation update registration.
-		TOptional<FWebApi::FConversationUpdateHandle> OnConversationUpdateHandle;
+		TOptional<FWebApi::FEventCallbackHandle> OnConversationUpdateHandle;
 		// Handle for pending file decision registration.
-		TOptional<FWebApi::FPendingFileDecisionHandle> OnPendingFileDecisionHandle;
+		TOptional<FWebApi::FEventCallbackHandle> OnPendingFileDecisionHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
 		TSet<FString> ProcessedToolCallIds;
+		// Set of conversation IDs that the user has cancelled via "Stop Generating".
+		// Guarded by StateMutex.
+		TSet<FString> CancelledConversationIds;
 
 		// Guards:
 		// * MaybeWebApi
@@ -199,6 +208,7 @@ namespace UE::AIAssistant
 		// * bPageLoaded
 		// * bApplicationAvailable
 		// * LoadState
+		// * CancelledConversationIds
 		mutable UE::FRecursiveMutex StateMutex;
 
 		// Interface for the assistant web application.

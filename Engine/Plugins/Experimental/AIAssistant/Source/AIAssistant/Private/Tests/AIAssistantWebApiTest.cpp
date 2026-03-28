@@ -326,6 +326,69 @@ void AIAssistantWebApiConversationId::Define()
 		});
 }
 
+BEGIN_DEFINE_SPEC(AIAssistantWebApiMessage, "AI.Assistant.WebApi.Message",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantWebApiMessage)
+
+void AIAssistantWebApiMessage::Define()
+{
+	Describe(TEXT("messageRole deserialization"), [this]
+	{
+		It(TEXT("maps 'unknown' to EMessageRole::Unknown"), [this]
+		{
+			FMessage Message;
+			const bool bOk = Message.FromJson(
+				TEXT(R"json({"messageRole":"unknown","messageContent":[]})json"));
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			(void)TestEqual(TEXT("MessageRole"), Message.MessageRole, EMessageRole::Unknown);
+		});
+
+		It(TEXT("maps an unrecognized role string to EMessageRole::Unknown"), [this]
+		{
+			FMessage Message;
+			const bool bOk = Message.FromJson(
+				TEXT(R"json({"messageRole":"system","messageContent":[]})json"));
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			(void)TestEqual(TEXT("MessageRole"), Message.MessageRole, EMessageRole::Unknown);
+		});
+	});
+
+	Describe(TEXT("messageContent contentType deserialization"), [this]
+	{
+		It(TEXT("maps 'unknown' contentType to EMessageContentType::Unknown"), [this]
+		{
+			FMessage Message;
+			const bool bOk = Message.FromJson(
+				TEXT(R"json({"messageRole":"user","messageContent":[{"contentType":"unknown","content":{}}]})json"));
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
+			{
+				return;
+			}
+			(void)TestEqual(TEXT("ContentType"),
+				Message.MessageContent[0].ContentType, EMessageContentType::Unknown);
+			(void)TestTrue(TEXT("HoldsUnknownContent"),
+				Message.MessageContent[0].Content.IsType<FUnknownMessageContent>());
+		});
+
+		It(TEXT("maps an unrecognized contentType string to EMessageContentType::Unknown"), [this]
+		{
+			FMessage Message;
+			const bool bOk = Message.FromJson(
+				TEXT(R"json({"messageRole":"user","messageContent":[{"contentType":"image","content":{}}]})json"));
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
+			{
+				return;
+			}
+			(void)TestEqual(TEXT("ContentType"),
+				Message.MessageContent[0].ContentType, EMessageContentType::Unknown);
+			(void)TestTrue(TEXT("HoldsUnknownContent"),
+				Message.MessageContent[0].Content.IsType<FUnknownMessageContent>());
+		});
+	});
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallGlobalNoArgs,
 	"AI.Assistant.WebApi.FormatFunctionCallGlobalNoArgs",
@@ -840,6 +903,7 @@ bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedPara
 		*LocaleFromSetting)).IsValid();
 }
 
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestRegisterOnConversationUpdate,
 	"AI.Assistant.WebApi.RegisterOnConversationUpdate",
@@ -850,7 +914,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdate::RunTest(const FString& 
 	FFakeWebApiContainer WebApi;
 	int CallCount = 0;
 	auto Future =
-		WebApi->RegisterOnConversationUpdate([&CallCount](FConversationId ConversationId)
+		WebApi->RegisterOnConversationUpdate([&CallCount](FConversationUpdateEvent Event)
 		{
 			CallCount += 1;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
@@ -879,9 +943,9 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
 	FString ActualConversationId;
 	int CallCount = 0;
 	auto Result = WebApi->RegisterOnConversationUpdate(
-		[&ActualConversationId, &CallCount](FConversationId ConversationId)
+		[&ActualConversationId, &CallCount](FConversationUpdateEvent Event)
 		{
-			ActualConversationId = ConversationId.Id;
+			ActualConversationId = Event.ConversationId.Id;
 			CallCount += 1;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
@@ -903,7 +967,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
 	FString ExpectedConversationId = TEXT("foobar");
 	WebApi->InvokeCallback(
 		HandlerId,
-		*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ExpectedConversationId),
+		*MakeConversationUpdateEventJson(*ExpectedConversationId),
 		false);
 	return
 		TestEqual(
@@ -925,9 +989,9 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
 	TArray<FString> ActualConversationIds;
 	int CallCount = 0;
 	auto Result = WebApi->RegisterOnConversationUpdate(
-		[&ActualConversationIds, &CallCount](FConversationId ConversationId)
+		[&ActualConversationIds, &CallCount](FConversationUpdateEvent Event)
 		{
-			ActualConversationIds.Push(ConversationId.Id);
+			ActualConversationIds.Push(Event.ConversationId.Id);
 			CallCount += 1;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
@@ -953,7 +1017,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
 	{
 		WebApi->InvokeCallback(
 			HandlerId,
-			*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ConversationId),
+			*MakeConversationUpdateEventJson(*ConversationId),
 			false);
 	}
 	return
@@ -977,9 +1041,9 @@ bool FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue::RunTest(
 	TArray<FString> ActualConversationIds;
 	int CallCount = 0;
 	auto Result = WebApi->RegisterOnConversationUpdate(
-		[&ActualConversationIds, &CallCount](FConversationId ConversationId)
+		[&ActualConversationIds, &CallCount](FConversationUpdateEvent Event)
 		{
-			ActualConversationIds.Push(ConversationId.Id);
+			ActualConversationIds.Push(Event.ConversationId.Id);
 			CallCount += 1;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
@@ -1003,7 +1067,7 @@ bool FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue::RunTest(
 	{
 		WebApi->InvokeCallback(
 			*HandlerId,
-			*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ConversationId),
+			*MakeConversationUpdateEventJson(*ConversationId),
 			false);
 	}
 	return
@@ -1026,9 +1090,9 @@ bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString
 	TArray<FString> ActualConversationIds;
 	int CallCount = 0;
 	auto Result = WebApi->RegisterOnConversationUpdate(
-		[&ActualConversationIds, &CallCount](FConversationId ConversationId)
+		[&ActualConversationIds, &CallCount](FConversationUpdateEvent Event)
 		{
-			ActualConversationIds.Push(ConversationId.Id);
+			ActualConversationIds.Push(Event.ConversationId.Id);
 			CallCount += 1;
 			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
@@ -1050,7 +1114,7 @@ bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString
 	// Invoke callback once.
 	WebApi->InvokeCallback(
 		HandlerId,
-		*FString::Printf(TEXT(R"js({ "id": "%s" })js"), TEXT("foo")),
+		*MakeConversationUpdateEventJson(TEXT("foo")),
 		false);
 
 	// Unregister the callback.
@@ -1065,7 +1129,7 @@ bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString
 	// Try to invoke callback again.
 	WebApi->InvokeCallback(
 		HandlerId,
-		*FString::Printf(TEXT(R"js({ "id": "%s" })js"), TEXT("bar")),
+		*MakeConversationUpdateEventJson(TEXT("bar")),
 		false);
 
 	// Ensure callback was only called the first time.
