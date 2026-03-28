@@ -107,6 +107,11 @@ namespace UE::Interchange::Private
 		for (int32 CurveIndex = 0; CurveIndex < Curves.Num(); ++CurveIndex)
 		{
 			FRichCurve& Curve = Curves[CurveIndex];
+			if (Curve.IsEmpty())
+			{
+				continue;
+			}
+
 			FName Name(UE::Interchange::MakeSanitizedName(CurveNames[CurveIndex]));
 
 			if (bDoNotImportCurveWithZero)
