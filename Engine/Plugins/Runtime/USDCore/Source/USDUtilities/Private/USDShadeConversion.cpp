@@ -1715,7 +1715,17 @@ namespace UE::UsdShadeConversion::Private
 		{
 			PropertiesToProcess.Add(MP_BaseColor);
 		}
+		// Analogously, the default refraction value in USD is 1.5, which is very distorted, while it's 1.0 in UE.
+		// So if we have no other opinion here, let's author a 1.0 refraction value so that it looks like it would in UE.
+		// We only care about that if we're also baking opacity though (so that we're in some kind of translucent mode). 
+		// If we're fully opaque then we don't really care to author this
+		if (!PropertiesToProcess.Contains(MP_Refraction) && (PropertiesToProcess.Contains(MP_Opacity) || PropertiesToProcess.Contains(MP_OpacityMask)))
+		{
+			PropertiesToProcess.Add(MP_Refraction);
+		}
+
 		const float Zero = 0.0f;
+		const float One = 1.0f;
 
 		// Fill in outputs
 		for (const EMaterialProperty& Property : PropertiesToProcess)
@@ -1794,6 +1804,12 @@ namespace UE::UsdShadeConversion::Private
 			if (Property == MP_BaseColor && NumSamples == 0 && !UserConstantValue)
 			{
 				UserConstantValue = &Zero;
+				bPropertyValueIsConstant = true;
+			}
+
+			if (Property == MP_Refraction && NumSamples == 0 && !UserConstantValue)
+			{
+				UserConstantValue = &One;
 				bPropertyValueIsConstant = true;
 			}
 
@@ -1924,6 +1940,12 @@ namespace UE::UsdShadeConversion::Private
 				case MP_Opacity:	// It's OK that we use the same for both as these are mutually exclusive blend modes
 				case MP_OpacityMask:
 					InputToken = UnrealIdentifiers::Opacity;
+					InputType = pxr::SdfValueTypeNames->Float;
+					ConstantValue = UserConstantValue ? *UserConstantValue : ConstantLinearValue[0];
+					FallbackValue = pxr::GfVec4f{1.0, 1.0, 1.0, 1.0f};
+					break;
+				case MP_Refraction:
+					InputToken = UnrealIdentifiers::Refraction;
 					InputType = pxr::SdfValueTypeNames->Float;
 					ConstantValue = UserConstantValue ? *UserConstantValue : ConstantLinearValue[0];
 					FallbackValue = pxr::GfVec4f{1.0, 1.0, 1.0, 1.0f};
