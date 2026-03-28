@@ -117,6 +117,8 @@ $ bUseAdaptiveUnityBuild : Use a heuristic to determine which files are currentl
 
 $ bAdaptiveUnityDisablesOptimizations : Disable optimization for files that are in the adaptive non-unity working set.
 
+$ AdaptiveUnityDisablesOptimizationsConfigurations : Disable optimizations for files that are in the adaptive non-unity working set for the given configurations.
+
 $ bAdaptiveUnityDisablesPCH : Disables force-included PCHs for files that are in the adaptive non-unity working set.
 
 $ bAdaptiveUnityDisablesProjectPCHForProjectPrivate : Backing storage for bAdaptiveUnityDisablesProjectPCH.

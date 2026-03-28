@@ -388,6 +388,8 @@ $ bUseAdaptiveUnityBuild (Boolean): Use a heuristic to determine which files are
 
 $ bAdaptiveUnityDisablesOptimizations (Boolean): Disable optimization for files that are in the adaptive non-unity working set.
 
+$ AdaptiveUnityDisablesOptimizationsConfigurations (UnrealTargetConfiguration[]): Disable optimizations for files that are in the adaptive non-unity working set for the given configurations.
+
 $ bAdaptiveUnityDisablesPCH (Boolean): Disables force-included PCHs for files that are in the adaptive non-unity working set.
 
 $ bAdaptiveUnityDisablesProjectPCHForProjectPrivate (Nullable&lt;Boolean&gt;): Backing storage for bAdaptiveUnityDisablesProjectPCH.
