@@ -756,9 +756,9 @@ namespace UE::Mass
 
 	void FProcessorWorker::ChunkDone(FQueuedChunk* InChunk)
 	{
-		const int32 ChunksRemainingValue = --ChunksRemaining;
 		InChunk->State = FQueuedChunk::EState::Complete;
 		OwningQueue.DeactivateChunk(*InChunk);
+		const int32 ChunksRemainingValue = --ChunksRemaining;
 
 		LOG_PROC_WORKER_CHUNK(InChunk,
 			TEXT("ChunkDone: ChunksRemaining=%d%s"),
