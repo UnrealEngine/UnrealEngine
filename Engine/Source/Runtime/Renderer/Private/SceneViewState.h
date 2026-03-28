@@ -250,8 +250,11 @@ private:
 
 	FSubstrateViewDebugData SubstrateViewDebugData;
 
-	// The LUT used by tonemapping.  In stereo this is only computed and stored by the Left Eye.
+	// The LUT used by tonemapping. In stereo this is only computed and stored by the Left Eye.
 	TRefCountPtr<IPooledRenderTarget> CombinedLUTRenderTarget;
+
+	// The inner LUT used by the LUT used by tonemapping.
+	TRefCountPtr<IPooledRenderTarget> InnerLUTRenderTarget;
 
 	// LUT is only valid after it has been computed, not on allocation of the RT
 	bool bValidTonemappingLUT = false;
@@ -665,10 +668,13 @@ public:
 		bValidTonemappingLUT = bValid;
 	}
 
-	static FPooledRenderTargetDesc CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput);
+	static FPooledRenderTargetDesc CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput, const TCHAR* const DebugName);
 
-	// Returns a reference to the render target used for the LUT.  Allocated on the first request.
+	// Returns a reference to the render target used for the LUT. Allocated on the first request.
 	IPooledRenderTarget* GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput);
+
+	// Returns a reference to the render target used for the inner LUT. Allocated on the first request.
+	IPooledRenderTarget* GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput);
 
 	IPooledRenderTarget* GetTonemappingLUT() const
 	{

@@ -1833,6 +1833,9 @@ public:
 	* for stereo rendering, this will force the post-processing to use the same render target for both eyes*/
 	IPooledRenderTarget* GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const;
 
+	/** Gets the other rendertarget that will be populated by CombineLUTS post process */
+	IPooledRenderTarget* GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const;
+
 	bool IsFirstInFamily() const
 	{
 		return Family->Views[0] == this;

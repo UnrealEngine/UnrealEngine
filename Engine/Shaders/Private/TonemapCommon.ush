@@ -19,6 +19,10 @@
 	#include "ACES/ACES_v1.3.ush"
 #endif
 
+/** Values of output device (matching C++'s ETonemappingMethod) */
+#define TONEMAPPING_METHOD_Filmic 0
+#define TONEMAPPING_METHOD_ACES 1
+
 /** Values of output device (matching C++'s EDisplayOutputFormat) */
 #define TONEMAPPER_OUTPUT_sRGB 0
 #define TONEMAPPER_OUTPUT_Rec709 1
@@ -64,6 +68,7 @@ half3 TonemapAndGammaCorrect(half3 LinearColor)
 	return GammaColor;
 }
 
+uint TonemappingMethod;
 
 /*
 ============================================

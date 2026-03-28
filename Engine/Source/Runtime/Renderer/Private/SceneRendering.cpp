@@ -2646,6 +2646,16 @@ IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, c
 	return nullptr;
 }
 
+IPooledRenderTarget* FViewInfo::GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const
+{
+	FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState();
+	if (EffectiveViewState)
+	{
+		return EffectiveViewState->GetInnerTonemappingLUT(RHICmdList, LUTSize, bNeedFloatOutput);
+	}
+	return nullptr;
+}
+
 bool FViewInfo::RequiresDebugMaterials() const
 {
 	// We can only use debug materials in ODSC environments.
