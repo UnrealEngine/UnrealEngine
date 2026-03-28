@@ -82,6 +82,19 @@ private:
 		 * nullptr if the viewport is locked to a non-camera actor (like a light).
 		 */
 		TStrongObjectPtr<UCameraComponent> ViewportActorLockCameraComponent = nullptr;
+
+		/** Cached viewport camera properties for the non-piloted camera path. These are captured at BeginQuickRender time so the viewport
+		 *  does not need to be active/visible when the PIE world is set up later. */
+		struct FViewportCameraData
+		{
+			FVector Location = FVector::ZeroVector;
+			FRotator Rotation = FRotator::ZeroRotator;
+			float FOV = 90.f;
+			float AspectRatio = 1.78f;
+			float OrthoWidth = 0.f;
+			bool bIsPerspective = true;
+			bool bIsValid = false;
+		} ViewportCamera;
 	};
 	
 	/**
