@@ -402,7 +402,7 @@ namespace UE::Interchange::Private
 				}
 
 				ufbx_node* Node = FbxNodes[BakedNode.typed_id];
-				if (Node->bone)
+				if (Node && (Node->bone || Scene.IsInSkeleton(*Node)))
 				{
 					FString NodeUid = Parser.GetNodeUid(*Node);
 

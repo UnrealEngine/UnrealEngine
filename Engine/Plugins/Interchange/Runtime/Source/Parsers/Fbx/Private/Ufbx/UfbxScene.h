@@ -25,10 +25,10 @@ namespace UE::Interchange::Private
 		void ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer);
 
 		FString GetSkeletonRoot(ufbx_node* Node);
+		bool IsInSkeleton(const ufbx_node& Node);
 
 	private:
 		void ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node);
-		bool IsInSkeleton(const ufbx_node& Node);
 		FMatrix GetBindPoseMatrix(const ufbx_node& InNode);
 
 		void ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode,
