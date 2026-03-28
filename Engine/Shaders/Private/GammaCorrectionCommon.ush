@@ -269,6 +269,6 @@ float3 HLGToLinearWithOOTF(float3 Color, float PeakLuminance = 1000.0f, float Sy
 	Color = HLGToLinear(Color);
 	float Ys = dot(Color, Rec2020LuminanceWeights);
 
-	return PeakLuminance * pow(Ys, SystemGamma - 1.0f) * Color;
+	return select(Ys > 0.0f, PeakLuminance * pow(Ys, SystemGamma - 1.0f) * Color, float3(0.0f, 0.0f, 0.0f));
 }
 

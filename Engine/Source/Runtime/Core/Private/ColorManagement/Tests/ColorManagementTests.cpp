@@ -353,6 +353,32 @@ TEST_CASE_NAMED(FHLG2100TransferFunctionsTest, "System::ColorManagement::HLG2100
 		CHECK_MESSAGE(TEXT("BT.2100 round-trip with black luminance should preserve color values"), bRClose && bGClose && bBClose);
 	}
 
+	SECTION("BT.2100 black input does not produce NaN at low peak luminance")
+	{
+		// PeakLuminance below ~302 cd/m^2 yields Gamma < 1 via HLG_SystemGamma_Extended,
+		// making the OOTF exponent (Gamma-1) negative. Without a zero-luminance guard,
+		// pow(0, negative) = +inf and inf * 0 = NaN.
+		const FLinearColor Black(0.0f, 0.0f, 0.0f, 1.0f);
+		const float LowPeakLuminances[] = { 100.0f, 200.0f, 300.0f };
+
+		for (float Peak : LowPeakLuminances)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Black, Peak);
+			CHECK_MESSAGE(TEXT("Encoding black at low peak luminance must not produce NaN"),
+				!FMath::IsNaN(Encoded.R) && !FMath::IsNaN(Encoded.G) && !FMath::IsNaN(Encoded.B));
+
+			FLinearColor Decoded = DecodeHLG_2100(Encoded, Peak);
+			CHECK_MESSAGE(TEXT("Decoding black at low peak luminance must not produce NaN"),
+				!FMath::IsNaN(Decoded.R) && !FMath::IsNaN(Decoded.G) && !FMath::IsNaN(Decoded.B));
+
+			CHECK_MESSAGE(TEXT("Black should round-trip to black RGB"),
+				FMath::IsNearlyZero(Decoded.R) && FMath::IsNearlyZero(Decoded.G) && FMath::IsNearlyZero(Decoded.B));
+
+			CHECK_MESSAGE(TEXT("Alpha should be preserved through BT.2100 round-trip"),
+				FMath::IsNearlyEqual(Decoded.A, 1.0f, UE_SMALL_NUMBER));
+		}
+	}
+
 }
 
 TEST_CASE_NAMED(FColorSpaceTest, "System::ColorManagement::ColorSpace", "[EditorContext][EngineFilter]")
