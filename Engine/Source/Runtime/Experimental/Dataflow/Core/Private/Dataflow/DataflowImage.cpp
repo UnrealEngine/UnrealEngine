@@ -19,24 +19,34 @@ const FImage& FDataflowImage::GetImage() const
 	return Image;
 }
 
-void FDataflowImage::CreateR32F(EDataflowImageResolution Resolution)
+void FDataflowImage::CreateR32F(EDataflowImageResolution Resolution, TArrayView64<float> InPixels)
 {
-	CreateR32F((int32)Resolution, (int32)Resolution);
+	CreateR32F((int32)Resolution, (int32)Resolution, InPixels);
 }
 
-void FDataflowImage::CreateR32F(int32 Width, int32 Height)
+void FDataflowImage::CreateR32F(int32 Width, int32 Height, TArrayView64<float> InPixels)
 {
 	Image.Init(Width, Height, ERawImageFormat::R32F, EGammaSpace::Linear);
+
+	if (Width * Height == InPixels.Num())
+	{
+		CopyPixels(InPixels);
+	}
 }
 
-void FDataflowImage::CreateRGBA32F(EDataflowImageResolution Resolution)
+void FDataflowImage::CreateRGBA32F(EDataflowImageResolution Resolution, TArrayView64<FVector4f> InPixels)
 {
-	CreateRGBA32F((int32)Resolution, (int32)Resolution);
+	CreateRGBA32F((int32)Resolution, (int32)Resolution, InPixels);
 }
 
-void FDataflowImage::CreateRGBA32F(int32 Width, int32 Height)
+void FDataflowImage::CreateRGBA32F(int32 Width, int32 Height, TArrayView64<FVector4f> InPixels)
 {
 	Image.Init(Width, Height, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+
+	if (Width * Height == InPixels.Num())
+	{
+		CopyPixels(InPixels);
+	}
 }
 
 void FDataflowImage::CreateFromColor(EDataflowImageResolution Resolution, FLinearColor Color)
@@ -52,6 +62,26 @@ void FDataflowImage::CreateFromColor(int32 Width, int32 Height, FLinearColor Col
 	FillData.Init(Color, Width * Height);
 	const FImageView SourceImage(FillData.GetData(), Width, Height);
 	FImageCore::CopyImage(SourceImage, Image);
+}
+
+bool FDataflowImage::CopyPixels(TArrayView64<float> Pixels)
+{
+	if (Image.Format != ERawImageFormat::Type::R32F)
+	{
+		return false;
+	}
+	if ((GetWidth() * GetHeight()) != Pixels.Num())
+	{
+		return false;
+	}
+	const FImageView SrcImage(Pixels.GetData(), GetWidth(), GetHeight(), /*NumSlices*/1, ERawImageFormat::Type::R32F, EGammaSpace::Linear);
+	FImageCore::CopyImage(SrcImage, Image);
+	return true;
+}
+
+bool FDataflowImage::CopyPixels(TArrayView64<FVector4f> InPixels)
+{
+	return CopyRGBAPixels(InPixels);
 }
 
 bool FDataflowImage::CopyRGBAPixels(TArrayView64<FVector4f> Pixels)
