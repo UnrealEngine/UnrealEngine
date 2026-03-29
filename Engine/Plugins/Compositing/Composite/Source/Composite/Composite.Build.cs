@@ -32,7 +32,6 @@ public class Composite : ModuleRules
 				"Renderer",
 				"RHI",
 				"CameraCalibrationCore",
-				"MediaUtils",
 				"MediaFrameworkUtilities",
 				"ConcertSyncCore",
 				"VPRoles",

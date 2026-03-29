@@ -45,9 +45,6 @@ private:
 	/* Convert material to MID and update its depth texture parameter. */
 	void UpdateMaterial();
 
-	/* Handle for the media texture sample rendered delegate. */
-	FDelegateHandle OnSampleRenderedHandle;
-
 #if WITH_EDITOR
 	/* Generate our static grid mesh based on the resolution parameters. */
 	void GenerateGridMesh_Editor();
