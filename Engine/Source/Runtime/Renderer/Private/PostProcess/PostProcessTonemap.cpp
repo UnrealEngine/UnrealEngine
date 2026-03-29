@@ -354,19 +354,20 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(FVector4f, ChromaticAberrationParams)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScale)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScaleInverse)
-	SHADER_PARAMETER(uint32,	Flags)
-	SHADER_PARAMETER(float, 	SharpenDiv6)
-	SHADER_PARAMETER(float, 	LUTSize)
-	SHADER_PARAMETER(float, 	InvLUTSize)
-	SHADER_PARAMETER(float, 	LUTScale)
-	SHADER_PARAMETER(float, 	LUTOffset)
-	SHADER_PARAMETER(float, 	EditorNITLevel)
-	SHADER_PARAMETER(float, 	BackbufferQuantizationDithering)
+	SHADER_PARAMETER(uint32, Flags)
+	SHADER_PARAMETER(float, SharpenDiv6)
+	SHADER_PARAMETER(float, LUTMax)
+	SHADER_PARAMETER(float, LUTSize)
+	SHADER_PARAMETER(float, InvLUTSize)
+	SHADER_PARAMETER(float, LUTScale)
+	SHADER_PARAMETER(float, LUTOffset)
+	SHADER_PARAMETER(float, EditorNITLevel)
+	SHADER_PARAMETER(float, BackbufferQuantizationDithering)
 
 	SHADER_PARAMETER(FVector4f, VignetteParams0)
 	SHADER_PARAMETER(FVector4f, VignetteParams1)
-	SHADER_PARAMETER(float, 	VignetteParams2)
-	SHADER_PARAMETER(uint32,	VignetteType)
+	SHADER_PARAMETER(float, VignetteParams2)
+	SHADER_PARAMETER(uint32, VignetteType)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VignetteTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, VignetteTextureSampler)
 END_SHADER_PARAMETER_STRUCT()
@@ -605,6 +606,8 @@ bool ShouldOverrideOutputLoadActionToClear(const FScreenPassRenderTarget& Output
 	return bShouldOverride;
 }
 
+extern ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings);
+extern float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod);
 FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTonemapInputs& Inputs)
 {
 	if (!Inputs.bGammaOnly)
@@ -936,6 +939,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			}
 		}
 	}
+	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, GetTonemappingMethod(PostProcessSettings));
 	CommonParameters.LUTSize = LUTSize;
 	CommonParameters.InvLUTSize = 1.0f / LUTSize;
 	CommonParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
@@ -1152,6 +1156,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, ColorScale0)
 		SHADER_PARAMETER_TEXTURE(Texture3D, ColorGradingLUT)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
+		SHADER_PARAMETER(float, LUTMax)
 		SHADER_PARAMETER(float, LUTSize)
 		SHADER_PARAMETER(float, InvLUTSize)
 		SHADER_PARAMETER(float, LUTScale)
@@ -1198,6 +1203,8 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	PSShaderParameters.ColorScale0 = FVector4f(Settings.SceneColorTint.R, Settings.SceneColorTint.G, Settings.SceneColorTint.B, 0);
 	PSShaderParameters.ColorGradingLUT = ColorGradingLUT ? ColorGradingLUT->GetRHI() : GBlackVolumeTexture->TextureRHI.GetReference();
 	PSShaderParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
+	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, GetTonemappingMethod(Settings));
 	PSShaderParameters.LUTSize = LUTSize;
 	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
 	PSShaderParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;

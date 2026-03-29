@@ -45,6 +45,7 @@ float3x3 GetLimitingXYZToRgb()
 
 uint bIsTemperatureWhiteBalance;
 
+float LUTInvMax;
 float LUTSize;
 float InnerLUTSize;
 
@@ -472,8 +473,8 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 		OutDeviceColor = pow( OutputGamutColor, InverseGamma.z );
 	}
 
-	// Better to saturate(lerp(a,b,t)) than lerp(saturate(a),saturate(b),t)
-	OutColor.rgb = OutDeviceColor / 1.05;
+	// Some functions output values slightly above 1. Undo this squishing in PostProcessTonemap.usf
+	OutColor.rgb = OutDeviceColor * LUTInvMax;
 	OutColor.a = 0;
 
 	return OutColor;

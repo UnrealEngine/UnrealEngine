@@ -246,6 +246,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER(FVector4f, ColorGammaHighlights)
 	SHADER_PARAMETER(FVector4f, ColorGainHighlights)
 	SHADER_PARAMETER(FVector4f, ColorOffsetHighlights)
+	SHADER_PARAMETER(float, LUTInvMax)
 	SHADER_PARAMETER(float, LUTSize)
 	SHADER_PARAMETER(float, InnerLUTSize)
 	SHADER_PARAMETER(float, WhiteTemp)
@@ -316,28 +317,48 @@ uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace
 	return bMatch;
 }
 
+ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
+{
+	const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
+	return (TonemappingMethodOverride >= 0) ?
+		static_cast<ETonemappingMethod>(TonemappingMethodOverride) :
+		Settings.TonemappingMethod;
+}
+
+float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
+{
+	float LUTMax = 1.f;
+	if (TonemappingMethod == ETonemappingMethod::Filmic)
+	{
+		switch (static_cast<EDisplayOutputFormat>(Parameters.OutputDevice))
+		{
+		case EDisplayOutputFormat::SDR_sRGB:
+		case EDisplayOutputFormat::SDR_Rec709:
+		case EDisplayOutputFormat::HDR_LinearWithToneCurve:
+				LUTMax =  1.05f;
+		}
+	}
+	return LUTMax;
+}
+
 struct FCachedLUTSettings
 {
 	uint32 UniqueID = 0;
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	ETonemappingMethod TonemappingMethod{};
 	FCombineLUTParameters Parameters;
 	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
 	int32 AcesVersion = 0;
-	ETonemappingMethod TonemappingMethod{};
 
 	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
 	{
 		bool bHasChanged = false;
+		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(Settings), bHasChanged);
 		GetCombineLUTParameters(GraphBuilder, View, Settings, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
-		const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
-		const ETonemappingMethod NextTonemappingMethod = (TonemappingMethodOverride >= 0) ?
-			static_cast<ETonemappingMethod>(TonemappingMethodOverride) :
-			Settings.TonemappingMethod;
-		UPDATE_CACHE_SETTINGS(TonemappingMethod, NextTonemappingMethod, bHasChanged);
 
 		const FWorkingColorSpaceShaderParameters* InWorkingColorSpaceShaderParameters = reinterpret_cast<const FWorkingColorSpaceShaderParameters*>(GDefaultWorkingColorSpaceUniformBuffer.GetContents());
 		if (InWorkingColorSpaceShaderParameters)
@@ -396,6 +417,7 @@ struct FCachedLUTSettings
 
 		// White balance
 		UPDATE_CACHE_SETTINGS(Parameters.bIsTemperatureWhiteBalance, uint32(Settings.TemperatureType == ETemperatureMethod::TEMP_WhiteBalance), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LUTInvMax, 1.f / GetTonemappingMax(TonemapperOutputDeviceParameters, TonemappingMethod), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.LUTSize, (float)CVarLUTSize->GetInt(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.InnerLUTSize, (float)CVarLUTInnerSize->GetInt(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.WhiteTemp, Settings.WhiteTemp, bHasChanged);
@@ -607,11 +629,7 @@ struct FCachedInnerLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.HDRPaperWhiteRatio, HDRPaperWhiteRatio, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.InvHDRPaperWhiteRatio, 1.f / HDRPaperWhiteRatio, bHasChanged);
 
-		const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
-		const uint32 TonemappingMethod = (TonemappingMethodOverride >= 0) ?
-			static_cast<uint32>(TonemappingMethodOverride) :
-			static_cast<uint32>(Settings.TonemappingMethod);
-		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, TonemappingMethod, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(Settings)), bHasChanged);
 	}
 };
 

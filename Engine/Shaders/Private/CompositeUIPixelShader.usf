@@ -7,9 +7,6 @@ CompositeUIPixelShader.usf: Filter pixel shader source.
 #include "TonemapCommon.ush"
 #include "ColorDeficiency.ush"
 
-#define LUT_SCALING	1.05f
-#define LUT_SIZE	32.f
-
 ///////////////////////////////////////////////////////////////////////////////////////
 
 #if APPLY_COLOR_DEFICIENCY
