@@ -14,6 +14,7 @@ namespace UE::Editor::DataStorage
 		, MappingTable(InDataStorage)
 		, Queries(DynamicColumnGenerator)
 		, MementoSystem(InDataStorage)
+		, ScopeSystem(InDataStorage)
 		, ValueTagManager(InMassEntityManager, DynamicColumnGenerator)
 		, ActiveCommandQueue(CommandQueues)
 		, MassEntityManager(InMassEntityManager)
@@ -76,6 +77,16 @@ namespace UE::Editor::DataStorage
 	const FMementoSystem& FEnvironment::GetMementoSystem() const
 	{
 		return MementoSystem;
+	}
+
+	FScopeSystem& FEnvironment::GetScopeSystem()
+	{
+		return ScopeSystem;
+	}
+
+	const FScopeSystem& FEnvironment::GetScopeSystem() const
+	{
+		return ScopeSystem;
 	}
 
 	FMassEntityManager& FEnvironment::GetMassEntityManager()

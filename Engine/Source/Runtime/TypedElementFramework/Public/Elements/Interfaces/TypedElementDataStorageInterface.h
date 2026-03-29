@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
 #include "DataStorage/CommonTypes.h"
+#include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Description.h"
@@ -465,7 +466,6 @@ public:
 	 * @return true if iteration completed (including if there were no children) without any VisitFn call returning
 	 *  false. Returns false if VisitFn stopped iteration early or there was an error.
 	 */
-	UE_EXPERIMENTAL(5.8, TEXT("This function signature might change"))
 	virtual bool IterateChildren(
 		FHierarchyHandle InHierarchyHandle,
 		RowHandle Row,
@@ -629,6 +629,74 @@ public:
 	/** Provides a list of all extensions that are enabled. */
 	virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
 
+
+	/**
+	 * @section Scope
+	 *
+	 * @description
+	 * Context rows form a hierarchy used to propagate contextual data to the tree of components that make up the editor.
+	 * Downstream consumers read scope data by walking up the hierarchy until a matching column is found.
+	 * It is expected that users interface with these rows via the functions provided in this section.
+	 */
+
+	/** Creates a new scope row with a default label. */
+	virtual RowHandle AddScopeRow() = 0;
+	/** Creates a new scope row with the given label. */
+	virtual RowHandle AddScopeRow(FStringView Label) = 0;
+	/** Creates a new scope row with the given label, parented to Parent. */
+	virtual RowHandle AddScopeRow(FStringView Label, RowHandle Parent) = 0;
+	/** Removes a scope row. */
+	virtual void RemoveScopeRow(RowHandle Row) = 0;
+	/** Sets the parent of Child to Parent in the scope hierarchy. */
+	virtual void SetParentScope(RowHandle Child, RowHandle Parent) = 0;
+	/** Returns the parent scope row for the given row in the scope hierarchy. */
+	virtual RowHandle GetParentScope(RowHandle Row) = 0;
+	/**
+	 * Walks up the scope hierarchy from Row, returning the first non-null column data
+	 * pointer for ColumnType. Returns nullptr if not found.
+	 */
+	virtual const void* GetScopeDataRaw(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Walks up the scope hierarchy from Row, returning the version of the first row that
+	 * holds ColumnType data. The version is a per-row counter incremented by any write
+	 * to any column on that row — not a per-column version. Returns an invalid version
+	 * if no row in the hierarchy holds ColumnType.
+	 */
+	virtual Scope::FScopeDataVersion GetScopeDataVersion(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Sets (creates if absent) scope data on a specific row.
+	 * The row's version counter is bumped (shared across all columns on this row).
+	 * Returns the new version.
+	 */
+	virtual Scope::FScopeDataVersion SetScopeData(RowHandle Row, const UScriptStruct* ColumnType,
+		ColumnCreationCallbackRef Initializer, ColumnCopyOrMoveCallback Relocator) = 0;
+	/**
+	 * Removes scope data from a specific row. The row's version counter is bumped.
+	 * Returns true if the column was present and removed.
+	 */
+	virtual bool RemoveScopeData(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Returns all columns visible from a scope row by walking up the hierarchy.
+	 * Closer rows shadow parents.
+	 */
+	virtual TArray<const UScriptStruct*> GetAllVisibleScopeColumns(RowHandle Row) = 0;
+	/** Returns the root scope row. InvalidRowHandle if not yet initialized. */
+	virtual RowHandle GetRootScope() const = 0;
+	/** Returns the hierarchy handle for the editor scope hierarchy. */
+	virtual FHierarchyHandle GetScopeHierarchy() = 0;
+
+	/** Typed hierarchy-walking lookup from a specific row. */
+	template<TColumnType T>
+	const T* GetScopeData(RowHandle Row);
+	/** Typed hierarchy-walking version query from a specific row. */
+	template<TColumnType T>
+	Scope::FScopeDataVersion GetScopeDataVersion(RowHandle Row);
+	/** Template convenience: set scope data on a specific row. */
+	template<TColumnType T>
+	Scope::FScopeDataVersion SetScopeData(RowHandle Row, T&& Data);
+	/** Template convenience: remove scope data from a specific row. */
+	template<TColumnType T>
+	bool RemoveScopeData(RowHandle Row);
 
 	/**
 	 * @section Deprecated
@@ -996,6 +1064,54 @@ template<typename ResultType, Queries::FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction(Result, Forward<Function>(Callback)));
+}
+
+// Scope template implementations
+
+template<TColumnType T>
+const T* ICoreProvider::GetScopeData(RowHandle Row)
+{
+	return static_cast<const T*>(GetScopeDataRaw(Row, T::StaticStruct()));
+}
+
+template<TColumnType T>
+Scope::FScopeDataVersion ICoreProvider::GetScopeDataVersion(RowHandle Row)
+{
+	return GetScopeDataVersion(Row, T::StaticStruct());
+}
+
+template<TColumnType T>
+Scope::FScopeDataVersion ICoreProvider::SetScopeData(RowHandle Row, T&& Data)
+{
+	return SetScopeData(Row, T::StaticStruct(),
+		[&Data](void* ColumnData, const UScriptStruct&)
+		{
+			if constexpr (std::is_move_constructible_v<T>)
+			{
+				new(ColumnData) T(MoveTemp(Data));
+			}
+			else
+			{
+				new(ColumnData) T(Data);
+			}
+		},
+		[](const UScriptStruct&, void* Destination, void* Source)
+		{
+			if constexpr (std::is_move_assignable_v<T>)
+			{
+				*static_cast<T*>(Destination) = MoveTemp(*static_cast<T*>(Source));
+			}
+			else
+			{
+				*static_cast<T*>(Destination) = *static_cast<T*>(Source);
+			}
+		});
+}
+
+template<TColumnType T>
+bool ICoreProvider::RemoveScopeData(RowHandle Row)
+{
+	return RemoveScopeData(Row, T::StaticStruct());
 }
 
 } // namespace UE::Editor::DataStorage

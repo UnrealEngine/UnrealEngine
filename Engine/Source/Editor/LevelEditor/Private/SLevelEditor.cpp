@@ -86,11 +86,16 @@
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
 #include "LevelViewportActions.h"
+#include "Containers/VersePath.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "ViewportInteractions/LevelViewportClickSelection.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
@@ -295,9 +300,19 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 			}
 			World->ShaderPlatformChanged(NewShaderPlatform, true);
 		});
-
+	// Create the level editor scope row, parented to the current context (root)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Scope;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			LevelEditorScopeRow = Storage->AddScopeRow(TEXT("Level Editor"));
+			Storage->SetParentScope(LevelEditorScopeRow, GetCurrentScope());
+		}
+	}
 	FEditorDelegates::MapChange.AddRaw(this, &SLevelEditor::HandleEditorMapChange);
 	FEditorDelegates::OnAssetsDeleted.AddRaw(this, &SLevelEditor::HandleAssetsDeleted);
+
 	HandleEditorMapChange(MapChangeEventFlags::NewMap);
 
 	// Register the display names of the outliners
@@ -309,6 +324,9 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 
 void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TSharedRef<SWindow>& OwnerWindow )
 {
+	// Push the level editor context so child widgets constructed during Initialize see it
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+
 	SelectedElements = NewObject<UTypedElementSelectionSet>(GetTransientPackage(), NAME_None, RF_Transactional);
 	SelectedElements->AddToRoot();
 
@@ -417,6 +435,16 @@ void SLevelEditor::ConstructTitleBarMessages()
 
 SLevelEditor::~SLevelEditor()
 {
+	// Clean up the scope row
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			Storage->RemoveScopeRow(LevelEditorScopeRow);
+		}
+		LevelEditorScopeRow = InvalidRowHandle;
+	}
+
 	ActorDetailsSCSEditorUICustomization = nullptr;
 
 	// We're going away now, so make sure all toolkits that are hosted within this level editor are shut down
@@ -541,6 +569,9 @@ bool SLevelEditor::HasActivePlayInEditorViewport() const
 
 void SLevelEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	// Push the level editor context so child widget ticks see it via TLS
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+
 	// Update the ActiveViewport
 	TSharedPtr<SLevelViewport> LastActiveViewport = CachedActiveViewport.Pin();
 	if (!LastActiveViewport || &LastActiveViewport->GetLevelViewportClient() != GCurrentLevelEditingViewportClient)
@@ -1019,6 +1050,8 @@ FText SLevelEditor::GetSceneOutlinerLabel(FName SceneOutlinerTabIdentifier)
 /** Method to call when a tab needs to be spawned by the FLayoutService */
 TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Args, FName TabIdentifier, FString InitializationPayload )
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+	
 	if( TabIdentifier == LevelEditorTabIds::LevelEditorViewport)
 	{
 		return this->BuildViewportTab( NSLOCTEXT("LevelViewportTypes", "LevelEditorViewport", "Viewport 1"), TEXT("Viewport 1"), InitializationPayload );
@@ -2109,6 +2142,25 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 	if (WorldSettingsView.IsValid())
 	{
 		WorldSettingsView->SetObject(GetWorld()->GetWorldSettings(), true);
+	}
+
+	// Update the editing verse scope on the scope row when a new map is loaded
+	if (MapChangeFlags == MapChangeEventFlags::NewMap)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (Storage->IsRowAvailable(LevelEditorScopeRow))
+			{
+				FEditingVerseScope Scope;
+				if (UWorld* EditorWorld = GetWorld())
+				{
+					UE::Core::FVersePath VersePath = EditorWorld->GetVersePath();
+					Scope.EditingScopeVersePath = VersePath.ToString();
+				}
+				Storage->SetScopeData<FEditingVerseScope>(LevelEditorScopeRow, MoveTemp(Scope));
+			}
+		}
 	}
 
 	// We want to recreate all the Scene Outliners on loading a new map

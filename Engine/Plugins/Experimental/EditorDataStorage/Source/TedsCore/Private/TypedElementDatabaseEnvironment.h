@@ -13,6 +13,7 @@
 #include "Hierarchy/EditorDataStorageHierarchyImplementation.h"
 #include "Memento/TypedElementMementoSystem.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
+#include "Scope/TypedElementScopeSystem.h"
 
 class UEditorDataStorage;
 struct FMassCommandBuffer;
@@ -41,6 +42,9 @@ namespace UE::Editor::DataStorage
 
 		FMementoSystem& GetMementoSystem();
 		const FMementoSystem& GetMementoSystem() const;
+
+		FScopeSystem& GetScopeSystem();
+		const FScopeSystem& GetScopeSystem() const;
 
 		FMassEntityManager& GetMassEntityManager();
 		const FMassEntityManager& GetMassEntityManager() const;
@@ -95,6 +99,7 @@ namespace UE::Editor::DataStorage
 		FDynamicColumnGenerator DynamicColumnGenerator;
 		FExtendedQueryStore Queries;
 		FMementoSystem MementoSystem;
+		FScopeSystem ScopeSystem;
 		FValueTagManager ValueTagManager;
 		FTedsHierarchyRegistrar HierarchyInterface;
 

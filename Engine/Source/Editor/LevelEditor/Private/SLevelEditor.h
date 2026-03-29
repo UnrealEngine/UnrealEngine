@@ -17,6 +17,7 @@
 #include "LevelViewportTabContent.h"
 #include "SLevelEditorToolBox.h"
 #include "ActorDetailsSCSEditorUICustomization.h"
+#include "DataStorage/Handles.h"
 
 class IAssetEditorInstance;
 class IDetailsView;
@@ -372,6 +373,9 @@ private:
 		
 	/** A delegate which is called any time the LevelEditor's active viewport changes. */
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
+
+	/** Context row for the Editor Scope Tree system */
+	UE::Editor::DataStorage::RowHandle LevelEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** If this flag is raised we will force refresh on next selection update. */
 	std::atomic<bool> bNeedsRefresh;

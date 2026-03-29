@@ -4,6 +4,7 @@
 
 #include "DataStorage/Features.h"
 #include "DataStorage/Debug/Log.h"
+#include "TypedElementDatabaseEnvironment.h"
 #include "EditorDataStorageSettings.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
@@ -166,6 +167,9 @@ void FEditorDataStorageModule::StartupModule()
 					Factory->PostRegister(*DataStorage);
 				}
 
+				// Initialize the root scope row for the Editor Scope Tree system.
+				DataStorage->GetEnvironment().GetScopeSystem().InitRootScope();
+
 				UE_LOG(LogEditorDataStorage, Log, TEXT("Initialized"));
 
 				bInitialized = true;
@@ -220,5 +224,80 @@ FString FEditorDataStorageModule::GetReferencerName() const
 }
 
 #undef LOCTEXT_NAMESPACE
-	
+
+// ============================================================================
+// ICoreProvider Scope forwarders
+// ============================================================================
+
+using namespace UE::Editor::DataStorage;
+using namespace UE::Editor::DataStorage::Scope;
+
+RowHandle UEditorDataStorage::AddScopeRow()
+{
+	return GetEnvironment().GetScopeSystem().AddScopeRow();
+}
+
+RowHandle UEditorDataStorage::AddScopeRow(FStringView Label)
+{
+	return GetEnvironment().GetScopeSystem().AddScopeRow(Label);
+}
+
+RowHandle UEditorDataStorage::AddScopeRow(FStringView Label, RowHandle Parent)
+{
+	return GetEnvironment().GetScopeSystem().AddScopeRow(Label, Parent);
+}
+
+void UEditorDataStorage::RemoveScopeRow(RowHandle Row)
+{
+	GetEnvironment().GetScopeSystem().RemoveScopeRow(Row);
+}
+
+void UEditorDataStorage::SetParentScope(RowHandle Child, RowHandle Parent)
+{
+	GetEnvironment().GetScopeSystem().SetParentScope(Child, Parent);
+}
+
+RowHandle UEditorDataStorage::GetParentScope(RowHandle Row)
+{
+	return GetEnvironment().GetScopeSystem().GetParentScope(Row);
+}
+
+const void* UEditorDataStorage::GetScopeDataRaw(RowHandle Row, const UScriptStruct* ColumnType)
+{
+	return GetEnvironment().GetScopeSystem().GetScopeDataRaw(Row, ColumnType);
+}
+
+TArray<const UScriptStruct*> UEditorDataStorage::GetAllVisibleScopeColumns(RowHandle Row)
+{
+	return GetEnvironment().GetScopeSystem().GetAllVisibleScopeColumns(Row);
+}
+
+FScopeDataVersion UEditorDataStorage::SetScopeData(
+	RowHandle Row, const UScriptStruct* ColumnType,
+	ColumnCreationCallbackRef Initializer, ColumnCopyOrMoveCallback Relocator)
+{
+	return GetEnvironment().GetScopeSystem().SetScopeData(Row, ColumnType, Initializer, Relocator);
+}
+
+bool UEditorDataStorage::RemoveScopeData(RowHandle Row, const UScriptStruct* ColumnType)
+{
+	return GetEnvironment().GetScopeSystem().RemoveScopeData(Row, ColumnType);
+}
+
+FScopeDataVersion UEditorDataStorage::GetScopeDataVersion(
+	RowHandle Row, const UScriptStruct* ColumnType)
+{
+	return GetEnvironment().GetScopeSystem().GetScopeDataVersion(Row, ColumnType);
+}
+
+FHierarchyHandle UEditorDataStorage::GetScopeHierarchy()
+{
+	return GetEnvironment().GetScopeSystem().GetScopeHierarchy();
+}
+
+RowHandle UEditorDataStorage::GetRootScope() const
+{
+	return GetEnvironment().GetScopeSystem().GetRootScope();
+}
+
 IMPLEMENT_MODULE(FEditorDataStorageModule, TedsCore)

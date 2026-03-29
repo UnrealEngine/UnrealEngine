@@ -178,6 +178,25 @@ public:
 		UE::Editor::DataStorage::RowHandle Row,
 		TFunctionRef<bool(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Child)> VisitFn) const override;
 
+	// Scope
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow() override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow(FStringView Label) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow(FStringView Label, UE::Editor::DataStorage::RowHandle Parent) override;
+	UE_API virtual void RemoveScopeRow(UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual void SetParentScope(UE::Editor::DataStorage::RowHandle Child, UE::Editor::DataStorage::RowHandle Parent) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetParentScope(UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual const void* GetScopeDataRaw(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual UE::Editor::DataStorage::Scope::FScopeDataVersion GetScopeDataVersion(
+		UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual UE::Editor::DataStorage::Scope::FScopeDataVersion SetScopeData(
+		UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
+		UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer, UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator) override;
+	UE_API virtual bool RemoveScopeData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual TArray<const UScriptStruct*> GetAllVisibleScopeColumns(
+		UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRootScope() const override;
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetScopeHierarchy() override;
+
 	UE_API void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
 	UE_API void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
 

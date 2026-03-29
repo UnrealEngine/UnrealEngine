@@ -2,7 +2,10 @@
 
 #include "SSubobjectEditor.h"
 
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ClassIconFinder.h"
 #include "ScopedTransaction.h"
 #include "ComponentAssetBroker.h"		// FComponentAssetBrokerage
@@ -2129,6 +2132,30 @@ FMenuBuilder SSubobjectEditor::CreateMenuBuilder()
 	return EditBlueprintMenuBuilder;
 }
 
+void SSubobjectEditor::InitScopeRow(FStringView Label)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Scope;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		ScopeRow = Storage->AddScopeRow(Label);
+		Storage->SetParentScope(ScopeRow, GetCurrentScope());
+	}
+}
+
+SSubobjectEditor::~SSubobjectEditor()
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (Storage->IsRowAvailable(ScopeRow))
+		{
+			Storage->RemoveScopeRow(ScopeRow);
+		}
+	}
+	ScopeRow = InvalidRowHandle;
+}
+
 void SSubobjectEditor::ConstructTreeWidget()
 {
 	TSharedPtr<SHeaderRow> HeaderRow = SNew(SHeaderRow)
@@ -2369,6 +2396,10 @@ EVisibility SSubobjectEditor::GetDesiredVisibility() const
 void SSubobjectEditor::UpdateSelectionFromNodes(const TArray<FSubobjectEditorTreeNodePtrType>& SelectedNodes)
 {
 	bUpdatingSelection = true;
+
+	// Push our scope row so that downstream code (e.g. property visibility checks
+	// in the details panel) sees the correct editing scope via GetCurrentScope()
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(ScopeRow);
 
 	// Notify that the selection has updated
 	OnSelectionUpdated.ExecuteIfBound(SelectedNodes);

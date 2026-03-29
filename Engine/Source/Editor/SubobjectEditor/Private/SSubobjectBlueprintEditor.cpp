@@ -51,7 +51,9 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 	HideComponentClassCombo = InArgs._HideComponentClassCombo;
 	bAllowTreeUpdates = true;
 	UICustomization = InArgs._SCSEditorUICustomization;
-	
+
+	InitScopeRow(TEXT("Blueprint Subobject Editor"));
+
 	CreateCommandList();
 
 	// Build the tree widget

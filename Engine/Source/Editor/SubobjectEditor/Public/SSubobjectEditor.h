@@ -16,6 +16,7 @@
 #include "BlueprintEditor.h"		// FComponentEventConstructionData
 
 #include "ScopedTransaction.h"
+#include "DataStorage/Handles.h"
 
 #define UE_API SUBOBJECTEDITOR_API
 
@@ -407,16 +408,24 @@ public:
 	
 protected:
 	
-	// Do not allow public construction of this widget! 
+	// Do not allow public construction of this widget!
 	SSubobjectEditor() = default;
 
-	virtual ~SSubobjectEditor() = default;
-	
+	UE_API virtual ~SSubobjectEditor();
+
 	/** Delegate to invoke on selection update. */
 	FOnSelectionUpdated OnSelectionUpdated;
 
 	/** Delegate to invoke when an item in the tree is double clicked. */
 	FOnItemDoubleClicked OnItemDoubleClicked;
+
+	/** Create and parent the Editor Scope Tree row.  Call once from derived Construct(). */
+	UE_API void InitScopeRow(FStringView Label);
+
+	/** Context row owned by this subobject editor for Editor Scope Tree.
+	 *  Created by InitScopeRow(), parented to the current context at that time.
+	 *  Pushed onto TLS in event handlers so property visibility checks see the correct editing scope. */
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** Attribute that provides access to the Object context for which we are viewing/editing. */
 	TAttribute<UObject*> ObjectContext;

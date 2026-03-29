@@ -44,7 +44,9 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	AllowEditing = InArgs._AllowEditing;
 	bAllowTreeUpdates = true;
 	UICustomization = InArgs._SCSEditorUICustomization;
-	
+
+	InitScopeRow(TEXT("Instance Subobject Editor"));
+
 	CreateCommandList();
 
 	// Build the tree widget
