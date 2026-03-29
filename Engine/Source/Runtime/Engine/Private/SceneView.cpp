@@ -283,7 +283,7 @@ static TAutoConsoleVariable<int32> CVarTonemapperQuality(
 	TEXT(" 0: basic tonemapper only, lowest quality\n")
 	TEXT(" 2: + Vignette\n")
 	TEXT(" 4: + Grain\n")
-	TEXT(" 5: + GrainJitter = full quality (default)"),
+	TEXT(" 5: (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 // should be changed to BaseColor and Metallic, since some time now UE is not using DiffuseColor and SpecularColor any more

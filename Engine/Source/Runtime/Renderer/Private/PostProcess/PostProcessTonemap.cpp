@@ -70,6 +70,13 @@ static TAutoConsoleVariable<int32> CVarBackbufferQuantizationDitheringOverride(
 	TEXT("Disabled by default. Instead is automatically found out by FSceneViewFamily::RenderTarget's pixel format of the backbuffer."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarLUTShaper(
+	TEXT("r.LUT.Shaper"), 0,
+	TEXT("Which shaper to use for addressing the LUT\n")
+	TEXT(" 0: Log2 (fast)\n")
+	TEXT(" 1: PQ"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 const int32 GTonemapComputeTileSizeX = 8;
 const int32 GTonemapComputeTileSizeY = 8;
 
@@ -238,8 +245,6 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FOutputLuminance);
 
 FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSceneViewFamily& Family)
 {
-	static TConsoleVariableData<float>* CVarOutputGamma = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.TonemapperGamma"));
-
 	EDisplayOutputFormat OutputDeviceValue;
 	bool bIsHDR = false;
 
@@ -257,7 +262,7 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 		bIsHDR = Family.RenderTarget->GetSceneHDREnabled();
 	}
 
-	float Gamma = CVarOutputGamma->GetValueOnRenderThread();
+	float Gamma = CVarTonemapperGamma.GetValueOnRenderThread();
 
 	// In case gamma is unspecified, fall back to 2.2 which is the most common case
 	if ((PLATFORM_APPLE || OutputDeviceValue == EDisplayOutputFormat::SDR_ExplicitGammaMapping) && Gamma == 0.0f)
@@ -284,6 +289,7 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
 		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
 		Family.RenderTarget->GetMaximumLuminanceInNits();
+	Parameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
 	return Parameters;
 }
 
@@ -1150,6 +1156,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 		SHADER_PARAMETER(float, InvLUTSize)
 		SHADER_PARAMETER(float, LUTScale)
 		SHADER_PARAMETER(float, LUTOffset)
+		SHADER_PARAMETER(uint32, LUTShaper)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTonemapperSubpassMsaaDim : SHADER_PERMUTATION_SPARSE_INT("SUBPASS_MSAA_SAMPLES", 0, 1, 2, 4, 8);
@@ -1195,6 +1202,7 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
 	PSShaderParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
 	PSShaderParameters.LUTOffset = 0.5f / LUTSize;
+	PSShaderParameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
 	if (SubpassMSAASamples == 0u)
 	{
 		PSShaderParameters.ColorTexture = SceneTextures.Color.Resolve;

@@ -107,6 +107,7 @@ float EditorNITLevel;
 uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
+uint LUTShaper;
 
 float4 BloomDirtMaskTint;
 Texture2D BloomDirtMaskTexture;
@@ -190,7 +191,7 @@ half3 ColorLookupTable( half3 LinearColor )
 	float3 LUTEncodedColor;
 	// Encode as ST-2084 (Dolby PQ) values
 	BRANCH
-	if(GetOutputDevice() >= TONEMAPPER_OUTPUT_ACES1000nitST2084)
+	if (LUTShaper)
 	{
 		// ST2084 expects to receive linear values 0-10000 in nits.
 		// So the linear value must be multiplied by a scale factor to convert to nits.

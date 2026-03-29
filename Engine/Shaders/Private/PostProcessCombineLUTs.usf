@@ -141,6 +141,7 @@ float3 ColorCorrectAll( float3 WorkingColor )
 uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
+uint LUTShaper;
 
 uint GetOutputDevice()
 {
@@ -349,7 +350,7 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	float3 LinearColor;
 	// Decode texture values as ST-2084 (Dolby PQ)
 	BRANCH
-	if (GetOutputDevice() >= TONEMAPPER_OUTPUT_ACES1000nitST2084)
+	if (LUTShaper)
 	{
 		// Since ST2084 returns linear values in nits, divide by a scale factor to convert
 		// the reference nit result to be 1.0 in linear.

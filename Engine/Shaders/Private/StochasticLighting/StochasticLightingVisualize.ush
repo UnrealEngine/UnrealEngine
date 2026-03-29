@@ -13,7 +13,7 @@ SamplerState ColorGradingLUTSampler;
 
 float3 ColorLookupTable(float3 LinearColor)
 {
-	//@todo - reuse with PostProcessTonemap.usf and handle OutputDevice
+	//@todo - reuse with PostProcessTonemap.usf and handle LUTShaper
 	float3 LUTEncodedColor = LinToLog( LinearColor + LogToLin( 0 ) );
 	float3 UVW = LUTEncodedColor * ((LUT_SIZE - 1) / LUT_SIZE) + (0.5f / LUT_SIZE);
 	return ColorGradingLUT.SampleLevel(ColorGradingLUTSampler, UVW, 0).rgb * LUT_SCALING;
