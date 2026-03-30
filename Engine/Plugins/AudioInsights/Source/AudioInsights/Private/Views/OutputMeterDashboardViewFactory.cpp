@@ -87,6 +87,13 @@ namespace UE::Audio::Insights
 			LoudnessMeterSettings.LoudnessScaleTarget = Value;
 		});
 
+		LoudnessScaleParams.TruePeakLimit.BindLambda([this]() { return LoudnessMeterSettings.TruePeakLimit; });
+		LoudnessScaleParams.OnTruePeakLimitValueChanged.BindLambda([this](float Value) { LoudnessMeterSettings.TruePeakLimit = Value; });
+		LoudnessScaleParams.OnTruePeakLimitValueCommitted.BindLambda([this](float Value, ETextCommit::Type CommitType)
+		{
+			LoudnessMeterSettings.TruePeakLimit = Value;
+		});
+
 		LoudnessScaleParams.TargetColor.BindLambda([this]() { return LoudnessMeterSettings.TargetColor; });
 		LoudnessScaleParams.OnTargetColorChanged.BindLambda([this](FLinearColor NewColor) {	LoudnessMeterSettings.TargetColor = NewColor; });
 		LoudnessScaleParams.OnResetTargetColorRequested.BindLambda([this]() { LoudnessMeterSettings.TargetColor = FLoudnessMeterWidgetView::GetDefaultTargetColor(); });

@@ -38,8 +38,6 @@ namespace AudioWidgetsCore
 
 		const FText NegativeInfinityText = LOCTEXT("NegativeInfinity", "-∞");
 
-		constexpr float EBU128MaxPermittedTruePeakLevelDb = -1.0f;
-
 		bool SupportsMaxValueDisplay(const FName& InLoudnessMeterName)
 		{
 			return InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, ShortTermLoudness) ||
@@ -214,9 +212,11 @@ namespace AudioWidgetsCore
 
 					switch (InItem->MeterMetric.Get())
 					{
+						// True Peak meter
 						case EAudioMeterMetric::Decibels:
 						{
-							if (Value > EBU128MaxPermittedTruePeakLevelDb)
+							const float TruePeakLimit = LoudnessScaleParams.TruePeakLimit.Get();
+							if (Value > TruePeakLimit)
 							{
 								bIsValueAboveThreshold = true;
 							}
@@ -224,6 +224,7 @@ namespace AudioWidgetsCore
 							break;
 						}
 
+						// Loudness meters
 						case EAudioMeterMetric::Loudness:
 						{
 							const int32 Target = LoudnessScaleParams.Target.Get();
@@ -256,6 +257,7 @@ namespace AudioWidgetsCore
 							{
 								switch (InItem->MeterMetric.Get())
 								{
+									// True Peak meter
 									case EAudioMeterMetric::Decibels:
 									{
 										const TOptional<float>& ValueOpt = bInHoldMax.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
@@ -271,6 +273,7 @@ namespace AudioWidgetsCore
 											: FText::AsNumber(Value, &NumberFormattingOptions);
 									}
 
+									// Loudness meters
 									case EAudioMeterMetric::Loudness:
 									{
 										return InItem->IsRanged()
@@ -321,11 +324,11 @@ namespace AudioWidgetsCore
 		{
 			return SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
-				.MinHeight(8)
-				.MaxHeight(8)
+				.MinHeight(2)
+				.MaxHeight(2)
 				[
 					SNew(SSpacer)
-						.Size(FVector2D(60.0f, 8.0f))
+					.Size(FVector2D(68.0f, 2.0f))
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -375,25 +378,50 @@ namespace AudioWidgetsCore
 						.MeterValueColor_Lambda([InItem]() { return InItem->Color.Get(); })
 						.TargetValueColor_Lambda([InItem, LoudnessScaleParams]()
 						{
-							const bool bCanMeterShowTargetValue = InItem->MeterMetric.Get() == EAudioMeterMetric::Loudness && !InItem->IsRanged();
-							if (bCanMeterShowTargetValue)
-							{
-								const int32 Range  = LoudnessScaleParams.Range.Get();
-								const int32 Offset = LoudnessScaleParams.Offset.Get();
-								const int32 Target = LoudnessScaleParams.Target.Get();
-								
-								const int32 MinRangeValue = Offset - Range;
-								const int32 MaxRangeValue = Offset;
+							const int32 Range  = LoudnessScaleParams.Range.Get();
+							const int32 Offset = LoudnessScaleParams.Offset.Get();
 
-								if (Target >= MinRangeValue && Target <= MaxRangeValue)
+							const int32 MinRangeValue = Offset - Range;
+							const int32 MaxRangeValue = Offset;
+
+							switch (InItem->MeterMetric.Get())
+							{
+								// True Peak meter
+								case EAudioMeterMetric::Decibels:
 								{
-									return LoudnessScaleParams.TargetColor.Get();
+									const float TruePeakLimit = LoudnessScaleParams.TruePeakLimit.Get();
+
+									if (TruePeakLimit >= MinRangeValue && TruePeakLimit <= MaxRangeValue)
+									{
+										return LoudnessScaleParams.TargetColor.Get();
+									}
+
+									break;
 								}
+
+								// Loudness meters
+								case EAudioMeterMetric::Loudness:
+								{
+									if (!InItem->IsRanged())
+									{
+										const int32 Target = LoudnessScaleParams.Target.Get();
+
+										if (Target >= MinRangeValue && Target <= MaxRangeValue)
+										{
+											return LoudnessScaleParams.TargetColor.Get();
+										}
+									}
+
+									break;
+								}
+
+								default:
+									break;
 							}
 
 							return FLinearColor::Transparent;
 						})
-						.MeterChannelInfo_Lambda([InItem, LoudnessValueConverter, Target = LoudnessScaleParams.Target, bRelativeScale = LoudnessScaleParams.bRelativeScale]() -> TArray<FAudioMeterChannelInfo>
+						.MeterChannelInfo_Lambda([InItem, LoudnessValueConverter, Target = LoudnessScaleParams.Target, bRelativeScale = LoudnessScaleParams.bRelativeScale, TruePeakLimit = LoudnessScaleParams.TruePeakLimit]() -> TArray<FAudioMeterChannelInfo>
 							{
 								constexpr float DefaultInvalidValue = MIN_VOLUME_DECIBELS;
 
@@ -404,7 +432,7 @@ namespace AudioWidgetsCore
 									{
 										{
 											.MeterValue = ValueOpt.Get(DefaultInvalidValue),
-											.PeakValue  = DefaultInvalidValue
+											.PeakValue  = TruePeakLimit.Get()
 										}
 									};
 								}
@@ -825,6 +853,23 @@ namespace AudioWidgetsCore
 						MenuBuilder.AddWidget(TargetWidget, LOCTEXT("LoudnessScale_Target", "Target"));
 					}
 
+					if (LoudnessScaleParams.OnTruePeakLimitValueCommitted.IsBound())
+					{
+						TSharedRef TruePeakLimitWidget = SNew(SNumericEntryBox<float>)
+							.MinDesiredValueWidth(100.0f)
+							.MinSliderValue(-60.0f)
+							.MaxSliderValue(30.0f)
+							.MinFractionalDigits(1)
+							.MaxFractionalDigits(1)
+							.Delta(0.5f)
+							.AllowSpin(true)
+							.Value_Lambda([TruePeakLimit = LoudnessScaleParams.TruePeakLimit]() { return TruePeakLimit.Get(); })
+							.OnValueChanged(LoudnessScaleParams.OnTruePeakLimitValueChanged)
+							.OnValueCommitted(LoudnessScaleParams.OnTruePeakLimitValueCommitted);
+
+						MenuBuilder.AddWidget(TruePeakLimitWidget, LOCTEXT("LoudnessScale_TruePeakLimit", "True Peak Limit"));
+					}
+
 					if (LoudnessScaleParams.OnTargetColorChanged.IsBound())
 					{
 						MenuBuilder.AddMenuEntry(
@@ -1097,6 +1142,83 @@ namespace AudioWidgetsCore
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
+					.Padding(8.0f, 2.0f)
+					[
+						// Target Loudness and True Peak Limit readout
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 0, 0, 6)
+						.HAlign(HAlign_Center)
+						[
+							// Target Loudness readout
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+								.Text(LOCTEXT("TargetLoudnessLabel", "  Target Loudness: "))
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FStyleDefaults::GetFontInfo(10))
+								.Text_Lambda([this]()
+								{
+									return FText::Format(
+										LOCTEXT("TargetLoudnessValue", "{0} LUFS"),
+										FText::AsNumber(LoudnessScaleParams.Target.Get())
+									);
+								})
+							]
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						[
+							// True Peak Limit readout
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+								.Text(LOCTEXT("TruePeakLabel", "True Peak Limit: "))
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FStyleDefaults::GetFontInfo(10))
+								.Text_Lambda([this]()
+								{
+									FNumberFormattingOptions FloatFormat;
+									FloatFormat.SetMinimumFractionalDigits(1);
+									FloatFormat.SetMaximumFractionalDigits(1);
+
+									return FText::Format(
+										LOCTEXT("TruePeakValue", "{0} dB"),
+										FText::AsNumber(LoudnessScaleParams.TruePeakLimit.Get(), &FloatFormat)
+									);
+								})
+							]
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(8.0f, 2.0f)
+					[
+						SNew(SSeparator)
+							.Visibility_Lambda(GetTimerPanelVisibility)
+							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+							.Orientation(Orient_Horizontal)
+							.Thickness(1.0f)
+							.ColorAndOpacity(FLinearColor::White.CopyWithNewOpacity(0.25f))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
 						SNew(SLoudnessMetricTileView,
 								FOnMakeTileInnerContent::CreateStatic(&MakeValueTileInnerContent, LoudnessScaleParams),
@@ -1105,7 +1227,7 @@ namespace AudioWidgetsCore
 							.Visibility(GetNumericValuesPanelVisibility)
 							.OnGenerateTile_Static(&MakeNumericValueTileWidget)
 							.ListItemsSource(ValuesCollectionView->GetVisibleItems())
-							.ItemHeight(82.0f)
+							.ItemHeight(75.0f)
 							.ItemWidth(68.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
 							.SelectionMode(ESelectionMode::Single)

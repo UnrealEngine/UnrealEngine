@@ -41,6 +41,9 @@ struct FLoudnessMeterSettings
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-60", ClampMax = "30", UIMin = "-60", UIMax = "30"))
 	int LoudnessScaleTarget = -23;
 
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-60.0", ClampMax = "30.0", UIMin = "-60.0", UIMax = "30.0"))
+	float TruePeakLimit = -1.0f;
+
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	FLinearColor TargetColor = FStyleColors::AccentOrange.GetSpecifiedColor();
 

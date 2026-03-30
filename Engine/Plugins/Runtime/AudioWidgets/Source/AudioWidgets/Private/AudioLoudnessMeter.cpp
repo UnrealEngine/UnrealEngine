@@ -355,6 +355,14 @@ namespace AudioWidgets
 						SettingsHelper.SaveConfig();
 					});
 
+				LoudnessScaleParams.TruePeakLimit.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().TruePeakLimit; });
+				LoudnessScaleParams.OnTruePeakLimitValueChanged.BindLambda([=](float Value) { SettingsHelper.GetRackUnitSettings().TruePeakLimit = Value; });
+				LoudnessScaleParams.OnTruePeakLimitValueCommitted.BindLambda([=](float Value, ETextCommit::Type CommitType)
+					{
+						SettingsHelper.GetRackUnitSettings().TruePeakLimit = Value;
+						SettingsHelper.SaveConfig();
+					});
+
 				LoudnessScaleParams.TargetColor.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().TargetColor; });
 				LoudnessScaleParams.OnTargetColorChanged.BindLambda([=](FLinearColor NewColor)
 				{

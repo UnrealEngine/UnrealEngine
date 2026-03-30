@@ -64,6 +64,9 @@ namespace AudioWidgetsCore
 		DECLARE_DELEGATE_OneParam(FOnIntValueChanged, int32 /*NewValue*/);
 		DECLARE_DELEGATE_TwoParams(FOnIntValueCommitted, int32 /*NewValue*/, ETextCommit::Type /*CommitType*/);
 
+		DECLARE_DELEGATE_OneParam(FOnFloatValueChanged, float /*NewValue*/);
+		DECLARE_DELEGATE_TwoParams(FOnFloatValueCommitted, float /*NewValue*/, ETextCommit::Type /*CommitType*/);
+
 		struct FLoudnessScaleParams
 		{
 			TAttribute<int32> Range = 60;
@@ -77,6 +80,11 @@ namespace AudioWidgetsCore
 			TAttribute<int32> Target = -23;
 			FOnIntValueChanged OnTargetValueChanged;
 			FOnIntValueCommitted OnTargetValueCommitted;
+
+			// Using float here to have a more fine grained representation of true peak in dB where fractional precision matters (unlike LUFS values).
+			TAttribute<float> TruePeakLimit = -1.0f; 
+			FOnFloatValueChanged OnTruePeakLimitValueChanged;
+			FOnFloatValueCommitted OnTruePeakLimitValueCommitted;
 
 			TAttribute<FLinearColor> TargetColor = GetDefaultTargetColor();
 			FOnLinearColorValueChanged OnTargetColorChanged;
