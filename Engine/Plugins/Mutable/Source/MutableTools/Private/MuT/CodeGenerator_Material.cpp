@@ -165,7 +165,7 @@ namespace UE::Mutable::Private
 		if (Node->Parameter)
 		{
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Node->Parameter.get());
+			GenerateScalar(ParamResult, Options.GenericOptions, Node->Parameter.get());
 			Variable = ParamResult.op;
 		}
 		else
@@ -315,7 +315,7 @@ namespace UE::Mutable::Private
 		for (const Ptr<NodeRange>& RangeNode : InNode->Ranges)
 		{
 			FRangeGenerationResult RangeResult;
-			GenerateRange(RangeResult, InOptions, RangeNode);
+			GenerateRange(RangeResult, InOptions.GenericOptions, RangeNode);
 			MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 		}
 
@@ -358,7 +358,7 @@ namespace UE::Mutable::Private
 			for (const TPair<FParameterKey, FImageParameterData>& ImageParameterData : Node->ImageParameters)
 			{
 				FImageGenerationResult ImageResult;
-				GenerateMaterialImage(ImageParameterData, ImageResult, Options.Modifiers, Options.State, Options.ComponentId, Options.LODIndex, Options.Tags, Options.MeshResults, Options.LayoutFromExtension, Node->GetMessageContext());
+				GenerateMaterialImage(ImageParameterData, ImageResult, Options.Modifiers, Options.GenericOptions.State, Options.ComponentId, Options.LODIndex, Options.Tags, Options.MeshResults, Options.LayoutFromExtension, Node->GetMessageContext());
 				MaterialModify->ParametersToModify.Add(ImageParameterData.Key, ASTChild(MaterialModify, ImageResult.op));
 				MaterialModify->ImagePropertyIndexMap.Add(ImageParameterData.Key, ImageParameterData.Value.ImagePropertyIndex);
 			}
@@ -417,7 +417,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpMaterialSkeletalMeshBreak> MaterialFromMeshSlotOp = new ASTOpMaterialSkeletalMeshBreak();
 		MaterialFromMeshSlotOp->SlotName = InNode->SlotName;
 		
-		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
 		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
 		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->Mesh);
 		MaterialFromMeshSlotOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
@@ -532,9 +532,9 @@ namespace UE::Mutable::Private
 			{
 				// Generate the image
 				FImageGenerationOptions ImageOptions(ComponentId, LODIndex);
-				ImageOptions.State = State;
+				ImageOptions.GenericOptions.State = State;
 				ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
-				ImageOptions.ActiveTags = Tags;
+				ImageOptions.GenericOptions.ActiveTags = Tags;
 				ImageOptions.RectSize = { 0, 0 };
 
 				// TODO: To tasks
@@ -647,10 +647,10 @@ namespace UE::Mutable::Private
 						{
 							// Generate the image
 							FImageGenerationOptions ImageOptions(ComponentId, LODIndex);
-							ImageOptions.State = State;
+							ImageOptions.GenericOptions.State = State;
 							ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
 							ImageOptions.RectSize = { 0,0 };
-							ImageOptions.ActiveTags = Tags;
+							ImageOptions.GenericOptions.ActiveTags = Tags;
 							ImageOptions.LayoutToApply = pLayout;
 							ImageOptions.LayoutBlockId = pLayout->Blocks[BlockIndex].Id;
 							FImageGenerationResult ImageResult;

@@ -338,8 +338,8 @@ namespace UE::Mutable::Private
 		int32 ComponentId = -1; // TODO.
 		int32 LODIndex = 0; // TODO.
 		FImageGenerationOptions ImageOptions(ComponentId, LODIndex);
-		ImageOptions.State = Options.State;
-		ImageOptions.ActiveTags = Options.ActiveTags;
+		ImageOptions.GenericOptions.State = Options.State;
+		ImageOptions.GenericOptions.ActiveTags = Options.ActiveTags;
 
 		Ptr<ASTOp> base;
 		if (node.Image)

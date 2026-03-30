@@ -263,23 +263,23 @@ namespace UE::Mutable::Private
 
 				if (Options.MeshStaticOptions.IsSet())
 				{
-					GenericOptions = static_cast<FGenericGenerationOptions>(Options.MeshStaticOptions.GetValue());
+					GenericOptions = Options.MeshStaticOptions.GetValue();
 				}
 				else if (Options.ColourOptions.IsSet())
 				{
-					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ColourOptions.GetValue());
+					GenericOptions = Options.ColourOptions.GetValue();
 				}
 				else if (Options.ImageOptions.IsSet())
 				{
-					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ImageOptions.GetValue());
+					GenericOptions = Options.ImageOptions.GetValue().GenericOptions;
 				}
 				else if (Options.MaterialOptions.IsSet())
 				{
-					GenericOptions = static_cast<FGenericGenerationOptions>(Options.MaterialOptions.GetValue());
+					GenericOptions = Options.MaterialOptions.GetValue().GenericOptions;
 				}
 				else if (Options.ScalarOptions.IsSet())
 				{
-					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ScalarOptions.GetValue());
+					GenericOptions = Options.ScalarOptions.GetValue();
 				}
 				
 				FRangeGenerationResult rangeResult;

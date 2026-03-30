@@ -171,13 +171,14 @@ namespace UE::Mutable::Private
 				return KeyHash;
 			}
 
-			bool operator==(const FGenericGenerationOptions& InKey) const = default;
+			friend bool operator==(const FGenericGenerationOptions&, const FGenericGenerationOptions&) = default;
 
 			int32 State = -1;
 			TArray<FString> ActiveTags;
 
 			// Variable to identify if an operation will end up generating an image.
 			bool bIsImage = false;
+			
 		};
 
 		struct FObjectGenerationOptions : public FGenericGenerationOptions
@@ -468,14 +469,16 @@ namespace UE::Mutable::Private
 		// Images
 		
 		/** Options that affect the generation of images. It is like list of what required data we want while parsing down the image node graph. */
-		struct FImageGenerationOptions : public FGenericGenerationOptions
+		struct FImageGenerationOptions
 		{
 			FImageGenerationOptions(int32 InComponentId, int32 InLODIndex)
 				: ComponentId(InComponentId)
 				, LODIndex(InLODIndex)
 			{
-				bIsImage = true;
+				GenericOptions.bIsImage = true;
 			}
+
+			FGenericGenerationOptions GenericOptions;
 
 			/** The id of the component that we are currently generating. */
 			int32 ComponentId = -1;
@@ -498,7 +501,7 @@ namespace UE::Mutable::Private
 
 			friend FORCEINLINE uint32 GetTypeHash(const FImageGenerationOptions& InKey)
 			{
-				uint32 KeyHash = GetTypeHash((FGenericGenerationOptions&)InKey);
+				uint32 KeyHash = GetTypeHash((FGenericGenerationOptions&)InKey.GenericOptions);
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.ComponentId));
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.LODIndex));
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.ImageLayoutStrategy));
@@ -609,8 +612,10 @@ namespace UE::Mutable::Private
 		// Materials	
 
 		/** Options that affect the generation of Materials. It is like list of what required data we want while parsing down the material node graph. */
-		struct FMaterialGenerationOptions : public FGenericGenerationOptions
+		struct FMaterialGenerationOptions
 		{
+			FGenericGenerationOptions GenericOptions;
+
 			/** The id of the component that we are currently generating. */
 			int32 ComponentId = -1;
 
@@ -636,6 +641,18 @@ namespace UE::Mutable::Private
 			/** Layout block that we are trying to generate if any. */
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
 			TManagedPtr<const FLayout> LayoutToApply;
+
+			friend bool operator==(const FMaterialGenerationOptions&, const FMaterialGenerationOptions&) = default;
+
+			friend FORCEINLINE uint32 GetTypeHash(const FMaterialGenerationOptions& Options)
+			{
+				uint32 KeyHash = 0;
+
+				// TODO: Use a more representative Hash.
+				KeyHash = HashCombineFast(KeyHash, GetTypeHash(Options.GenericOptions));
+
+				return KeyHash;
+			}
 		};
 
 		/** */
@@ -659,7 +676,7 @@ namespace UE::Mutable::Private
 				return KeyHash;
 			}
 
-			FORCEINLINE bool operator==(const FGeneratedMaterialCacheKey& Other) const = default;
+			friend bool operator==(const FGeneratedMaterialCacheKey&, const FGeneratedMaterialCacheKey&) = default;
 		};
     	
 		typedef TMap<FGeneratedMaterialCacheKey, FMaterialGenerationResult> FGeneratedMaterialsMap;
@@ -953,7 +970,7 @@ namespace UE::Mutable::Private
     			
     			if (ImageOptions.IsSet())
     			{
-    				return static_cast<FGenericGenerationOptions>(*ImageOptions);
+    				return ImageOptions->GenericOptions;
     			}
     			
     			if (ScalarOptions.IsSet())
@@ -968,7 +985,7 @@ namespace UE::Mutable::Private
     			
     			if (MaterialOptions.IsSet())
     			{
-    				return static_cast<FGenericGenerationOptions>(*MaterialOptions);
+    				return MaterialOptions->GenericOptions;
     			}
     			
     			return {};

@@ -1179,7 +1179,7 @@ namespace UE::Mutable::Private
 					check(SurfaceNode->Material)
 
 					FMaterialGenerationOptions MaterialOptions;
-					MaterialOptions.State = Options.State;
+					MaterialOptions.GenericOptions.State = Options.State;
 					MaterialOptions.ComponentId = ComponentId;
 					MaterialOptions.LODIndex = Options.LODIndex;
 					MaterialOptions.Tags = SurfaceNode->Tags;
@@ -2167,7 +2167,7 @@ namespace UE::Mutable::Private
 					FImageGenerationOptions ClipOptions(StaticOptions.ComponentId, StaticOptions.LODIndex);
 					ClipOptions.ImageLayoutStrategy = CompilerOptions::TextureLayoutStrategy::None;
 					ClipOptions.LayoutBlockId = FLayoutBlock::InvalidBlockId;
-					ClipOptions.State = StaticOptions.State;
+					ClipOptions.GenericOptions.State = StaticOptions.State;
 
 					FImageGenerationResult ClipMaskResult;
 					GenerateImage(ClipOptions, ClipMaskResult, TypedClipNode->ClipMask);
@@ -2682,9 +2682,9 @@ namespace UE::Mutable::Private
 				{
 					// Generate the image block
 					FImageGenerationOptions ImageOptions(Options.ComponentId,Options.LODIndex);
-					ImageOptions.State = Options.State;
+					ImageOptions.GenericOptions.State = Options.State;
 					ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
-					ImageOptions.ActiveTags = Edit->EnableTags; // TODO: Merge with current tags?
+					ImageOptions.GenericOptions.ActiveTags = Edit->EnableTags; // TODO: Merge with current tags?
 					ImageOptions.RectSize = { 0,0 };
 					ImageOptions.LayoutToApply = ExtendLayout;
 					ImageOptions.LayoutBlockId = ExtendLayout->Blocks[BlockIndex].Id;

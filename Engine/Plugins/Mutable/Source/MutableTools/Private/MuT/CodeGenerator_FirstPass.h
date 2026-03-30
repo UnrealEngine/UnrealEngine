@@ -42,11 +42,7 @@ namespace UE::Mutable::Private
 		TManagedPtr<const FLayout> Layout;
 		Ptr<const NodeLayout> Source;
 
-		FORCEINLINE bool operator==(const FGeneratedLayout& Other) const
-		{
-			return Layout == Other.Layout
-				&& Source == Other.Source;
-		}
+		friend bool operator==(const FGeneratedLayout&, const FGeneratedLayout&) = default;
 	};
 
 	/** Store the results of the code generation of a mesh. */
@@ -72,9 +68,16 @@ namespace UE::Mutable::Private
 			TArray<FGeneratedLayout> GeneratedLayouts;
 			Ptr<ASTOp> Condition;
 			Ptr<ASTOp> MeshFragment;
+
+			friend bool operator==(const FExtraLayouts&, const FExtraLayouts&) = default;
 		};
 		TArray<FExtraLayouts> ExtraMeshLayouts;
+
+		friend bool operator==(const FMeshGenerationResult&, const FMeshGenerationResult&) = default;
 	};
+
+	
+
 
 	using FMeshTask = UE::Tasks::TTask<FMeshGenerationResult>;
 

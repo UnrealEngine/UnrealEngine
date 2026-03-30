@@ -302,7 +302,7 @@ namespace UE::Mutable::Private
 			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
+				GenerateRange(rangeResult, Options.GenericOptions, Node->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
@@ -445,7 +445,7 @@ namespace UE::Mutable::Private
         if (Node->Colour )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor(ColorResult, Options, Node->Colour);
+            GenerateColor(ColorResult, Options.GenericOptions, Node->Colour);
 			colour = ColorResult.op;
         }
         else
@@ -533,7 +533,7 @@ namespace UE::Mutable::Private
         if (Node->Range )
         {
             FRangeGenerationResult rangeResult;
-            GenerateRange( rangeResult, Options, Node->Range );
+            GenerateRange( rangeResult, Options.GenericOptions, Node->Range );
 
             op->range.rangeSize = rangeResult.sizeOp;
             op->range.rangeName = rangeResult.rangeName;
@@ -621,7 +621,7 @@ namespace UE::Mutable::Private
 		if (Node->OffsetX)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->OffsetX);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->OffsetX);
 			OffsetX = ScalarResult.op;
 		}
 
@@ -629,7 +629,7 @@ namespace UE::Mutable::Private
 		if (Node->OffsetY)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->OffsetY);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->OffsetY);
 			OffsetY = ScalarResult.op;
 		}
 	
@@ -637,7 +637,7 @@ namespace UE::Mutable::Private
 		if (Node->ScaleX)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->ScaleX);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->ScaleX);
 			ScaleX = ScalarResult.op;
 		}
 	
@@ -645,7 +645,7 @@ namespace UE::Mutable::Private
 		if (Node->ScaleY)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->ScaleY);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->ScaleY);
 			ScaleY = ScalarResult.op;
 		}
 
@@ -653,7 +653,7 @@ namespace UE::Mutable::Private
 		if (Node->Rotation)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->Rotation);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->Rotation);
 			Rotation = ScalarResult.op;
 		}
 
@@ -753,7 +753,7 @@ namespace UE::Mutable::Private
         if ( NodeScalar* Factor = Node->Factor.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
+			GenerateScalar(ParamResult, Options.GenericOptions, Factor);
 			op->Factor = ParamResult.op;
         }
         else
@@ -1000,7 +1000,7 @@ namespace UE::Mutable::Private
         if ( NodeScalar* Factor = Node->Factor.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
+			GenerateScalar(ParamResult, Options.GenericOptions, Factor);
 			op->Factor = ParamResult.op;
 		}
         else
@@ -1138,7 +1138,7 @@ namespace UE::Mutable::Private
         if ( NodeScalar* ThresholdNode = Node->Threshold.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, ThresholdNode);
+			GenerateScalar(ParamResult, Options.GenericOptions, ThresholdNode);
 			ThresholdOp = ParamResult.op;
         }
         else
@@ -1238,7 +1238,7 @@ namespace UE::Mutable::Private
         if (Node->Colour )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor( ColorResult, Options, Node->Colour.get() );
+            GenerateColor( ColorResult, Options.GenericOptions, Node->Colour.get() );
 			base = ColorResult.op;
         }
         else
@@ -1311,7 +1311,7 @@ namespace UE::Mutable::Private
 		if (Node->Parameter )
 		{
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Node->Parameter.get());
+			GenerateScalar(ParamResult, Options.GenericOptions, Node->Parameter.get());
 			op->Variable = ParamResult.op;
 		}
 		else
@@ -1357,7 +1357,7 @@ namespace UE::Mutable::Private
         if (Node->Parameter)
         {
 			FBoolGenerationResult ParamResult;
-			GenerateBool(ParamResult, Options, Node->Parameter.get());
+			GenerateBool(ParamResult, Options.GenericOptions, Node->Parameter.get());
 			op->condition = ParamResult.op;
 		}
         else
@@ -1397,7 +1397,7 @@ namespace UE::Mutable::Private
         FProjectorGenerationResult projectorResult;
         if (Node->Projector )
         {
-            GenerateProjector( projectorResult, Options, Node->Projector );
+            GenerateProjector( projectorResult, Options.GenericOptions, Node->Projector );
             //projectorAt = Generate( Node->Projector.get() );
         }
         else
@@ -1421,8 +1421,8 @@ namespace UE::Mutable::Private
 			// TODO: This will probably Result in a duplicated mesh subgraph, with the original mesh but new layout block ids.
 			// See if it can be optimized and try to reuse the existing layout block ids instead of generating new ones.
 			FMeshGenerationStaticOptions MeshStaticOptions(Options.ComponentId, Options.LODIndex);
-			MeshStaticOptions.State = Options.State;
-			MeshStaticOptions.ActiveTags = Options.ActiveTags;
+			MeshStaticOptions.State = Options.GenericOptions.State;
+			MeshStaticOptions.ActiveTags = Options.GenericOptions.ActiveTags;
 			FMeshGenerationDynamicOptions MeshOptions;
 			MeshOptions.bLayouts = true;			// We need the layout that we will use to render
 			MeshOptions.bNormalizeUVs = true;		// We need normalized UVs for the projection
@@ -1667,7 +1667,7 @@ namespace UE::Mutable::Private
 			}
 
 			FColorGenerationResult ParamResult;
-			GenerateColor(ParamResult, Options, pPropsNode);
+			GenerateColor(ParamResult, Options.GenericOptions, pPropsNode);
 			ImageRasterOp->angleFadeProperties = ParamResult.op;
 		}
 
@@ -1972,7 +1972,7 @@ namespace UE::Mutable::Private
 		FMaterialGenerationOptions MaterialSourceOptions;
 		MaterialSourceOptions.ComponentId = InOptions.ComponentId;
 		MaterialSourceOptions.LODIndex = InOptions.LODIndex;
-		MaterialSourceOptions.State = InOptions.State;
+		MaterialSourceOptions.GenericOptions.State = InOptions.GenericOptions.State;
 		MaterialSourceOptions.ImageLayoutStrategy = InOptions.ImageLayoutStrategy;
 		MaterialSourceOptions.RectSize = InOptions.RectSize;
 		MaterialSourceOptions.LayoutBlockId = InOptions.LayoutBlockId;
