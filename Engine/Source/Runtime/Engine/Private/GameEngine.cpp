@@ -279,7 +279,6 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 	}
 
 	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
-	SceneViewport->bCrashOnDestruction = true; // TEMP: Check for premature destruction
 	GameViewportClient->Viewport = SceneViewport.Get();
 	//GameViewportClient->CreateHighresScreenshotCaptureRegionWidget(); //  Disabled until mouse based input system can be made to work correctly.
 
@@ -796,17 +795,8 @@ void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClose
 	{
 		// This will shutdown the game
 		GameViewport->CloseRequested(SceneViewport.Get());
-		SceneViewport->bCrashOnDestruction = false; // TEMP: Check for premature destruction
 		SceneViewport.Reset();
 	}
-	// TEMP - BEGIN: Check for premature destruction
-#if !UE_BUILD_SHIPPING
-	else
-	{
-		UE_LOGF(LogViewport, Fatal, "FSceneViewport is missing somehow.");
-	}
-#endif
-	// TEMP - END: Check for premature destruction
 }
 
 void UGameEngine::OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex)

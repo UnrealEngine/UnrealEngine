@@ -35,9 +35,6 @@ public:
 	ENGINE_API FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget );
 	ENGINE_API ~FSceneViewport();
 
-	/** TEMP: Check for premature destruction */
-	UE_INTERNAL bool bCrashOnDestruction = false;
-
 	virtual void* GetWindow() override { return NULL; }
 
 	/** FViewport interface */
