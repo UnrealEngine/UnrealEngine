@@ -46,6 +46,7 @@ FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(UE::Mutab
 	, WeakCompiler(InCompiler)
 	, bThreadCompleted(false)
 {
+	PrepareUnrealCompression();
 }
 
 
@@ -135,7 +136,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	if (bUseHighQualityCompression)
 	{
-		PrepareUnrealCompression();
 		CompilerOptions->SetImagePixelFormatOverride( UnrealPixelFormatFunc );
 	}
 
