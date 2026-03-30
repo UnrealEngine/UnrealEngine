@@ -2944,9 +2944,13 @@ void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
 		SGenerateVst::EParseBehaviour::ParseAll,
 		VerseVersion, UploadedAtFNVersion);
 
-	SGenerateVst::ResultType Result = Verse::Grammar::File(
-		VstGenerator, uint64_t(TextSnippet.ByteLen()),
-		reinterpret_cast<const char8_t*>(TextSnippet.Data()));
+	// The parser relies on a non-null string, but if we had an empty string view that won't be the case.
+	// So if there was no bytes in the string view we just pass in the null-terminated empty string constant
+	// instead.
+	const uint64_t ByteLen = TextSnippet.ByteLen();
+	const char8_t* const Data = (ByteLen == 0) ? u8"" : reinterpret_cast<const char8_t*>(TextSnippet.Data());
+
+	SGenerateVst::ResultType Result = Verse::Grammar::File(VstGenerator, ByteLen, Data);
 
 	if (Result)
 	{
