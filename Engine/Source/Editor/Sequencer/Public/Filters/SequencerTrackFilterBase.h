@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "FilterResult.h"
 #include "Filters/FilterBase.h"
 #include "Filters/ISequencerTrackFilters.h"
 #include "GameFramework/Actor.h"
@@ -49,11 +50,12 @@ public:
 	SEQUENCER_API FSequencerTrackFilter(ISequencerTrackFilters& InOutFilterInterface, TSharedPtr<FFilterCategory>&& InCategory = nullptr);
 
 	//~ Begin FSequencerFilterBase
-
 	SEQUENCER_API virtual ISequencerTrackFilters& GetFilterInterface() const override;
-
 	//~ End FSequencerFilterBase
 
+	/** Evaluates the filter on an item. It allows returning more information to optimize evaluation. */
+	SEQUENCER_API virtual UE::Sequencer::FFilterResult Evaluate(FSequencerTrackFilterType InItem) const;
+	
 	/** Returns whether this filter needs reevaluating any time track values have been modified, not just tree changes */
 	virtual bool ShouldUpdateOnTrackValueChanged() const { return false; }
 
