@@ -557,6 +557,13 @@ public:
 	*/
 	UFUNCTION()
 	static ENGINE_API const TArray<FName>& GetAllHardwareDeviceNames();
+
+	/**
+	 * Returns all FHardwareDeviceIdentifier types known across all platform configurations.
+	 * Unlike GetAllHardwareDeviceNames, this returns the full structs (including InputClassName
+	 * and PrimaryDeviceType) so callers can build descriptors for device simulation.
+	 */
+	static ENGINE_API TArray<FHardwareDeviceIdentifier> GetAllHardwareDeviceIdentifiers();
 #endif	// WITH_EDITOR
 
 

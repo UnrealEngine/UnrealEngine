@@ -762,4 +762,29 @@ const TArray<FName>& UInputPlatformSettings::GetAllHardwareDeviceNames()
 
 	return HardwareDevices;
 }
+
+TArray<FHardwareDeviceIdentifier> UInputPlatformSettings::GetAllHardwareDeviceIdentifiers()
+{
+	TArray<FHardwareDeviceIdentifier> Result;
+
+	// Always include the built-in defaults.
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultKeyboardAndMouse);
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultGamepad);
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultMobileTouch);
+
+	TArray<TObjectPtr<UPlatformSettings>> AllInputSettings = UPlatformSettingsManager::Get().GetAllPlatformSettings<UInputPlatformSettings>();
+
+	for (const TObjectPtr<UPlatformSettings>& Setting : AllInputSettings)
+	{
+		if (const UInputPlatformSettings* InputSetting = Cast<UInputPlatformSettings>(Setting))
+		{
+			for (const FHardwareDeviceIdentifier& Device : InputSetting->HardwareDevices)
+			{
+				Result.AddUnique(Device);
+			}
+		}
+	}
+
+	return Result;
+}
 #endif	// WITH_EDITOR
