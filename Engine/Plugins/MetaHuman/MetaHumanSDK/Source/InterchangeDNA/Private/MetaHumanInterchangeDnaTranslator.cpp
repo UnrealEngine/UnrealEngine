@@ -204,12 +204,13 @@ EInterchangeTranslatorAssetType UMetaHumanInterchangeDnaTranslator::GetSupported
 
 TArray<FString> UMetaHumanInterchangeDnaTranslator::GetSupportedFormats() const
 {
-	TArray<FString> DnaExtensions;
+	return TArray<FString>();
+}
 
-	//TODO: Remove the dna import convenience function when actual dna importer is implemented
-	DnaExtensions.Add(TEXT("mhdna;MetaHuman DNA format"));
-
-	return DnaExtensions;
+bool UMetaHumanInterchangeDnaTranslator::CanImportSourceData(const UInterchangeSourceData* InSourceData) const
+{
+	const FString Extension = FPaths::GetExtension(InSourceData->GetFilename());
+	return Extension.Equals(TEXT("mhdna"), ESearchCase::IgnoreCase);
 }
 
 bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeContainer) const

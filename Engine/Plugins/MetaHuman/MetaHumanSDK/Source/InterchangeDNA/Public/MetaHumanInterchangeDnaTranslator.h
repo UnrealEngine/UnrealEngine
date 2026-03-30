@@ -79,6 +79,7 @@ public:
 	UE_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
 	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 	UE_API virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const override;
 	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	UE_API virtual void ReleaseSource() override;
 	UE_API virtual void ImportFinish() override;
