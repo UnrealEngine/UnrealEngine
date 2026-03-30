@@ -485,6 +485,79 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 			Graph = nullptr;
     	});
     }
+	
+	FTopLevelAssetPath TestObjectClassPath;
+	FTopLevelAssetPath ChildASubobjectClassPath;
+	TEST_METHOD(Verify_GetRegisteredObjectClasses_By_Base_Asset_Type)
+	{
+		TestCommandBuilder
+		.Do(TEXT("Register test types"), [&]()
+			{
+				/** 
+				 * Class Hierarchy for Test
+				 * UUAFAssetDataTestObject (registered) -> UUAFAssetDataTestObject_ChildA (registered) -> UUAFAssetDataTestObject_GrandChildA
+				 *										-> UUAFAssetDataTestObject_ChildB -> UUAFAssetDataTestObject_GrandChildB
+				*/
+				
+				// Register UUAFAssetDataTestObject with FUAFGraphFactoryAsset_Test
+				TestObjectClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>(
+					[](const UUAFAssetDataTestObject*) { return FUAFGraphFactoryAsset_Test(); });
+
+				// Register UUAFAssetDataTestObject_ChildA with its own factory FUAFGraphFactoryAsset_TestChildA
+				ChildASubobjectClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_TestChildA, UUAFAssetDataTestObject_ChildA>(
+					[](const UUAFAssetDataTestObject_ChildA*) { return FUAFGraphFactoryAsset_TestChildA(); });
+			})
+		.Then(TEXT("Verify classes returned with GetRegisteredObjectClasses for FUAFGraphFactoryAsset_Test"), [&]()
+			{
+				TArray<UClass*> Classes = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses<FUAFGraphFactoryAsset_Test>();
+
+				// The directly registered class must be present
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject::StaticClass())))
+
+				// Any unregistered subclass is gathered via GatherDerivedObjectClasses
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_ChildB::StaticClass())))
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_GrandChildB::StaticClass())))
+
+				// A subclass that has its own separate registration must NOT be gathered —
+				// GatherDerivedObjectClasses stops at classes that have their own initializer
+				ASSERT_THAT(IsFalse(Classes.Contains(UUAFAssetDataTestObject_ChildA::StaticClass())))
+				
+				// A subclass whose parent has its own initializer must not be gathered
+				ASSERT_THAT(IsFalse(Classes.Contains(UUAFAssetDataTestObject_GrandChildA::StaticClass())))
+			})
+		.Then(TEXT("Verify classes returned for FUAFGraphFactoryAsset_TestChildA"), [&]()
+			{
+				TArray<UClass*> Classes = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses<FUAFGraphFactoryAsset_TestChildA>();
+
+				// The class registered under this asset type should appear
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_ChildA::StaticClass())))
+				
+				// An unregistered subclass is gathered via GatherDerivedObjectClasses
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_GrandChildA::StaticClass())))
+
+				// The parent class and its unregistered subclass belong to a different asset type
+				ASSERT_THAT(IsFalse(Classes.Contains(UUAFAssetDataTestObject::StaticClass())))
+				ASSERT_THAT(IsFalse(Classes.Contains(UUAFAssetDataTestObject_ChildB::StaticClass())))
+				
+			})
+		.Then(TEXT("Verify classes returned for FUAFGraphFactoryAsset (common base)"), [&]()
+			{
+				TArray<UClass*> Classes = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses<FUAFGraphFactoryAsset>();
+
+				// All subclasses should appear when querying the shared base asset type
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject::StaticClass())))
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_ChildA::StaticClass())))
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_ChildB::StaticClass())))
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_GrandChildA::StaticClass())))
+				ASSERT_THAT(IsTrue(Classes.Contains(UUAFAssetDataTestObject_GrandChildB::StaticClass())))
+			})
+		.OnTearDown(TEXT("Unregister test types"), [&]()
+			{
+				UE::UAF::FAssetDataFactory::UnregisterAsset(TestObjectClassPath);
+				UE::UAF::FAssetDataFactory::UnregisterAsset(ChildASubobjectClassPath);
+			});
+	}
+
 };
 
 TObjectPtr<USkeletalMesh> FUAFAssetDataTests::GSkeletalMesh = nullptr;
