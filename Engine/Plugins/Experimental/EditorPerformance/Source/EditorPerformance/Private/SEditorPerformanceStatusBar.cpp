@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "EditorPerformanceModule.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -190,7 +191,10 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Warning. View report for details.");
 	}
 
-	if (CurrentNotificationName.IsNone() == false && EditorPerformanceSettings && EditorPerformanceSettings->bEnableNotifications)
+	// Only show a notification if this widget is part of a window
+	const bool bIsWidgetHostedInAWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this)).IsValid();
+
+	if (CurrentNotificationName.IsNone() == false && EditorPerformanceSettings && EditorPerformanceSettings->bEnableNotifications && bIsWidgetHostedInAWindow)
 	{	
 		if (NotificationItem.IsValid() == false || NotificationItem->GetCompletionState() == SNotificationItem::CS_None)
 		{
