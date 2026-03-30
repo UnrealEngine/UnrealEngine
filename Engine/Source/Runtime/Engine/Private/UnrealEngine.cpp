@@ -1151,7 +1151,6 @@ void SystemResolutionSinkCallback()
 	}
 
 	const FString ResString = CVarSystemResolution->GetString();
-	const int32 MonitorIndex = CVarMonitorIndex->GetInt();
 
 	uint32 ResX, ResY;
 	int32 WindowModeInt = GSystemResolution.WindowMode;
@@ -1159,6 +1158,7 @@ void SystemResolutionSinkCallback()
 	if (ParseResolution(*ResString, ResX, ResY, WindowModeInt))
 	{
 		EWindowMode::Type WindowMode = EWindowMode::ConvertIntToWindowMode(WindowModeInt);
+		const int32 MonitorIndex = CVarMonitorIndex->GetInt();
 
 		if( GSystemResolution.ResX != ResX ||
 			GSystemResolution.ResY != ResY ||
@@ -19041,19 +19041,9 @@ bool AllowHighQualityLightmaps(const FStaticFeatureLevel FeatureLevel)
 		&& !IsMobilePlatform(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
-static bool bLockUnknownMonitor = false;
-void FSystemResolution::LockUnknownMonitor()
-{
-	SetMonitorIndex(-1);
-	bLockUnknownMonitor = true;
-}
-
 void FSystemResolution::SetMonitorIndex(int32 MonitorIndex)
 {
-	if (!bLockUnknownMonitor)
-	{
-		CVarMonitorIndex->Set(MonitorIndex);
-	}
+	CVarMonitorIndex->Set(MonitorIndex);
 }
 
 // Helper function for changing system resolution via the r.setres console command

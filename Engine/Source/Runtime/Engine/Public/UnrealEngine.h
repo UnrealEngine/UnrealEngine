@@ -452,7 +452,6 @@ struct FSystemResolution
 	int32 MonitorIndex = -1;
 	bool bForceRefresh = false;
 
-	static void LockUnknownMonitor();
 	static ENGINE_API void SetMonitorIndex(int32 MonitorIndex);
 
 	// Helper function for changing system resolution via the r.setres console command

@@ -1572,9 +1572,16 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 				// scaling so we actual render to the resolution we've been asked for.
 				if (NewWindowMode == EWindowMode::Windowed)
 				{
-					if (!bValidMonitorIndex && (OldWindowMode == EWindowMode::Windowed) && (NewWindowSize == OldWindowSize))
+					bool bKeepOldWindowPos = (OldWindowMode == EWindowMode::Windowed) && (NewWindowSize == OldWindowSize);
+					if (bKeepOldWindowPos && bValidMonitorIndex)
 					{
-						// Leave the window position alone!
+						const FPlatformRect& DisplayRect = DisplayMetrics.MonitorInfo[MonitorIndexForResize].DisplayRect;
+						const FSlateRect FullScreenInfo = WindowToResize->GetFullScreenInfo();
+						bKeepOldWindowPos = (DisplayRect.Left == FullScreenInfo.Left) && (DisplayRect.Top == FullScreenInfo.Top);
+					}
+
+					if (bKeepOldWindowPos)
+					{
 						NewWindowPos.Reset();
 					}
 					else
