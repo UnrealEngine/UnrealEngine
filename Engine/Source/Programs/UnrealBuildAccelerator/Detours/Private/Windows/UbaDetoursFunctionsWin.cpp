@@ -1334,13 +1334,15 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
+			const u8* overlayMemory = g_directoryTable.m_overlayMemory;
 			g_directoryTable.DeinitOverlay();
+			g_directoryTable.m_overlayMemory = overlayMemory;
 
 			if (u32 overlaySize = directoryTableSize.overlay)
 			{
 				directoryTableSize.overlay = 0; // Want to just parse normal directory first
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(g_directoryTable.m_overlayMemory, overlaySize);
+				g_directoryTable.InitOverlay(overlayMemory, overlaySize);
 			}
 		}
 
