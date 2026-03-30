@@ -338,12 +338,6 @@ namespace UE::UAF::Editor
 			return;
 		}
 
-		const FDataInterfaceData* DataInterfaceData = UAFProvider->GetDataInterfaceData(SelectedDebugInstanceId);
-		if (!DataInterfaceData)
-		{
-			return;
-		}
-
 		TraceServices::FFrame Frame;
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
@@ -356,6 +350,11 @@ namespace UE::UAF::Editor
 		{
 			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 			TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFProvider);
+			const FDataInterfaceData* DataInterfaceData = UAFProvider->GetDataInterfaceData(SelectedDebugInstanceId);
+			if (!DataInterfaceData)
+			{
+				return;
+			}
 			DataInterfaceData->VariablesTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [UAFProvider, GameplayProvider, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 				{
 					// Most of this reading code is ripped from FAnimNextModuleTrack

@@ -280,16 +280,14 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUAFSequenceInfoTrack::UpdateInternal);
 
-	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 
-	bool bChanged = false;
+	constexpr bool bChanged = false;
 
-	if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<
-		FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
+	if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 	{
-		double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
+		const double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
 
 		UUAFSequenceInfoDetailsObject* DetailsObject = DetailsObjectWeakPtr.Get();
 		if (DetailsObject == nullptr)
@@ -300,35 +298,36 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 
 		if (InstanceId == 0)
 		{
+			TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
 			UAFAnimNodeProvider->EnumerateEvaluationGraphs(ObjectId, [this](uint64 GraphId)
-			{
-				InstanceId = GraphId;
-			});
+				{
+					InstanceId = GraphId;
+				});
 		}
 
-		if (InstanceId != 0)
+		if (InstanceId != 0
+			&& PreviousScrubTime != CurrentScrubTime)
 		{
-			if (const FAnimOpData* Data = UAFAnimNodeProvider->GetAnimOpData(InstanceId))
+			PreviousScrubTime = CurrentScrubTime;
+
+			bool bFrameFound;
+			TraceServices::FFrame MarkerFrame;
 			{
-				if (PreviousScrubTime != CurrentScrubTime)
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+				bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+			}
+
+			if (bFrameFound)
+			{
+				TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
+				if (const FAnimOpData* Data = UAFAnimNodeProvider->GetAnimOpData(InstanceId))
 				{
-					PreviousScrubTime = CurrentScrubTime;
+					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+					TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
-					bool bFrameFound;
-					TraceServices::FFrame MarkerFrame;
-					{
-						TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-						bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
-					}
-		
-					if (bFrameFound)
-					{
-						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
-
-						Data->AnimOpTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
-						[DetailsObject, GameplayProvider, this] ( double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
+					Data->AnimOpTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
+						[DetailsObject, GameplayProvider, this](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{
 							// Why do this if panel is not selected?
 							FMemoryReader Reader(VariableData);
@@ -342,7 +341,6 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 							DetailsView->ForceRefresh(); // We need to force refresh to get the sync markers to refresh. todo: how to handle without recreating UI?
 							return TraceServices::EEventEnumerate::Stop;
 						});
-					}
 				}
 			}
 		}
