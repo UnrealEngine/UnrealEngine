@@ -327,7 +327,9 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 				if (ensure(RegisteredTypes.IsValidIndex(NewType.RegisteredTypeDefIndex)))
 				{
 					bNeedsRegistration = !RegisteredTypes[NewType.RegisteredTypeDefIndex]->IsValid();
-					check(bNeedsRegistration || (NewType == *RegisteredTypes[NewType.RegisteredTypeDefIndex]));
+					checkf(bNeedsRegistration || (NewType == *RegisteredTypes[NewType.RegisteredTypeDefIndex]),
+						TEXT("bNeedsRegistration: %d, NewType: %s"), bNeedsRegistration, *NewType.GetNameText().ToString() 
+					);
 				}
 			}
 
