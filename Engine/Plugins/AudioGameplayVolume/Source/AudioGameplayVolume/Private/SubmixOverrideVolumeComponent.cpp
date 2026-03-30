@@ -2,6 +2,7 @@
 
 #include "SubmixOverrideVolumeComponent.h"
 #include "AudioDevice.h"
+#include "AudioGameplayVolumeLogs.h"
 #include "AudioGameplayVolumeListener.h"
 #include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundSubmix.h"
@@ -31,11 +32,16 @@ void FProxyMutator_SubmixOverride::Apply(FAudioGameplayVolumeListener& Listener)
 		{
 			if (OverrideSettings.Submix && OverrideSettings.SubmixEffectChain.Num() > 0)
 			{
+				UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("SubmixOverride Apply - Submix: %s, Priority: %d, VolumeID: %08x, EffectChain: %d effects, CrossfadeTime: %.3f"),
+					*OverrideSettings.Submix->GetName(), Priority, VolumeID, OverrideSettings.SubmixEffectChain.Num(), OverrideSettings.CrossfadeTime);
+
 				// Build the instances of the new submix preset chain override
 				for (USoundEffectSubmixPreset* SubmixEffectPreset : OverrideSettings.SubmixEffectChain)
 				{
 					if (SubmixEffectPreset)
 					{
+						UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("  Effect: %s"), *SubmixEffectPreset->GetName());
+
 						InitData.PresetSettings = nullptr;
 						InitData.ParentPresetUniqueId = SubmixEffectPreset->GetUniqueID();
 
@@ -62,6 +68,9 @@ void FProxyMutator_SubmixOverride::Remove(FAudioGameplayVolumeListener& Listener
 		// Clear out any previous submix effect chain overrides
 		for (const FAudioVolumeSubmixOverrideSettings& OverrideSettings : SubmixOverrideSettings)
 		{
+			UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("SubmixOverride Remove - Submix: %s, Priority: %d, VolumeID: %08x, CrossfadeTime: %.3f"),
+				OverrideSettings.Submix ? *OverrideSettings.Submix->GetName() : TEXT("null"), Priority, VolumeID, OverrideSettings.CrossfadeTime);
+
 			AudioDeviceHandle->ClearSubmixEffectChainOverride(OverrideSettings.Submix, OverrideSettings.CrossfadeTime);
 		}
 	}
