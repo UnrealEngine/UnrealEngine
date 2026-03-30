@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -40,7 +41,19 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static ReadOnlySpan<byte> GetUtf8String(this Utf8JsonReader reader)
 		{
-			ReadOnlySpan<byte> span = reader.ValueSpan;
+			ReadOnlySpan<byte> span;
+
+			if (reader.HasValueSequence)
+			{
+				ReadOnlySequence<byte> sequence = reader.ValueSequence;
+				byte[] buffer = new byte[checked((int)sequence.Length)];
+				sequence.CopyTo(buffer);
+				span = buffer;
+			}
+			else
+			{
+				span = reader.ValueSpan;
+			}
 
 			// Scan for the first backslash
 			for (int firstIdx = 0; firstIdx < span.Length; firstIdx++)
