@@ -26,6 +26,7 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	}
 
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && bIsGPUSkin && InRenderData->HasUnifiedBoneMap();
+	bForceAnimateSockets = InMeshDesc.bForceAnimateSockets;
 	BoneTransformStorageMode = (bIsGPUSkin || InRenderData->HasUnifiedBoneMap()) ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
@@ -97,7 +98,7 @@ FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtension
 {
 	if (Type == EType::Nanite || IsGPUSkinSceneExtensionEnabled())
 	{
-		return new FInstancedSkinningSceneExtensionProxy(TransformProvider, this, InSkinnedAsset, bAllowScaling);
+		return new FInstancedSkinningSceneExtensionProxy(TransformProvider, this, InSkinnedAsset, bAllowScaling, bForceAnimateSockets);
 	}
 	return nullptr;
 }

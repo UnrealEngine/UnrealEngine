@@ -172,6 +172,37 @@ struct FScatterTransformsBlockHeader
 };
 SKINNING_STATIC_ASSERT(sizeof(FScatterTransformsBlockHeader) == 24, "FScatterTransformsBlockHeader must be 24 bytes");
 
+struct FResolveAttachmentBlockHeader
+{
+	uint ParentTransformBufferOffset;
+	uint ParentMaxTransformCountAndBoneIndex;       // bits [15:0] = MaxTransformCount, [31:16] = BoneIndex
+	uint ParentCurrentTransformSlotAndInstanceId;   // bits [7:0] = CurrentTransformSlot, [31:8] = ParentInstanceId
+	uint ChildInstanceId;
+	uint ChildPrimitiveId;
+	float LocalOffsetTranslation[3];
+	float LocalOffsetRotation[4];
+	float BoneRefPoseRow0[4];
+	float BoneRefPoseRow1[4];
+	float BoneRefPoseRow2[4];
+};
+SKINNING_STATIC_ASSERT(sizeof(FResolveAttachmentBlockHeader) == 96, "FResolveAttachmentBlockHeader must be 96 bytes");
+
+#ifdef __cplusplus
+inline void SetMaxTransformCount(FResolveAttachmentBlockHeader& H, uint32 V)    { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0xFFFF0000) | (V & 0xFFFF); }
+inline void SetBoneIndex(FResolveAttachmentBlockHeader& H, uint32 V)            { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0x0000FFFF) | (V << 16); }
+inline void SetCurrentTransformSlot(FResolveAttachmentBlockHeader& H, uint32 V) { H.ParentCurrentTransformSlotAndInstanceId = (H.ParentCurrentTransformSlotAndInstanceId & 0xFFFFFF00) | (V & 0xFF); }
+inline void SetParentInstanceId(FResolveAttachmentBlockHeader& H, uint32 V)     { H.ParentCurrentTransformSlotAndInstanceId = (H.ParentCurrentTransformSlotAndInstanceId & 0x000000FF) | (V << 8); }
+inline uint32 GetMaxTransformCount(const FResolveAttachmentBlockHeader& H)    { return H.ParentMaxTransformCountAndBoneIndex & 0xFFFF; }
+inline uint32 GetBoneIndex(const FResolveAttachmentBlockHeader& H)            { return H.ParentMaxTransformCountAndBoneIndex >> 16; }
+inline uint32 GetCurrentTransformSlot(const FResolveAttachmentBlockHeader& H) { return H.ParentCurrentTransformSlotAndInstanceId & 0xFF; }
+inline uint32 GetParentInstanceId(const FResolveAttachmentBlockHeader& H)     { return H.ParentCurrentTransformSlotAndInstanceId >> 8; }
+#else
+uint GetMaxTransformCount(FResolveAttachmentBlockHeader H)    { return H.ParentMaxTransformCountAndBoneIndex & 0xFFFF; }
+uint GetBoneIndex(FResolveAttachmentBlockHeader H)            { return H.ParentMaxTransformCountAndBoneIndex >> 16; }
+uint GetCurrentTransformSlot(FResolveAttachmentBlockHeader H) { return H.ParentCurrentTransformSlotAndInstanceId & 0xFF; }
+uint GetParentInstanceId(FResolveAttachmentBlockHeader H)     { return H.ParentCurrentTransformSlotAndInstanceId >> 8; }
+#endif
+
 #define ANIM_BANK_FLAG_NONE			0x0
 #define ANIM_BANK_FLAG_LOOPING		0x1
 #define ANIM_BANK_FLAG_AUTOSTART	0x2

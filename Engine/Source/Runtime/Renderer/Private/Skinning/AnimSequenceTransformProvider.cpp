@@ -398,13 +398,39 @@ void FAnimSequenceTransformProvider::InitExtension(FScene& InScene)
 void FAnimSequenceTransformProvider::BuildBoneTables(
 	FBoneTables& BoneTables,
 	const USkinnedAsset* SkinnedMesh,
-	const FSkeletalMeshLODRenderData& LODRenderData)
+	const FSkeletalMeshLODRenderData& LODRenderData,
+	bool bHasSocketsInBoneMap)
 {
 	const USkeleton* TargetSkeleton = SkinnedMesh->GetSkeleton();
 	const FReferenceSkeleton& MeshRefSkeleton = SkinnedMesh->GetRefSkeleton();
 	const FReferenceSkeleton& TargetSkeletonRefSkeleton = TargetSkeleton->GetReferenceSkeleton();
 	const uint32 NumMeshBones = MeshRefSkeleton.GetNum();
-	const uint32 NumCompactBones = LODRenderData.RequiredBones.Num();
+
+	// Start with the LOD's RequiredBones. Optionally inject force-animated socket bones + parent chains.
+	TArray<FBoneIndexType> ExtendedRequiredBones;
+	bool bUseExtended = false;
+
+	if (bHasSocketsInBoneMap)
+	{
+		TArray<FBoneIndexType> SocketBones;
+		FSkinningSceneExtensionProxy::GetSocketBoneIndices(SkinnedMesh, SocketBones);
+
+		if (SocketBones.Num() > 0)
+		{
+			ExtendedRequiredBones = LODRenderData.RequiredBones;
+			for (const FBoneIndexType BoneIndex : SocketBones)
+			{
+				ExtendedRequiredBones.AddUnique(BoneIndex);
+			}
+			ExtendedRequiredBones.Sort();
+			FAnimationRuntime::EnsureParentsPresent(ExtendedRequiredBones, MeshRefSkeleton);
+			ExtendedRequiredBones.Sort();
+			bUseExtended = true;
+		}
+	}
+
+	TConstArrayView<FBoneIndexType> RequiredBones = bUseExtended ? TConstArrayView<FBoneIndexType>(ExtendedRequiredBones) : TConstArrayView<FBoneIndexType>(LODRenderData.RequiredBones);
+	const uint32 NumCompactBones = RequiredBones.Num();
 
 	BoneTables.MeshToCompact.Init(INVALID_BONE_INDEX, NumMeshBones);
 	BoneTables.CompactToMesh.SetNumUninitialized(NumCompactBones);
@@ -415,12 +441,12 @@ void FAnimSequenceTransformProvider::BuildBoneTables(
 
 	for (uint32 CompactBoneIndex = 0; CompactBoneIndex < NumCompactBones; ++CompactBoneIndex)
 	{
-		BoneTables.MeshToCompact[LODRenderData.RequiredBones[CompactBoneIndex]] = CompactBoneIndex;
+		BoneTables.MeshToCompact[RequiredBones[CompactBoneIndex]] = CompactBoneIndex;
 	}
 
 	for (uint32 CompactBoneIndex = 0; CompactBoneIndex < NumCompactBones; ++CompactBoneIndex)
 	{
-		const uint16 MeshBoneIndex = LODRenderData.RequiredBones[CompactBoneIndex];
+		const uint16 MeshBoneIndex = RequiredBones[CompactBoneIndex];
 		BoneTables.CompactToMesh[CompactBoneIndex] = MeshBoneIndex;
 
 		const uint16 MeshParentBoneIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
@@ -718,7 +744,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
 	{
 		FProxyUserData::FLOD& LOD = ProxyUserData->LODs[LODIndex];
-		BuildBoneTables(LOD.BoneTables, SkinnedAsset, RenderData->LODRenderData[LODIndex]);
+		BuildBoneTables(LOD.BoneTables, SkinnedAsset, RenderData->LODRenderData[LODIndex], ExtensionProxy->HasSocketsInBoneMap());
 
 		// Single pass mode skips building leaf bone paths in favor of doing everything in one compute dispatch.
 		ComputeSinglePassGroupParams(LOD.BoneTables.NumCompactBones, LOD.GroupSize, LOD.InstancesPerGroup, LOD.SlotsPerInstance);
@@ -771,7 +797,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 
 		for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
-			const FMappingRegistryKey MappingRegistryKey(SourceSkeleton, SkinnedAsset, LODIndex);
+			const FMappingRegistryKey MappingRegistryKey(SourceSkeleton, SkinnedAsset, LODIndex, ExtensionProxy->HasSocketsInBoneMap());
 			TUniquePtr<FMapping>& Mapping = MappingRegistry.FindOrAdd(MappingRegistryKey);
 			if (!Mapping)
 			{
@@ -782,6 +808,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 				Mapping->SkinnedAsset    = SkinnedAsset;
 				Mapping->NumMeshBones    = ProxyUserData->NumMeshBones;
 				Mapping->LODIndex        = LODIndex;
+				Mapping->bHasSocketsInBoneMap = ExtensionProxy->HasSocketsInBoneMap();
 				Mapping->NumCompactBones = LOD.BoneTables.NumCompactBones;
 				BuildRetargetingTables(Mapping->RetargetingTables, SourceSkeleton, SkinnedAsset, LOD.BoneTables);
 
@@ -872,7 +899,7 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 			}
 
 			MappingsToUpload.RemoveSingleSwap(Mapping, EAllowShrinking::No);
-			MappingRegistry.Remove(FMappingRegistryKey(Mapping->SourceSkeleton, Mapping->SkinnedAsset, Mapping->LODIndex));
+			MappingRegistry.Remove(FMappingRegistryKey(Mapping->SourceSkeleton, Mapping->SkinnedAsset, Mapping->LODIndex, Mapping->bHasSocketsInBoneMap));
 			Mapping = nullptr;
 
 			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Mappings);

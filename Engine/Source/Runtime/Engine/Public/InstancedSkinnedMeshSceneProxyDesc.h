@@ -41,4 +41,5 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 #endif
 
 	bool bUseGpuLodSelection = true;
+	bool bForceAnimateSockets = false;
 };

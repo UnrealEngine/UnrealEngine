@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "GPUScene.h"
+#include "Skinning/SkinningSceneExtension.h"
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHI.h"
@@ -765,7 +766,7 @@ void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bo
 	DataOut.InverseExposureBlend = LightParams.InverseExposureBlend;
 }
 
-void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute)
+void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
@@ -902,7 +903,9 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	// Update instance data using GPU compute.
-	if (!UpdatesFromCompute.IsEmpty())
+	auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>();
+
+	if (!UpdatesFromCompute.IsEmpty() || SkinningUpdater)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
@@ -922,6 +925,11 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 			Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
 
 			Command.Payload.GPUSceneWriter.Execute(GraphBuilder, Params);
+		}
+
+		if (SkinningUpdater)
+		{
+			SkinningUpdater->ResolveAttachments(GraphBuilder, Params);
 		}
 	}
 }
@@ -1772,19 +1780,21 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 }
 
 
-void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites)
+void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
-	if (bIsEnabled)
+	if (!bIsEnabled)
 	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-
-		ensure(!bInBeginEndBlock);
-
-		// Default state when updated (no "dynamic primitives" pushed)
-		DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
-
-		UpdateInternal(GraphBuilder, ExternalAccessQueue, UpdateTaskPrerequisites, UpdatesFromCompute);
+		return;
 	}
+
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
+	ensure(!bInBeginEndBlock);
+
+	// Default state when updated (no "dynamic primitives" pushed)
+	DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
+
+	UpdateInternal(GraphBuilder, ExternalAccessQueue, UpdateTaskPrerequisites, UpdatesFromCompute, SceneExtensionsUpdaters);
 }
 
 void FGPUScene::UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)

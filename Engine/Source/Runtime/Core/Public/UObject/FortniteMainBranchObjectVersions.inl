@@ -802,5 +802,8 @@ FORTNITE_MAIN_VERSION(DynamicDelegatePayloads, 262)
 // Compact representation of serializable dynamic delegate payloads which avoids shifting binary data
 FORTNITE_MAIN_VERSION(CompactDynamicDelegatePayloads, 263)
 
+// Added bone attachment serialization for UInstancedSkinnedMeshComponent
+FORTNITE_MAIN_VERSION(InstancedSkinnedMeshBoneAttachments, 264)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

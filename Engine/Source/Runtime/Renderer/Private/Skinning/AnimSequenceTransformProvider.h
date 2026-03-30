@@ -78,7 +78,8 @@ private:
 	void BuildBoneTables(
 		FBoneTables& BoneTables,
 		const USkinnedAsset* SkinnedMesh,
-		const FSkeletalMeshLODRenderData& LODRenderData);
+		const FSkeletalMeshLODRenderData& LODRenderData,
+		bool bHasSocketsInBoneMap);
 
 	struct FRetargetingTables
 	{
@@ -155,24 +156,26 @@ private:
 	{
 		FMappingRegistryKey() = default;
 
-		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex)
+		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, bool bInHasSocketsInBoneMap = false)
 			: SourceSkeleton(InSourceSkeleton)
 			, SkinnedAsset(InSkinnedAsset)
 			, LODIndex(InLODIndex)
+			, bHasSocketsInBoneMap(bInHasSocketsInBoneMap)
 		{}
 
 		const USkeleton* SourceSkeleton = nullptr;
 		const USkinnedAsset* SkinnedAsset = nullptr;
 		uint32 LODIndex = 0;
+		bool bHasSocketsInBoneMap = false;
 
 		bool operator==(const FMappingRegistryKey& Other) const
 		{
-			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex;
+			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap;
 		}
 
 		friend uint32 GetTypeHash(const FMappingRegistryKey& Key)
 		{
-			return PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset, Key.LODIndex));
+			return PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset, HashCombine(Key.LODIndex, uint32(Key.bHasSocketsInBoneMap))));
 		}
 	};
 
@@ -230,6 +233,7 @@ private:
 		uint32 NumMeshBones = 0;
 		uint32 NumCompactBones = 0;
 		uint32 RefCount = 0;
+		bool bHasSocketsInBoneMap = false;
 	};
 
 	struct FTrackData

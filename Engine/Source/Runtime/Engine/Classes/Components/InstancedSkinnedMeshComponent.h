@@ -9,6 +9,8 @@
 #include "InstanceDataSceneProxy.h"
 #include "InstanceData/InstanceDataManager.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
+#include "Matrix3x4.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "InstancedSkinnedMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -18,6 +20,7 @@ class UTexture;
 class UAnimBank;
 struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
+struct FBoneAttachmentSocket;
 
 USTRUCT()
 struct FSkinnedMeshInstanceData
@@ -108,6 +111,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instances)
 	bool bHasPreviousTransforms = false;
+
+	/** Forces all socket bones to be animated on the GPU so that they are always available for attachment, regardless
+     *  of whether the mesh vertices are influenced by them. When false, only bones that are actively influencing vertices
+     *  are included in the transform set and can be attached to.
+     */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
+	bool bForceAnimateSockets = false;
 
 	/** If true, this component will use GPU LOD selection. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
@@ -268,6 +278,22 @@ public:
 
 	ENGINE_API bool IsEnabled() const;
 
+	/** Attach an instance to a parent instance's bone at a socket or bone. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetInstanceBoneAttachment(
+		FPrimitiveInstanceId InstanceId,
+		FPrimitiveInstanceId ParentInstanceId,
+		UInstancedSkinnedMeshComponent* Parent,
+		FName SocketName);
+
+	/** Detach an instance from bone attachment. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void ClearInstanceBoneAttachment(FPrimitiveInstanceId InstanceId);
+
+	/** Returns true if this component has any bone attachment sockets. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	bool HasBoneAttachmentParents() const { return BoneAttachmentSockets.Num() > 0; }
+
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API int32 GetInstanceCount() const;
 
@@ -341,6 +367,36 @@ private:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> CreateInstanceDataProxyGPUOnly() const;
 
 	FInstanceDataManager InstanceDataManager;
+
+	struct FBoneAttachmentSocketRef
+	{
+		TWeakObjectPtr<UInstancedSkinnedMeshComponent> Parent;
+		FName SocketName;
+		int32 RefCount = 0;
+		bool bNeedsResolve = false;
+
+		/** Resolved socket data, populated at acquire time or lazily on first flush. */
+		FBoneAttachmentSocket Resolved;
+	};
+
+	TSparseArray<FBoneAttachmentSocketRef> BoneAttachmentSockets;
+	TArray<FBoneAttachmentBinding> BoneAttachmentBindings;
+	TBitArray<> DirtyBoneAttachmentBindings;
+	int32 NumDirtyBoneAttachmentBindings = 0;
+
+	void FlushBoneAttachmentSockets();
+
+	int32 AcquireBoneAttachmentSocket(UInstancedSkinnedMeshComponent* Parent, FName SocketName, bool bDeferResolve = false);
+	bool ResolveBoneAttachmentSocket(FBoneAttachmentSocketRef& Socket);
+	void ReleaseBoneAttachmentSocket(int32 SocketIndex);
+
+	void MarkBoneAttachmentBindingDirty(int32 InstanceIndex);
+	void ResetBoneAttachmentDirtyState();
+
+	void SaveBoneAttachments(FArchive& Ar);
+	void LoadBoneAttachments(FArchive& Ar);
+
+	TArray<FBoneAttachmentSocket> GetBoneAttachmentSockets();
 
 	friend class FInstancedSkinnedMeshSceneProxy;
 	friend class FInstancedSkinnedMeshComponentHelper;

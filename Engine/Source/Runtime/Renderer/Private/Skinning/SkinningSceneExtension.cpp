@@ -13,6 +13,8 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkinningDefinitions.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "GPUSceneWriter.h"
+#include "GPUScene.h"
 
 DECLARE_STATS_GROUP(TEXT("SkinningSceneExtension"), STATGROUP_SkinningSceneExtension, STATCAT_Advanced);
 
@@ -1650,6 +1652,16 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 	SceneData->PerformSkinning(Parameters, GraphBuilder, CurrentTime);
 }
 
+void FSkinningSceneExtension::FUpdater::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+{
+	if (!SceneData->IsEnabled())
+	{
+		return;
+	}
+
+	SceneData->ResolveAttachments(GraphBuilder, Params);
+}
+
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateSceneUniformBuffer, FColor::Silver);
@@ -1907,3 +1919,258 @@ void FSkinningSceneExtension::ProvideMeshObjectTransforms(FSkinningTransformProv
 	IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, SceneUbEx##FieldName)
 
 IMPLEMENT_SCENE_UB_STRUCT_EX(FSkinningSceneParameters, Skinning, GetDefaultSkinningParameters);
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Bone Attachment Resolve
+
+class FResolveAttachmentsCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FResolveAttachmentsCS);
+	SHADER_USE_PARAMETER_STRUCT(FResolveAttachmentsCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return true;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FResolveAttachmentBlockHeader>, AttachmentBlockHeaderBuffer)
+		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(SkinningTransformBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneWriterParameters, GPUSceneWriterParameters)
+		SHADER_PARAMETER(uint32, NumAttachments)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FResolveAttachmentsCS, "/Engine/Private/Skinning/ResolveAttachments.usf", "ResolveAttachmentsCS", SF_Compute);
+
+void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ResolveAttachments);
+
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	// Collect all attachments across all child instanced primitives.
+	uint32 NumTotalAttachments = 0;
+
+	for (const FHeaderData& Header : HeaderDatas)
+	{
+		if (Header.bIsInstanced && Header.Proxy)
+		{
+			const FInstancedSkinningSceneExtensionProxy* ChildProxy = static_cast<const FInstancedSkinningSceneExtensionProxy*>(Header.Proxy);
+			if (ChildProxy->HasBoneAttachments())
+			{
+				for (FBoneAttachmentBinding Binding : ChildProxy->GetBoneAttachmentBindings())
+				{
+					if (Binding.IsAttached())
+					{
+						++NumTotalAttachments;
+					}
+				}
+			}
+		}
+	}
+
+	if (NumTotalAttachments == 0)
+	{
+		return;
+	}
+
+	// Allocate the block header buffer and lock for write.
+	FRDGBuffer* AttachmentHeaderBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FResolveAttachmentBlockHeader), NumTotalAttachments),
+		TEXT("SkinningSceneExtension.AttachmentHeaders"));
+
+	GraphBuilder.ConvertToExternalBuffer(AttachmentHeaderBuffer);
+
+	// Fill the headers asynchronously inside a command list setup task.
+	// Lock/Unlock happens on the command list timeline inside the task.
+	uint32& NumActualAttachments = *GraphBuilder.AllocPOD<uint32>();
+	NumActualAttachments = 0;
+
+	UE::Tasks::FTask FillTask = GraphBuilder.AddCommandListSetupTask(
+		[this, AttachmentHeaderBuffer, NumTotalAttachments, &NumActualAttachments](FRHICommandList& RHICmdList)
+	{
+		auto* RawHeaderData = reinterpret_cast<UE::HLSL::FResolveAttachmentBlockHeader*>(
+			RHICmdList.LockBuffer(AttachmentHeaderBuffer->GetRHIUnchecked(), 0,
+				NumTotalAttachments * sizeof(UE::HLSL::FResolveAttachmentBlockHeader), RLM_WriteOnly));
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FillAttachmentHeaders);
+
+		uint32 AttachmentIndex = 0;
+		TArray<uint16, SceneRenderingAllocator> ReverseBoneMap;
+
+		// Iterate child proxies that have bone attachment parent sockets.
+		for (const FHeaderData& ChildHeader : HeaderDatas)
+		{
+			if (!ChildHeader.bIsInstanced || !ChildHeader.Proxy)
+			{
+				continue;
+			}
+
+			const FInstancedSkinningSceneExtensionProxy* ChildProxy = static_cast<const FInstancedSkinningSceneExtensionProxy*>(ChildHeader.Proxy);
+			if (!ChildProxy->HasBoneAttachments())
+			{
+				continue;
+			}
+
+			const FPrimitiveSceneInfo* ChildSceneInfo = ChildHeader.PrimitiveSceneInfo;
+			if (!ChildSceneInfo)
+			{
+				continue;
+			}
+
+			// Pre-resolve each parent socket: find parent header, build reverse bone map, resolve transform bone index.
+			struct FResolvedParentSocket
+			{
+				const FHeaderData* ParentHeader = nullptr;
+				uint16 TransformBoneIndex = INVALID_BONE_INDEX;
+			};
+			TArray<FResolvedParentSocket, SceneRenderingAllocator> ResolvedSockets;
+			ResolvedSockets.SetNum(ChildProxy->GetBoneAttachmentSockets().Num());
+
+			for (int32 SocketIndex = 0; SocketIndex < ChildProxy->GetBoneAttachmentSockets().Num(); ++SocketIndex)
+			{
+				const FBoneAttachmentSocket& Socket = ChildProxy->GetBoneAttachmentSockets()[SocketIndex];
+				FResolvedParentSocket& Resolved = ResolvedSockets[SocketIndex];
+
+				if (!Socket.ParentComponentId.IsValid())
+				{
+					continue;
+				}
+
+				const FPrimitiveSceneInfo* ParentSceneInfo = Scene.GetPrimitiveSceneInfo(Socket.ParentComponentId);
+				if (!ParentSceneInfo)
+				{
+					continue;
+				}
+
+				const int32 ParentPersistentIndex = ParentSceneInfo->GetPersistentIndex().Index;
+				if (!HeaderDatas.IsValidIndex(ParentPersistentIndex))
+				{
+					continue;
+				}
+
+				const FHeaderData& ParentHeader = HeaderDatas[ParentPersistentIndex];
+				Resolved.ParentHeader = &ParentHeader;
+
+				// Build reverse bone map for this parent and resolve the bone index.
+				TConstArrayView<uint16> ParentBoneMap = ParentHeader.Proxy ? ParentHeader.Proxy->GetBoneMap() : TConstArrayView<uint16>();
+				Resolved.TransformBoneIndex = Socket.BoneIndex;
+
+				if (!ParentBoneMap.IsEmpty() && ParentHeader.Proxy)
+				{
+					ReverseBoneMap.SetNumUninitialized(ParentHeader.Proxy->GetSkinnedAsset()->GetRefSkeleton().GetNum(), EAllowShrinking::No);
+					FMemory::Memset(ReverseBoneMap.GetData(), 0xFF, ReverseBoneMap.Num() * sizeof(uint16));
+					for (int32 BoneMapIndex = 0; BoneMapIndex < ParentBoneMap.Num(); ++BoneMapIndex)
+					{
+						if (ParentBoneMap[BoneMapIndex] < (uint16)ReverseBoneMap.Num())
+						{
+							ReverseBoneMap[ParentBoneMap[BoneMapIndex]] = (uint16)BoneMapIndex;
+						}
+					}
+
+					Resolved.TransformBoneIndex = (Socket.BoneIndex < (uint16)ReverseBoneMap.Num())
+						? ReverseBoneMap[Socket.BoneIndex]
+						: INVALID_BONE_INDEX;
+				}
+			}
+
+			// Iterate child instances and emit headers for attached ones.
+			const int32 NumChildInstances = ChildProxy->GetNumBoneAttachmentBindings();
+			for (int32 ChildInstanceIndex = 0; ChildInstanceIndex < NumChildInstances; ++ChildInstanceIndex)
+			{
+				const FBoneAttachmentBinding Binding = ChildProxy->GetBoneAttachmentBindings()[ChildInstanceIndex];
+				if (!Binding.IsAttached())
+				{
+					continue;
+				}
+
+				const uint8 ParentSocketIndex = Binding.GetSocketIndex();
+				const uint32 ParentInstanceIndex = Binding.GetParentInstanceIndex();
+
+				if (!ResolvedSockets.IsValidIndex(ParentSocketIndex) || !ResolvedSockets[ParentSocketIndex].ParentHeader)
+				{
+					continue;
+				}
+
+				const FResolvedParentSocket& Resolved = ResolvedSockets[ParentSocketIndex];
+				const FHeaderData& ParentHeader = *Resolved.ParentHeader;
+				const FBoneAttachmentSocket& Socket = ChildProxy->GetBoneAttachmentSockets()[ParentSocketIndex];
+
+				// Skip attachments where the bone is not in the parent's skinning buffer (e.g., LOD-culled).
+				if (Resolved.TransformBoneIndex == INVALID_BONE_INDEX)
+				{
+					continue;
+				}
+
+				// Skip if parent instance index is out of range (parent may have had instances removed).
+				if (ParentInstanceIndex >= ParentHeader.NumInstanceSceneDataEntries)
+				{
+					continue;
+				}
+
+				const uint32 ParentInstanceId = ParentHeader.InstanceSceneDataOffset + ParentInstanceIndex;
+				const uint32 ChildGPUSceneInstanceId = ChildHeader.InstanceSceneDataOffset + ChildInstanceIndex;
+
+				UE::HLSL::FResolveAttachmentBlockHeader& BlockHeader = RawHeaderData[AttachmentIndex++];
+				BlockHeader.ParentTransformBufferOffset = ParentHeader.TransformBufferOffset;
+				SetMaxTransformCount(BlockHeader, ParentHeader.MaxTransformCount);
+				SetBoneIndex(BlockHeader, Resolved.TransformBoneIndex);
+				SetCurrentTransformSlot(BlockHeader, ParentHeader.CurrentTransformSlot);
+				SetParentInstanceId(BlockHeader, ParentInstanceId);
+				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;
+				BlockHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
+
+				BlockHeader.LocalOffsetTranslation[0] = Socket.Translation.X;
+				BlockHeader.LocalOffsetTranslation[1] = Socket.Translation.Y;
+				BlockHeader.LocalOffsetTranslation[2] = Socket.Translation.Z;
+
+				BlockHeader.LocalOffsetRotation[0] = Socket.Rotation.X;
+				BlockHeader.LocalOffsetRotation[1] = Socket.Rotation.Y;
+				BlockHeader.LocalOffsetRotation[2] = Socket.Rotation.Z;
+				BlockHeader.LocalOffsetRotation[3] = Socket.Rotation.W;
+
+				FMemory::Memcpy(&BlockHeader.BoneRefPoseRow0, Socket.RefPoseMatrix.M, sizeof(float) * 12);
+			}
+		}
+
+		NumActualAttachments = AttachmentIndex;
+
+		RHICmdList.UnlockBuffer(AttachmentHeaderBuffer->GetRHIUnchecked());
+	});
+
+	FResolveAttachmentsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FResolveAttachmentsCS::FParameters>();
+	PassParameters->AttachmentBlockHeaderBuffer = GraphBuilder.CreateSRV(AttachmentHeaderBuffer);
+
+	// Re-register the persistent transform buffer with this GraphBuilder to get an RDG SRV.
+	FRDGBufferRef TransformBuffer = GraphBuilder.RegisterExternalBuffer(Buffers->TransformDataBuffer.GetPooledBuffer());
+	PassParameters->SkinningTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, TransformBuffer);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PassParameters->GPUSceneWriterParameters = Params.GPUWriteParams;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	TShaderMapRef<FResolveAttachmentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("ResolveAttachments(%d)", NumTotalAttachments),
+		ComputeShader,
+		PassParameters,
+		[PassParameters, &NumActualAttachments]() -> FIntVector
+		{
+			PassParameters->NumAttachments = NumActualAttachments;
+			return FIntVector(FMath::DivideAndRoundUp(NumActualAttachments, 64u), 1, 1);
+		}
+	);
+}

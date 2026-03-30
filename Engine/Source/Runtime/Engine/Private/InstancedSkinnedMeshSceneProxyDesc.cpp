@@ -88,4 +88,5 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
 
 	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
+	bForceAnimateSockets = InComponent->bForceAnimateSockets;
 }

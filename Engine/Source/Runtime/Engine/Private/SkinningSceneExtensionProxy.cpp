@@ -4,13 +4,18 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "AnimationRuntime.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 
 extern TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose;
 
-FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
+FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(
+	const FSkeletalMeshObject* InMeshObject,
+	const USkinnedAsset* InSkinnedAsset,
+	bool bAllowScaling,
+	bool bInIncludeSocketsInBoneMap)
 	: SkinnedAsset(InSkinnedAsset)
 	, MeshObject(InMeshObject)
 {
@@ -18,6 +23,7 @@ FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(const FSkeletalMeshOb
 	MaxBoneInfluenceCount = RenderData.GetNumBoneInfluences();
 	BoneTransformStorageMode = MeshObject->GetBoneTransformStorageMode();
 	bHasUnifiedBoneMap = RenderData.HasUnifiedBoneMap();
+	bHasSocketsInBoneMap = bInIncludeSocketsInBoneMap;
 
 	if (BoneTransformStorageMode == EBoneTransformStorageMode::Direct)
 	{
@@ -105,6 +111,30 @@ void FSkinningSceneExtensionProxy::InitForDirectStorage(bool bAllowScaling)
 	}
 }
 
+void FSkinningSceneExtensionProxy::GetSocketBoneIndices(const USkinnedAsset* InSkinnedAsset, TArray<FBoneIndexType>& OutBoneIndices)
+{
+	if (!InSkinnedAsset)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkeleton = InSkinnedAsset->GetRefSkeleton();
+	const int32 NumRawBones = RefSkeleton.GetRawBoneNum();
+	const TArray<USkeletalMeshSocket*> Sockets = InSkinnedAsset->GetActiveSocketList();
+
+	for (const USkeletalMeshSocket* Socket : Sockets)
+	{
+		if (Socket)
+		{
+			const int32 BoneIndex = RefSkeleton.FindBoneIndex(Socket->BoneName);
+			if (BoneIndex != INDEX_NONE && BoneIndex < NumRawBones)
+			{
+				OutBoneIndices.AddUnique(BoneIndex);
+			}
+		}
+	}
+}
+
 void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 {
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
@@ -141,6 +171,18 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 		}
 	}
 
+	// Append socket bones so they have TransformIndex slots in the skinning buffer.
+	if (bHasSocketsInBoneMap)
+	{
+		TArray<FBoneIndexType> SocketBones;
+		GetSocketBoneIndices(SkinnedAsset, SocketBones);
+		for (const FBoneIndexType BoneIndex : SocketBones)
+		{
+			BoneMap.AddUnique(BoneIndex);
+		}
+		MaxBoneTransformCount = BoneMap.Num();
+	}
+
 	check(MaxBoneTransformCount > 0);
 }
 
@@ -150,8 +192,13 @@ const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 	return MeshObjectProviderId;
 }
 
-FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(const UTransformProviderData* TransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
-	: FSkinningSceneExtensionProxy(InMeshObject, InSkinnedAsset, bAllowScaling)
+FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
+	const UTransformProviderData* TransformProvider,
+	const FSkeletalMeshObject* InMeshObject,
+	const USkinnedAsset* InSkinnedAsset,
+	bool bAllowScaling,
+	bool bInIncludeSocketsInBoneMap)
+	: FSkinningSceneExtensionProxy(InMeshObject, InSkinnedAsset, bAllowScaling, bInIncludeSocketsInBoneMap)
 {
 	bUseInstancing = true;
 

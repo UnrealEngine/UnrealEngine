@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Matrix3x4.h"
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalRenderPublic.h"
 
@@ -11,13 +12,18 @@ class FSkeletalMeshRenderData;
 class UTransformProviderData;
 class FTransformProviderRenderProxy;
 class FSkinningSceneExtension;
+class FPrimitiveSceneInfo;
 struct FSkinnedMeshSceneProxyDesc;
 struct FInstancedSkinnedMeshSceneProxyDesc;
 
 class FSkinningSceneExtensionProxy
 {
 public:
-	ENGINE_API FSkinningSceneExtensionProxy(const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	ENGINE_API FSkinningSceneExtensionProxy(
+		const FSkeletalMeshObject* InMeshObject,
+		const USkinnedAsset* InSkinnedAsset,
+		bool bAllowScaling,
+		bool bIncludeSocketsInBoneMap = false);
 
 	virtual ~FSkinningSceneExtensionProxy() = default;
 
@@ -92,6 +98,11 @@ public:
 		return bHasUnifiedBoneMap;
 	}
 
+	bool HasSocketsInBoneMap() const
+	{
+		return bHasSocketsInBoneMap;
+	}
+
 	bool UseSkeletonBatching() const
 	{
 		return bUseSkeletonBatching;
@@ -112,6 +123,9 @@ public:
 	{
 		return 4 /* quat */ + 3 /* XYZ translation */ + (HasScale() ? 3 : 0 /* XYZ scale */);
 	}
+
+	/** Collect bone indices referenced by sockets on the skinned asset. Only raw bones (< GetRawBoneNum) are included. */
+	static ENGINE_API void GetSocketBoneIndices(const USkinnedAsset* InSkinnedAsset, TArray<FBoneIndexType>& OutBoneIndices);
 
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) {}
 
@@ -154,10 +168,11 @@ protected:
 
 	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
 
-	uint8 bHasScale            : 1 = false;
-	uint8 bHasUnifiedBoneMap   : 1 = false;
-	uint8 bUseSkeletonBatching : 1 = false;
-	uint8 bUseInstancing       : 1 = false;
+	uint8 bHasScale                     : 1 = false;
+	uint8 bHasUnifiedBoneMap            : 1 = false;
+	uint8 bHasSocketsInBoneMap          : 1 = false;
+	uint8 bUseSkeletonBatching          : 1 = false;
+	uint8 bUseInstancing                : 1 = false;
 
 	friend class FSkinningSceneExtension;
 };
@@ -168,10 +183,85 @@ public:
 	virtual ~FInstancedSkinningSceneExtensionProxyUserData() = default;
 };
 
+class FBoneAttachmentBinding
+{
+	static const uint32 Unattached   = ~0u;
+	static const uint32 MaxSockets   = (1 << 8 ) - 1;
+	static const uint32 MaxInstances = (1 << 24) - 1;
+
+public:
+	FBoneAttachmentBinding() = default;
+
+	FBoneAttachmentBinding(uint32 InSocketIndex, uint32 InParentInstanceIndex)
+	{
+		check(InSocketIndex < MaxSockets);
+		check(InParentInstanceIndex < MaxInstances);
+		Bits.SocketIndex   = InSocketIndex;
+		Bits.InstanceIndex = InParentInstanceIndex;
+	}
+
+	uint32 GetSocketIndex() const
+	{
+		check(IsAttached());
+		return Bits.SocketIndex;
+	}
+
+	uint32 GetParentInstanceIndex() const
+	{
+		check(IsAttached());
+		return Bits.InstanceIndex;
+	}
+
+	bool IsAttached() const
+	{
+		return Bits.Packed != Unattached;
+	}
+
+	bool operator==(const FBoneAttachmentBinding& Other) const { return Bits.Packed == Other.Bits.Packed; }
+	bool operator!=(const FBoneAttachmentBinding& Other) const { return Bits.Packed != Other.Bits.Packed; }
+
+	friend FArchive& operator<<(FArchive& Ar, FBoneAttachmentBinding& Binding)
+	{
+		Ar << Binding.Bits.Packed;
+		return Ar;
+	}
+
+private:
+	union
+	{
+		struct
+		{
+			uint32 InstanceIndex : 24;
+			uint32 SocketIndex   :  8;
+		};
+		uint32 Packed = Unattached;
+	} Bits;
+};
+
+/** Fully resolved bone attachment socket data for the render thread. */
+struct FBoneAttachmentSocket
+{
+	FBoneAttachmentSocket()
+	{
+		RefPoseMatrix.SetIdentity();
+	}
+
+	FPrimitiveComponentId ParentComponentId;
+	uint16 BoneIndex = INVALID_BONE_INDEX;
+	FMatrix3x4 RefPoseMatrix;
+	FQuat4f Rotation = FQuat4f::Identity;
+	FVector3f Translation = FVector3f::ZeroVector;
+};
+
 class FInstancedSkinningSceneExtensionProxy : public FSkinningSceneExtensionProxy
 {
 public:
-	ENGINE_API FInstancedSkinningSceneExtensionProxy(const UTransformProviderData* InTransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	ENGINE_API FInstancedSkinningSceneExtensionProxy(
+		const UTransformProviderData* InTransformProvider,
+		const FSkeletalMeshObject* InMeshObject,
+		const USkinnedAsset* InSkinnedAsset,
+		bool bAllowScaling,
+		bool bIncludeSocketsInBoneMap);
 
 	ENGINE_API void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList);
 	ENGINE_API void DestroyRenderThreadResources();
@@ -204,8 +294,53 @@ public:
 		return *UserData;
 	}
 
+	void SetBoneAttachmentSockets(TArray<FBoneAttachmentSocket>&& InSockets)
+	{
+		BoneAttachmentSockets = MoveTemp(InSockets);
+	}
+
+	void SetBoneAttachmentBindings(TArray<FBoneAttachmentBinding>&& InBindings)
+	{
+		BoneAttachmentBindings = MoveTemp(InBindings);
+	}
+
+	/** Resize the bindings array to match instance count. */
+	void ResizeBoneAttachmentBindings(int32 NewNum)
+	{
+		BoneAttachmentBindings.SetNum(NewNum);
+	}
+
+	/** Update a single binding entry. Index must be in range. */
+	void SetBoneAttachmentBinding(int32 Index, FBoneAttachmentBinding Binding)
+	{
+		check(BoneAttachmentBindings.IsValidIndex(Index));
+		BoneAttachmentBindings[Index] = Binding;
+	}
+
+	TConstArrayView<FBoneAttachmentSocket> GetBoneAttachmentSockets() const
+	{
+		return BoneAttachmentSockets;
+	}
+
+	TConstArrayView<FBoneAttachmentBinding> GetBoneAttachmentBindings() const
+	{
+		return BoneAttachmentBindings;
+	}
+
+	int32 GetNumBoneAttachmentBindings() const
+	{
+		return BoneAttachmentBindings.Num();
+	}
+
+	bool HasBoneAttachments() const
+	{
+		return BoneAttachmentSockets.Num() > 0;
+	}
+
 protected:
 	FTransformProviderRenderProxy* TransformProviderProxy = nullptr;
 	FInstancedSkinningSceneExtensionProxyUserData* UserData = nullptr;
 	FGuid TransformProviderId;
+	TArray<FBoneAttachmentSocket> BoneAttachmentSockets;
+	TArray<FBoneAttachmentBinding> BoneAttachmentBindings;
 };

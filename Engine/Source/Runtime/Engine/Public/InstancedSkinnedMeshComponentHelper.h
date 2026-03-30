@@ -53,7 +53,13 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 
 	Flags.bHasPerInstanceHierarchyOffset = false;
 	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
-	Flags.bHasPerInstanceDynamicData = InstancePrevTransforms.Num() > 0 && InstancePrevTransforms.Num() == InComponent.GetInstanceCount();
+	const bool bHasCPUPrevTransforms = InstancePrevTransforms.Num() > 0 && InstancePrevTransforms.Num() == InComponent.GetInstanceCount();
+	bool bHasAttachmentParent = false;
+	if constexpr (std::is_same_v<T, UInstancedSkinnedMeshComponent>)
+	{
+		bHasAttachmentParent = InComponent.HasBoneAttachmentParents();
+	}
+	Flags.bHasPerInstanceDynamicData = bHasCPUPrevTransforms || bHasAttachmentParent;
 	Flags.bHasPerInstanceSkinningData = true;
 
 	Flags.bHasPerInstanceLMSMUVBias = false;//IsStaticLightingAllowed();
@@ -82,7 +88,17 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	{
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
-		ChangeSet.GetPrevTransformWriter().Gather([InstancePrevTransforms](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InstancePrevTransforms[InstanceIndex].ToMatrixWithScale()); });
+
+		if (InstancePrevTransforms.Num() == InComponent.GetInstanceCount())
+		{
+			ChangeSet.GetPrevTransformWriter().Gather([InstancePrevTransforms](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InstancePrevTransforms[InstanceIndex].ToMatrixWithScale()); });
+		}
+		else if (ChangeSet.Flags.bHasPerInstanceDynamicData)
+		{
+			// No CPU previous transforms, but dynamic data is required (e.g., GPU-driven bone attachments).
+			// Seed with current transforms so the first frame has no motion blur artifacts.
+			ChangeSet.GetPrevTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
+		}
 		ChangeSet.GetCustomDataWriter().Gather(MakeArrayView(InComponent.InstanceCustomData), InComponent.NumCustomDataFloats);
 
 		if (TransformProvider)
@@ -142,6 +158,33 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 template <class T>
 FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InComponent, const FTransform& LocalToWorld)
 {
+	// Helper to union parent attachment bounds for child-driven bone attachments.
+	// Expands parent bounds by child mesh extent to account for geometry extending
+	// beyond the attachment point (e.g., a rifle attached to a hand bone).
+	auto UnionParentBounds = [&InComponent](FBoxSphereBounds InBounds) -> FBoxSphereBounds
+	{
+		if constexpr (std::is_same_v<T, UInstancedSkinnedMeshComponent>)
+		{
+			if (InComponent.BoneAttachmentSockets.Num() > 0)
+			{
+				const USkinnedAsset* ChildAsset = InComponent.GetSkinnedAsset();
+				const float ChildMeshExtent = ChildAsset ? ChildAsset->GetBounds().SphereRadius : 0.0f;
+
+				for (const auto& Socket : InComponent.BoneAttachmentSockets)
+				{
+					if (Socket.Parent.IsValid())
+					{
+						FBoxSphereBounds ExpandedParentBounds = Socket.Parent->Bounds;
+						ExpandedParentBounds.SphereRadius += ChildMeshExtent;
+						ExpandedParentBounds.BoxExtent += FVector(ChildMeshExtent);
+						InBounds = InBounds + ExpandedParentBounds;
+					}
+				}
+			}
+		}
+		return InBounds;
+	};
+
 	const USkinnedAsset* SkinnedAssetPtr = InComponent.GetSkinnedAsset();
 	if (SkinnedAssetPtr && InComponent.InstanceData.Num() > 0)
 	{
@@ -195,7 +238,7 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 			// Only use bounds if valid, otherwise use the skinned asset bounds in ref pose.
 			if (BoundsBuilder.IsValid())
 			{
-				return BoundsBuilder;
+				return UnionParentBounds(BoundsBuilder);
 			}
 		}
 
@@ -207,11 +250,11 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 				BoundsBuilder += InstanceBounds.TransformBy(FTransform(InComponent.InstanceData[InstanceIndex].Transform) * LocalToWorld);
 			}
 
-			return BoundsBuilder;
+			return UnionParentBounds(BoundsBuilder);
 		}
 	}
 
-	return InComponent.CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld);
+	return UnionParentBounds(InComponent.CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld));
 }
 
 template <class T>

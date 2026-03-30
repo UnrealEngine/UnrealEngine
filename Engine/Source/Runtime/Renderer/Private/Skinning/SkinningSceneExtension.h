@@ -18,6 +18,7 @@
 #include "SceneRendering.h"
 
 class FSkinningSceneParameters;
+struct FGPUSceneWriteDelegateParams;
 
 class FSkinnedSceneProxy;
 class FSkinningSceneExtension : public ISceneExtension
@@ -38,6 +39,8 @@ public:
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
 		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime);
+
+		void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
 
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
@@ -204,6 +207,8 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const FGameTime& CurrentTime
 	);
+
+	void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
 
 	bool ProcessBufferDefragmentation();
 
