@@ -70,7 +70,15 @@ namespace UE::Interchange::Private
 			{
 				return TextureFilepath;
 			}
+
 			FString FileBasePath = FPaths::GetPath(Parser.SourceFilename);
+
+			FString RelativeToFileBasePath = FileBasePath / FPaths::GetCleanFilename(TextureFilepath);
+			FPaths::NormalizeFilename(RelativeToFileBasePath);
+			if (FPaths::FileExists(RelativeToFileBasePath))
+			{
+				return RelativeToFileBasePath;
+			}
 
 			FString RelativeToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture.relative_filename);
 			FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
