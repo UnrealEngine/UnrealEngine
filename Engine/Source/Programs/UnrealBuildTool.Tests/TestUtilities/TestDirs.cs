@@ -14,7 +14,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 			get
 			{
 				DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-				return DirectoryReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+				return DirectoryReference.Combine(programsDirectory, "UnrealBuildTool.Tests", "UBT");
 			}
 		}
 

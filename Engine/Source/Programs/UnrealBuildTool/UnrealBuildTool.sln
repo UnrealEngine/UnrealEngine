@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.2.11415.280 d18.0
+VisualStudioVersion = 18.2.11415.280
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UnrealBuildTool", "UnrealBuildTool.csproj", "{241BABD5-53D3-4238-9E8E-5F649C10FB90}"
 EndProject
@@ -9,6 +9,9 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Build", "..\Share
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Shared", "Shared", "{46FDC727-E9B0-4447-952A-03AD8073600F}"
 	ProjectSection(SolutionItems) = preProject
+		..\Shared\.editorconfig = ..\Shared\.editorconfig
+		..\Shared\Directory.Build.props = ..\Shared\Directory.Build.props
+		..\Shared\UnrealEngine.CSharp.targets = ..\Shared\UnrealEngine.CSharp.targets
 		..\Shared\UnrealEngine.csproj.props = ..\Shared\UnrealEngine.csproj.props
 	EndProjectSection
 EndProject
@@ -40,7 +43,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.UBA", "..\Shared\
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Oodle", "..\Shared\EpicGames.Oodle\EpicGames.Oodle.csproj", "{60E180CC-9BB3-4437-909F-9D9C262EC988}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnrealBuildTool.Tests", "..\Shared\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{14E32220-2C89-496E-B469-81CEDAD7D833}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnrealBuildTool.Tests", "..\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{14E32220-2C89-496E-B469-81CEDAD7D833}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers", "..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj", "{32D124D2-906D-3879-099D-CB90F89FAC49}"
 EndProject

@@ -123721,11 +123721,6 @@
     <File Name="Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/CompactBinaryObjects/compact_binary" Hash="846fd812f611c66d6837803b9c421d7a15aed004" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Tracing.Tests/UnrealInsights/example_trace.decomp.utrace" Hash="a24dba1ce9db7a1109c1869a8d10d35b466c4398" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.UBA/Library.props" Hash="681cba5c1a9bd6b08f2491f81055099240030602" />
-    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UBT/TargetStubs/TestStub.Target.ubttest" Hash="11b8bdd61c45b2ccbbaf0263892416677712861c" />
-    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UBT/TargetStubs/TestStubEditor.Target.ubttest" Hash="55b41990d2c449233285c40ca449308f4ccd904e" />
-    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UBT/UprojectStubs/BadModuleAllowList.uproject.ubttest" Hash="58fd1d88d0340fb60286581a4409683b1e00da2e" />
-    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UBT/UprojectStubs/BadPluginAllowList.uproject.ubttest" Hash="ebd991f0f8d761715effabfc95f4b470c446b550" />
-    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UBT/UprojectStubs/TestStub.uproject.ubttest" Hash="e55422776c06aeec81d92e4f73b33e3e57c0e852" />
     <File Name="Engine/Source/Programs/Shared/UnrealEngine.CSharp.targets" Hash="e04f08393e6dae5cd6b9fb9e347be7176a3505b4" />
     <File Name="Engine/Source/Programs/Shared/UnrealEngine.csproj.props" Hash="f11083eef3f05ddda7cad659276c9547baa1a734" />
     <File Name="Engine/Source/Programs/SlateTests/vstest.runsettings" Hash="e9a16b79bf78c5096543c902e552eb34f09a79ba" />
@@ -123780,6 +123775,11 @@
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Mac/Info.Template.plist" Hash="f3f9b659c9076ca46b64b7f3e212378906ba0626" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/cpp.hint" Hash="8e881d3b2d282a15255f61856f835e169cb7de6e" />
+    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStub.Target.ubttest" Hash="11b8bdd61c45b2ccbbaf0263892416677712861c" />
+    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStubEditor.Target.ubttest" Hash="55b41990d2c449233285c40ca449308f4ccd904e" />
+    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/UprojectStubs/BadModuleAllowList.uproject.ubttest" Hash="58fd1d88d0340fb60286581a4409683b1e00da2e" />
+    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/UprojectStubs/BadPluginAllowList.uproject.ubttest" Hash="ebd991f0f8d761715effabfc95f4b470c446b550" />
+    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/UprojectStubs/TestStub.uproject.ubttest" Hash="e55422776c06aeec81d92e4f73b33e3e57c0e852" />
     <File Name="Engine/Source/Programs/UnrealBuildTool/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Benchmarks/benchmark-suite/vegeta_12.8.4_linux_386.tar" Hash="70956949fbbd3ed42039aad85952ccb009ae0ebb" />

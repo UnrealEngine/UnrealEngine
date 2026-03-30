@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\EpicGames.Horde\EpicGames.Horde.csproj" />
-    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" />
-  </ItemGroup>
-</Project>

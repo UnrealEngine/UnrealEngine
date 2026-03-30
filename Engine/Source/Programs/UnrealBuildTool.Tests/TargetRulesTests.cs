@@ -3,7 +3,6 @@
 using System.IO;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests
@@ -14,8 +13,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestTargetRequiresUniqueEnvironmentFirstOrder()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			DirectoryReference testStubsDirectory = DirectoryReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())

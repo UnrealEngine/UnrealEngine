@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests
@@ -274,8 +273,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGenerateWarningCommandLineAgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
@@ -358,8 +356,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestSpecializedClangCommandLineArgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
@@ -535,8 +532,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestConfigurationFilterCommandLineArgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
@@ -578,8 +574,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestCppStandardConstraintCommandLineArgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
@@ -629,8 +624,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestVersionConstraintCommandLineArgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
@@ -739,8 +733,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestMSVCAndVCClangGenerateWarningCommandLineArgs()
 		{
-			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())

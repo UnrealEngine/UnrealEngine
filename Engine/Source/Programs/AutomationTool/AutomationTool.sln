@@ -42,7 +42,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.IoHash.Tests", ".
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Serialization.Tests", "..\Shared\EpicGames.Serialization.Tests\EpicGames.Serialization.Tests.csproj", "{DBB48BBC-2FAC-4339-AF40-928B50A55131}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnrealBuildTool.Tests", "..\Shared\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{FF7D9991-EDF0-4678-9370-6B907E0E8EA0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnrealBuildTool.Tests", "..\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{FF7D9991-EDF0-4678-9370-6B907E0E8EA0}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AutomationUtils.Automation", "AutomationUtils\AutomationUtils.Automation.csproj", "{EB4F7ACF-1E81-4214-B4C8-DFBC6F234B2F}"
 EndProject
