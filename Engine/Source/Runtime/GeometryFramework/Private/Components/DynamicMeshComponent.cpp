@@ -21,6 +21,7 @@
 
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UObjectGlobals.h"
+#include <atomic>
 
 // default proxy for this component
 #include "Components/DynamicMeshSceneProxy.h"
@@ -673,92 +674,74 @@ void UDynamicMeshComponent::FastNotifySecondaryTrianglesChanged()
 
 void UDynamicMeshComponent::FastNotifyTriangleVerticesUpdated(const TArray<int32>& Triangles, EMeshRenderAttributeFlags UpdatedAttributes)
 {
-	if (!ensure(MeshObject))
+	FastNotifyDecompositionSetsUpdated([this, &Triangles]() -> TArray<int32>
 	{
-		return;
-	}
-
-	// should not be using fast paths if we have to run mesh postprocessor
-	if (ensure(!RenderMeshPostProcessor) == false)
-	{
-		RenderMeshPostProcessor->ProcessMesh(*GetMesh(), *RenderMesh);
-		ResetProxy();
-		return;
-	}
-
-	bool bUpdateSecondarySort = (SecondaryTriFilterFunc) &&
-		((UpdatedAttributes & EMeshRenderAttributeFlags::SecondaryIndexBuffers) != EMeshRenderAttributeFlags::None);
-
-	FDynamicMeshSceneProxy* Proxy = GetCurrentSceneProxy();
-	if (!Proxy || !AllowFastUpdate())
-	{
-		ResetProxy();
-	}
-	else if ( ! Decomposition )
-	{
-		FastNotifyVertexAttributesUpdated(UpdatedAttributes);
-		if (bUpdateSecondarySort)
-		{
-			Proxy->FastUpdateAllIndexBuffers();
-		}
-		GetDynamicMesh()->PostRealtimeUpdate();
-	}
-	else
-	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastTriangleVertexUpdate_FindSets);
 		// compute list of sets to update
-		TArray<int32> UpdatedSets;
+		TArray<int32> UpdatedSets;	
+		for (int32 tid : Triangles)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_FindSets);
-			for (int32 tid : Triangles)
-			{
-				int32 SetID = Decomposition->GetGroupForTriangle(tid);
-				UpdatedSets.AddUnique(SetID);
-			}
+			int32 SetID = Decomposition->GetGroupForTriangle(tid);
+			UpdatedSets.AddUnique(SetID);
 		}
-
-		bool bPositions = (UpdatedAttributes & EMeshRenderAttributeFlags::Positions) != EMeshRenderAttributeFlags::None;
-
-		// calculate bounds while we are updating vertices
-		TFuture<void> UpdateBoundsCalc;
-		if (bPositions)
-		{
-			UpdateBoundsCalc = Async(DynamicMeshComponentAsyncExecTarget, [this]()
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_AsyncBoundsUpdate);
-				UpdateLocalBounds();
-			});
-		}
-
-		// update the render buffers
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_ApplyUpdate);
-			Proxy->FastUpdateVertices(UpdatedSets, bPositions,
-				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexNormals) != EMeshRenderAttributeFlags::None,
-				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexColors) != EMeshRenderAttributeFlags::None,
-				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexUVs) != EMeshRenderAttributeFlags::None);
-		}
-
-		if (bUpdateSecondarySort)
-		{
-			Proxy->FastUpdateIndexBuffers(UpdatedSets);
-		}
-
-		if (bPositions)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_FinalPositionsUpdate);
-			MarkRenderTransformDirty();
-			UpdateBoundsCalc.Wait();
-			UpdateBounds();
-		}
-
-		GetDynamicMesh()->PostRealtimeUpdate();
-	}
+		return UpdatedSets;
+	}, UpdatedAttributes);
 }
 
 
-
-
 void UDynamicMeshComponent::FastNotifyTriangleVerticesUpdated(const TSet<int32>& Triangles, EMeshRenderAttributeFlags UpdatedAttributes)
+{
+	FastNotifyDecompositionSetsUpdated([this, &Triangles]() -> TArray<int32>
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastTriangleVertexUpdate_FindSets);
+		// compute list of sets to update
+		TArray<int32> UpdatedSets;
+		for (int32 tid : Triangles)
+		{
+			int32 SetID = Decomposition->GetGroupForTriangle(tid);
+			UpdatedSets.AddUnique(SetID);
+		}
+		return UpdatedSets;
+	}, UpdatedAttributes);
+}
+
+void UDynamicMeshComponent::FastNotifyVerticesUpdated(const TArray<int32>& Vertices, EMeshRenderAttributeFlags UpdatedAttributes)
+{
+	FastNotifyDecompositionSetsUpdated([this, &Vertices]() -> TArray<int32>
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_FindSets);
+		// compute list of sets to update
+		TArray<int32> UpdatedBuffers;
+		int32 NumBuffers = Decomposition->Num();
+		TArray<std::atomic<bool>> BufferFlags;
+		BufferFlags.SetNum(NumBuffers);
+		for (int32 k = 0; k < NumBuffers; ++k)
+		{
+			BufferFlags[k] = false;
+		}
+		const FDynamicMesh3* Mesh = GetMesh();
+		check(Mesh);
+		ParallelFor(Vertices.Num(), [&](int32 k)
+		{
+			int32 VID = Vertices[k];
+			Mesh->EnumerateVertexTriangles(VID, [this, &BufferFlags](int32 TID)
+			{
+				int32 SetID = Decomposition->GetGroupForTriangle(TID);
+				BufferFlags[SetID].store(true, std::memory_order_relaxed);
+			});
+		});
+		for (int32 k = 0; k < NumBuffers; ++k)
+		{
+			if (BufferFlags[k])
+			{
+				UpdatedBuffers.Add(k);
+			}
+		}
+		return UpdatedBuffers;
+	}, UpdatedAttributes);
+}
+
+void UDynamicMeshComponent::FastNotifyDecompositionSetsUpdated(TFunctionRef<TArray<int32>(void)> GetUpdatedDecompositionIndices, EMeshRenderAttributeFlags UpdatedAttributes)
 {
 	if (!ensure(MeshObject))
 	{
@@ -793,15 +776,7 @@ void UDynamicMeshComponent::FastNotifyTriangleVerticesUpdated(const TSet<int32>&
 	else
 	{
 		// compute list of sets to update
-		TArray<int32> UpdatedSets;
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_FindSets);
-			for (int32 tid : Triangles)
-			{
-				int32 SetID = Decomposition->GetGroupForTriangle(tid);
-				UpdatedSets.AddUnique(SetID);
-			}
-		}
+		TArray<int32> UpdatedSets = GetUpdatedDecompositionIndices();
 
 		bool bPositions = (UpdatedAttributes & EMeshRenderAttributeFlags::Positions) != EMeshRenderAttributeFlags::None;
 
@@ -811,32 +786,29 @@ void UDynamicMeshComponent::FastNotifyTriangleVerticesUpdated(const TSet<int32>&
 		{
 			UpdateBoundsCalc = Async(DynamicMeshComponentAsyncExecTarget, [this]()
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_AsyncBoundsUpdate);
+				TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastROIUpdate_AsyncBoundsUpdate);
 				UpdateLocalBounds();
 			});
 		}
 
 		// update the render buffers
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_ApplyUpdate);
+			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastROIUpdate_ApplyUpdate);
 			Proxy->FastUpdateVertices(UpdatedSets, bPositions,
 				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexNormals) != EMeshRenderAttributeFlags::None,
 				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexColors) != EMeshRenderAttributeFlags::None,
 				(UpdatedAttributes & EMeshRenderAttributeFlags::VertexUVs) != EMeshRenderAttributeFlags::None);
 		}
 
+		if (bUpdateSecondarySort)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_UpdateIndexBuffers);
-			if (bUpdateSecondarySort)
-			{
-				Proxy->FastUpdateIndexBuffers(UpdatedSets);
-			}
+			Proxy->FastUpdateIndexBuffers(UpdatedSets);
 		}
 
 		// finish up, have to wait for background bounds recalculation here
 		if (bPositions)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastVertexUpdate_FinalPositionsUpdate);
+			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleDynamicMeshComponent_FastROIUpdate_FinalPositionsUpdate);
 			MarkRenderTransformDirty();
 			UpdateBoundsCalc.Wait();
 			UpdateBounds();

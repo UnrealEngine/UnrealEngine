@@ -321,6 +321,17 @@ public:
 	GEOMETRYFRAMEWORK_API void FastNotifyTriangleVerticesUpdated(const TSet<int32>& Triangles, EMeshRenderAttributeFlags UpdatedAttributes);
 
 	/**
+	 * This function updates vertex positions/attributes of existing SceneProxy render buffers if possible, for the given vertices.
+	 * If a FMeshRenderDecomposition has not been explicitly set, call is forwarded to FastNotifyVertexAttributesUpdated()
+	 */
+	GEOMETRYFRAMEWORK_API void FastNotifyVerticesUpdated(const TArray<int32>& Vertices, EMeshRenderAttributeFlags UpdatedAttributes);
+
+private:
+	// Helper to implement common functionality of above FastNotify-region-Updated methods
+	void FastNotifyDecompositionSetsUpdated(TFunctionRef<TArray<int32>(void)> GetUpdatedDecompositionIndices, EMeshRenderAttributeFlags UpdatedAttributes);
+public:
+
+	/**
 	 * If a Decomposition is set on this Component, and everything is currently valid (proxy/etc), precompute the set of
 	 * buffers that will be modified, as well as the bounds of the modified region. These are both computed in parallel.
 	 * Use FastNotifyTriangleVerticesUpdated_ApplyPrecompute() with the returned future to apply this precomputation.
