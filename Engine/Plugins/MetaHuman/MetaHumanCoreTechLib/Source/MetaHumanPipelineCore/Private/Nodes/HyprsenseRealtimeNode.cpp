@@ -74,9 +74,9 @@ void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtime
 	case EHyprsenseRealtimeNodeModelConfiguration::Default:
 		if (bUseCoreML)
 		{
-			FaceDetector = TEXT("/MetaHumanCoreML/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreML/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
-			FaceSolver = TEXT("/MetaHumanCoreML/RealtimeMono/generic_rig_solver_v0_5.generic_rig_solver_v0_5");
+			FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector_coreml.FaceDetector_coreml");
+			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6_coreml.landmark_tracker_v0_6_coreml");
+			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_coreml.generic_rig_solver_v0_5_coreml");
 		}
 		else
 		{

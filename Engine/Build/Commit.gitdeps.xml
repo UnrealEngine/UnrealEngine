@@ -113957,18 +113957,18 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/UI/Viewport/ViewportLOD.png" Hash="a595ec06c21f0d4f913698cb7affc28477c691ae" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/UI/Viewport/ViewportQuality.png" Hash="0de3693c3d536173457d26d6ba51b8d02016aa43" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/GenericTracker/FaceDetector.uasset" Hash="6404ef58b9cb126b6ec8cd2a09d5f0a7e5b95058" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/RealtimeMono/generic_rig_solver_v0_5.uasset" Hash="ad7613ffbd6ee7c687b70a8515d3468d5b49686b" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreML/Content/RealtimeMono/landmark_tracker_v0_6.uasset" Hash="5013f8c119f90961a3c8a7e0c0b0d98bc097d74b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Body.dna" Hash="ba32b5653ff4ad08b0ed69562ffc52158bb85aa2" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Face.dna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/body_head_combined.dna" Hash="5a3a99bcaf061089bc030c8979dc41df1ad35733" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/GenericTracker/FaceDetector.uasset" Hash="cd1356dbf26983cad7613c7f33f2d0db00af5abf" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/GenericTracker/FaceDetector_coreml.uasset" Hash="6404ef58b9cb126b6ec8cd2a09d5f0a7e5b95058" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/DefaultSmoothing.uasset" Hash="304bd09f6bfcba1fe6c59e3ff4b228161dc08e59" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/HeavySmoothing.uasset" Hash="97fe9c015a7dc303a8540d7cba6b6c3c43a69d08" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/TAO Pretrained Classification Model Weights.tps" Hash="ac0d374fde6b71ea1b1409df4261cbff4ce1557e" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/generic_rig_solver_v0_5_coreml.uasset" Hash="ad7613ffbd6ee7c687b70a8515d3468d5b49686b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.uasset" Hash="2ddbe360c09142a73fa331207db828db49ba357e" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/landmark_tracker_v0_6.uasset" Hash="9fa4df3676fef31124eb30898e842787a79713b9" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/landmark_tracker_v0_6_coreml.uasset" Hash="5013f8c119f90961a3c8a7e0c0b0d98bc097d74b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16.uasset" Hash="1760837d0c0af8b3e0c74b474305d0f8a2716fb9" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCrowd/Content/BP_CrowdActor.uasset" Hash="7b28a887d9cafbf17ca006f989e6a3a49ff0bc0a" />
