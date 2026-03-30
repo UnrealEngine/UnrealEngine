@@ -269,6 +269,7 @@ struct FGenericPlatformMemory
 		Binned, // Older binned malloc
 		Binned2, // Newer binned malloc
 		Binned3, // Newer VM-based binned malloc, 64 bit only
+		Binned4, // New experimental binned allocator
 		Platform, // Custom platform specific allocator
 		Mimalloc, // mimalloc
 		Libpas, // libpas

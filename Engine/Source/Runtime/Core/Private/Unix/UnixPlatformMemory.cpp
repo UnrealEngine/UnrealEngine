@@ -20,6 +20,7 @@
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
+#include "HAL/MallocBinned4.h"
 #include "HAL/MallocReplayProxy.h"
 #include "HAL/MallocStomp.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -223,6 +224,12 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 				break;
 			}
 
+			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc4") == 0)
+			{
+				AllocatorToUse = EMemoryAllocatorToUse::Binned4;
+				break;
+			}
+
 			if (FCStringAnsi::Stricmp(Arg, "-fullcrashcallstack") == 0)
 			{
 				GFullCrashCallstack = true;
@@ -351,6 +358,10 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 
 	case EMemoryAllocatorToUse::Binned3:
 		Allocator = new FMallocBinned3();
+		break;
+
+	case EMemoryAllocatorToUse::Binned4:
+		Allocator = new FMallocBinned4();
 		break;
 
 	default:	// intentional fall-through
