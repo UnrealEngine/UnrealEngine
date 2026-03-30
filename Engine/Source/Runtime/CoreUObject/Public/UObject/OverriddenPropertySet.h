@@ -149,6 +149,33 @@ public:
 
 	/** To know if the specified property should shadow serialize its values for OS */
 	COREUOBJECT_API static bool ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property);
+	
+	/** Method to determine whether the object should use its own instancing object graph e.g. during import.
+	* When importing hierarchies of objects with instanced sub-objects we don't want to use the
+	* instancing graph of our outer objects since we need our dedicated instances.
+	* For example:
+	*
+	*	A_CDO { SubObj }
+	*	PastedObj { A_1{ SubObj_1 } A_2{ SubObj_1 } }
+	*
+	*	by sharing the instancing graph, we end up with both SubObj_1 being the same pointer
+	*	by using a dedicated instancing graph, both SubObj_1 are newly created object pointer 
+	* 
+	* @param Object The object that should be tested.
+	* @param UsesOverrides Whether the given object has or will have overrides enabled. If unset, this will be determined from the object itself.
+	* @returns True if this object should use its own instancing object graph e.g. during import. Otherwise, false.
+	*/
+	COREUOBJECT_API static bool ShouldUseDedicatedInstancingGraph(TNotNull<const UObject*> Object, TOptional<bool> UsesOverrides = {});
+	/** Method to determine whether the object should use its own instancing object graph e.g. during import.
+	 * @param Class The class that will be used to create the new object.
+	 * @param Flags The flags that will be used to create the new object.
+	 * @param Template The template that will be used to create the new object.
+	 * @param bUsesOverrides Whether the given object has or will have overrides enabled.
+	 * @see The other ShouldUseDedicatedInstancingGraph overload provides more information.
+	 * @returns True if a dedicated instancing object graph should be used when creating and loading the object. Otherwise, false.
+	 */
+	COREUOBJECT_API static bool ShouldUseDedicatedInstancingGraphForNewObject(TNotNull<const UClass*> Class, EObjectFlags Flags,
+		const UObject* Template, bool bUsesOverrides);
 
 private:
 

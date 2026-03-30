@@ -5359,6 +5359,9 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 
 	const bool bT3DOverrideEnabled = FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization);
 
+	// Local graphs to use for objects that require dedicated instancing graphs.
+	TMap<UObject*, FObjectInstancingGraph> DedicatedGraphs;
+
 	FString StrLine;
 	while( FParse::Line(&Buffer,StrLine) )
 	{
@@ -5422,7 +5425,17 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 				ClearObjectNameUsage(ObjectParent, ObjName);
 
 				// Spawn the object and reset it's archetype
-				UObject* CreatedObject = NewObject<UObject>(ObjectParent, ObjClass, ObjName, Flags, ObjArchetype, !!ObjectParent, &InstanceGraph);
+				FObjectInstancingGraph TempGraph;
+				bool bUseDedicatedInstancingGraph = FOverridableSerializationLogic::ShouldUseDedicatedInstancingGraphForNewObject(ObjClass, Flags, ObjArchetype, bT3DOverrideEnabled && OverriddenOperation);
+				UObject* CreatedObject = NewObject<UObject>(ObjectParent, ObjClass, ObjName, Flags, ObjArchetype, !!ObjectParent, bUseDedicatedInstancingGraph ? &TempGraph : &InstanceGraph);
+				if (bUseDedicatedInstancingGraph)
+				{
+					if (!TempGraph.HasDestinationRoot())
+					{
+						TempGraph.SetDestinationRoot(CreatedObject);
+					}
+					DedicatedGraphs.Emplace(CreatedObject, MoveTemp(TempGraph));
+				}
 
 				// Overridable handling
 				if (bT3DOverrideEnabled)
@@ -5492,8 +5505,14 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 		UObject* CreatedObject = NewObjects[i];
 		const FString& PropText = PropMap.FindChecked(CreatedObject);
 
+		FObjectInstancingGraph* InstanceGraphToUse = DedicatedGraphs.Find(CreatedObject);
+		if (!InstanceGraphToUse)
+		{
+			InstanceGraphToUse = &InstanceGraph;
+		}
+
 		// Import the properties and give the derived factory a shot at it
-		if (ImportObjectProperties((uint8*)CreatedObject, *PropText, CreatedObject->GetClass(), CreatedObject, CreatedObject, WarningContext, 0, 0, &InstanceGraph))
+		if (ImportObjectProperties((uint8*)CreatedObject, *PropText, CreatedObject->GetClass(), CreatedObject, CreatedObject, WarningContext, 0, 0, InstanceGraphToUse))
 		{
 			ProcessConstructedObject(CreatedObject);
 		}

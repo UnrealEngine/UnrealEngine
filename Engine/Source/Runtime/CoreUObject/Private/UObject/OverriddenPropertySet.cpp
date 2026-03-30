@@ -75,6 +75,44 @@ namespace Private
 	};
 
 	static FCapabilitiesAutoInitializer CapabilitiesAutoInitializer;
+	
+	/** Custom test if the given object is a default subobject. Overrides support non-derived subobject instances, which is not covered by UObject::IsDefaultSubObject. */
+	static bool IsDefaultSubObject(TNotNull<const UObject*> SubObject)
+	{
+		if (SubObject->HasAnyFlags(RF_DefaultSubObject))
+		{
+			return true;
+		}
+
+		const UObject* Archetype = SubObject->GetArchetype();
+		if (Archetype && !Archetype->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			return true;
+		}
+	
+		return false;
+	}
+
+	/** Custom test if the object created by the given params will be a default subobject. */
+	static bool IsNewObjectDefaultSubObject(TNotNull<const UClass*> Class, EObjectFlags Flags, const UObject* Template)
+	{
+		if (EnumHasAnyFlags(Flags, RF_DefaultSubObject))
+		{
+			return true;
+		}
+	
+		if (!Template)
+		{
+			Template = Class->GetDefaultObject();
+		}
+	
+		if (Template && !Template->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			return true;
+		}
+	
+		return false;
+	}
 }
 
 //----------------------------------------------------------------------//
@@ -156,6 +194,23 @@ bool FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(TNot
 	}
 
 	return false;
+}
+
+bool FOverridableSerializationLogic::ShouldUseDedicatedInstancingGraph(TNotNull<const UObject*> Object, TOptional<bool> UsesOverrides)
+{
+	if (!UsesOverrides.IsSet())
+	{
+		UsesOverrides = HasCapabilities(ECapabilities::T3DSerialization) && FOverridableManager::Get().IsEnabled(Object);
+	}
+	
+	// Ideally this rule should be applied more widely but for now we limit it to objects that use overridable serialization.
+	return UsesOverrides.GetValue() && !Private::IsDefaultSubObject(Object);
+}
+
+bool FOverridableSerializationLogic::ShouldUseDedicatedInstancingGraphForNewObject(TNotNull<const UClass*> Class, EObjectFlags Flags,
+	const UObject* Template, bool bUsesOverrides)
+{
+	return bUsesOverrides && !Private::IsNewObjectDefaultSubObject(Class, Flags, Template);
 }
 
 bool FOverridableSerializationLogic::HasCapabilities(ECapabilities InCapabilities)
