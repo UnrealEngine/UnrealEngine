@@ -11,8 +11,8 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
-#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
@@ -325,23 +325,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadAndBodyBlendToolView::CreateHea
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
 			.ForegroundColor(FLinearColor::White)
-			.OnClicked(this, &SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnResetHeadButtonClicked)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.ToolTipText(LOCTEXT("BodyViewResetFaceToolTip", "Reverts the face back to default."))
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("BodyViewResetFace", "Reset Head Parameters"))
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			]
-		];
-
-	ContentBox->AddSlot()
-		.Padding(4.f)
-		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
-			.ForegroundColor(FLinearColor::White)
 			.OnClicked(this, &SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnResetNeckButtonClicked)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
@@ -386,7 +369,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadAndBodyBlendToolView::CreateBle
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
+					SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character, BlendTool)
 					.VirtualFolderSlotName(BodyBlendAssetsSlotName)
 					.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
@@ -472,22 +455,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadAndBodyBlendToolView::CreateBod
 			[
 				CreatePropertySpinBoxWidget(LOCTEXT("BodyDelta", "Delta"), GlobalDeltaProperty, BodyParameterProperties)
 			]
-			+ SVerticalBox::Slot()
-			.Padding(4.f)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
-				.ForegroundColor(FLinearColor::White)
-				.OnClicked(this, &SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnResetButtonClicked)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.ToolTipText(LOCTEXT("ResetBodyToolTip", "Reverts the body back to default."))
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("ResetBody", "Reset Body Parameters"))
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
-			]
+
 		];
 }
 
@@ -555,24 +523,6 @@ FReply SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnPerformParametricFit
 {
 	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
 	BodyBlendToolProperties->PerformParametricFit();
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnResetButtonClicked() const
-{
-	const UMetaHumanCharacterEditorHeadAndBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(Tool);
-	if (IsValid(BodyBlendTool))
-	{
-		UMetaHumanCharacterEditorHeadAndBodyParameterProperties* HeadAndBodyParameterProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(BodyBlendTool->GetHeadAndBodyParameterProperties());
-		HeadAndBodyParameterProperties->ResetBody();
-	}
-
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorHeadAndBodyBlendToolView::OnResetHeadButtonClicked() const
-{
-	Cast<UMetaHumanCharacterEditorFaceTool>(Tool)->ResetFace();
 	return FReply::Handled();
 }
 

@@ -113,12 +113,6 @@ private:
 	/* Perform parameteric fit for fixed body types */
 	FReply OnPerformParametricFitButtonClicked() const;
 
-	/** Reset the body model */
-	FReply OnResetButtonClicked() const;
-
-	/** Reset the head model */
-	FReply OnResetHeadButtonClicked() const;
-
 	/** Revert the neck region of the head based on the body */
 	FReply OnResetNeckButtonClicked() const;
 

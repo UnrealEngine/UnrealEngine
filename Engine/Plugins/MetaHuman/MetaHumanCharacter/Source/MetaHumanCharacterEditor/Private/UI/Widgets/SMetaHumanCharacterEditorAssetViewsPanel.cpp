@@ -45,7 +45,7 @@ namespace UE::MetaHuman::Private
 {
 	static const FText GenericSlotText = LOCTEXT("MetaHumanAssetViewsPanel_GenericSlot_Label", "Others");
 	static const FText VirtualFolderText = LOCTEXT("MetaHumanAssetViewsPanel_VirtualFolder_Label", "Individual Assets");
-	static const FText MultiFolderText = LOCTEXT("MetaHumanAssetViewsPanel_MultiFolder_Label", "All Assets");
+	static const FText MultiFolderText = LOCTEXT("MetaHumanAssetViewsPanel_MultiFolder_Label", "My Presets");
 
 	static constexpr float TileSize = 128.f;
 	static constexpr float ThumbnailSize = 112.f;

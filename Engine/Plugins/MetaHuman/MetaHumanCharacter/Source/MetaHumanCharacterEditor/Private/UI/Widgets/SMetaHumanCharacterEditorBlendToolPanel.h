@@ -15,6 +15,7 @@ struct FMetaHumanObserverChanges;
 struct FSlateBrush;
 class SBox;
 class UMetaHumanCharacter;
+class UMetaHumanCharacterEditorMeshBlendTool;
 
 DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
@@ -121,7 +122,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter, UMetaHumanCharacterEditorMeshBlendTool* InBlendTool);
 	
 	/** Gets a reference to the asset views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> GetAssetViewsPanel() const { return AssetViewsPanel; }
@@ -171,14 +172,26 @@ private:
 	/** Called when the user presses the camera button to focus either face or body */
 	FReply OnCameraFocusButtonPressed(bool bShouldFocusFace);
 
+	/** Called when the Save Preset button is clicked. */
+	FReply OnSavePresetButtonClicked();
+
 	/** The array of available thumbnails in this panel. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;
+
+	/** Reset the head to its default state. */
+	FReply OnResetHeadButtonClicked();
+
+	/** Reset the body to its default state. */
+	FReply OnResetBodyButtonClicked();
 
 	/** Reference to this Asset Views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
 
 	/** Reference to the Character this panel is based on. */
 	TWeakObjectPtr<UMetaHumanCharacter> CharacterWeakPtr;
+
+	/** Reference to the Blend Tool, used for reset operations. */
+	TWeakObjectPtr<UMetaHumanCharacterEditorMeshBlendTool> BlendToolWeakPtr;
 
 	/** Slate arguments. */
 	FName VirtualFolderSlotName;
