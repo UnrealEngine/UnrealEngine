@@ -49,8 +49,7 @@ bool FPVObjectInteractionElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				PVE_OUTER_LOOP_DEBUG_CHECK(break);
 				
-				const FManagedArrayCollection InCollection = MoveTemp(OutCollection);
-				FPVObjectInteraction::ObjectInteraction(InCollection, Collider, OutCollection);
+				FPVObjectInteraction::ObjectInteraction(OutCollection, Collider);
 			}
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

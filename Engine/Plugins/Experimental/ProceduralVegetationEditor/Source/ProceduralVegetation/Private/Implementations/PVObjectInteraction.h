@@ -14,5 +14,5 @@ struct FPVObjectInteraction
 		TOptional<FVector> BaryCoords = TOptional<FVector>()
 	);
 	
-	static void ObjectInteraction(const FManagedArrayCollection& InCollection, FPVColliderParams Collider, FManagedArrayCollection& OutCollection);
+	static void ObjectInteraction(FManagedArrayCollection& OutCollection, FPVColliderParams Collider);
 };

@@ -10,7 +10,8 @@ UENUM()
 enum class EPVCollisionType
 {
 	AVOID UMETA(DisplayName = "Avoid"),
-	TRIM_OUTSIDE UMETA(DisplayName = "Trim Outside")
+	TRIM_OUTSIDE UMETA(DisplayName = "Trim Outside"),
+	TRIM_INSIDE UMETA(DisplayName = "Trim Inside")
 };
 
 USTRUCT()
@@ -26,6 +27,9 @@ struct FPVColliderParams
 
 	UPROPERTY(EditAnywhere, Category = "Collider")
 	EPVCollisionType CollisionType = EPVCollisionType::AVOID;
+	
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, ClampMin=0))
+	int32 SmoothnessAmount = 0;
 	
 	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1))
 	float SmoothnessFactor = 1.0f;
