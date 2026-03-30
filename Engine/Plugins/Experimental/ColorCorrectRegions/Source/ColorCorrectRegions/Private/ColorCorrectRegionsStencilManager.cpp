@@ -111,12 +111,12 @@ namespace
 			}
 			if (!bSoftAssign)
 			{
+#if WITH_EDITOR
+				PrimitiveComponent->Modify();
+#endif
 				PrimitiveComponent->SetRenderCustomDepth(true);
 				PrimitiveComponent->CustomDepthStencilValue = static_cast<int32>(StencilData->AssignedStencil);
 				PrimitiveComponent->MarkRenderStateDirty();
-#if WITH_EDITOR
-				ActorToAssignStencilTo->Modify();
-#endif
 			}
 			else
 			{
@@ -163,12 +163,12 @@ namespace
 
 				for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponentsToDirty)
 				{
-					PrimitiveComponent->SetRenderCustomDepth(false);
-					PrimitiveComponent->CustomDepthStencilValue = 0;
-					PrimitiveComponent->MarkRenderStateDirty();
 #if WITH_EDITOR
 					PrimitiveComponent->Modify();
 #endif
+					PrimitiveComponent->SetRenderCustomDepth(false);
+					PrimitiveComponent->CustomDepthStencilValue = 0;
+					PrimitiveComponent->MarkRenderStateDirty();
 				}
 			}
 		}
