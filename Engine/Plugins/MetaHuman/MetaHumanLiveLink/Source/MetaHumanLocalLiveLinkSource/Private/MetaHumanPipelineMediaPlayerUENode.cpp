@@ -19,6 +19,42 @@
 namespace UE::MetaHuman::Pipeline
 {
 
+template<typename T>
+void ConvertAudioSamples(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const T* Data = static_cast<const T*>(InRawBuffer);
+
+	// For signed types, use -Min() as the divisor rather than Max(). Two's complement signed
+	// integers have one more negative value than positive (e.g. int16 range is -32768 to 32767),
+	// so dividing by Max() would push the minimum value past -1.0. Using -Min() (32768 for int16)
+	// keeps all output within [-1.0, 1.0]. For unsigned types, Max() is the correct divisor.
+	constexpr float MaxMagnitude = TIsSigned<T>::Value
+		? -static_cast<float>(TNumericLimits<T>::Min())
+		:  static_cast<float>(TNumericLimits<T>::Max());
+
+	for (int32 i = 0; i < InNumDataItems; ++i)
+	{
+		OutBuffer.Add(Data[i] / MaxMagnitude);
+	}
+}
+
+template<>
+void ConvertAudioSamples<float>(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const float* Data = static_cast<const float*>(InRawBuffer);
+	OutBuffer.Append(Data, InNumDataItems);
+}
+
+template<>
+void ConvertAudioSamples<double>(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const double* Data = static_cast<const double*>(InRawBuffer);
+	for (int32 i = 0; i < InNumDataItems; ++i)
+	{
+		OutBuffer.Add(static_cast<float>(Data[i]));
+	}
+}
+
 FMediaPlayerUENode::FMediaPlayerUENode(const FString& InName) : FMediaPlayerNode("MediaPlayerUE", InName)
 {
 }
@@ -230,8 +266,6 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 			if (AudioPlayer && AudioFrames->Dequeue(AudioSample) && AudioSample.IsValid())
 			{
-				check(AudioSample->GetFormat() == EMediaAudioSampleFormat::Int16);
-
 				// Temporary measure. Audio samples come through from underlying UE at about 25Hz.
 				// This is with the WFM "Low latency" project setting unchecked. With it checked
 				// samples come through faster, at around 100Hz, but seem to have a very large
@@ -270,12 +304,29 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					AudioBufferDataSizePerFrame = AudioBufferSampleRate / 50.0 * AudioBufferNumChannels;
 				}
 
-				const int16* Data = (const int16*)AudioSample->GetBuffer();
 				const int32 NumDataItems = AudioSample->GetFrames() * AudioSample->GetChannels();
-				const float MaxValue = std::numeric_limits<int16>::max();
-				for (int32 DataIndex = 0; DataIndex < NumDataItems; ++DataIndex, ++Data)
+				const void* RawBuffer = AudioSample->GetBuffer();
+
+				switch (AudioSample->GetFormat())
 				{
-					AudioBuffer.Add(*Data / MaxValue);
+				case EMediaAudioSampleFormat::Float:
+					ConvertAudioSamples<float>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Double:
+					ConvertAudioSamples<double>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int16:
+					ConvertAudioSamples<int16>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int32:
+					ConvertAudioSamples<int32>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int8:
+					ConvertAudioSamples<int8>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				default:
+					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Error, TEXT("Unsupported audio sample format: %d"), static_cast<int32>(AudioSample->GetFormat()));
+					break;
 				}
 
 				if (AudioSample->GetTimecode().IsSet())
