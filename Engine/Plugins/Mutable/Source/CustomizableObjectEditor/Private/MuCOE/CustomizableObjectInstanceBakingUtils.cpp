@@ -417,6 +417,8 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 
 	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
 	
+	PrepareUnrealCompression();
+	
 	// Schedule the update
 	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(InInstance);
 	Context->bForce = true;

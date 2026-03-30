@@ -961,7 +961,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->LiveInstance->PixelFormatOverride;
 
 		// Create destination data
 		Result = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), TargetFormat, EInitializationType::NotInitialized);
@@ -1078,7 +1078,7 @@ namespace UE::Mutable::Private
 		FImageOperator ImOp = MakeImageOperator(Runner);
 		ImOp.ImageMipmap_PrepareScratch(Result.Get(), StartLevel, LevelCount, Scratch);
 
-		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->LiveInstance->PixelFormatOverride;
 
 		return true;
 	}
@@ -1405,7 +1405,7 @@ namespace UE::Mutable::Private
 
 		Result = Runner->CreateImage( destSize[0], destSize[1], Lods, Base->GetFormat(), EInitializationType::NotInitialized );
 
-		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->LiveInstance->PixelFormatOverride;
 
 		return true;
 	}
@@ -1526,7 +1526,7 @@ namespace UE::Mutable::Private
 
 		Result = Runner->CreateImage(DestSize[0], DestSize[1], Lods, Base->GetFormat(), EInitializationType::NotInitialized);
 
-		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->LiveInstance->PixelFormatOverride;
 
 		return true;
 	}
@@ -1752,7 +1752,7 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->LiveInstance->PixelFormatOverride;
 
 		return true;
 	}

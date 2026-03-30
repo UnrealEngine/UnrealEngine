@@ -171,9 +171,7 @@ namespace UE::Mutable::Private
 			Settings.SetProfile( false );
 			Settings.SetImageCompressionQuality( ImageCompressionQuality );
 			TSharedPtr<FSystem> System = MakeShared<FSystem>(Settings);
-
-			System->ImagePixelFormatOverride = ImOp.FormatImageOverride;
-
+			
 			FSourceDataDescriptor SourceDataDescriptor;
 			if (DataType == EDataType::Image || DataType == EDataType::Mesh)
 			{
@@ -196,7 +194,8 @@ namespace UE::Mutable::Private
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
 
 			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, LocalParams,  nullptr);
-			
+			TempLiveInstance->PixelFormatOverride = ImOp.FormatImageOverride;
+
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
 			{

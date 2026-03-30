@@ -1924,11 +1924,6 @@ namespace impl
 		check(UCustomizableObjectSystem::GetInstance() != nullptr);
 		check(UCustomizableObjectSystem::GetInstance()->GetPrivate() != nullptr);
 		
-		if (OperationData->PixelFormatOverride)
-		{
-			OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
-		}
-
 		check(OperationData->LiveInstance);
 		
 		// Prevent the usage of the already cached elements by fully clearing the cache.
@@ -2330,8 +2325,6 @@ namespace impl
 		const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
 		MutableSystem->EndUpdate(LiveInstance, bClearRoms, bFreeCache);
 		
-		MutableSystem->SetImagePixelConversionOverride(nullptr);
-
 		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, true);
 	}
 
@@ -2681,13 +2674,6 @@ namespace impl
 		}
 #endif
 		
-		// Task: Mutable Update and GetMesh
-		//-------------------------------------------------------------
-
-#if WITH_EDITOR
-		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
-#endif
-		
 		// CreateMutableInstance
 		{
 			if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
@@ -2730,6 +2716,7 @@ namespace impl
 				ObjectPrivate->SkeletalMeshIdRegistry,
 				Operation->ExternalResourceProvider,
 				Operation->PassthroughObjectLoader,
+				Operation->PixelFormatOverride,
 				UpdateInstanceLogger);
 			
 			Operation->LiveInstance->Parameters = Operation->Parameters;

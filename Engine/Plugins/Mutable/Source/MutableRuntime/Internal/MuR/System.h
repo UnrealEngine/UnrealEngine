@@ -173,6 +173,8 @@ namespace UE::Mutable::Private
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 		
 		TSharedPtr<FLiveInstanceLogger> UpdateLogger;
+		
+		FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 	};
 
 
@@ -264,25 +266,19 @@ namespace UE::Mutable::Private
          * Refer to Settings::SetWorkingMemoryBudget for more information.
 		 */
         UE_API void SetWorkingMemoryBytes( uint64 Bytes );
-		
-		/** Set a function that will be used to convert image pixel formats instead of the internal conversion. 
-		* \warning The provided function can be called from any thread, and also concurrently.
-		* If this function fails (returns false in the first parameter) the internal function is attempted next.
-		* This is useful to provide higher-quality external compressors in editor or when cooking.
-		*/
-		UE_API void SetImagePixelConversionOverride(const FImageOperator::FImagePixelFormatFunc&);
 
         //! Create a new instance from the given model. The instance can then be configured through
         //! calls to BeginUpdate/EndUpdate.
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<FModel>& Model,
-		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
+			const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
+			const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
+			const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
+			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
         	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
+        	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 			const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger);
 
 		/** 
@@ -391,10 +387,7 @@ namespace UE::Mutable::Private
 		* This should only happen in-editor.
 		*/
 		bool bUnrecoverableError = false;
-
-		/** If this is set, it will be tried first instead of the internal formatting function. */
-		FImageOperator::FImagePixelFormatFunc ImagePixelFormatOverride;
-
+		
 		FWorkingMemoryManager WorkingMemoryManager;
 
 		/** Increased each time a rom is loaded. Used to keep track of which roms to evict. */

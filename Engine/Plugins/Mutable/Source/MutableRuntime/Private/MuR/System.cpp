@@ -112,15 +112,7 @@ namespace UE::Mutable::Private
 
 		UpdateStats();
 	}
-
 	
-	void FSystem::SetImagePixelConversionOverride(const FImageOperator::FImagePixelFormatFunc& FormatFunc)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		ImagePixelFormatOverride = FormatFunc;
-	}
-
    
     TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<FModel>& InModel,
 		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
@@ -129,6 +121,7 @@ namespace UE::Mutable::Private
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
     	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
+    	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 		const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -145,6 +138,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
+    	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
     	
     	check(InstanceData->MeshIdRegistry.IsValid())

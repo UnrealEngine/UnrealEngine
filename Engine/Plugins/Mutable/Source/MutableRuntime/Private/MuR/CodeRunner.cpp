@@ -8663,7 +8663,7 @@ namespace UE::Mutable::Private
 				return New;
 			},
 
-			Runner->System.ImagePixelFormatOverride
+			Runner->LiveInstance->PixelFormatOverride
 		);
 	}
 }
