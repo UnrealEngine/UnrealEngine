@@ -146,7 +146,7 @@ bool FPhysicsReplicationLODAsync::IsEnabled() const
 	{
 		return false;
 	}
-	return (bEnabled || (PhysicsReplicationLODCVars::OverrideEnabled == 1)) && FocalParticles.Num() > 0;
+	return (bEnabled || (PhysicsReplicationLODCVars::OverrideEnabled == 1));
 }
 
 void FPhysicsReplicationLODAsync::OnPostInitialize_Internal()
@@ -297,9 +297,17 @@ void FPhysicsReplicationLODAsync::UnregisterFocalPoint_Internal(Chaos::FConstPhy
 
 FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, const uint32 LODFlags)
 {
-	if (FocalParticles.Num() == 0)
+	if (!IsEnabled())
 	{
 		return nullptr;
+	}
+
+	if (FocalParticles.Num() == 0)
+	{
+		// No focal particles, all objects use PredictiveInterpolation
+		LodData.Reset(); // Reset sets ReplicationMode = PredictiveInterpolation by default and AlignedFrame gets initialized to 0 which stops any forward prediction to be performed
+		LodData.DataAssigned = true;
+		return &LodData;
 	}
 
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
