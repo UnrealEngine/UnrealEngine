@@ -186,6 +186,8 @@ TMulticastDelegate<void(FString, int, int)> FCoreDelegates::ApplicationReceivedL
 TMulticastDelegate<void()> FCoreDelegates::ApplicationPerformFetchDelegate;
 TMulticastDelegate<void(FString)> FCoreDelegates::ApplicationBackgroundSessionEventDelegate;
 
+TMulticastDelegate<void(bool)> FCoreDelegates::AudioFocusChangedDelegate;
+
 FSimpleMulticastDelegate& FCoreDelegates::GetOnPostEngineInit()
 {
 	static FSimpleMulticastDelegate Singleton;

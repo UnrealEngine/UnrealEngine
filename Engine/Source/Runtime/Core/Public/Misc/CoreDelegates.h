@@ -576,6 +576,9 @@ public:
 	 */
 	static CORE_API TMulticastDelegate<void(ENetworkConnectionStatus LastConnectionState, ENetworkConnectionStatus ConnectionState)> OnNetworkConnectionStatusChanged;
 
+	// Called when the application audio focus changed. Only called if there's audio focus event listeners
+	static CORE_API TMulticastDelegate<void(bool bHasAudioFocus)> AudioFocusChangedDelegate;
+
 	// Callback to let code read or write specialized binary data that is generated at Stage time, for optimizing data right before 
 	// final game data is being written to disk
 	// The TMap is a map of an identifier for owner of the data, and a boolean where true means the data is being generated (ie editor), and false 

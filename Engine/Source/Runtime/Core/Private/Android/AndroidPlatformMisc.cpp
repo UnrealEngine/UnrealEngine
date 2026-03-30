@@ -1664,6 +1664,8 @@ extern void AndroidThunkCpp_RegisterForRemoteNotifications();
 extern void AndroidThunkCpp_UnregisterForRemoteNotifications();
 extern bool AndroidThunkCpp_IsAllowedRemoteNotifications();
 
+extern void AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(bool bInHasListeners);
+
 void FAndroidMisc::RegisterForRemoteNotifications()
 {
 #if USE_ANDROID_JNI
@@ -1686,6 +1688,37 @@ bool FAndroidMisc::IsAllowedRemoteNotifications()
 	return false;
 #endif
 }
+
+FDelegateHandle FAndroidMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
+{
+	if (!FCoreDelegates::AudioFocusChangedDelegate.IsBound())
+	{
+		AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(true);
+	}
+	return FCoreDelegates::AudioFocusChangedDelegate.Add(Callback);
+}
+
+void FAndroidMisc::UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle)
+{
+	FCoreDelegates::AudioFocusChangedDelegate.Remove(DelegateHandle);
+	if (!FCoreDelegates::AudioFocusChangedDelegate.IsBound())
+	{
+		AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(false);
+	}
+}
+
+#if USE_ANDROID_JNI
+void JNICALL UE::Jni::FGameActivity::nativeOnAudioFocusChanged(JNIEnv* jenv, jobject thiz, jint FocusChange)
+{
+	if (FTaskGraphInterface::IsRunning())
+	{
+		FFunctionGraphTask::CreateAndDispatchWhenReady([FocusChange]()
+		{
+			FCoreDelegates::AudioFocusChangedDelegate.Broadcast(static_cast<EAndroidAudioFocusChange>(FocusChange) == EAndroidAudioFocusChange::Gain);
+		}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
+}
+#endif
 
 static FString PendingProtocolActivationUri;
 static void HandleNewIntentUri_GameThread()

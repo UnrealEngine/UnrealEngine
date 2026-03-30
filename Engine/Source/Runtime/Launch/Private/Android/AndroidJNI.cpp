@@ -199,6 +199,9 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	// motion controls
 	AndroidThunkJava_EnableMotion = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_EnableMotion", "(Z)V", bIsOptional);
 
+	// audio focus
+	AndroidThunkJava_OnAudioFocusChangedListenersUpdated = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_OnAudioFocusChangedListenersUpdated", "(Z)V", bIsOptional);
+
 	// the rest are optional
 	bIsOptional = true;
 
@@ -630,6 +633,8 @@ jmethodID FJavaWrapper::SetNameMethod;
 
 jmethodID FJavaWrapper::AndroidThunkJava_AcquireWifiManagerMulticastLock;
 jmethodID FJavaWrapper::AndroidThunkJava_ReleaseWifiManagerMulticastLock;
+
+jmethodID FJavaWrapper::AndroidThunkJava_OnAudioFocusChangedListenersUpdated;
 
 //Game-specific crash reporter
 void EngineCrashHandler(const FGenericCrashContext& GenericContext)
@@ -1316,6 +1321,14 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* 
 				}
 			}, TStatId(), NULL, ENamedThreads::GameThread);
 		}
+	}
+}
+
+void AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(bool bInHasListeners)
+{
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_OnAudioFocusChangedListenersUpdated, bInHasListeners);
 	}
 }
 

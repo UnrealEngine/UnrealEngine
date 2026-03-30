@@ -171,6 +171,8 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.text.TextUtils;
 
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 
 import android.net.ConnectivityManager;
@@ -587,6 +589,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	/** Memstats logging settings */
 	private int memstatLoggingInterval = 30000;
 	private int memstatRSSRequiredDiff = 2048;
+	
+	/** Audio focus listener */
+	private boolean bIsAudioFocusTracked = false;
+	private boolean bHasAudioFocusListeners = false;
+	private AudioFocusRequest audioFocusRequest = null;
 	
 	enum EAlertDialogType
 	{
@@ -5030,6 +5037,62 @@ Trace.endSection();
 	{
 //$${gameActivityResizeKeyboardAdditions}$$
 	}
+	
+	public void AndroidThunkJava_OnAudioFocusChangedListenersUpdated(boolean bInHasListeners)
+	{
+		bHasAudioFocusListeners = bInHasListeners;
+		if (!bIsAudioFocusTracked && bHasAudioFocusListeners)
+		{
+			RequestAndTrackAudioFocus();
+		}
+		else if (bIsAudioFocusTracked && !bHasAudioFocusListeners)
+		{
+			AbandonAudioFocusRequest();
+		}
+	}
+    	
+	public void RequestAndTrackAudioFocus()
+	{
+		// Request audio focus and bind nativeOnAudioFocusChanged to audio focus changes
+		if (!isStandalone && Build.VERSION.SDK_INT >= 26)
+		{
+			AudioAttributes audioAttributes = new AudioAttributes.Builder()
+				.setUsage(AudioAttributes.USAGE_GAME)
+				.setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+				.build();
+				
+			AudioManager.OnAudioFocusChangeListener audioFocusChangeListener = new AudioManager.OnAudioFocusChangeListener()
+			{
+				@Override
+				public void onAudioFocusChange(int focusChange)
+				{
+					if (bHasAudioFocusListeners)
+					{
+						nativeOnAudioFocusChanged(focusChange);
+					}
+				}
+			};
+			  
+			AudioManager audioManager = (AudioManager)getThisActivity().getSystemService(Context.AUDIO_SERVICE);
+			audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+				.setAudioAttributes(audioAttributes)	
+				.setOnAudioFocusChangeListener(audioFocusChangeListener)
+				.build();
+			audioManager.requestAudioFocus(audioFocusRequest);
+			bIsAudioFocusTracked = true;
+		}
+	}
+
+	public void AbandonAudioFocusRequest()
+	{
+		if (!isStandalone && Build.VERSION.SDK_INT >= 26 && bIsAudioFocusTracked && audioFocusRequest != null)
+		{
+			AudioManager audioManager = (AudioManager)getThisActivity().getSystemService(Context.AUDIO_SERVICE);
+			audioManager.abandonAudioFocusRequest(audioFocusRequest);
+			audioFocusRequest = null;
+			bIsAudioFocusTracked = false;
+		}
+	}
 
 	@Override
 	public void onAccuracyChanged(Sensor sensor, int accuracy)
@@ -8896,6 +8959,8 @@ Trace.endSection();
 	public native void nativeNetworkChanged();
 
 	public native void nativeHandleNewIntentData(String intentUri);
+	
+	public native void nativeOnAudioFocusChanged(int focusChange);
 
 	@NonNull String GetNotShippingCommandLine(@NonNull Bundle Bundle, @NonNull String CommandLine)
 	{

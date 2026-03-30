@@ -26,6 +26,15 @@ class TFunction;
 
 enum class ECrashContextType;
 
+enum class EAndroidAudioFocusChange
+{
+	LossTransientCanDuck = -3,
+	LossTransient = -2,
+	Loss = -1,
+	None = 0,
+	Gain = 1
+};
+
 /**
  * Android implementation of the misc OS functions
  */
@@ -159,6 +168,9 @@ public:
 	static CORE_API void RegisterForRemoteNotifications();
 	static CORE_API void UnregisterForRemoteNotifications();
 	static CORE_API bool IsAllowedRemoteNotifications();
+	
+	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);
+	static CORE_API void UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle);
 
 	static CORE_API void HandleNewIntentUri(const FString& IntentUri);
 	static CORE_API FString GetPendingActivationProtocol();

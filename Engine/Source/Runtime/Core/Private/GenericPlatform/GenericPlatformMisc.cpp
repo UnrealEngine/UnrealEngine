@@ -2247,6 +2247,17 @@ void FGenericPlatformMisc::UnregisterForRemoteNotifications()
 	// not implemented by default
 }
 
+FDelegateHandle FGenericPlatformMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
+{
+	// not implemented by default
+	return FDelegateHandle();
+}
+
+void FGenericPlatformMisc::UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle)
+{
+	// not implemented by default
+}
+
 FString FGenericPlatformMisc::GetPendingActivationProtocol()
 {
 	// not implemented by default

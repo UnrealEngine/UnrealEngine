@@ -167,6 +167,9 @@ public:
 	static jmethodID AndroidThunkJava_AcquireWifiManagerMulticastLock;
 	static jmethodID AndroidThunkJava_ReleaseWifiManagerMulticastLock;
 
+	// audio focus
+	static jmethodID AndroidThunkJava_OnAudioFocusChangedListenersUpdated;
+
 	/**
 	 * Find all known classes and methods
 	 */

@@ -74,6 +74,7 @@ namespace UE::Jni
 		static void JNICALL nativeSetWindowInfo(JNIEnv* env, jobject thiz, jboolean bIsPortrait, jint DepthBufferPreference, jint PropagateAlpha);
 		static void JNICALL nativeSetSurfaceViewInfo(JNIEnv* env, jobject thiz, jint width, jint height);
 		static void JNICALL nativeSetSafezoneInfo(JNIEnv* env, jobject thiz, jboolean bIsPortrait, jfloat left, jfloat top, jfloat right, jfloat bottom);
+		static void JNICALL nativeOnAudioFocusChanged(JNIEnv* env, jobject thiz, jint FocusChange);
 #if USE_ANDROID_INPUT
 
 		static constexpr FMember Members[]
@@ -121,7 +122,8 @@ namespace UE::Jni
 			UE_JNI_NATIVE_METHOD(nativeSupportsNEON),
 			UE_JNI_NATIVE_METHOD(nativeSetWindowInfo),
 			UE_JNI_NATIVE_METHOD(nativeSetSurfaceViewInfo),
-			UE_JNI_NATIVE_METHOD(nativeSetSafezoneInfo)
+			UE_JNI_NATIVE_METHOD(nativeSetSafezoneInfo),
+			UE_JNI_NATIVE_METHOD(nativeOnAudioFocusChanged)
 		};
 	};
 }

@@ -563,6 +563,8 @@ namespace ECPUFeatureBits_X86
 	inline constexpr uint32 FMA = 1U << 12;
 }
 
+typedef TDelegate<void(bool), FDefaultDelegateUserPolicy> FOnAudioFocusChangedDelegate;
+
 /**
  * Generic implementation for most platforms
  */
@@ -1870,6 +1872,16 @@ public:
 	* Requests unregistering from receiving remote notifications on the user's device.
 	*/
 	static CORE_API void UnregisterForRemoteNotifications();
+
+	/**
+	* Register an audio focus change listener
+	*/
+	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);
+
+	/**
+	* Unregister an audio focus change listener
+	*/
+	static CORE_API void UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle);
 
 	/**
 	* Returns activation protocol that's waiting to be broadcast
