@@ -302,33 +302,34 @@ namespace MegaLights
 	// Keep in sync with TILE_TYPE_* in shaders
 	enum class ETileType : uint8
 	{
+		// Base
 		SimpleShading = TILE_MODE_SIMPLE_SHADING,
 		ComplexShading = TILE_MODE_COMPLEX_SHADING,
 		SimpleShading_Rect = TILE_MODE_SIMPLE_SHADING_RECT,
 		ComplexShading_Rect = TILE_MODE_COMPLEX_SHADING_RECT,
 		SimpleShading_Rect_Textured = TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED,
 		ComplexShading_Rect_Textured = TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED,
-		SHADING_MAX_LEGACY = TILE_MODE_EMPTY,
-
 		Empty = TILE_MODE_EMPTY,
-		MAX_LEGACY = TILE_MODE_MAX_LEGACY,
 
-		SHADING_MIN_SUBSTRATE = TILE_MODE_SINGLE_SHADING,
+		// Substrate-Blendable
 		SingleShading = TILE_MODE_SINGLE_SHADING,
-		ComplexSpecialShading = TILE_MODE_COMPLEX_SPECIAL_SHADING,
 		SingleShading_Rect = TILE_MODE_SINGLE_SHADING_RECT,
-		ComplexSpecialShading_Rect = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT,
 		SingleShading_Rect_Textured = TILE_MODE_SINGLE_SHADING_RECT_TEXTURED,
-		ComplexSpecialShading_Rect_Textured = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED,
-		SHADING_MAX_SUBSTRATE = TILE_MODE_MAX,
 
-		MAX_SUBSTRATE = TILE_MODE_MAX
+		// Substrate-Adaptive
+		ComplexSpecialShading = TILE_MODE_COMPLEX_SPECIAL_SHADING,
+		ComplexSpecialShading_Rect = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT,
+		ComplexSpecialShading_Rect_Textured = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED,
+
+		SHADING_MAX_LEGACY = TILE_MODE_MAX_LEGACY,
+		SHADING_MAX_SUBSTRATE_BLENDABLE = TILE_MODE_MAX_SUBSTRATE_BLENDABLE,
+		SHADING_MAX_SUBSTRATE_ADAPTIVE = TILE_MODE_MAX_SUBSTRATE_ADAPTIVE
 	};
 
 	bool IsRectLightTileType(ETileType TileType);
 	bool IsTexturedLightTileType(ETileType TileType);
 	bool IsComplexTileType(ETileType TileType);
-	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType);
+	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType, EShaderPlatform InPlatform);
 	const TCHAR* GetTileTypeString(ETileType TileType);
 
 	enum class EMaterialMode : uint8

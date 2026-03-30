@@ -203,7 +203,7 @@ StructuredBuffer<uint> DownsampledTileAllocator;
 void InitTileIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	uint TileMode = DispatchThreadId.x;
-	if (TileMode < TILE_MODE_MAX)
+	if (TileMode < MAX_USED_TILE_MODE)
 	{
 		WriteDispatchIndirectArgs(RWTileIndirectArgs, TileMode, TileAllocator[TileMode], 1, 1);
 		WriteDispatchIndirectArgs(RWDownsampledTileIndirectArgs, TileMode, DownsampledTileAllocator[TileMode], 1, 1);

@@ -20,12 +20,14 @@ bool IsRectLightTileType(uint TileType)
 		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT
 		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
 		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED
-		#if SUBSTRATE_ENABLED
+	#if SUBSTRATE_ENABLED
 		|| TileType == TILE_MODE_SINGLE_SHADING_RECT
-		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT
 		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
+	#endif
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
+		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT
 		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED
-		#endif
+	#endif
 		;
 }
 
@@ -33,15 +35,19 @@ bool IsTexturedLightTileType(uint TileType)
 { 
 	return TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
 		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED
-		#if SUBSTRATE_ENABLED
+	#if SUBSTRATE_ENABLED
 		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
+	#endif
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
 		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED
-		#endif
+	#endif
 		;
 }
 
-#if SUBSTRATE_ENABLED
-	#define MAX_USED_TILE_MODE TILE_MODE_MAX
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
+	#define MAX_USED_TILE_MODE TILE_MODE_MAX_SUBSTRATE_ADAPTIVE
+#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define MAX_USED_TILE_MODE TILE_MODE_MAX_SUBSTRATE_BLENDABLE
 #else
 	#define MAX_USED_TILE_MODE TILE_MODE_MAX_LEGACY
 #endif
@@ -101,10 +107,12 @@ void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFont
 		case TILE_MODE_EMPTY:									Print(Context, TEXT("Empty                "), InColor); break;
 	#if SUBSTRATE_ENABLED
 		case TILE_MODE_SINGLE_SHADING:							Print(Context, TEXT("Single               "), InColor); break;
-		case TILE_MODE_COMPLEX_SPECIAL_SHADING:					Print(Context, TEXT("Complex Special      "), InColor); break;
 		case TILE_MODE_SINGLE_SHADING_RECT:						Print(Context, TEXT("Single Rect          "), InColor); break;
-		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT:			Print(Context, TEXT("Complex Special Rect "), InColor); break;
 		case TILE_MODE_SINGLE_SHADING_RECT_TEXTURED:			Print(Context, TEXT("Single Textured Rect "), InColor); break;
+	#endif
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
+		case TILE_MODE_COMPLEX_SPECIAL_SHADING:					Print(Context, TEXT("Complex Special      "), InColor); break;
+		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT:			Print(Context, TEXT("Complex Special Rect "), InColor); break;
 		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED:	Print(Context, TEXT("Complex Sp.Text. Rect"), InColor); break;
 	#endif
 	}

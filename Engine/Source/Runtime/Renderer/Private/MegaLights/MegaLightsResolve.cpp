@@ -124,7 +124,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 		return 8;
 	}
 
-	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
+	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE_ADAPTIVE);
 	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
 	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 1, 2, 4);
@@ -159,7 +159,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 		}
 
 		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
-		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		if (MegaLights::GetShadingTileTypes(InputType, Parameters.Platform).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
 		{
 			return false;
 		}

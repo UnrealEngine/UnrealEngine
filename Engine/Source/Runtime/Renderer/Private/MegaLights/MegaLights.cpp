@@ -957,19 +957,34 @@ namespace MegaLights
 			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect_Textured;
 	}
 
-	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType)
+	int32 GetShadingTileMax(EShaderPlatform InPlatform)
+	{
+		if (Substrate::IsSubstrateEnabled())
+		{
+			if (Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
+			{
+				return (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE_BLENDABLE;
+			}
+			else
+			{
+				return (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE_ADAPTIVE;
+			}
+		}
+
+		return (int32)MegaLights::ETileType::SHADING_MAX_LEGACY;
+	}
+
+	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType, EShaderPlatform InPlatform)
 	{
 		// Build available tile types
 		TArray<int32> Out;
 		if (InputType == EMegaLightsInput::GBuffer)
 		{
-			for (int32 TileType = 0; TileType < (int32)MegaLights::ETileType::SHADING_MAX_LEGACY; ++TileType)
+			const int32 ShadingTileMax = GetShadingTileMax(InPlatform);
+
+			for (int32 TileType = 0; TileType < ShadingTileMax; ++TileType)
 			{
-				Out.Add(TileType);
-			}
-			if (Substrate::IsSubstrateEnabled())
-			{
-				for (int32 TileType = (int32)MegaLights::ETileType::SHADING_MIN_SUBSTRATE; TileType < (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE; ++TileType)
+				if (TileType != (int32)ETileType::Empty)
 				{
 					Out.Add(TileType);
 				}
@@ -1743,7 +1758,7 @@ void FMegaLightsViewContext::SetupStageOne(
 	}
 
 	// Build available tile types
-	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType);
+	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType, View.GetShaderPlatform());
 
 	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform());
 	bReferenceMode = ReferenceShadingPassCount > 1;
@@ -1804,7 +1819,7 @@ void FMegaLightsViewContext::SetupStageTwo(
 	
 	MegaLightsParameters.FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 
-	const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
+	const int32 TileTypeCount = MegaLights::GetShadingTileMax(View.GetShaderPlatform());
 	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
 	const int32 DownsampledTileDataStride = MegaLightsParameters.DownsampledTileDataStride;
 

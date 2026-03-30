@@ -3,6 +3,10 @@
 #pragma once
 
 // Keep in sync with MegaLights::ETileType
+// Simple: default lit
+// Single: cloth, subsurface, clear coat
+// Complex: aniso, hair, eye
+// ComplexSpecial: glints
 #define TILE_MODE_SIMPLE_SHADING						0
 #define TILE_MODE_COMPLEX_SHADING						1
 #define TILE_MODE_SIMPLE_SHADING_RECT					2
@@ -10,16 +14,18 @@
 #define TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED			4
 #define TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED			5
 #define TILE_MODE_EMPTY									6
-#define TILE_MODE_MAX_LEGACY							7
 // Substrate
 #define TILE_MODE_SINGLE_SHADING						7
-#define TILE_MODE_COMPLEX_SPECIAL_SHADING				8
-#define TILE_MODE_SINGLE_SHADING_RECT					9
-#define TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT			10
-#define TILE_MODE_SINGLE_SHADING_RECT_TEXTURED			11
+#define TILE_MODE_SINGLE_SHADING_RECT					8
+#define TILE_MODE_SINGLE_SHADING_RECT_TEXTURED			9
+// Substrate-Adaptive
+#define TILE_MODE_COMPLEX_SPECIAL_SHADING				10
+#define TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT			11
 #define TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED	12
-// Total
-#define TILE_MODE_MAX									13
+
+#define TILE_MODE_MAX_LEGACY							7
+#define TILE_MODE_MAX_SUBSTRATE_BLENDABLE				10
+#define TILE_MODE_MAX_SUBSTRATE_ADAPTIVE				13
 
 // Keep in sync with MegaLights.cpp
 #define TILE_SIZE						8

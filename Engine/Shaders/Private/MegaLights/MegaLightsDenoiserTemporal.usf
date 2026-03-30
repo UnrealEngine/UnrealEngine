@@ -315,14 +315,14 @@ void DenoiserTemporalCS(
 							float2 HistoryUV = (HistoryScreenCoord + 0.5f + HistoryBilinearWeights) * View.BufferSizeAndInvSize.zw;
 							FCatmullRomSamples Samples = GetBicubic2DCatmullRomSamples(HistoryUV, HistoryBufferSizeAndInvSize.xy, HistoryBufferSizeAndInvSize.zw);
 
-							DiffuseLightingHistory = 0.0f;
+							DiffuseLightingHistory = 0.0;
 							for (uint SampleIndex = 0; SampleIndex < Samples.Count; ++SampleIndex)
 							{
 								DiffuseLightingHistory += DiffuseLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
 							}
 							DiffuseLightingHistory *= Samples.FinalMultiplier;
 
-							SpecularLightingHistory = 0.0f;
+							SpecularLightingHistory = 0.0;
 							for (uint SampleIndex = 0; SampleIndex < Samples.Count; ++SampleIndex)
 							{
 								SpecularLightingHistory += SpecularLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
