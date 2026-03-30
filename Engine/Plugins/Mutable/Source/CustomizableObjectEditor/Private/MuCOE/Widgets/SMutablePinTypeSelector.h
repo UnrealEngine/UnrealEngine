@@ -29,6 +29,7 @@ private:
 	
 	FName GetInitiallySelectedPinType() const;
 	bool ShouldVariableTypePropertyBeEnabled() const;
+	FText GetToolTipText() const;
 	TSharedRef<SWidget> OnGenerateVariableTypeRow(FName Type);
 	void OnTypeDropdownSelectionChange(FName NewTypeName, ESelectInfo::Type Arg) const;
 	TSharedRef<SWidget> GenerateCurrentSelectedTypeWidget();

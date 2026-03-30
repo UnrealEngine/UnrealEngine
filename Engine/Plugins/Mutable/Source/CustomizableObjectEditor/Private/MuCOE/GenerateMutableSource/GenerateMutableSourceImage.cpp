@@ -277,17 +277,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 	else if (const UCustomizableObjectNodeTextureLayer* TypedNodeLayer = Cast<UCustomizableObjectNodeTextureLayer>(Node))
 	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin.Get()))
 		{
 			Result = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
 		}
 
 		for (int LayerIndex = 0; LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
 		{
-			if (const UEdGraphPin* OtherPin = FollowInputPin(*TypedNodeLayer->LayerPin(LayerIndex)))
+			if (const UEdGraphPin* OtherPin = FollowInputPin(*TypedNodeLayer->GetLayerPin(LayerIndex)))
 			{
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> MaskNode = nullptr;
-				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->MaskPin(LayerIndex)))
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->GetMaskPin(LayerIndex)))
 				{
 					MaskNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
 				}
@@ -326,7 +326,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					LayerNode->Mask = MaskNode;
 					Result = LayerNode;
 				}
-
 				else if (OtherPin->PinType.PinCategory == Schema->PC_Color)
 				{
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(OtherPin, GenerationContext);
@@ -337,6 +336,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					LayerNode->Colour = ColorNode;
 					LayerNode->Mask = MaskNode;
 					Result = LayerNode;
+				}			
+				else
+				{	
+					unimplemented();
 				}
 
 				// We need it here because we create multiple nodes.
@@ -458,7 +461,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> color;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFromColor->ColorPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFromColor->ColorPin.Get()))
 		{
 			color = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 		}

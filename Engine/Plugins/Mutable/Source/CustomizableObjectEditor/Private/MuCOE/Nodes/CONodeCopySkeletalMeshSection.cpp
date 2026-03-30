@@ -192,16 +192,16 @@ UCONodeSkeletalMeshSection* UCONodeCopySkeletalMeshSection::GetMaterialNode() co
 
 bool UCONodeCopySkeletalMeshSection::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
-	if (!Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutIsOtherNodeBlocklisted))
+	if (!Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible))
 	{
 		return false;
 	}
 
 	if (InOwnedInputPin == GetMeshSectionPin())
 	{
-		const UEdGraphNode* OuputPinOwningNode = InOutputPin->GetOwningNode();
-		return (OuputPinOwningNode->IsA(UCONodeSkeletalMeshSection::StaticClass()) && !OuputPinOwningNode->IsA(UCONodeCopySkeletalMeshSection::StaticClass()))
-			|| OuputPinOwningNode->IsA(UCustomizableObjectNodeExternalPin::StaticClass());
+		const UEdGraphNode* OutputPinOwningNode = InOutputPin->GetOwningNode();
+		return (OutputPinOwningNode->IsA(UCONodeSkeletalMeshSection::StaticClass()) && !OutputPinOwningNode->IsA(UCONodeCopySkeletalMeshSection::StaticClass()))
+			|| OutputPinOwningNode->IsA(UCustomizableObjectNodeExternalPin::StaticClass());
 	}
 
 	return true;

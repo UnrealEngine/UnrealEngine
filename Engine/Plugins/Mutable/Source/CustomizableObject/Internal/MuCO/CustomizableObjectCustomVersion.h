@@ -233,6 +233,12 @@ struct FCustomizableObjectCustomVersion
 		RemovedTypedSwitches,
 		
 		SkeletalMeshMakeNodeDeprecations,				// SKM Component has gotten some responsibilities stripped from it and moved to the new Skeletal Mesh Make node
+
+		TextureFromColorPinCaching,
+		
+		TextureLayerNodePinCaching,
+		
+		TextureLayerNodeExplicitLayerTypePins,
 		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

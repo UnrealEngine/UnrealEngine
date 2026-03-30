@@ -35,6 +35,7 @@ void SMutablePinTypeSelector::Construct(const FArguments& InArgs)
 			.OptionsSource(&AllowedPinTypes)
 			.InitiallySelectedItem(GetInitiallySelectedPinType())
 			.IsEnabled(this, &SMutablePinTypeSelector::ShouldVariableTypePropertyBeEnabled)
+			.ToolTipText(this, &SMutablePinTypeSelector::GetToolTipText)
 			.OnGenerateWidget(this, &SMutablePinTypeSelector::OnGenerateVariableTypeRow)
 			.OnSelectionChanged(this, &SMutablePinTypeSelector::OnTypeDropdownSelectionChange)
 			.Content()
@@ -77,6 +78,19 @@ bool SMutablePinTypeSelector::ShouldVariableTypePropertyBeEnabled() const
 	}
 	
 	return false;
+}
+
+
+FText SMutablePinTypeSelector::GetToolTipText() const
+{
+	if (ShouldVariableTypePropertyBeEnabled())
+	{
+		return LOCTEXT("SMutablePinTypeSelector_SelectorTooltip", "Select the type of pin you want for this pin to be.");
+	}
+	else
+	{
+		return LOCTEXT("SMutablePinTypeSelector_SelectorTooltip_Disabled", "Unable to change the pin type while connected to another pin.");
+	}
 }
 
 

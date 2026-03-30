@@ -483,14 +483,14 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeTextureLayer* TypedNodeLayer = Cast<UCustomizableObjectNodeTextureLayer>(Node))
 	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin.Get()))
 		{
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
 
 		for (int LayerIndex = 0; !Result && LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->LayerPin(LayerIndex)))
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->GetLayerPin(LayerIndex)))
 			{
 				if (ConnectedPin->PinType.PinCategory == Schema->PC_Texture)
 				{

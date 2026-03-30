@@ -2,7 +2,9 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureLayer.h"
 
+#include "CustomizableObjectNodeTextureFromColor.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
@@ -10,10 +12,10 @@
 
 class UCustomizableObjectNodeRemapPins;
 class UEdGraph;
+class UEdGraphNode;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-TArray<UCustomizableObjectNodeTextureLayer::TextureLayerLayersData> UCustomizableObjectNodeTextureLayer::ArrayDestroyedNodes;
 
 UCustomizableObjectNodeTextureLayer::UCustomizableObjectNodeTextureLayer()
 	: Super()
@@ -25,7 +27,8 @@ UCustomizableObjectNodeTextureLayer::UCustomizableObjectNodeTextureLayer()
 void UCustomizableObjectNodeTextureLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if ( PropertyThatChanged && PropertyThatChanged->GetName() == TEXT("Layers") )
+	if (PropertyThatChanged && 
+		PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTextureLayer, Layers))
 	{
 		ReconstructNode();
 	}
@@ -49,19 +52,31 @@ void UCustomizableObjectNodeTextureLayer::Serialize(FArchive& Ar)
 
 void UCustomizableObjectNodeTextureLayer::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	OutputPinReference = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 
-	OutputPinReference =CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
+	BasePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
 	
-	CustomCreatePin(EGPD_Input, Schema->PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
-	
-	for (int32 LayerIndex = 0; LayerIndex < Layers.Num() ; ++LayerIndex )
+	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
-		FString PinName = FString::Printf(TEXT("Layer %d "), LayerIndex);
-		CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName, FText::FromString(PinName));
+		FCustomizableObjectTextureLayer& CurrentLayerData = Layers[LayerIndex];
+	
+		// Determine the type of node the new layer pin will be. We use the old type so we keep the type of operation and tye pin type in sync
+		{
+			FName NewLayerPinType = UEdGraphSchema_CustomizableObject::PC_Texture;
 
-		PinName = FString::Printf( TEXT("Mask %d "), LayerIndex );
-		CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName, FText::FromString(PinName));
+			// If possible use the same pin type as the pin this Layer was representing before resizing the array
+			const FEdGraphPinReference LayerPinReference = CurrentLayerData.LayerPin;
+			if (const UEdGraphPin* LayerPin = LayerPinReference.Get())
+			{
+				NewLayerPinType = LayerPin->PinType.PinCategory;
+			}
+		
+			const FText LayerPinName = FText::Format(LOCTEXT("Texture_Layer_LayerPinName", "Layer {0}"), LayerIndex);
+			CurrentLayerData.LayerPin = CustomCreatePin(EGPD_Input, NewLayerPinType, *LayerPinName.ToString(), LayerPinName);
+		}
+
+		const FText MaskPinName = FText::Format(LOCTEXT("Texture_Layer_MaskPinName", "Mask {0}"), LayerIndex);
+		CurrentLayerData.MaskPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, *MaskPinName.ToString(), MaskPinName);
 	}
 }
 
@@ -78,6 +93,83 @@ void UCustomizableObjectNodeTextureLayer::BackwardsCompatibleFixup(int32 Customi
 			UCustomizableObjectNode::ReconstructNode();
 		}
 	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TextureLayerNodePinCaching)
+	{
+		// Cache base input pin
+		BasePin = FindPin(TEXT("Base"), EEdGraphPinDirection::EGPD_Input);
+		check(BasePin.Get());
+
+		// Cache layer pin data
+		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+		{
+			FCustomizableObjectTextureLayer& CurrentLayer = Layers[LayerIndex];
+
+			const FString LayerPinName = FString::Printf(TEXT("Layer %d "), LayerIndex);
+			CurrentLayer.LayerPin = FindPin(LayerPinName, EGPD_Input);
+			check(CurrentLayer.LayerPin.Get());
+
+			const FString MaskPinName = FString::Printf(TEXT("Mask %d "), LayerIndex);
+			CurrentLayer.MaskPin = FindPin(MaskPinName, EGPD_Input);
+			check(CurrentLayer.MaskPin.Get());
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TextureLayerNodeExplicitLayerTypePins)
+	{
+		bool bNodeWasModified = false;
+
+		// Iterate over all Layer pins as those are the ones that could have a color connected. Then create a new TextureFromColor node and connect it
+		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+		{
+			FCustomizableObjectTextureLayer& CurrentLayer = Layers[LayerIndex];
+
+			UEdGraphPin* LayerPin = CurrentLayer.LayerPin.Get();
+			check(LayerPin);
+			check(LayerPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture);
+				
+			// Who is connected to this Layer Pin?
+			if (LayerPin->LinkedTo.IsEmpty())
+			{
+				continue;
+			}
+
+			const UEdGraphPin* ConnectedNodePin = LayerPin->LinkedTo[0];
+			LayerPin->PinType = ConnectedNodePin->PinType;
+
+			bNodeWasModified = true;
+		}
+
+		if (bNodeWasModified)
+		{
+			UEdGraph* Graph = GetGraph();
+			check(Graph)
+			Graph->NotifyNodeChanged(this);
+		}
+	}
+}
+
+
+TArray<FName> UCustomizableObjectNodeTextureLayer::GetPinAllowedTypes(const UEdGraphPin& Pin) const
+{
+	// If this is a layer pin then expose the texture and color options
+	const int32 LayerCount = Layers.Num();
+	for (int32 LayerIndex = 0; LayerIndex < LayerCount; ++LayerIndex)
+	{
+		const UEdGraphPin* LayerPin = this->GetLayerPin(LayerIndex);
+		check(LayerPin);
+
+		const FEdGraphPinReference LayerRef = LayerPin;
+		if (LayerRef == FEdGraphPinReference(&Pin))
+	{
+			return { 
+				UEdGraphSchema_CustomizableObject::PC_Texture, 
+				UEdGraphSchema_CustomizableObject::PC_Color, 
+			};
+		}
+	}
+
+	return Super::GetPinAllowedTypes(Pin);
 }
 
 
@@ -90,79 +182,6 @@ FText UCustomizableObjectNodeTextureLayer::GetNodeTitle(ENodeTitleType::Type Tit
 FLinearColor UCustomizableObjectNodeTextureLayer::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
-}
-
-
-void UCustomizableObjectNodeTextureLayer::PrepareForCopying()
-{
-	// Destroy previous copy with possible out of date information just in case
-	int32 IndexToRemove = GetIndexInArrayDestroyedNodes(this);
-
-	if (IndexToRemove != -1)
-	{
-		ArrayDestroyedNodes.RemoveAt(IndexToRemove);
-	}
-
-	TextureLayerLayersData Data;
-	Data.Name = GetName();
-	Data.Graph = GetGraph();
-	Data.Layers = Layers;
-	ArrayDestroyedNodes.Add(Data);
-}
-
-void UCustomizableObjectNodeTextureLayer::PostPasteNode()
-{
-	int32 IndexToRemove = GetIndexInArrayDestroyedNodes(this);
-
-	if (IndexToRemove != -1)
-	{
-		Layers = ArrayDestroyedNodes[IndexToRemove].Layers;
-		ArrayDestroyedNodes.RemoveAt(IndexToRemove);
-	}
-}
-
-
-bool UCustomizableObjectNodeTextureLayer::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	// In layer pins we accept both colors and images
-	for ( int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex )
-	{
-		if (LayerPin(LayerIndex) == InOwnedInputPin )
-		{
-			return (InOutputPin->PinType.PinCategory==Schema->PC_Texture)
-				|| (InOutputPin->PinType.PinCategory==Schema->PC_Color);
-		}
-	}
-
-	return Super::CanConnect( InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeTextureLayer::OutputPin() const
-{
-	return OutputPinReference.Get();
-}
-
-
-int32 UCustomizableObjectNodeTextureLayer::GetIndexInArrayDestroyedNodes(UCustomizableObjectNodeTextureLayer* Node)
-{
-	const int32 MaxIndex = ArrayDestroyedNodes.Num();
-	FString NodeName = Node->GetName();
-	UEdGraph* NodeGraph = Node->GetGraph();
-	for (int32 i = 0; i < MaxIndex; ++i)
-	{
-		TextureLayerLayersData& DataTemp = ArrayDestroyedNodes[i];
-
-		//if ((DataTemp.Name == NodeName) && (DataTemp.Graph == NodeGraph))
-		if (DataTemp.Name == NodeName) // Copying between graphs would yeld incorredct array data, are the names of the elements unique?
-		{
-			return i;
-		}
-	}
-
-	return -1;
 }
 
 

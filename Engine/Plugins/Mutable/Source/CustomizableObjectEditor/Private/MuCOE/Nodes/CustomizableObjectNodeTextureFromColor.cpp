@@ -14,10 +14,9 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureFromColor::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
-	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Color);
+	TexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
+	ColorPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Color);
 }
-
 
 
 void UCustomizableObjectNodeTextureFromColor::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
@@ -26,11 +25,19 @@ void UCustomizableObjectNodeTextureFromColor::BackwardsCompatibleFixup(int32 Cus
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
 	{
-		if (UEdGraphPin* TexturePin = FindPin(TEXT("Image")))
+		if (UEdGraphPin* FoundTexturePin = FindPin(TEXT("Image")))
 		{
-			TexturePin->PinName = TEXT("Texture");
+			FoundTexturePin->PinName = TEXT("Texture");
 			UCustomizableObjectNode::ReconstructNode();
 		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TextureFromColorPinCaching)
+	{
+		ColorPin = FindPin(TEXT("Color"));
+		check(ColorPin.Get());
+		
+		TexturePin = FindPin(TEXT("Texture"));
+		check(TexturePin.Get());
 	}
 }
 
