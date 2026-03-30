@@ -102,7 +102,8 @@ struct FShaderStatsInfo
 struct FMaterialShaderEntry
 {
 	FShaderId ShaderId;
-	FString Text;
+	FString ShaderName;
+	FString ShaderFullName;
 };
 
 /** structure used to manage shader compilation and source code extraction for a specified shader platform
