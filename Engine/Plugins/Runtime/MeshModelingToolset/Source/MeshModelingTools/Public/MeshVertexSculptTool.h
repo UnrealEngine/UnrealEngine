@@ -8,6 +8,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "DynamicMesh/DynamicMeshOctree3.h"
+#include "DynamicMesh/DynamicVerticesOctree3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "BaseTools/BaseBrushTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
@@ -394,9 +395,11 @@ protected:
 	void WaitForPendingStampUpdate() {};
 	UE_API void WaitForPendingStampUpdateConst() const;
 
+	UE_DEPRECATED(5.8, "RangeQueryTriBuffer is not used anymore")
 	TArray<int> RangeQueryTriBuffer;
 	UE::Geometry::FUniqueIndexSet VertexROIBuilder;
 	UE::Geometry::FUniqueIndexSet TriangleROIBuilder;
+	UE_DEPRECATED(5.8, "TriangleROIInBuf is not used anymore")
 	TArray<UE::Geometry::FIndex3i> TriangleROIInBuf;
 	TArray<int> VertexROI;
 	TArray<int> TriangleROIArray;
@@ -404,7 +407,7 @@ protected:
 	UE_DEPRECATED(5.6, "Use the FFrame3d overload instead.")
 	UE_API void UpdateROI(const FVector3d& BrushPos);
 private:
-	UE_API void UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame);
+	UE_API void ComputeVertexAndTriangleROI(const FFrame3d& LocalFrame);
 	UE_API void PrepROIVertPositionBuffers();
 protected:
 	virtual bool RequireConnectivityToHitPointInStamp() const { return false; }
@@ -445,6 +448,7 @@ protected:
 	UE_API bool GetBaseMeshNearest(int32 VertexID, const FVector3d& Position, double SearchRadius, FVector3d& TargetPosOut, FVector3d& TargetNormalOut);
 	TFunction<bool(int32, const FVector3d&, double MaxDist, FVector3d&, FVector3d&)> BaseMeshQueryFunc;
 
+	// triangle octree used for raycast queries; for ROI queries we use the VertexOctree (in private scope, below)
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 	bool bOctreeUpdated = false;
 	TSharedPtr<UE::Geometry::FDynamicMeshOctree3::FTreeCutSet> CutTree;
@@ -489,6 +493,12 @@ private:
 	UE_API void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
 
 	double InitialBoundsMaxDim = 0;
+	// Cached mesh connectivity for faster iteration
+	TArray<TArray<int32, TInlineAllocator<8>>> CachedVtxTriConnectivity, CachedVtxVtxConnectivity;
+	// Re-used index set for looking up the initial ROI during connected component growth
+	UE::Geometry::FUniqueIndexSet VertexROILookup;
+	// Octree used for vertex queries
+	UE::Geometry::TDynamicVerticesOctree3<FDynamicMesh3> VertexOctree;
 };
 
 

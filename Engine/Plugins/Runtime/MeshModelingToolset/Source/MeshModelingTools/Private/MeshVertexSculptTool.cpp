@@ -163,31 +163,37 @@ void UMeshVertexSculptTool::Setup()
 	int TreeDepthOverride = FMath::Abs(MeshVertexSculptToolLocals::OctreeTreeDepthOverride->GetInt());
 	TFuture<void> InitializeOctree = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, Bounds, RootCellSizeOverride, TreeDepthOverride, this]()
 	{
+		double RootDim;
+		int32 Depth;
 		if (SculptMesh->TriangleCount() > 100000)
 		{
-			Octree.RootDimension = InitialBoundsMaxDim / 10.0;
-			Octree.SetMaxTreeDepth(4);
+			RootDim = InitialBoundsMaxDim / 10.0;
+			Depth = 4;
 		}
 		else
 		{
-			Octree.RootDimension = InitialBoundsMaxDim / 2.0;
-			Octree.SetMaxTreeDepth(8);
+			RootDim = InitialBoundsMaxDim / 2.0;
+			Depth = 8;
 		}
 
 		if (!FMath::IsNearlyZero(RootCellSizeOverride))
 		{
-			Octree.RootDimension = RootCellSizeOverride;
+			RootDim = RootCellSizeOverride;
 		}
 		if (TreeDepthOverride > 0)
 		{
-			Octree.SetMaxTreeDepth(TreeDepthOverride);
+			Depth = TreeDepthOverride;
 		}
 
+		// Vertex octree for region-of-interest range queries
+		VertexOctree.RootDimension = RootDim;
+		VertexOctree.MaxTreeDepth = Depth;
+		VertexOctree.Initialize(SculptMesh, false);
+
+		// Triangle octree for hit testing
+		Octree.RootDimension = RootDim;
+		Octree.SetMaxTreeDepth(Depth);
 		Octree.Initialize(SculptMesh);
-		//Octree.CheckValidity(EValidityCheckFailMode::Check, true, true);
-		//FDynamicMeshOctree3::FStatistics Stats;
-		//Octree.ComputeStatistics(Stats);
-		//UE_LOG(LogTemp, Warning, TEXT("Octree Stats: %s"), *Stats.ToString());
 	});
 
 	// find mesh connected-component index for each triangle
@@ -225,6 +231,19 @@ void UMeshVertexSculptTool::Setup()
 		bTargetDirty = false;
 	});
 
+	// Cache mesh connectivity once up front. This assumes vertex sculpting never changes topology
+	// (only vertex positions), so the connectivity remains valid for the lifetime of the tool
+	TFuture<void> InitializeCachedConnectivity = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, this]()
+	{
+		CachedVtxTriConnectivity.SetNum(SculptMesh->MaxVertexID());
+		CachedVtxVtxConnectivity.SetNum(SculptMesh->MaxVertexID());
+		for (int32 VID : SculptMesh->VertexIndicesItr())
+		{
+			SculptMesh->EnumerateVertexTriangles(VID, [VID, this](int32 TID) { CachedVtxTriConnectivity[VID].Add(TID); });
+			SculptMesh->EnumerateVertexVertices(VID, [VID, this](int32 OtherVID) { CachedVtxVtxConnectivity[VID].Add(OtherVID); });
+		}
+	});
+
 	// initialize render decomposition
 	TFuture<void> InitializeRenderDecomp = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, &MaterialSet, this]()
 	{
@@ -246,6 +265,7 @@ void UMeshVertexSculptTool::Setup()
 	InitializeBaseMesh.Wait();
 	InitializeRenderDecomp.Wait();
 	InitializeSymmetry.Wait();
+	InitializeCachedConnectivity.Wait();
 
 	// initialize brush radius range interval, brush properties
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
@@ -699,7 +719,7 @@ void UMeshVertexSculptTool::OnCancelStroke()
 // The first part of UpdateROI, which updates TriangleROIArray to be triangles
 //  in our region of interest, and VertexROI to be vertices in our region of
 //  interest.
-void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame)
+void UMeshVertexSculptTool::ComputeVertexAndTriangleROI(const FFrame3d& LocalFrame)
 {
 	if (RequireConnectivityToHitPointInStamp()
 		// It's possible for LastBrushTriangleID to be null if we started a stroke and brushed off the
@@ -707,7 +727,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 		&& LastBrushTriangleID == IndexConstants::InvalidID)
 	{
 		// If we're requiring connectivity, and we didn't hit a triangle to start with, then we shouldn't
-		//  move any triangles.
+		//  move any vertices.
 		// Make sure TriangleROIArray is not in use, as we're about to clear it
 		WaitForPendingStampUpdateConst();
 		
@@ -722,20 +742,19 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 
 	// By default, our brush is a sphere, and we affect vertices inside it
 	float RadiusSqr = GetCurrentBrushRadius() * GetCurrentBrushRadius();
-	// This function gets called when first gathering the triangles that might intersect our brush
-	//  from the octree's cells
-	TFunction<void()> GatherOverlappingCells = [this, &BrushPos]()
-	{
-		FAxisAlignedBox3d BrushBox(
-			BrushPos - GetCurrentBrushRadius() * FVector3d::One(),
-			BrushPos + GetCurrentBrushRadius() * FVector3d::One());
-		Octree.ParallelRangeQuery(BrushBox, RangeQueryTriBuffer);
-	};
 	// This is used to filter the gathered verts for ones that are actually in the brush.
 	TFunction<bool(int32 Vid)> IsVertInBrush = [Mesh, &BrushPos, RadiusSqr](int32 Vid)
 	{
 		return DistanceSquared(BrushPos, Mesh->GetVertexRef(Vid)) < RadiusSqr;
 	};
+
+	// Conservative bounding box for the octree range query (for default sphere brush)
+	FAxisAlignedBox3d BrushBox(
+		BrushPos - GetCurrentBrushRadius() * FVector3d::One(),
+		BrushPos + GetCurrentBrushRadius() * FVector3d::One());
+
+	// Optional bounds predicate for tighter octree cell culling (used by cylinder brushes)
+	TFunction<bool(const FAxisAlignedBox3d&)> BoundsPredicateFunc;
 
 	// Some brush types want their brush to be a cylinder, so we need to change how we evaluate
 	//  cells/vertices that are within reach
@@ -745,7 +764,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 		|| CurrentBrush->GetBrushRegionType() == FMeshSculptBrushOp::EBrushRegionType::CylinderOnSphere))
 	{
 		double CylinderRadius = GetCurrentBrushRadius();
-		double CylinderHeight = TNumericLimits<double>::Max();
+		double CylinderHeight = UE_LARGE_WORLD_MAX;
 
 		FVector3d CylinderCenter, CylinderAxis;
 		if (CurrentBrush->GetBrushRegionType() == FMeshSculptBrushOp::EBrushRegionType::InfiniteCylinder)
@@ -782,37 +801,33 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 			};
 		}
 
-		auto DoesCellIntersectBrush = [CylinderCenter, CylinderAxis, CylinderRadius, CylinderHeight](const FAxisAlignedBox3d& CellBounds)
-		{
-			return UE::Geometry::DoesCylinderIntersectBox(CellBounds,
-				CylinderCenter, CylinderAxis, CylinderRadius, CylinderHeight);
-		};
-		
-		FAxisAlignedBox3d ConservativeCylinderBounds;
-		ConservativeCylinderBounds.Contain(CylinderCenter + CylinderAxis * (CylinderHeight / 2));
-		ConservativeCylinderBounds.Contain(CylinderCenter - CylinderAxis * (CylinderHeight / 2));
-		ConservativeCylinderBounds.Expand(CylinderRadius);
+		// Change the conservative brush bounding box to bound the query cylinder
+		BrushBox = FAxisAlignedBox3d::Empty();
+		BrushBox.Contain(CylinderCenter + CylinderAxis * (CylinderHeight / 2));
+		BrushBox.Contain(CylinderCenter - CylinderAxis * (CylinderHeight / 2));
+		BrushBox.Expand(CylinderRadius);
 
-		GatherOverlappingCells = [this, ConservativeCylinderBounds, BoundsOverlapFn = MoveTemp(DoesCellIntersectBrush)]()
+		// For non-axis-aligned cylinders the UE_LARGE_WORLD_MAX-height cylinder's AABB is likely to cover the entire mesh bounds,
+		// so also use a line distance test to conservatively filter
+		if (CylinderAxis.GetAbsMax() < 1.-UE_DOUBLE_KINDA_SMALL_NUMBER)
 		{
-			Octree.ParallelRangeQuery(ConservativeCylinderBounds, BoundsOverlapFn, RangeQueryTriBuffer);
-		};
+			FLine3d CylinderLine(CylinderCenter, CylinderAxis);
+			BoundsPredicateFunc = [CylinderLine, CylinderRadius](const FAxisAlignedBox3d& CellBounds)
+			{
+				FVector3d BoundsCenter = CellBounds.Center();
+				double LineDistSq = CylinderLine.DistanceSquared(BoundsCenter);
+				double OverlapRadius = (CylinderRadius + CellBounds.Diagonal().Length() * .5);
+				return LineDistSq <= OverlapRadius * OverlapRadius;
+			};
+		}
 	}
 
-	// Do a parallel range query to find those triangles that may intersect with
-	//  our brush bounds. This grabs all triangles of intersecting cells, so we
-	//  will need to do additional filtering afterward.
-	RangeQueryTriBuffer.Reset();
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_RangeQuery);
-		GatherOverlappingCells();
-	}
-
+	// Set up component/polygroup filter IDs
 	int32 ActiveComponentID = -1;
 	int32 ActiveGroupID = -1;
 	if (SculptProperties->BrushFilter == EMeshVertexSculptBrushFilterType::Component)
 	{
-		ActiveComponentID = (InitialStrokeTriangleID >= 0 && InitialStrokeTriangleID <= TriangleComponentIDs.Num()) ?
+		ActiveComponentID = (InitialStrokeTriangleID >= 0 && InitialStrokeTriangleID < TriangleComponentIDs.Num()) ?
 			TriangleComponentIDs[InitialStrokeTriangleID] : -1;
 	}
 	else if (SculptProperties->BrushFilter == EMeshVertexSculptBrushFilterType::PolyGroup)
@@ -820,182 +835,148 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 		ActiveGroupID = Mesh->IsTriangle(InitialStrokeTriangleID) ? ActiveGroupSet->GetGroup(InitialStrokeTriangleID) : -1;
 	}
 
-#if 1
-	// in this path we use more memory but this lets us do more in parallel
+	bool bFilterByBoundary = SculptProperties->bLockBoundaries;
 
-	// Construct array of inside/outside flags for each triangle's vertices. If no
-	// vertices are inside, clear the triangle ID from the range query buffer.
-	// This can be done in parallel and it's cheaper to do repeated distance computations
-	// than to try to do it inside the ROI building below (todo: profile this some more?)
-	TriangleROIInBuf.SetNum(RangeQueryTriBuffer.Num(), EAllowShrinking::No);
+	// Query the vertex octree, filtering by brush shape, boundary vertex, and active component/group
+	TArray<int32> VertexQueryBuffer;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_TriVerts);
-		ParallelFor(RangeQueryTriBuffer.Num(), [&](int k)
+		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_RangeQuery);
+		auto VertexPredicate = [this, Mesh, &IsVertInBrush, bFilterByBoundary, ActiveComponentID, ActiveGroupID](int32 VID) -> bool
 		{
-			// check various triangle ROI filters
-			int32 tid = RangeQueryTriBuffer[k];
-			bool bDiscardTriangle = false;
-			if (ActiveComponentID >= 0 && TriangleComponentIDs[tid] != ActiveComponentID)
+			if (!IsVertInBrush(VID))
 			{
-				bDiscardTriangle = true;
+				return false;
 			}
-			if (ActiveGroupID >= 0 && ActiveGroupSet->GetGroup(tid) != ActiveGroupID)
+			if (bFilterByBoundary && Mesh->IsBoundaryVertex(VID))
 			{
-				bDiscardTriangle = true;
+				return false;
 			}
-			if (bDiscardTriangle)
+			if (ActiveComponentID >= 0 || ActiveGroupID >= 0)
 			{
-				TriangleROIInBuf[k].A = TriangleROIInBuf[k].B = TriangleROIInBuf[k].C = 0;
-				RangeQueryTriBuffer[k] = -1;
-				return;
+				for (int32 tid : CachedVtxTriConnectivity[VID])
+				{
+					if (ActiveComponentID >= 0 && TriangleComponentIDs[tid] != ActiveComponentID)
+					{
+						continue;
+					}
+					if (ActiveGroupID >= 0 && ActiveGroupSet->GetGroup(tid) != ActiveGroupID)
+					{
+						continue;
+					}
+					return true; // found a tri matching the group and component filters
+				}
+				return false; // filter(s) were active and didn't find a match
 			}
-
-			const FIndex3i& TriV = Mesh->GetTriangleRef(tid);
-			TriangleROIInBuf[k].A = IsVertInBrush(TriV.A) ? 1 : 0;
-			TriangleROIInBuf[k].B = IsVertInBrush(TriV.B) ? 1 : 0;
-			TriangleROIInBuf[k].C = IsVertInBrush(TriV.C) ? 1 : 0;
-			if (TriangleROIInBuf[k].A + TriangleROIInBuf[k].B + TriangleROIInBuf[k].C == 0)
-			{
-				RangeQueryTriBuffer[k] = -1;
-			}
-		});
+			return true;
+		};
+		if (BoundsPredicateFunc)
+		{
+			VertexOctree.ParallelRangeQuery(BrushBox, BoundsPredicateFunc, VertexPredicate, VertexQueryBuffer);
+		}
+		else
+		{
+			VertexOctree.ParallelRangeQuery(BrushBox, VertexPredicate, VertexQueryBuffer);
+		}
 	}
 
-	auto ShouldExcludeVertex = [this, &Mesh](int32 VID) { return SculptProperties->bLockBoundaries && Mesh->IsBoundaryVertex(VID); };
+	auto ShouldExcludeVertex = [Mesh, bFilterByBoundary](int32 VID) { return bFilterByBoundary && Mesh->IsBoundaryVertex(VID); };
 
-	// Build up vertex and triangle ROIs from the remaining range-query triangles.
+	// Make sure TriangleROIArray, VertexROI and SymmetricVertexROI are not in use, as we're about to change them
+	WaitForPendingStampUpdateConst();
+
+	// Build VertexROI from query results. Optionally filter by connectivity to hit point.
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_3Collect);
-		VertexROIBuilder.Initialize(Mesh->MaxVertexID());
-		TriangleROIBuilder.Initialize(Mesh->MaxTriangleID());
-		int32 N = RangeQueryTriBuffer.Num();
-		for ( int32 k = 0; k < N; ++k )
-		{
-			int32 tid = RangeQueryTriBuffer[k];
-			if (tid == -1) continue;		// triangle was deleted in previous step
-			const FIndex3i& TriV = Mesh->GetTriangleRef(RangeQueryTriBuffer[k]);
-			const FIndex3i& Inside = TriangleROIInBuf[k];
-			int InsideCount = 0;
-			for (int j = 0; j < 3; ++j)
-			{
-				if (Inside[j] && !ShouldExcludeVertex(TriV[j]))
-				{
-					VertexROIBuilder.Add(TriV[j]);
-					InsideCount++;
-				}
-			}
-			if (InsideCount > 0)
-			{
-				TriangleROIBuilder.Add(tid);
-			}
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_BuildROI);
 
-		// See if we need to filter our vertices based on connectivity to hit location (used to avoid affecting
-		//  hidden regions of a mesh that might be in the volume of the brush)
 		if (RequireConnectivityToHitPointInStamp()
 			&& ensure(LastBrushTriangleID != IndexConstants::InvalidID))
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_BuildROI_FindConnectedComponents);
+			// Build a 'lookup' index set of all vertices in the original brush shape
+			{
+				VertexROILookup.Initialize(Mesh->MaxVertexID());
+				for (int32 VID : VertexQueryBuffer)
+				{
+					VertexROILookup.Add(VID);
+				}
+			}
+
+			// Start growing actual ROI from vertices on the hit triangle that are in that 'lookup' set
 			FIndex3i HitTriVids = Mesh->GetTriangle(LastBrushTriangleID);
 			TArray<int32> SeedVids;
 			for (int i = 0; i < 3; ++i)
 			{
-				if (VertexROIBuilder.Contains(HitTriVids[i]))
+				if (VertexROILookup.Contains(HitTriVids[i]))
 				{
 					SeedVids.Add(HitTriVids[i]);
 				}
 			}
-			
-			TSet<int32> ConnectedROIVids;
-				FMeshConnectedComponents Components(Mesh);
-				Components.GrowToConnectedVertices(*Mesh, SeedVids, ConnectedROIVids, nullptr,
-					[this](int32 FromVID, int32 ToVID) { return VertexROIBuilder.Contains(ToVID); });
 
-			// We'll need to update TriangleROIBuilder based on the vertices too
-			TArray<int32> TidsToFilter = TriangleROIBuilder.TakeValues();
-			TriangleROIBuilder.Initialize(Mesh->MaxTriangleID());
-			for (int32 Tid : TidsToFilter)
+			// grow to connected vertices from the seed
+			TArray<int32> LocalQueue;
+			LocalQueue.Append(SeedVids);
+
+			VertexROIBuilder.Initialize(Mesh->MaxVertexID());
+			for (int32 InputValue : SeedVids)
 			{
-				FIndex3i TriVids = Mesh->GetTriangle(Tid);
-				for (int i = 0; i < 3; ++i)
+				VertexROIBuilder.Add(InputValue);
+			}
+
+			while (LocalQueue.Num() > 0)
+			{
+				int32 CurVertexID = LocalQueue.Pop(EAllowShrinking::No);
+
+				for (int32 NbrVertexID : CachedVtxVtxConnectivity[CurVertexID])
 				{
-					if (ConnectedROIVids.Contains(TriVids[i]))
+					if (!VertexROIBuilder.Contains(NbrVertexID) && VertexROILookup.Contains(NbrVertexID))
 					{
-						TriangleROIBuilder.Add(Tid);
-						break; // continue to next Tid
+						LocalQueue.Add(NbrVertexID);
+						VertexROIBuilder.Add(NbrVertexID);
 					}
 				}
 			}
-			VertexROI = ConnectedROIVids.Array();
+
+			VertexROIBuilder.SwapValuesWith(VertexROI);
 		}
 		else
 		{
-			VertexROIBuilder.SwapValuesWith(VertexROI);
+			VertexROI = MoveTemp(VertexQueryBuffer);
 		}
 
 		if (bApplySymmetry)
 		{
-			// Find symmetric Vertex ROI. This will overlap with VertexROI in many cases.
 			SymmetricVertexROI.Reset();
 			Symmetry->GetMirrorVertexROI(VertexROI, SymmetricVertexROI, true, ShouldExcludeVertex);
-			// expand the Triangle ROI to include the symmetric vertex one-rings
-			for (int32 VertexID : SymmetricVertexROI)
-			{
-				if (Mesh->IsVertex(VertexID))
-				{
-					Mesh->EnumerateVertexTriangles(VertexID, [&](int32 tid)
-					{
-						TriangleROIBuilder.Add(tid);
-					});
-				}
-			}
 		}
-		// Make sure TriangleROIArray is not in use, as we're about to change it
-		WaitForPendingStampUpdateConst();
-		TriangleROIBuilder.SwapValuesWith(TriangleROIArray);
-	}
 
-#else
-	// In this path we combine everything into one loop. Does fewer distance checks
-	// but nothing can be done in parallel (would change if ROIBuilders had atomic-try-add)
-
-	// TODO would need to support these, this branch is likely dead though
-	ensure(SculptProperties->BrushFilter == EMeshVertexSculptBrushFilterType::None);
-	ensure(!bApplySymmetry);
-	ensure(!RequireConnectivityToHitPointInStamp());
-	ensure(!SculptProperties->bLockBoundaries);
-
-	// collect set of vertices and triangles inside brush sphere, from range query result
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_2Collect);
-		VertexROIBuilder.Initialize(Mesh->MaxVertexID());
+		// Build TriangleROIArray by expanding VertexROI (+ symmetric) to one-ring triangles
 		TriangleROIBuilder.Initialize(Mesh->MaxTriangleID());
-		for (int32 TriIdx : RangeQueryTriBuffer)
 		{
-			FIndex3i TriV = Mesh->GetTriangle(TriIdx);
-			int InsideCount = 0;
-			for (int j = 0; j < 3; ++j)
+			TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_BuildROI_ConvertToTriangles);
+			for (int32 VID : VertexROI)
 			{
-				if (VertexROIBuilder.Contains(TriV[j]))
+				for (int32 TID : CachedVtxTriConnectivity[VID])
 				{
-					InsideCount++;
-				} 
-				else if (IsVertInBrush(TriV[j]))
-				{
-					VertexROIBuilder.Add(TriV[j]);
-					InsideCount++;
+					TriangleROIBuilder.Add(TID);
 				}
 			}
-			if (InsideCount > 0)
+		}
+		if (bApplySymmetry)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_BuildROI_ConvertSymmetricROIToTriangles);
+			for (int32 VID : SymmetricVertexROI)
 			{
-				TriangleROIBuilder.Add(tid);
+				if (Mesh->IsVertex(VID))
+				{
+					for (int32 TID : CachedVtxTriConnectivity[VID])
+					{
+						TriangleROIBuilder.Add(TID);
+					}
+				}
 			}
 		}
-		VertexROIBuilder.SwapValuesWith(VertexROI);
-		// Make sure TriangleROIArray is not in use, as we're about to change it
-		WaitForPendingStampUpdateConst();
 		TriangleROIBuilder.SwapValuesWith(TriangleROIArray);
 	}
-#endif
 }
 
 // Second part of UpdateROI, which fills out ROIPrevPositionBuffer, prepares ROIPositionBuffer,
@@ -1036,7 +1017,7 @@ void UMeshVertexSculptTool::UpdateROI(const FFrame3d& LocalFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI);
 
-	UpdateRangeQueryTriBuffer(LocalFrame);
+	ComputeVertexAndTriangleROI(LocalFrame);
 	PrepROIVertPositionBuffers();
 }
 
@@ -1569,7 +1550,20 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 			StampUpdateOctreeFuture = Async(VertexSculptToolAsyncExecTarget, [this]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_OctreeReinsert);
+				// Vertex octree reinsertion (for next stamp's range query)
+				TFuture<void> VertexOctreeUpdateFuture = Async(VertexSculptToolAsyncExecTarget, [this]()
+				{
+					VertexOctree.ReinsertVertices(VertexROI);
+					if (bApplySymmetry)
+					{
+						const FDynamicMesh3* SculptMesh = GetSculptMesh();
+						VertexOctree.ReinsertFilteredVertices(SymmetricVertexROI, [SculptMesh](int32 VID) {return !SculptMesh->IsVertex(VID);});
+					}
+				});
+			
+				// Triangle octree reinsertion (for hit testing)
 				Octree.ReinsertTrianglesParallel(TriangleROIArray, OctreeUpdateTempBuffer, OctreeUpdateTempFlagBuffer);
+				VertexOctreeUpdateFuture.Wait();
 				bOctreeUpdated = true;
 			});
 		}
@@ -1589,7 +1583,6 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 		}
 
 		// recalculate normals. This has to complete before we can update component
-		// (in fact we could do it per-chunk...)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_RecalcNormals);
 			NormalsROI.Wait();
@@ -1906,11 +1899,21 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 
 	FDynamicMesh3* Mesh = GetSculptMesh();
 
-	// figure out the set of modified triangles
+	// Note we rely on the fact that Vertex Sculpt tool does not change topology, so we only compute
+	// CachedVtxTriConnectivity/CachedVtxVtxConnectivity once in Setup()
+	checkSlow(Mesh->MaxVertexID() == CachedVtxTriConnectivity.Num());
+
+	// figure out the set of modified vertices and triangles
 	AccumulatedTriangleROI.Reset();
-	Change->ProcessChangeVertices(Mesh, [this, &Mesh](TConstArrayView<int32> Vertices)
+	TArray<int32> ChangedVertices;
+	Change->ProcessChangeVertices(Mesh, [this, &Mesh, &ChangedVertices](TConstArrayView<int32> Vertices)
 	{
-		UE::Geometry::VertexToTriangleOneRing(Mesh, Vertices, AccumulatedTriangleROI);
+		AccumulatedTriangleROI.Reserve(Vertices.Num() * 4);
+		for (int32 VID : Vertices)
+		{
+			AccumulatedTriangleROI.Append(CachedVtxTriConnectivity[VID]);
+		}
+		ChangedVertices.Append(Vertices.GetData(), Vertices.Num());
 	}, bRevert);
 
 	UndoUpdateFuture.Reset();
@@ -1918,9 +1921,13 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 	// Recompute normals synchronously, so we don't end up racing UDynamicMeshComponent's render buffer updates (which happen soon after this method)
 	UE::SculptUtil::RecalculateROINormals(Mesh, AccumulatedTriangleROI, NormalsROIBuilder);
 
-	// start the octree update
-	UndoUpdateOctreeFuture = Async(VertexSculptToolAsyncExecTarget, [this, Mesh]()
+	// start the octree updates
+	// Note: both UndoUpdateOctreeFuture and UndoUpdateBaseMeshFuture read AccumulatedTriangleROI concurrently (read-only after this point)
+	UndoUpdateOctreeFuture = Async(VertexSculptToolAsyncExecTarget, [this, Mesh, ChangedVerts = MoveTemp(ChangedVertices)]()
 	{
+		// Vertex octree reinsert changed vertices
+		VertexOctree.ReinsertVertices(ChangedVerts);
+		// Triangle octree reinsert affected triangles (for hit testing)
 		Octree.ReinsertTriangles(AccumulatedTriangleROI);
 		bOctreeUpdated = true;
 		return true;
