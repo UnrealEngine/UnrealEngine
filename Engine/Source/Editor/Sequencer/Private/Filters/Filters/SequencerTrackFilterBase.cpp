@@ -23,13 +23,6 @@ ISequencerTrackFilters& FSequencerTrackFilter::GetFilterInterface() const
 	return static_cast<ISequencerTrackFilters&>(FilterInterface);
 }
 
-FFilterResult FSequencerTrackFilter::Evaluate(FSequencerTrackFilterType InItem) const
-{
-	// This API was added in 5.8. We allow filters to only implement PassesFilter.
-	const bool bPassesFilter = PassesFilter(InItem);
-	return FFilterResult(bPassesFilter ? EItemFilterState::Include : EItemFilterState::Exclude);
-}
-
 UMovieSceneSequence* FSequencerTrackFilter::GetFocusedMovieSceneSequence() const
 {
 	return GetSequencer().GetFocusedMovieSceneSequence();

@@ -40,14 +40,11 @@ bool FFilterEvaluator::UpdateFilters(bool bForce)
 	{
 		return false;
 	}
-	
-	TRACE_CPUPROFILER_EVENT_SCOPE(FFilterEvaluator::UpdateFilters);
 
 	bool bHasFilterDataChanged = false; 
 	for (FFilterBarData& FilterBarData : RegisteredFilterBars)
 	{
 		const TSharedRef<FSequencerFilterBar>& FilterBar = FilterBarData.FilterBar;
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(FilterBar->GetIdentifier());
 		
 		const FSequencerFilterData PreviousFilterData = FilterBar->GetFilterData();
 		const FSequencerFilterData& FilterData = FilterBar->FilterNodes();

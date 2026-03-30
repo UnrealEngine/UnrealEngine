@@ -63,11 +63,6 @@ void FSequencerFilterData::IncrementTotalNodeCount()
 	++TotalNodeCount;
 }
 
-void FSequencerFilterData::AddTotalNodeCount(int32 InNodeCount)
-{
-	TotalNodeCount += FMath::Max(0, InNodeCount);
-}
-
 void FSequencerFilterData::FilterInNode(TWeakViewModelPtr<IOutlinerExtension> InNodeWeak)
 {
 	FilterInNodes.Add(InNodeWeak);
@@ -92,32 +87,39 @@ void FSequencerFilterData::FilterOutNode(TWeakViewModelPtr<IOutlinerExtension> I
 	}
 }
 
-void FSequencerFilterData::FilterInParentChildNodes(
-	const TViewModelPtr<IOutlinerExtension>& InNode, const bool bInIncludeSelf, const bool bInIncludeParents, const bool bInIncludeChildren
-	)
+void FSequencerFilterData::FilterInParentChildNodes(const TViewModelPtr<IOutlinerExtension>& InNode
+	, const bool bInIncludeSelf, const bool bInIncludeParents, const bool bInIncludeChildren)
 {
-	const ENodeVisitFlags Flags = 
-		(bInIncludeSelf ? ENodeVisitFlags::IncludeSelf : ENodeVisitFlags::None)
-		| (bInIncludeParents ? ENodeVisitFlags::IncludeParents : ENodeVisitFlags::None)
-		| (bInIncludeChildren ? ENodeVisitFlags::IncludeChildren : ENodeVisitFlags::None);
-	FilterInParentChildNodes(InNode, Flags);
-}
+	if (!InNode.IsValid())
+	{
+		return;
+	}
 
-int32 FSequencerFilterData::FilterInParentChildNodes(const TViewModelPtr<IOutlinerExtension>& InNode, ENodeVisitFlags InFlags)
-{
-	const auto FilterInLambda = [this](const TViewModelPtr<IOutlinerExtension>& Node){ FilterInNode(Node); };
-	return ApplyToNodes(InNode, FilterInLambda, InFlags);
-}
+	if (bInIncludeParents)
+	{
+		for (TViewModelPtr<IOutlinerExtension> ParentNode : InNode.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
+		{
+			FilterInNode(ParentNode);
+		}
+	}
 
-int32 FSequencerFilterData::FilterOutParentChildNodes(const TViewModelPtr<IOutlinerExtension>& InNode, ENodeVisitFlags InFlags)
-{
-	const auto FilterOutLambda = [this](const TViewModelPtr<IOutlinerExtension>& Node){ FilterOutNode(Node); };
-	return ApplyToNodes(InNode, FilterOutLambda, InFlags);
+	if (bInIncludeSelf)
+	{
+		FilterInNode(InNode);
+	}
+
+	if (bInIncludeChildren)
+	{
+		for (TViewModelPtr<IOutlinerExtension> ChildNode : InNode.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+		{
+			FilterInNode(ChildNode);
+		}
+	}
 }
 
 void FSequencerFilterData::FilterInNodeWithAncestors(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
-	FilterInParentChildNodes(InNode, ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeParents);
+	FilterInParentChildNodes(InNode, true, true, false);
 }
 
 bool FSequencerFilterData::ContainsFilterInNodes(const FSequencerFilterData& InOtherData) const
@@ -222,43 +224,4 @@ UObject* FSequencerFilterData::ResolveTrackBoundObject(ISequencer& InSequencer, 
 	}
 
 	return nullptr;
-}
-
-int32 FSequencerFilterData::ApplyToNodes(
-	const TViewModelPtr<IOutlinerExtension>& InNode, 
-	TFunctionRef<void(const TViewModelPtr<IOutlinerExtension>&)>&& InCallback,
-	ENodeVisitFlags InFlags
-	)
-{
-	int32 NodeCount = 0;
-	if (!InNode.IsValid())
-	{
-		return NodeCount;
-	}
-	
-	if (EnumHasAnyFlags(InFlags, ENodeVisitFlags::IncludeParents))
-	{
-		for (TViewModelPtr<IOutlinerExtension> ParentNode : InNode.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
-		{
-			++NodeCount;
-			InCallback(ParentNode);
-		}
-	}
-
-	if (EnumHasAnyFlags(InFlags, ENodeVisitFlags::IncludeSelf))
-	{
-		++NodeCount;
-		InCallback(InNode);
-	}
-
-	if (EnumHasAnyFlags(InFlags, ENodeVisitFlags::IncludeChildren))
-	{
-		for (TViewModelPtr<IOutlinerExtension> ChildNode : InNode.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
-		{
-			++NodeCount;
-			InCallback(ChildNode);
-		}
-	}
-	
-	return NodeCount;
 }

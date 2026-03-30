@@ -26,9 +26,7 @@ class SFilterBarIsolateHideShow;
 class SSequencerFilterBar;
 class SSequencerSearchBox;
 enum class EFilterBarLayout : uint8;
-namespace UE::Sequencer {
-struct FRecursiveFilterOverrides;
-class IOutlinerExtension; }
+namespace UE::Sequencer { class IOutlinerExtension; }
 namespace UE::Sequencer { struct FFilterBarInitArgs; }
 
 enum class ESequencerFilterChange : uint8
@@ -323,21 +321,8 @@ private:
 	/** Binds all commands that the filter bar or its filters handle. */
 	void BindCommands();
 	
-	/** Old algorithm for filtering nodes */
-	void FilterNodesOld();
 	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursiveOld(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
-	
-	/** New algorithm for filtering nodes. */
-	void FilterNodesNew();
-	/** @return Filter that are active and should be evaluated. */
-	TArray<TNotNull<FSequencerTrackFilter*>> BuildActiveFilters();
-	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursiveNew(
-		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
-		TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-		const UE::Sequencer::FRecursiveFilterOverrides& InFilterOverrides
-		);
+	bool FilterNodesRecursive(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
 	
 	/** Invoked when the text filter changes. */
 	void HandleTextFilterChanged();
