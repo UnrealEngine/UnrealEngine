@@ -37,7 +37,7 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 				TAttribute<TOptional<float>> OverrideSliderPosition =
 					TAttribute<TOptional<float>>::CreateLambda([this]()
 					{
-						return TweenControllers->MouseSlidingController.GetCurrentSliderPosition();
+						return TweenControllers->GetCurrentSliderPosition();
 					});
 				
 				ToolbarBuilder.BeginStyleOverride(TEXT("CurveEditorTweenToolbar")); // Forces min sizes for combo button
