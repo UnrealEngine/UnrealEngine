@@ -71,6 +71,7 @@ spec:
           name: init-scripts
           readOnly: true
       {{- end }}
+      {{- end }}
       containers:
       - name: {{ include "common.names.name" . }}
         image: {{ printf "%s:%s" .Values.image.repository (include "jupiter.appversion" . ) }}
