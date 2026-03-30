@@ -244,8 +244,6 @@ struct FGatherMixableSkeletalAnimations
 		TRead<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimations,
 		TReadOptional<FFrameTime> OptionalEvalTimes,
 		TWriteOptional<FMovieSceneRootMotionSettings> OptionalRootMotionSettings,
-		const double* OptLocationX, const double* OptLocationY, const double* OptLocationZ,
-		const double* OptRotationX, const double* OptRotationY, const double* OptRotationZ,
 		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
 	{
 		// Gather all the skeletal animations currently active in all sequences.
@@ -377,22 +375,6 @@ struct FGatherMixableSkeletalAnimations
 			}
 			TSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask> AnimTask = StaticCastSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask>(EvalTask[Index]);
 			AnimTask->AnimationData = AnimData;
-
-			if (OptionalRootMotionSettings)
-			{
-				FVector  CurrentLocation = OptionalRootMotionSettings[Index].RootLocation;
-				FRotator CurrentRotation = OptionalRootMotionSettings[Index].RootRotation.Rotator();
-
-				if (OptLocationX) { CurrentLocation.X = OptLocationX[Index]; }
-				if (OptLocationY) { CurrentLocation.Y = OptLocationY[Index]; }
-				if (OptLocationZ) { CurrentLocation.Z = OptLocationZ[Index]; }
-				if (OptRotationX) { CurrentRotation.Roll  = OptRotationX[Index]; }
-				if (OptRotationY) { CurrentRotation.Pitch = OptRotationY[Index]; }
-				if (OptRotationZ) { CurrentRotation.Yaw   = OptRotationZ[Index]; }
-
-				OptionalRootMotionSettings[Index].RootLocation = CurrentLocation;
-				OptionalRootMotionSettings[Index].RootRotation = CurrentRotation.Quaternion();
-			}
 		}
 	}
 
@@ -610,12 +592,6 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 		.Read(TrackComponents->SkeletalAnimation)
 		.ReadOptional(BuiltInComponents->EvalTime)
 		.WriteOptional(AnimMixerComponents->RootMotionSettings)
-		.ReadOptional(BuiltInComponents->DoubleResult[0]) // Root Offset X
-		.ReadOptional(BuiltInComponents->DoubleResult[1]) // Root Offset Y
-		.ReadOptional(BuiltInComponents->DoubleResult[2]) // Root Offset Z
-		.ReadOptional(BuiltInComponents->DoubleResult[3]) // Root Rotation Offset X
-		.ReadOptional(BuiltInComponents->DoubleResult[4]) // Root Rotation Offset Y
-		.ReadOptional(BuiltInComponents->DoubleResult[5]) // Root Rotation Offset Z
 		.Write(AnimMixerComponents->Task)
 		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
 		.FilterNone({ BuiltInComponents->Tags.Ignored})

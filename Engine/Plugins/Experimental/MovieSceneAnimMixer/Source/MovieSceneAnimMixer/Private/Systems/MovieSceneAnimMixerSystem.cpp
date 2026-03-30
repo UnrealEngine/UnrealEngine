@@ -348,11 +348,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			}
 
 			bool bNeedsMirror = (WrapEntry->MirrorTable != nullptr);
-			// Skip extraction when a legacy root motion override is active -
-			// Execute() handles the override inline and no separate extraction
-			// from the pose is needed.
-			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet()
-				&& !WrapEntry->RootMotionSettings->bHasRootMotionOverride;
+			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet();
 			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask;
 			if (!Filter.bSkipRootMotionConversion)
 			{
@@ -543,10 +539,8 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 
 			// Extract root motion from the pose into a RootTransformAttribute.
 			// This runs after eval and mirror, before space conversion.
-			// Skipped for transitions (already handled in mini-programs) and
-			// for legacy root motion overrides (handled inline by Execute()).
-			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition
-				&& !MixerEntry->RootMotionSettings->bHasRootMotionOverride)
+			// Skipped for transitions (already handled in mini-programs).
+			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
 			{
 				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
 					MixerEntry->RootMotionSettings->RootMotionSource));
@@ -625,7 +619,13 @@ namespace UE::MovieScene
 			TSharedPtr<FMovieSceneAnimMixerEntry> MixerEntry,
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const double* WeightAndEasings,
-			const FTransform* BoneMatchTransform)
+			const FTransform* BoneMatchTransform,
+			const double* OffsetX,
+			const double* OffsetY,
+			const double* OffsetZ,
+			const double* RotOffsetX,
+			const double* RotOffsetY,
+			const double* RotOffsetZ)
 		{
 			if (MixerEntry)
 			{
@@ -637,6 +637,18 @@ namespace UE::MovieScene
 				if (RootMotionSettings)
 				{
 					MixerEntry->RootMotionSettings = *RootMotionSettings;
+
+					// Apply evaluated offset channel results to the root motion settings
+					FVector Location = RootMotionSettings->RootLocation;
+					FRotator Rotation = RootMotionSettings->RootRotation.Rotator();
+					if (OffsetX)    { Location.X = *OffsetX; }
+					if (OffsetY)    { Location.Y = *OffsetY; }
+					if (OffsetZ)    { Location.Z = *OffsetZ; }
+					if (RotOffsetX) { Rotation.Roll  = *RotOffsetX; }
+					if (RotOffsetY) { Rotation.Pitch = *RotOffsetY; }
+					if (RotOffsetZ) { Rotation.Yaw   = *RotOffsetZ; }
+					MixerEntry->RootMotionSettings->RootLocation = Location;
+					MixerEntry->RootMotionSettings->RootRotation = Rotation.Quaternion();
 				}
 
 				if (BoneMatchTransform)
@@ -1573,6 +1585,12 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 		.ReadOptional(AnimMixerComponents->BoneMatchTransform)
+		.ReadOptional(BuiltInComponents->DoubleResult[0])
+		.ReadOptional(BuiltInComponents->DoubleResult[1])
+		.ReadOptional(BuiltInComponents->DoubleResult[2])
+		.ReadOptional(BuiltInComponents->DoubleResult[3])
+		.ReadOptional(BuiltInComponents->DoubleResult[4])
+		.ReadOptional(BuiltInComponents->DoubleResult[5])
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
 
