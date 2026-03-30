@@ -38,7 +38,9 @@ bool UActorElementEditorWorldInterface::SetPivotOffset(const FTypedElementHandle
 {
 	if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementHandle))
 	{
+		Actor->Modify();
 		Actor->SetPivotOffset(InPivotOffset);
+		Actor->PostEditMove(true);
 		return true;
 	}
 

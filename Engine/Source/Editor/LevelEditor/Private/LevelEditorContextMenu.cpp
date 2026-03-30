@@ -728,14 +728,13 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 				false, // default value
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Snap"));
 
-			// TODO: Some pivot options work, but others still require additional support for non-actors
-			//Section.AddSubMenu(
-			//	"PivotSubMenu",
-			//	LOCTEXT("PivotElementSubMenu", "Pivot"),
-			//	LOCTEXT("PivotElementSubMenu_ToolTip", "Element pivoting utils"),
-			//	FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillPivotMenu),
-			//	false, // default value
-			//	FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.SetShowPivot"));
+			Section.AddSubMenu(
+				"PivotSubMenu",
+				LOCTEXT("PivotElementSubMenu", "Pivot"),
+				LOCTEXT("PivotElementSubMenu_ToolTip", "Element pivoting utils"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillPivotMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.SetShowPivot"));
 
 			// TODO: Attach/detach requires additional support. Attach, in particular, requires ability to show
 			//  elements to which attachment is possible.

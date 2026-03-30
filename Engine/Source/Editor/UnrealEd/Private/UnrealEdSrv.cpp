@@ -83,9 +83,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FbxExporter.h"
 #include "DesktopPlatformModule.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "SnappingUtils.h"
 #include "AssetSelection.h"
 #include "HighResScreenshot.h"
@@ -114,6 +116,32 @@
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealEdSrv, Log, All);
 
 #define LOCTEXT_NAMESPACE "UnrealEdSrv"
+
+namespace UnrealEdSrvLocals
+{
+	UTypedElementSelectionSet* GetLevelEditorSelectionSet()
+	{
+		if (GCurrentLevelEditingViewportClient)
+		{
+			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+			{
+				return LevelEditor->GetMutableElementSelectionSet();
+			}
+		}
+		return nullptr;
+	}
+	UTypedElementCommonActions* GetLevelEditorCommonActions()
+	{
+		if (GCurrentLevelEditingViewportClient)
+		{
+			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+			{
+				return LevelEditor->GetCommonActions();
+			}
+		}
+		return nullptr;
+	}
+}
 
 /**
  * Dumps a set of selected objects to debugf.
@@ -1488,6 +1516,8 @@ bool UUnrealEdEngine::DoDirtyPackagesNeedCheckout() const
 
 bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevice& Ar )
 {
+	using namespace UnrealEdSrvLocals;
+
 	const FText TransactionName = NSLOCTEXT("UnrealEd", "Cut", "Cut");
 
 	const bool bComponentsSelected = GetSelectedComponentCount() > 0;
@@ -1500,28 +1530,24 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		}
 
 		bool bExportedViaCommonActions = false;
-		if (GCurrentLevelEditingViewportClient)
+		
+		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
-			{
-				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-				{
-					// End drags to avoid deleting something out from under one.
-					FSlateApplication::Get().CancelDragDrop();
+			// End drags to avoid deleting something out from under one.
+			FSlateApplication::Get().CancelDragDrop();
 					
-					const FScopedTransaction Transaction(TransactionName);
+			const FScopedTransaction Transaction(TransactionName);
 
-					const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
-					FTypedElementDeletionOptions Options;
-					Options
-						.SetWarnAboutReferences(bCheckRef)
-						.SetWarnAboutSoftReferences(bCheckRef);
+			const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+			FTypedElementDeletionOptions Options;
+			Options
+				.SetWarnAboutReferences(bCheckRef)
+				.SetWarnAboutSoftReferences(bCheckRef);
 
-					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-					bExportedViaCommonActions = CommonActions->CutSelectedElements(SelectionSet, InWorld, Options);
-				}
-			}
+			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
+			bExportedViaCommonActions = CommonActions->CutSelectedElements(SelectionSet, InWorld, Options);
 		}
+	
 
 		// As with copy, bExportedViaCommonActions would be false when TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled()
 		//  returns false inside an actor/component common actions customization, falling into this legacy path.
@@ -1555,16 +1581,10 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		}
 		
 		bool bExportedViaCommonActions = false;
-		if (GCurrentLevelEditingViewportClient)
+		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
-			{
-				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-				{
-					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-					bExportedViaCommonActions = CommonActions->CopySelectedElements(SelectionSet);
-				}
-			}
+			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
+			bExportedViaCommonActions = CommonActions->CopySelectedElements(SelectionSet);
 		}
 
 		// Legacy code path
@@ -1593,61 +1613,55 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		}
 		
 		bool bPastedViaCommonActions = false;
-		if (GCurrentLevelEditingViewportClient)
+		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+			FString ClipboardPaste;
+			FPlatformApplicationMisc::ClipboardPaste(ClipboardPaste);
+			if (!ClipboardPaste.IsEmpty())
 			{
-				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
+				UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
+						
+				bool bPasteAtLocation = false;
+				FVector PasteLocation = FVector::ZeroVector;
+				FString TempStr;
+				FText TransDescription = NSLOCTEXT("UnrealEd", "Paste", "Paste");
+				if (FParse::Value(Str, TEXT("TO="), TempStr))
 				{
-					FString ClipboardPaste;
-					FPlatformApplicationMisc::ClipboardPaste(ClipboardPaste);
-					if (!ClipboardPaste.IsEmpty())
+					if (!FCString::Strcmp(*TempStr, TEXT("HERE")))
 					{
-						UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-						
-						bool bPasteAtLocation = false;
-						FVector PasteLocation = FVector::ZeroVector;
-						FString TempStr;
-						FText TransDescription = NSLOCTEXT("UnrealEd", "Paste", "Paste");
-						if (FParse::Value(Str, TEXT("TO="), TempStr))
-						{
-							if (!FCString::Strcmp(*TempStr, TEXT("HERE")))
-							{
-								bPasteAtLocation = true;
-								const FSnappedPositioningData PositioningData = FSnappedPositioningData(GCurrentLevelEditingViewportClient, ClickLocation, ClickPlane)
-									.AlignToSurfaceRotation(false);
-								FVector SaveClickLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
+						bPasteAtLocation = true;
+						const FSnappedPositioningData PositioningData = FSnappedPositioningData(GCurrentLevelEditingViewportClient, ClickLocation, ClickPlane)
+							.AlignToSurfaceRotation(false);
+						FVector SaveClickLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
 								
-								PasteLocation = SaveClickLocation;
-								TransDescription = NSLOCTEXT("UnrealEd", "PasteHere", "Paste Here");
-							}
-							else
-							{
-								if (!FCString::Strcmp(*TempStr, TEXT("ORIGIN")))
-								{
-									bPasteAtLocation = false;
-									TransDescription = NSLOCTEXT("UnrealEd", "PasteToWorldOrigin", "Paste To World Origin");
-								}
-							}
-						}
-						
-						
-						const FScopedTransaction Transaction(TransDescription);
-						FTypedElementPasteOptions Options;
-						Options.SelectionSetToModify = SelectionSet;
-						Options.bPasteAtLocation = bPasteAtLocation;
-						Options.PasteLocation = PasteLocation;
-						TArray<FScriptTypedElementHandle> PastedElements = CommonActions->PasteElementsFromString(SelectionSet, InWorld, Options, ClipboardPaste);
-						bPastedViaCommonActions = !PastedElements.IsEmpty();
+						PasteLocation = SaveClickLocation;
+						TransDescription = NSLOCTEXT("UnrealEd", "PasteHere", "Paste Here");
 					}
 					else
 					{
-						// Grabbing clipboard contents can fail on some platforms if another program has the lock.
-						// Our HAL doesn't expose that though.  If the clipboard is empty then fail to go the legacy path (which internally will
-						// retry the clipboard - this MAY succeed and we don't want to go down that path if it does).
-						bPastedViaCommonActions = true;
+						if (!FCString::Strcmp(*TempStr, TEXT("ORIGIN")))
+						{
+							bPasteAtLocation = false;
+							TransDescription = NSLOCTEXT("UnrealEd", "PasteToWorldOrigin", "Paste To World Origin");
+						}
 					}
 				}
+						
+						
+				const FScopedTransaction Transaction(TransDescription);
+				FTypedElementPasteOptions Options;
+				Options.SelectionSetToModify = SelectionSet;
+				Options.bPasteAtLocation = bPasteAtLocation;
+				Options.PasteLocation = PasteLocation;
+				TArray<FScriptTypedElementHandle> PastedElements = CommonActions->PasteElementsFromString(SelectionSet, InWorld, Options, ClipboardPaste);
+				bPastedViaCommonActions = !PastedElements.IsEmpty();
+			}
+			else
+			{
+				// Grabbing clipboard contents can fail on some platforms if another program has the lock.
+				// Our HAL doesn't expose that though.  If the clipboard is empty then fail to go the legacy path (which internally will
+				// retry the clipboard - this MAY succeed and we don't want to go down that path if it does).
+				bPastedViaCommonActions = true;
 			}
 		}
 
@@ -1699,6 +1713,8 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 
 bool UUnrealEdEngine::Exec_Pivot( const TCHAR* Str, FOutputDevice& Ar )
 {
+	using namespace UnrealEdSrvLocals;
+
 	if( FParse::Command(&Str,TEXT("HERE")) )
 	{
 		NoteActorMovement();
@@ -1724,48 +1740,56 @@ bool UUnrealEdEngine::Exec_Pivot( const TCHAR* Str, FOutputDevice& Ar )
 		int32 Count = 0;
 		FVector Center(0,0,0);
 
-		for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
+		if (UTypedElementSelectionSet* ElementSelectionSet = GetLevelEditorSelectionSet())
 		{
-			AActor* Actor = CastChecked<AActor>(*It);
-
-			if (ABrush* Brush = Cast<ABrush>(Actor))
+			ElementSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>(
+				[&Center, &Count](const TTypedElement<ITypedElementWorldInterface>& InElement)
 			{
-				// Treat brushes as a special case; calculate an effective position from the center point of the vertices.
-				// This way, "Center on Selection" has a special meaning for brushes.
-				TSet<FVector> UniqueVertices;
-				FVector VertexCenter = FVector::ZeroVector;
-
-				if (Brush->Brush && Brush->Brush->Polys)
+				// Special case legacy ABrush handling
+				if (ABrush* Brush = Cast<ABrush>(ActorElementDataUtil::GetActorFromHandle(InElement)))
 				{
-					for (const auto& Element : Brush->Brush->Polys->Element)
+					// Treat brushes as a special case; calculate an effective position from the center point of the vertices.
+					// This way, "Center on Selection" has a special meaning for brushes.
+					TSet<FVector> UniqueVertices;
+					FVector VertexCenter = FVector::ZeroVector;
+
+					if (Brush->Brush && Brush->Brush->Polys)
 					{
-						for (const auto& Vertex : Element.Vertices)
+						for (const auto& Poly : Brush->Brush->Polys->Element)
 						{
-							UniqueVertices.Add((FVector)Vertex);
+							for (const auto& Vertex : Poly.Vertices)
+							{
+								UniqueVertices.Add((FVector)Vertex);
+							}
+						}
+
+						for (const auto& Vertex : UniqueVertices)
+						{
+							VertexCenter += Vertex;
+						}
+
+						if (UniqueVertices.Num() > 0)
+						{
+							VertexCenter /= UniqueVertices.Num();
 						}
 					}
 
-					for (const auto& Vertex : UniqueVertices)
-					{
-						VertexCenter += Vertex;
-					}
+					Center += Brush->GetTransform().TransformPosition(VertexCenter);
+					++Count;
+					return true;
+				}
+				// If we got here, it's not a brush
 
-					if (UniqueVertices.Num() > 0)
-					{
-						VertexCenter /= UniqueVertices.Num();
-					}
+				FTransform WorldTransform;
+				if (InElement.GetWorldTransform(WorldTransform))
+				{
+					Center += WorldTransform.GetLocation();
+					++Count;
 				}
 
-				Center += Brush->GetTransform().TransformPosition(VertexCenter);
-			}
-			else
-			{
-				Center += Actor->GetActorLocation();
-			}
-
-			Count++;
+				return true;
+			});
 		}
-
 		if( Count > 0 )
 		{
 			FVector CenterLocation = Center / Count;
@@ -1978,6 +2002,8 @@ FPoly* CreateHugeTrianglePolygonOnPlane( const FPlane* InPlane )
 
 bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevice& Ar )
 {
+	using namespace UnrealEdSrvLocals;
+
 	// Keep a pointer to the beginning of the string to use for message displaying purposes
 	const TCHAR* const FullStr = Str;
 
@@ -2612,42 +2638,36 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 	}
 	else if( FParse::Command(&Str,TEXT("DELETE")) )		// ACTOR SELECT DELETE
 	{
-		if (GCurrentLevelEditingViewportClient)
+		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
-			{
-				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-				{
-					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
 				
-					// End drags to avoid deleting something out from under one.
-					FSlateApplication::Get().CancelDragDrop();
+			// End drags to avoid deleting something out from under one.
+			FSlateApplication::Get().CancelDragDrop();
 
-					const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "DeleteElements", "Delete Elements"));
-					if (SelectionSet->GetNumSelectedElements() == 0)
-					{
-						// HACK: Not all modes will select elements, so allow them a shot at deletion if we don't think anything else is selected
-						// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the mode directly
-						if (!GLevelEditorModeTools().ProcessEditDelete())
-						{
-							// HACK: Call these directly for an empty selection so that folder deletion in the outliner still works
-							// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the outliner directly
-							FEditorDelegates::OnDeleteActorsBegin.Broadcast();
-							FEditorDelegates::OnDeleteActorsEnd.Broadcast();
-						}
-					}
-					else
-					{
-						FEditorDelegates::OnDeleteActorsBegin.Broadcast();
-						const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
-						FTypedElementDeletionOptions Options;
-						Options
-							.SetWarnAboutReferences(bCheckRef)
-							.SetWarnAboutSoftReferences(bCheckRef);
-						CommonActions->DeleteSelectedElements(SelectionSet, InWorld, Options);
-						FEditorDelegates::OnDeleteActorsEnd.Broadcast();
-					}
+			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "DeleteElements", "Delete Elements"));
+			if (!ensure(SelectionSet) || SelectionSet->GetNumSelectedElements() == 0)
+			{
+				// HACK: Not all modes will select elements, so allow them a shot at deletion if we don't think anything else is selected
+				// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the mode directly
+				if (!GLevelEditorModeTools().ProcessEditDelete())
+				{
+					// HACK: Call these directly for an empty selection so that folder deletion in the outliner still works
+					// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the outliner directly
+					FEditorDelegates::OnDeleteActorsBegin.Broadcast();
+					FEditorDelegates::OnDeleteActorsEnd.Broadcast();
 				}
+			}
+			else
+			{
+				FEditorDelegates::OnDeleteActorsBegin.Broadcast();
+				const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+				FTypedElementDeletionOptions Options;
+				Options
+					.SetWarnAboutReferences(bCheckRef)
+					.SetWarnAboutSoftReferences(bCheckRef);
+				CommonActions->DeleteSelectedElements(SelectionSet, InWorld, Options);
+				FEditorDelegates::OnDeleteActorsEnd.Broadcast();
 			}
 		}
 		return true;
@@ -2685,49 +2705,52 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 	}
 	else if( FParse::Command(&Str,TEXT("BAKEPREPIVOT")) )
 	{
-		FScopedLevelDirtied				LevelDirtyCallback;
-		FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
-
-		// Bakes the current pivot position into all selected actors
-
-		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
-
-		for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
+		UTypedElementSelectionSet* ElementSelectionSet = GetLevelEditorSelectionSet();
+		if (ensure(ElementSelectionSet))
 		{
-			AActor* Actor = static_cast<AActor*>( *It );
-			checkSlow( Actor->IsA(AActor::StaticClass()) );
+			FScopedLevelDirtied				LevelDirtyCallback;
+			FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
 
-			FVector Delta( EditorModeTools.PivotLocation - Actor->GetActorLocation() );
+			// Bakes the current pivot position into all selected elements
 
-			Actor->Modify();
-			Actor->SetPivotOffset(Actor->GetTransform().InverseTransformVector(Delta));
+			FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+
+			ElementSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>(
+				[&EditorModeTools](const TTypedElement<ITypedElementWorldInterface>& InElement)
+			{
+				FTransform WorldTransform;
+				if (InElement.GetWorldTransform(WorldTransform))
+				{
+					FVector Delta(EditorModeTools.PivotLocation - WorldTransform.GetLocation());
+					InElement.SetPivotOffset(WorldTransform.InverseTransformVector(Delta));
+				}
+				return true; // continue
+			});
 			SetPivotMovedIndependently(false);
-			Actor->PostEditMove(true);
-		}
 
-		GUnrealEd->NoteSelectionChange();
+			GUnrealEd->NoteSelectionChange();
+		}
 	} 
 	else if( FParse::Command(&Str,TEXT("UNBAKEPREPIVOT")) )
 	{
-		FScopedLevelDirtied		LevelDirtyCallback;
-		FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
-
-		// Resets the PrePivot of the selected actors to 0,0,0 while leaving them in the same world location.
-
-		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
-
-		for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
+		UTypedElementSelectionSet* ElementSelectionSet = GetLevelEditorSelectionSet();
+		if (ensure(ElementSelectionSet))
 		{
-			AActor* Actor = static_cast<AActor*>( *It );
-			checkSlow( Actor->IsA(AActor::StaticClass()) );
+			FScopedLevelDirtied		LevelDirtyCallback;
+			FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
 
-			Actor->Modify();
-			Actor->SetPivotOffset(FVector::ZeroVector);
+			// Resets the pivot offset of the selected elements to zero while leaving them in the same world location.
+
+			ElementSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>(
+			[](const TTypedElement<ITypedElementWorldInterface>& InElement)
+			{
+				InElement.SetPivotOffset(FVector::ZeroVector);
+				return true; // continue
+			});
 			SetPivotMovedIndependently(false);
-			Actor->PostEditMove(true);
-		}
 
-		GUnrealEd->NoteSelectionChange();
+			GUnrealEd->NoteSelectionChange();
+		}
 	}
 	else if( FParse::Command(&Str,TEXT("RESET")) )
 	{
@@ -2818,41 +2841,35 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 	}
 	else if( FParse::Command(&Str,TEXT("DUPLICATE")) )
 	{
-		if (GCurrentLevelEditingViewportClient)
+		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
+
+			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "DuplicateElements", "Duplicate Elements"));
+			if (!ensure(SelectionSet) || SelectionSet->GetNumSelectedElements() == 0)
 			{
-				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
+				// HACK: Not all modes will select elements, so allow them a shot at duplication if we don't think anything else is selected
+				// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the mode directly
+				if (!GLevelEditorModeTools().ProcessEditDuplicate())
 				{
-					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+					// HACK: Call these directly for an empty selection so that folder duplication in the outliner still works
+					// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the outliner directly
+					FEditorDelegates::OnDuplicateActorsBegin.Broadcast();
+					FEditorDelegates::OnDuplicateActorsEnd.Broadcast();
+				}
+			}
+			else
+			{
+				const FVector DuplicateOffset = GEditor->GetGridLocationOffset(/*bUniformOffset*/false);
+				const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(SelectionSet, InWorld, DuplicateOffset);
+				if (DuplicatedElements.Num() > 0)
+				{
+					SelectionSet->SetSelection(DuplicatedElements, FTypedElementSelectionOptions());
+					SelectionSet->NotifyPendingChanges();
 
-					const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "DuplicateElements", "Duplicate Elements"));
-					if (SelectionSet->GetNumSelectedElements() == 0)
-					{
-						// HACK: Not all modes will select elements, so allow them a shot at duplication if we don't think anything else is selected
-						// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the mode directly
-						if (!GLevelEditorModeTools().ProcessEditDuplicate())
-						{
-							// HACK: Call these directly for an empty selection so that folder duplication in the outliner still works
-							// TODO: Move this logic into FLevelEditorActionCallbacks and have it call into the outliner directly
-							FEditorDelegates::OnDuplicateActorsBegin.Broadcast();
-							FEditorDelegates::OnDuplicateActorsEnd.Broadcast();
-						}
-					}
-					else
-					{
-						const FVector DuplicateOffset = GEditor->GetGridLocationOffset(/*bUniformOffset*/false);
-						const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(SelectionSet, InWorld, DuplicateOffset);
-						if (DuplicatedElements.Num() > 0)
-						{
-							SelectionSet->SetSelection(DuplicatedElements, FTypedElementSelectionOptions());
-							SelectionSet->NotifyPendingChanges();
-
-							// notify the global mode tools, the selection set should be identical to the new actors at this point
-							TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
-							GLevelEditorModeTools().ActorsDuplicatedNotify(SelectedActors, SelectedActors, DuplicateOffset != FVector::ZeroVector);
-						}
-					}
+					// notify the global mode tools, the selection set should be identical to the new actors at this point
+					TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
+					GLevelEditorModeTools().ActorsDuplicatedNotify(SelectedActors, SelectedActors, DuplicateOffset != FVector::ZeroVector);
 				}
 			}
 		}

@@ -84,13 +84,6 @@ void UUnrealEdEngine::NoteActorMovement()
 			}
 		}
 
-		if( SelectedActor == NULL )
-		{
-			USelection* SelectedActors = GetSelectedActors();
-			SelectedActors->Modify();
-			SelectActor( GWorld->GetDefaultBrush(), true, true );
-		}
-
 		// Look for an actor that requires snapping.
 		{
 			FSelectionIterator It(GetSelectedActorIterator());
