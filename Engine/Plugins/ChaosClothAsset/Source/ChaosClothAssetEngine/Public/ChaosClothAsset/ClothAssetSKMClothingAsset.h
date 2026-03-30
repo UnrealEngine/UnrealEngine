@@ -61,6 +61,7 @@ private:
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
 	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
+	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
 	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}
 	virtual bool IsValid() const override

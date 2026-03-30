@@ -827,9 +827,21 @@ const TArray<TObjectPtr<USkeletalMesh>>& USkeletalMesh::GetCachedNaniteAssemblyR
 
 #if WITH_EDITOR
 
+void USkeletalMesh::CacheClothDependencies()
+{
+	ClothDependencyCache.Reset();
+	for (UClothingAssetBase* const ClothingAsset : GetMeshClothingAssets())
+	{
+		if (USkinnedAsset* const Dependency = ClothingAsset ? ClothingAsset->GetSkinnedAssetDependency() : nullptr)
+		{
+			ClothDependencyCache.AddUnique(Dependency);
+		}
+	}
+}
+
 bool USkeletalMesh::HasCompileDependencies() const
 {
-	return IsNaniteAssembly();
+	return IsNaniteAssembly() || ClothDependencyCache.Num();
 }
 
 bool USkeletalMesh::HasAnyDependenciesCompiling() const
@@ -841,19 +853,35 @@ bool USkeletalMesh::HasAnyDependenciesCompiling() const
 			return true;
 		}
 	}
-
+	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
+	{
+		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
+		{
+			if (ResolvedDependency && ResolvedDependency->IsCompiling())
+			{
+				return true;
+			}
+		}
+	}
 	return false;
 }
 
 TArray<USkinnedAsset*> USkeletalMesh::GetSkinnedAssetDependencies() const
 {
 	TArray<USkinnedAsset*> Deps;
-	Deps.Reserve(AssemblyReferenceCache.Num());
+	Deps.Reserve(AssemblyReferenceCache.Num() + ClothDependencyCache.Num());
 	for (USkeletalMesh* SkeletalMesh : GetCachedNaniteAssemblyReferences())
 	{
 		if (SkeletalMesh)
 		{
 			Deps.Add(SkeletalMesh);
+		}
+	}
+	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
+	{
+		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
+		{
+			Deps.Add(ResolvedDependency);
 		}
 	}
 	return Deps;
@@ -2334,7 +2362,7 @@ void USkeletalMesh::Build()
 			AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
 		}
 
-		if (IsNaniteAssembly())
+		if (HasCompileDependencies())
 		{
 			FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
 		}
@@ -2364,11 +2392,13 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	{
 		RecacheNaniteAssemblyReferences(false);
 	}
-	
+
+	CacheClothDependencies();
+
 	// Make sure the InlineReductionCacheDatas structure has enough room for all available LODs. Since the reduction can happen on multiple threads
 	// this has to happen before we trigger the mesh build.
 	GetImportedModel()->InlineReductionCacheDatas.SetNum(GetNumSourceModels());
-	
+
 	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
 	// allocated, and potentially accessing the USkeletalMesh.
 	ReleaseResourcesFence.Wait();
@@ -2440,6 +2470,8 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	// compilation ongoing plus any dependency (i.e. UGroomBindings).
 	FAssetCompilingManager::Get().FinishCompilationForObjects({ this });
 
+	CacheClothDependencies();
+
 	//Use the async task compile to lock the properties
 	FSkinnedAsyncTaskContext Context(Event);
 	BeginAsyncTaskInternal(Context);
@@ -2456,7 +2488,7 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 		AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMeshAsset"));
 	}
 
-	if (IsNaniteAssembly())
+	if (HasCompileDependencies())
 	{
 		FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
 	}
@@ -3887,6 +3919,20 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 	for (UClothingAssetBase* MeshClothingAsset : GetMeshClothingAssets())
 	{
 		MeshClothingAsset->ConditionalPostLoad();
+	}
+
+	// Update the clothing asset dependencies, this is used to access the cloth skinned asset dependencies during the async build
+	CacheClothDependencies();
+
+	// Ensure inner skinned asset dependencies are PostLoaded
+	// Notes: This is so they register with the compiling manager before this mesh enters the dependency queue.
+	//        Unlike the ConditionalPostLoad above, these are standalone assets whose RF_NeedsPostLoad flag is reliably managed by the linker.
+	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
+	{
+		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
+		{
+			ResolvedDependency->ConditionalPostLoad();
+		}
 	}
 
 	if (!GetOutermost()->bIsCookedForEditor)

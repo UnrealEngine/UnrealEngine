@@ -247,6 +247,11 @@ void UChaosClothAssetSKMClothingAsset::PostEditChangeProperty(FPropertyChangedEv
 	}
 }
 
+USkinnedAsset* UChaosClothAssetSKMClothingAsset::GetSkinnedAssetDependency() const
+{
+	return const_cast<UChaosClothAssetBase*>(Asset.Get());
+}
+
 bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex)
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -267,6 +272,11 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 	// Get the original render section
 	FSkeletalMeshLODModel& SkeletalMeshLODModel = SkeletalMesh->GetImportedModel()->LODModels[MeshLodIndex];
 	FSkelMeshSection& SkelMeshSection = SkeletalMeshLODModel.Sections[SectionIndex];
+
+	// Detect a partial binding state
+	// The GUID is already set but no mapping data was ever generated (e.g. if Asset was null on the first bind).
+	// Assigning the same GUID will not change the DDC key, so an explicit invalidation is done at the end of this function.
+	const bool bWasPartiallyBound = (SkelMeshSection.ClothingData.AssetGuid == AssetGuid) && !SkelMeshSection.HasClothingData();
 
 	// Clear the proxy deformer mappings data now in case the cloth simulation model is invalid
 	SkelMeshSection.ClothMappingDataLODs.Reset();
@@ -466,6 +476,14 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 
 	// Update the extra cloth deformer mapping LOD bias using this cloth entry
 	ClothingAssetUtils::UpdateLODBiasMappings(*this, SkeletalMesh, MeshLodIndex, SectionIndex);
+
+	// Invalidate the skeletal mesh for when the GUID was already set but the mapping data was missing
+	// Game thread only to avoid clashing with the async build where the cloth bindings are unbound/rebound.
+	// Partially bound sections can only be fixed on the GameThread and from the Persona Editor anyway.
+	if (bWasPartiallyBound && IsInGameThread())
+	{
+		SkeletalMesh->InvalidateDeriveDataCacheGUID();
+	}
 
 	return true;
 }

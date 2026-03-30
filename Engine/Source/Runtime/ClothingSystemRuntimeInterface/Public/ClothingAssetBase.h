@@ -13,6 +13,7 @@
 
 class ITransactionObjectAnnotation;
 class USkeletalMesh;
+class USkinnedAsset;
 
 #define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
 
@@ -101,6 +102,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return {};
 	}
+
+	/**
+	 * Get a Skinned Asset dependency that participates in async compilation, if any.
+	 * Used by the Skeletal Mesh to declare any compilation dependencies from the clothing assets.
+	 * @return The underlying Skinned Asset or nullptr if this clothing asset has no such dependency.
+	 */
+	virtual USkinnedAsset* GetSkinnedAssetDependency() const { return nullptr; }
 
 	//~ Begin UObject Interface
 	/** Make sure the object is transactional. */

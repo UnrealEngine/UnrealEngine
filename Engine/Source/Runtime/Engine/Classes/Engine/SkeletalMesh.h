@@ -1020,6 +1020,10 @@ public:
 	ENGINE_API virtual bool HasAnyDependenciesCompiling() const override;
 private:
 	void OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference);
+	void CacheClothDependencies();
+
+	/** Cache of SkinnedAsset dependencies accessible during the async build. */
+	TArray<TWeakObjectPtr<USkinnedAsset>> ClothDependencyCache;
 #endif
 
 private:
