@@ -421,13 +421,6 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 		}
 	}
 
-	if (EnumHasAllFlags(Flags, EFlags::Predicts) && !Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-	{
-		IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
-		check(Environment);
-		Environment->InitPredictsState(Object);
-	}
-
 	V_RETURN(*Result);
 }
 

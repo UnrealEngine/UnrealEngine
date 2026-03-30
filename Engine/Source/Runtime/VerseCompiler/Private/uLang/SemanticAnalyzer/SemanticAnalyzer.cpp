@@ -4621,13 +4621,6 @@ private:
         // Require that the class doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*Class, "class");
 
-#if WITH_VERSE_BPVM
-        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, 
-            [this, Class, DefinitionAst, ExprCtx]
-            {
-                SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
-            });
-#endif
 
         const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
 
@@ -5271,57 +5264,6 @@ private:
                                      *CUTF8String{Path}));
         }
         return Def;
-    }
-
-    // generate some <predicts> initialization code for the given class
-    void SynthesizePredictsInitCode(CClassDefinition* Class, CExprClassDefinition* ClassAst, const SExprCtx& ExprCtx)
-    {
-        if (_Program->_PredictsClasses.Contains(Class))
-        {
-            return;
-        }
-
-        TArray<TSRef<CExpressionBase>> PredictsFields(Class->FindMembersWithPredictsAttribute());
-        if (PredictsFields.IsEmpty())
-        {
-            return;
-        }
-
-        // add a class-level `block` clause that does some <predicts> runtime initialization:
-        //
-        // my_class := class:
-        //   var X<predicts>:int = ...
-        //   Y<predicts>:float = ...
-        //   ...
-        //
-        //   # auto-generated:
-        //   block:
-        //     PredictsServerRegisterObject(Self)
-
-        // block:
-        TSPtr<CExprCodeBlock> ClassBlockClause = MakeCodeBlock();
-
-        CFunction* PredictsServerRegisterObjectFunc =
-            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsServerRegisterObject");
-        if (!PredictsServerRegisterObjectFunc)
-        {
-            return;
-        }
-        const CFunctionType* PredictsServerRegisterObjectFuncType =
-            PredictsServerRegisterObjectFunc->_Signature.GetFunctionType();
-
-        // PredictsServerRegisterObject(Self)
-        ClassBlockClause->AppendSubExpr(
-            TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::Parentheses,
-                TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc, PredictsServerRegisterObjectFuncType),
-                TSRef<CExprSelf>::New(Class)
-            )
-            .Map(&CExpressionBase::SetResultType, &_Program->_anyType)
-            .Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
-
-        ClassAst->PrependMember(ClassBlockClause.AsRef());
-        _Program->_PredictsClasses.Insert(Class);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -11708,11 +11650,6 @@ private:
         DataDefinition = DataDefinition->GetPrototypeDefinition();
         ULANG_ASSERT(DataDefinition->CanBeAccessedFromPredicts());
 
-        {
-            CClassDefinition* EnclosingClass = SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition);
-            ULANG_ASSERT(EnclosingClass);
-            SynthesizePredictsInitCode(EnclosingClass, EnclosingClass->GetAstNode(), SExprCtx{});
-        }
 
         ULANG_ASSERT(_Context._Scope);
         CFunction* CurrentFunction = const_cast<CFunction*>(_Context._Function);
