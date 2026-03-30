@@ -1141,6 +1141,7 @@ private:
 		, InputLength(InputLength0)
 		, InputString(InputString0)
 	{
+		ULANG_ASSERT(InputString != nullptr);
 		ULANG_ASSERT(InputString[InputLength] == 0);
 		for (uint64_t c = 0u; c < 128u; c++)
 			FirstToken[c] = IsNewLine(char8_t(c)) ? SToken::NewLine()
