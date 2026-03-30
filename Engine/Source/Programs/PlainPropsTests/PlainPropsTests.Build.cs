@@ -30,6 +30,8 @@ public class PlainPropsTests : TestModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",					// For Misc/ConfigCacheIni.h test setup
+				"LowLevelTestsRunner",	// For TestCommon/Initialization.h test setup
 				"PlainProps"
 			});
 
