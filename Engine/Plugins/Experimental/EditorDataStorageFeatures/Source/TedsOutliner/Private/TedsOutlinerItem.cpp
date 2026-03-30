@@ -130,6 +130,7 @@ void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner&
 				)
 			);
 		}
+		Section.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
 	}
 
 	if (FTedsOutlinerContextMenuColumn* Column = DataStorageInterface->GetColumn<FTedsOutlinerContextMenuColumn>(RowHandle))
