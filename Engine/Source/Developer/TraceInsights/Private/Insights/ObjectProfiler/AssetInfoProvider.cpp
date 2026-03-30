@@ -70,7 +70,7 @@ FAssetInfoProvider::~FAssetInfoProvider()
 
 void FAssetInfoProvider::InitCategories()
 {
-#define UE_INSIGHTS_ENUM(_Category, _ParentCategory, _Color, _DisplayName) \
+#define UE_INSIGHTS_ENUM(_ParentCategory, _Category, _Color, _DisplayName) \
 	{ \
 		FAssetInfoCategory& CategoryInfo = Categories.AddDefaulted_GetRef(); \
 		CategoryInfo.Name = FName(#_Category); \

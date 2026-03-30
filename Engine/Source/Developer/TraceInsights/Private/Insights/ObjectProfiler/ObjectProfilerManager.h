@@ -19,6 +19,7 @@
 namespace UE::Insights::ObjectProfiler
 {
 
+class IAssetInfoProvider;
 class SObjectProfilerWindow;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogObjectProfiler, Log, All);
@@ -155,6 +156,9 @@ private:
 
 	/** A weak pointer to the Object Insights window. */
 	TWeakPtr<SObjectProfilerWindow> ProfilerWindowWeakPtr;
+
+	/** The Asset Info Provider to be used by the Object Insights window. */
+	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;
 
 	/** If the Objects table/tree view is visible or hidden. */
 	bool bIsObjectTableTreeViewVisible = false;

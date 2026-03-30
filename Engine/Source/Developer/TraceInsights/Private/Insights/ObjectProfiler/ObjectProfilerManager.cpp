@@ -17,6 +17,9 @@
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
+#include "Insights/ObjectProfiler/AssetInfoProvider.h"
+#include "Insights/ObjectProfiler/EditorAssetInfoProvider.h"
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 
@@ -196,6 +199,17 @@ TSharedRef<SDockTab> FObjectProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 	DockTab->SetContent(Window);
 
 	AssignProfilerWindow(Window);
+
+	if (!AssetInfoProvider)
+	{
+#if WITH_EDITOR
+		AssetInfoProvider = MakeShared<FEditorAssetInfoProvider>();
+#else
+		AssetInfoProvider = MakeShared<FAssetInfoProvider>();
+#endif
+	}
+
+	Window->SetAssetInfoProvider(AssetInfoProvider);
 
 	return DockTab;
 }
