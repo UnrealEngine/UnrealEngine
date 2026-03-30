@@ -1672,7 +1672,9 @@ struct FTriangleMeshSweepVisitorCCD
 
 			// Calculate the time to reach a depth of TargetPenetration
 			FReal TargetTOI, TargetPhi;
-			ComputeSweptContactTOIAndPhiAtTargetPenetration(DirDotNormal, ScaledCurLength, FReal(ScaledDistance), IgnorePenetration, TargetPenetration, TargetTOI, TargetPhi);
+			// Make sure to compute the TOI against the original length, not the current length.
+			const FReal ScaledLength = Length * LengthScale;
+			ComputeSweptContactTOIAndPhiAtTargetPenetration(DirDotNormal, ScaledLength, FReal(ScaledDistance), IgnorePenetration, TargetPenetration, TargetTOI, TargetPhi);
 
 			if (ScaledDistance < ScaledCurLength)
 			{
