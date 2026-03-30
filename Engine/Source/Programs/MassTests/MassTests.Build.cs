@@ -25,7 +25,6 @@ public class MassTests : TestModuleRules
 				"Engine",
 				"MassCore",
 				"MassEntity",
-				"StructUtils",
 			}
 		);
 
