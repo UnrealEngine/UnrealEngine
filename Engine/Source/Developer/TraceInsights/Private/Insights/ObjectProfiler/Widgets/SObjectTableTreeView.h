@@ -121,15 +121,21 @@ private:
 	//////////////////////////////////////////////////
 	// Filters
 
-	bool bHideObjectsWithZeroStructureSize = false; // only show UStruct objects (including UClass and UFunction objects; with valid Structure size)
-	bool bHideObjectsWithZeroEstimatedMemory = false; // hide objects with no Estimated Memory (System + Video)
+	bool bHideObjectsWithZeroReferencingActors = false; // hide objects that are not referenced by any Actor
+	bool bHideObjectsWithZeroEstimatedMemory = true; // hide objects with no Estimated Memory (System + Video)
 	bool bHideObjectsWithLowInclusiveEstimatedMemory = false; // hide objects with Inclusive Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Exclusive Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowImpact = false; // hide objects with Impact % < 1%
-	bool bHideObjectsWithZeroReferencingActors = false; // hide objects that are not referenced by any Actor
 
-	bool bIsAdvancedFilterConfiguratorVisible = true;
-	bool bIsHierarchyBreadcrumbTrailVisible = true;
+	bool bFilterByClassType = false;
+	bool bShowOnlyFieldObjects = false; // shows only the UField objects (including UStruct objects)
+	bool bShowOnlyStructObjects = false; // shows only the UStruct objects (including UClass and UFunction objects)
+	bool bShowOnlyClassObjects = false; // shows only the UClass objects
+	bool bShowOnlyFunctionObjects = false; // shows only the UFunction objects
+	bool bShowOnlyPackageObjects = false; // shows only the UPackage objects
+
+	bool bIsAdvancedFilterConfiguratorVisible = false;
+	bool bIsHierarchyBreadcrumbTrailVisible = false;
 
 	//////////////////////////////////////////////////
 
