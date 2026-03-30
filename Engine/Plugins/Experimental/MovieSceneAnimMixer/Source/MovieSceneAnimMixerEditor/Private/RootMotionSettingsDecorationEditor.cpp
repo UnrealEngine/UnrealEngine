@@ -293,9 +293,9 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 			UMovieSceneSection* Section = WeakSection.Get();
 			if (Settings && Section)
 			{
-				Settings->InvalidateDecorationChannelProxy();
 				Settings->Modify();
 				Settings->TransformMode.SetDefault((uint8)Mode);
+				Settings->InvalidateDecorationChannelProxy();
 				if (TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin())
 				{
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
@@ -756,10 +756,9 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 				}
 
 				FScopedTransaction Transaction(LOCTEXT("SetTransformMode", "Set Transform Mode"));
-				// Invalidate channel proxy before Modify() so listeners see the dirty flag.
-				Settings->InvalidateDecorationChannelProxy();
 				Settings->Modify();
 				Settings->TransformMode.SetDefault((uint8)Selection);
+				Settings->InvalidateDecorationChannelProxy();
 				if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 				{
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);

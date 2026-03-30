@@ -215,10 +215,6 @@ private:
 	TSharedPtr<ISequencerTrackEditor> TrackEditor;
 
 	TOptional<int32> PreviousLayoutNumSections = TOptional<int32>();
-
-	/** Handles lightweight decoration sync when child track changes */
-	void OnChildTrackChanged();
-	FDelegateHandle ChildTrackChangedHandle;
 };
 
 } // namespace UE::Sequencer

@@ -659,22 +659,8 @@ TSharedPtr<SWidget> FAnimationMixerTrackEditor::BuildOutlinerColumnWidget(const 
 				UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerRowIndex);
 				if (Layer && Layer->HasChildTrack())
 				{
-					// For child track layers, show '+' button only if there are compatible decorations
-					UMovieSceneTrack* ChildTrack = Layer->GetChildTrack();
-					if (!ChildTrack || !SequencerHelpers::HasCompatibleDecorations(ChildTrack))
-					{
-						return SNullWidget::NullWidget;
-					}
-
-					return MakeAddButton(
-						LOCTEXT("AddModifier", "Modifier"),
-						FOnGetContent::CreateSP(
-							this,
-							&FAnimationMixerTrackEditor::BuildAddSectionSubMenu,
-							TWeakViewModelPtr<IOutlinerExtension>(OutlinerItem),
-							TWeakViewModelPtr<FSequencerEditorViewModel>(Editor)
-						),
-						Params.ViewModel);
+					// Layer has a child track - don't show '+' button
+					return SNullWidget::NullWidget;
 				}
 			}
 		}
@@ -1054,7 +1040,6 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 	int32 TargetRowIndex = INDEX_NONE;
 	bool bCanAddChildTracks = true;
 
-	bool bHasChildTrack = false;
 	if (LayerExtension)
 	{
 		// Adding to a specific layer - use the layer's row index
@@ -1066,10 +1051,6 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		{
 			bCanAddChildTracks = false;
 		}
-		if (Layer && Layer->HasChildTrack())
-		{
-			bHasChildTrack = true;
-		}
 	}
 	else
 	{
@@ -1077,8 +1058,8 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		TargetRowIndex = INDEX_NONE;
 	}
 
-	// Animation items - skip for child track layers since the child track occupies the entire layer
-	if (!bHasChildTrack && (AllItemClasses.Num() > 0 || Providers.Num() > 0))
+	// Animation items
+	if (AllItemClasses.Num() > 0 || Providers.Num() > 0)
 	{
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimationCategoryLabel", "Animation:"));
 
@@ -1172,23 +1153,13 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerExtension->GetRowIndex());
 		if (Layer)
 		{
-			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, ObjectBindingGuid, Sequencer,
-				LOCTEXT("LayerModifiers", "Layer Modifiers"));
+			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, ObjectBindingGuid, Sequencer);
 
-			if (Layer->HasChildTrack())
+			// For single-section layers, also show decorations compatible with the section
+			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
+			if (LayerSections.Num() == 1 && LayerSections[0])
 			{
-				// Show decorations compatible with the child track (e.g., root motion settings)
-				SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer->GetChildTrack(), ObjectBindingGuid, Sequencer,
-					LOCTEXT("TrackModifiers", "Track Modifiers"));
-			}
-			else
-			{
-				// For single-section layers, also show decorations compatible with the section
-				TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
-				if (LayerSections.Num() == 1 && LayerSections[0])
-				{
-					SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0], ObjectBindingGuid, Sequencer);
-				}
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0], ObjectBindingGuid, Sequencer);
 			}
 		}
 	}

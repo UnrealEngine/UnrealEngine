@@ -262,33 +262,9 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 		bool Update(const FChannelModel* InChannel)
 		{
 			UMovieSceneSection* Section = InChannel->GetSection();
-
-			// Check both the section signature and the owning object signature.
-			// For decoration channels, the owning object (decoration) changes when
-			// keys are modified, but the host section's signature may not update
-			// since it's not in the decoration's outer chain.
-			FGuid OwnerSignature;
-			if (const TSharedPtr<IKeyArea>& ChannelKeyArea = InChannel->GetKeyArea())
-			{
-				if (const FMovieSceneChannelMetaData* MetaData = ChannelKeyArea->GetChannel().GetMetaData())
-				{
-					if (UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(MetaData->WeakOwningObject.Get()))
-					{
-						if (SignedOwner != Section)
-						{
-							OwnerSignature = SignedOwner->GetSignature();
-						}
-					}
-				}
-			}
-
-			const bool bSectionChanged = !Section || !CachedSignature.IsValid() || Section->GetSignature() != CachedSignature;
-			const bool bOwnerChanged = OwnerSignature.IsValid() && OwnerSignature != CachedOwnerSignature;
-
-			if (bSectionChanged || bOwnerChanged)
+			if (!Section || !CachedSignature.IsValid() || Section->GetSignature() != CachedSignature)
 			{
 				CachedSignature = Section && InChannel->GetKeyArea() && InChannel->GetKeyArea()->ResolveChannel() ? Section->GetSignature() : FGuid();
-				CachedOwnerSignature = OwnerSignature;
 
 				KeyTimes.Reset();
 				KeyHandles.Reset();
@@ -307,8 +283,8 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 			return false;
 		}
 
+		/** The guid with which the above array was generated */
 		FGuid CachedSignature;
-		FGuid CachedOwnerSignature;
 	};
 
 	if (OutCachedKeys)
@@ -1094,8 +1070,6 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 								return CustomWidget;
 							}
 						}
-
-						// Fall through to standard key navigation.
 					}
 				}
 			}

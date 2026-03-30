@@ -37,24 +37,6 @@ bool FMovieSceneByteChannelDefaultOnly::SerializeFromMismatchedTag(const FProper
 	return false;
 }
 
-void UMovieSceneRootMotionHostSection::SetOwnerDecoration(UObject* InOwnerDecoration)
-{
-	OwnerDecoration = InOwnerDecoration;
-}
-
-EMovieSceneChannelProxyType UMovieSceneRootMotionHostSection::CacheChannelProxy()
-{
-	if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(OwnerDecoration))
-	{
-		FMovieSceneChannelProxyData ChannelProxyData;
-		EMovieSceneChannelProxyType ProxyType = ChannelDecoration->PopulateChannelProxy(ChannelProxyData);
-		ChannelProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(ChannelProxyData));
-		return ProxyType;
-	}
-	ChannelProxy = MakeShared<FMovieSceneChannelProxy>();
-	return EMovieSceneChannelProxyType::Dynamic;
-}
-
 UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {
@@ -239,6 +221,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	FMovieSceneRootMotionSettings RootMotionSettings;
@@ -256,45 +239,18 @@ void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntity
 
 	RootMotionSettings.RootOriginLocation = RootOriginLocation;
 
-	if (RootMotionSettings.TransformMode != EMovieSceneRootMotionTransformMode::Asset)
-	{
-		RootMotionSettings.OffsetChannels[0] = &Location[0];
-		RootMotionSettings.OffsetChannels[1] = &Location[1];
-		RootMotionSettings.OffsetChannels[2] = &Location[2];
-		RootMotionSettings.OffsetChannels[3] = &Rotation[0];
-		RootMotionSettings.OffsetChannels[4] = &Rotation[1];
-		RootMotionSettings.OffsetChannels[5] = &Rotation[2];
-	}
-
+	const bool bAddTransform = RootMotionSettings.TransformMode != EMovieSceneRootMotionTransformMode::Asset;
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
+		.AddConditional(BuiltInComponents->DoubleChannel[0], &Location[0], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[1], &Location[1], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[2], &Location[2], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[3], &Rotation[0], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[4], &Rotation[1], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[5], &Rotation[2], bAddTransform)
 		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
 		.AddConditional(AnimMixerComponents->BoneMatchTransform, GetBoneMatchData().MatchTransform, HasBoneMatch() && GetBoneMatchData().bIsValid)
 	);
-}
-
-TArrayView<TObjectPtr<UMovieSceneSection>> UMovieSceneRootMotionSettingsDecoration::GetSections()
-{
-	// Only provide a host section when the decoration is on a track (not a section).
-	// When on a section, return empty so the channel decoration path handles it instead.
-	if (!GetTypedOuter<UMovieSceneSection>())
-	{
-		EnsureHostSection();
-		return TArrayView<TObjectPtr<UMovieSceneSection>>(&HostSection, 1);
-	}
-	return TArrayView<TObjectPtr<UMovieSceneSection>>();
-}
-
-void UMovieSceneRootMotionSettingsDecoration::EnsureHostSection()
-{
-	if (!HostSection)
-	{
-		UMovieSceneRootMotionHostSection* NewSection = NewObject<UMovieSceneRootMotionHostSection>(this, NAME_None, RF_Transactional);
-		NewSection->SetOwnerDecoration(this);
-		NewSection->SetRange(TRange<FFrameNumber>::All());
-		NewSection->SetColorTint(FColor(20, 70, 70, 200));
-		HostSection = NewSection;
-	}
 }
 
 void UMovieSceneAnimationSectionDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)

@@ -34,7 +34,6 @@
 #include "MVVM/DecorationModelStorageExtension.h"
 #include "SequencerCommonHelpers.h"
 #include "Decorations/MovieSceneTrackRowDecoration.h"
-#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 
 #define LOCTEXT_NAMESPACE "AnimationMixerLayerModel"
 
@@ -129,39 +128,6 @@ FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTr
 
 FAnimationMixerLayerModel::~FAnimationMixerLayerModel()
 {
-	if (ChildTrackChangedHandle.IsValid() && WeakChildTrack.IsValid())
-	{
-		WeakChildTrack.Get()->OnSignatureChanged().Remove(ChildTrackChangedHandle);
-	}
-}
-
-void FAnimationMixerLayerModel::OnChildTrackChanged()
-{
-	UMovieSceneTrack* ChildTrack = WeakChildTrack.Get();
-	if (!ChildTrack)
-	{
-		return;
-	}
-
-	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
-	if (!SequenceModel)
-	{
-		return;
-	}
-
-	if (FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>())
-	{
-		UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
-		if (ParentTrack)
-		{
-			FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
-			DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren);
-		}
-	}
-
-	// The child track's signature changes on undo/redo, property edits, etc.
-	// Refresh the layout so section models with stale channel proxies get rebuilt.
-	RefreshLayout(false);
 }
 
 void FAnimationMixerLayerModel::OnConstruct()
@@ -176,12 +142,6 @@ void FAnimationMixerLayerModel::OnConstruct()
 			if (WeakChildTrack.IsValid())
 			{
 				TrackEditor = Sequencer->GetTrackEditor(WeakChildTrack.Get());
-
-				// Listen for child track changes to sync decoration models
-				// (handles decoration add/remove and reconstruction needs like Mode changes).
-				UMovieSceneTrack* ChildTrack = WeakChildTrack.Get();
-				ChildTrackChangedHandle = ChildTrack->OnSignatureChanged().AddSP(
-					this, &FAnimationMixerLayerModel::OnChildTrackChanged);
 			}
 			else if (WeakParentTrack.IsValid())
 			{
@@ -325,16 +285,6 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 					LastTrackRowModel = TrackRowModel;
 					TrackRowModel->RefreshLayout(bRowNeedsLayout);
 				}
-			}
-		}
-
-		// Sync child track decorations (e.g., root motion settings) to show in the outliner
-		if (FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>())
-		{
-			UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
-			if (ParentTrack)
-			{
-				DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren);
 			}
 		}
 	}
@@ -551,23 +501,6 @@ TSharedPtr<SWidget> FAnimationMixerLayerModel::CreateOutlinerViewForColumn(const
 {
 	if (TrackEditor)
 	{
-		// For child track layers, route the "Add" column through the mixer track editor
-		// so it can show both child track items and decoration entries (e.g., root motion settings)
-		if (InColumnName == FCommonOutlinerNames::Add && WeakChildTrack.IsValid() && WeakParentTrack.IsValid())
-		{
-			TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
-			TSharedPtr<ISequencer> Sequencer = SequenceModel ? SequenceModel->GetSequencer() : nullptr;
-			if (Sequencer)
-			{
-				TSharedPtr<ISequencerTrackEditor> MixerTrackEditor = Sequencer->GetTrackEditor(WeakParentTrack.Get());
-				if (MixerTrackEditor)
-				{
-					FBuildColumnWidgetParams Params(SharedThis(this), InParams);
-					return MixerTrackEditor->BuildOutlinerColumnWidget(Params, InColumnName);
-				}
-			}
-		}
-
 		FBuildColumnWidgetParams Params(SharedThis(this), InParams);
 		return TrackEditor->BuildOutlinerColumnWidget(Params, InColumnName);
 	}

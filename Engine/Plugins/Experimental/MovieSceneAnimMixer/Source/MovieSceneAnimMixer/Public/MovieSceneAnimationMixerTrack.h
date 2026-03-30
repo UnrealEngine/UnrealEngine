@@ -7,7 +7,6 @@
 #include "Channels/MovieSceneByteChannel.h"
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
-#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "EntitySystem/IMovieSceneEntityDecorator.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "MovieSceneMixedAnimationTarget.h"
@@ -87,39 +86,16 @@ private:
 	FColor MixerTintOverride = FColor();
 };
 
-// Section that hosts channels from a root motion settings decoration when it lives
-// on a track rather than a section. Delegates CacheChannelProxy to the decoration.
-UCLASS(MinimalAPI)
-class UMovieSceneRootMotionHostSection : public UMovieSceneSection
-{
-	GENERATED_BODY()
-
-public:
-	UMovieSceneRootMotionHostSection()
-	{
-		bSupportsInfiniteRange = true;
-	}
-
-	MOVIESCENEANIMMIXER_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
-
-	MOVIESCENEANIMMIXER_API void SetOwnerDecoration(UObject* InOwnerDecoration);
-
-	UPROPERTY()
-	TObjectPtr<UObject> OwnerDecoration;
-};
-
 /**
- * Decoration that provides root motion offset settings.
- * Can live on a section (skeletal animation) or on a track (control rig child track).
- * When on a section, channels are hosted by the parent section via IMovieSceneChannelDecoration.
- * When on a track, an internal host section is created via IMovieSceneSectionProviderDecoration.
+ * Section-level decoration that provides root motion offset settings.
+ * Adds transform offset channels to an existing animation section.
+ * Channels appear under "Modifiers" in the Sequencer outliner.
  */
 UCLASS(MinimalAPI, collapseCategories, meta=(DisplayName="Root Motion Settings"))
 class UMovieSceneRootMotionSettingsDecoration
 	: public UMovieSceneSignedObject
 	, public IMovieSceneChannelDecoration
 	, public IMovieSceneEntityDecorator
-	, public IMovieSceneSectionProviderDecoration
 {
 public:
 
@@ -132,12 +108,6 @@ public:
 
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
-
-	// IMovieSceneSectionProviderDecoration - provides an internal section when on a track
-	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() override;
-
-	// Creates the internal host section when the decoration is added to a track
-	MOVIESCENEANIMMIXER_API void EnsureHostSection();
 
 	// Transform Offset Channels
 
@@ -196,10 +166,6 @@ public:
 
 	UPROPERTY()
 	bool bInitialRootTransformValid = false;
-
-	// Internal section for hosting channels when the decoration lives on a track
-	UPROPERTY()
-	TObjectPtr<UMovieSceneSection> HostSection;
 
 #if WITH_EDITORONLY_DATA
 	// When true, the edit mode draws this section's skeleton in the viewport. Useful for bone matching.
