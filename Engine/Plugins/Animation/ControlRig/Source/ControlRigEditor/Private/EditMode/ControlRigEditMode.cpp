@@ -81,10 +81,10 @@
 #include "ControlRigUtilityActions.h"
 #include "ControlShapeActorHelper.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "ISequencerWidget.h"
 #include "ModularRig.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Editor/ControlRigViewportToolbarExtensions.h"
+#include "Editor/Sequencer/Private/SSequencer.h"
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Misc/RigEditModeUtils.h"
@@ -274,9 +274,10 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 	{
 		if (WeakSequencer.IsValid())
 		{
-			constexpr bool bDisable = false;
-			const TSharedPtr<ISequencer> PreviousSequencer = WeakSequencer.Pin();
-			PreviousSequencer->GetSequencerWidgetInterface().EnablePendingFocusOnHovering(bDisable);
+			static constexpr bool bDisable = false;
+			TSharedPtr<ISequencer> PreviousSequencer = WeakSequencer.Pin();
+			TSharedRef<SSequencer> PreviousSequencerWidget = StaticCastSharedRef<SSequencer>(PreviousSequencer->GetSequencerWidget());
+			PreviousSequencerWidget->EnablePendingFocusOnHovering(bDisable);
 		}
 		
 		WeakSequencer = InSequencer;
@@ -318,8 +319,11 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 			{
 				AnimDetailsProxyManager->RequestUpdateProxies();
 			}
-			
-			Sequencer->GetSequencerWidgetInterface().EnablePendingFocusOnHovering(Private::bFocusMode);
+
+			{
+				TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+				SequencerWidget->EnablePendingFocusOnHovering(Private::bFocusMode);
+			}
 		}
 		
 		SetObjects_Internal();
@@ -4283,7 +4287,8 @@ void FControlRigEditMode::RegisterPendingFocusMode()
 			if (WeakSequencer.IsValid())
 			{
 				TSharedPtr<ISequencer> PreviousSequencer = WeakSequencer.Pin();
-				PreviousSequencer->GetSequencerWidgetInterface().EnablePendingFocusOnHovering(Private::bFocusMode);
+				TSharedRef<SSequencer> PreviousSequencerWidget = StaticCastSharedRef<SSequencer>(PreviousSequencer->GetSequencerWidget());
+				PreviousSequencerWidget->EnablePendingFocusOnHovering(Private::bFocusMode);
 			}
 		};
 		if (!PendingFocusHandle.IsValid())
@@ -4297,10 +4302,11 @@ void FControlRigEditMode::RegisterPendingFocusMode()
 
 void FControlRigEditMode::UnregisterPendingFocusMode()
 {
-	constexpr bool bDisable = false;
-	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	static constexpr bool bDisable = false;
+	if (WeakSequencer.IsValid())
 	{
-		Sequencer->GetSequencerWidgetInterface().EnablePendingFocusOnHovering(bDisable);
+		TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(WeakSequencer.Pin()->GetSequencerWidget());
+		SequencerWidget->EnablePendingFocusOnHovering(bDisable);
 	}
 
 	PendingFocus.Enable(bDisable);

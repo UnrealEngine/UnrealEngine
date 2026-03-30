@@ -14,7 +14,6 @@
 #include "MovieSceneSequenceID.h"
 #include "ITimeSlider.h"
 #include "ISequencerModule.h"
-#include "ISequencerWidget.h"
 #include "ToolMenu.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Input/NumericTypeInterface.h"
@@ -136,7 +135,6 @@ class SSequencer
 	: public SCompoundWidget
 	, public FGCObject
 	, public FNotifyHook
-	, public UE::Sequencer::ISequencerWidget
 {
 public:
 
@@ -683,7 +681,7 @@ public:
 	void ToggleSidebarDrawerDock();
 
 	/** Enable/disable pending focus in sequencer */
-	virtual void EnablePendingFocusOnHovering(const bool InEnabled) override;
+	SEQUENCER_API void EnablePendingFocusOnHovering(const bool InEnabled);
 	
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
 

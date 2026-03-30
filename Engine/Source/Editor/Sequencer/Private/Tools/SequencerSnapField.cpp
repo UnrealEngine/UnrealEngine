@@ -120,7 +120,7 @@ void FSequencerSnapField::Initialize(const FSequencer& InSequencer, UE::Sequence
 		ClockExtension = Extension;
 	}
 
-	TSharedPtr<SOutlinerView> TreeView = InSequencer.GetUnderlyingSequencerWidget()->GetTreeView();
+	TSharedPtr<SOutlinerView> TreeView = StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget())->GetTreeView();
 
 	TArray<TViewModelPtr<IOutlinerExtension>> VisibleItems;
 	TreeView->GetVisibleItems(VisibleItems);
