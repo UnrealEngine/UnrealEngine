@@ -4253,12 +4253,16 @@ private:
     //-------------------------------------------------------------------------------------------------
     void RequireUnambiguousDefinition(const CDefinition& Definition, const char* AssertionContext)
     {
-        const Vst::Node* ContextVstNode = _Context._VstNode;
-
-        EnqueueDeferredTask(Deferred_FinalValidation, [this, &Definition, AssertionContext, ContextVstNode]
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, &Definition, AssertionContext]
         {
-            ULANG_ASSERTF(Definition.GetAstNode(), "Expected definition to have valid AST mapping (%s @ ~%s)", AssertionContext, SGlitchLocus(ContextVstNode).AsFormattedString().AsCString());
-            ULANG_ASSERTF(Definition.GetAstNode()->GetMappedVstNode(), "Expected valid VST node for error reporting (%s @ ~%s)", AssertionContext, SGlitchLocus(ContextVstNode).AsFormattedString().AsCString());
+            const Vst::Node* ErrorVstNode = _Context._VstNode;
+            if (ULANG_ENSUREF(Definition.GetAstNode(), "Expected definition to have valid AST mapping (%s @ ~%s)", AssertionContext, SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
+            {
+                if (ULANG_ENSUREF(Definition.GetAstNode()->GetMappedVstNode(), "Expected valid VST node for error reporting (%s @ ~%s)", AssertionContext, SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
+                {
+                    ErrorVstNode = Definition.GetAstNode()->GetMappedVstNode();
+                }
+            }
 
             TArrayG<const CDefinition*, TInlineElementAllocator<4>> ConflictingDefinitions;
 
@@ -4322,7 +4326,7 @@ private:
                             && DataDefinition->_EnclosingScope.IsControlScope())
                         {
                             AppendGlitch(
-                                *Definition.GetAstNode(),
+                                ErrorVstNode,
                                 EDiagnostic::ErrSemantic_AmbiguousDefinitionDidYouMeanToSet,
                                 CUTF8String(
                                     "The %s is ambiguous with the %s. Did you mean to write 'set %s = ...'?",
@@ -4338,7 +4342,7 @@ private:
             if (ConflictingDefinitions.IsFilled())
             {
                 AppendGlitch(
-                    *Definition.GetAstNode(),
+                    ErrorVstNode,
                     EDiagnostic::ErrSemantic_AmbiguousDefinition,
                     CUTF8String(
                         "The %s is ambiguous with %s:%s",
@@ -20765,7 +20769,7 @@ private:
     void AppendGlitch(const Vst::Node* VstNode, ResultArgsType&&... ResultArgs)
     {
         SGlitchResult Glitch(uLang::ForwardArg<ResultArgsType>(ResultArgs)...);
-        ULANG_ASSERTF(
+        ULANG_ENSUREF(
             VstNode && VstNode->Whence().IsValid(),
             "Expected valid whence for node used as glitch locus on %i - %s",
             GetDiagnosticInfo(Glitch._Id).ReferenceCode,
@@ -20785,7 +20789,7 @@ private:
         }
         else
         {
-            ULANG_ASSERTF(
+            ULANG_ENSUREF(
                 AstNode.GetMappedVstNode() && AstNode.GetMappedVstNode()->Whence().IsValid(),
                 "Expected valid whence for node used as glitch locus on %s id:%i - %s",
                 AstNode.GetErrorDesc().AsCString(),
