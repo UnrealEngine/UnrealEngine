@@ -746,9 +746,8 @@ void FSequencerTrackFilterMenu::OpenNodeGroupsManager()
 		return;
 	}
 
-	const ISequencer& Sequencer = FilterBar->GetSequencer();
-
-	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
+	const FSequencer* Sequencer = static_cast<FSequencer*>(&FilterBar->GetSequencer());
+	const TSharedPtr<SSequencer> SequencerWidget = Sequencer->GetUnderlyingSequencerWidget();
 	if (!SequencerWidget.IsValid())
 	{
 		return;

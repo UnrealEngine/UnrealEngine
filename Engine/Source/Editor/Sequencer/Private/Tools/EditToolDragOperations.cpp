@@ -1074,9 +1074,8 @@ int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSl
 	if (bAllowVerticalMovement && Sections.Num() > 0)
 	{
 		// Get the VirtualTrackArea for coordinate conversion
-		TSharedRef<SWidget> SequencerWidget = Sequencer.GetSequencerWidget();
-		SSequencer* SSequencerPtr = static_cast<SSequencer*>(&SequencerWidget.Get());
-		FVirtualTrackArea VirtualTrackArea = SSequencerPtr->GetVirtualTrackArea();
+		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
+		FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea();
 
 		FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
 		if (SectionStorage)
