@@ -2,6 +2,7 @@
 
 
 #include "CoreMinimal.h"
+#include "Misc/ITransaction.h" // GUndo
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectMacros.h"
@@ -79,12 +80,246 @@
 #include "SDeleteReferencedActorDialog.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEd.EditorActor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorActor, Log, All);
+
+namespace UE::EditorActor::Private
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	/** 
+	 * Takes a query that provides readonly world and visibility columns, and sets the visibility on the returned columns 
+	 *  if the world matches. Handles undo if a transaction is open.
+	 */ 
+	void RunSetVisibilityQuery(ICoreProvider& DataStorage, QueryHandle Query, UWorld* WorldIn, bool bVisible)
+	{
+		// We'll gather the rows to change in one pass and actually change them in another, to
+		//  avoid trying to add a tag (FVisibilityChangedTag) from within a callback 
+		FRowHandleArray RowsToChange;
+		DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[WorldIn, bVisible, &RowsToChange](RowHandle Row, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (WorldColumn.World.Get() != WorldIn)
+			{
+				return;
+			}
+			if (VisibilityColumn.bIsVisibleInEditor != bVisible)
+			{
+				RowsToChange.Add(Row);
+			}
+		}));
+
+		// Apply the change
+		for (RowHandle Row : RowsToChange.GetRows())
+		{
+			FVisibleInEditorColumn* VisibilityColumn = DataStorage.GetColumn<FVisibleInEditorColumn>(Row);
+			if (ensure(VisibilityColumn))
+			{
+				VisibilityColumn->bIsVisibleInEditor = bVisible;
+				DataStorage.AddColumn<FVisibilityChangedTag>(Row);
+			}
+		}
+
+		// Emit an undo change if a transaction is open
+		if (GUndo && WorldIn)
+		{
+			GUndo->StoreUndo(WorldIn, MakeUnique<FVisibilityColumnChange>(MoveTemp(RowsToChange), bVisible));
+		}
+	}
+
+	/**
+	 * Walks across editor object hierarchies for all selected items and calls VisitFn
+	 */
+	void WalkSelectedHierarchies(ICoreProvider& DataStorage, UWorld* WorldIn, 
+		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn)
+	{
+		// Gather selected rows with matching world
+		QueryHandle Query = DataStorage.RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.All<FTypedElementSelectionColumn>()
+			.Compile());
+		ON_SCOPE_EXIT{ DataStorage.UnregisterQuery(Query); };
+
+		TArray<RowHandle> SelectedRows;
+		DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[WorldIn, &DataStorage, &SelectedRows](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+			{
+				if (WorldColumn.World.Get() != WorldIn)
+				{
+					return;
+				}
+				SelectedRows.Add(Row);
+			}));
+
+		// TODO: This should match UTedsEditorHierarchyFactory::EditorObjectHierarchyName when that is not experimental
+		FName EditorObjectHierarchyName("EditorObjectHierarchy");
+		FHierarchyHandle Hierarchy = DataStorage.FindHierarchyByName(EditorObjectHierarchyName);
+		if (!ensure(DataStorage.IsValidHierarchyHandle(Hierarchy)))
+		{
+			return;
+		}
+
+		// Walk the hierarchies for the selected rows
+		for (RowHandle Row : SelectedRows)
+		{
+			DataStorage.WalkDepthFirst(Hierarchy, Row, VisitFn);
+		}
+	}
+
+	void SetSelectedNonActorVisibility(UWorld* WorldIn, bool bVisible, bool bApplyToHierarchy)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		if (!bApplyToHierarchy)
+		{
+			// This is the simpler case- just change the selected items.
+
+			// Query gets world and visibility columns for all selected non-actors
+			QueryHandle Query = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+				.None<FTypedElementActorTag>()
+				.All<FTypedElementSelectionColumn>()
+				.Compile());
+			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+
+			RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
+			return;
+		}
+
+		// If we got here, we're processing the hierarchy.
+
+		FRowHandleArray RowsToChange;
+		WalkSelectedHierarchies(*DataStorage, WorldIn, [&RowsToChange, bVisible](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+		{
+			if (const FVisibleInEditorColumn* VisibilityColumn = Context.GetColumn<FVisibleInEditorColumn>(Target))
+			{
+				if (VisibilityColumn->bIsVisibleInEditor != bVisible)
+				{
+					RowsToChange.Add(Target);
+				}
+			}
+		});
+
+		// Apply the change
+		for (RowHandle Row : RowsToChange.GetRows())
+		{
+			FVisibleInEditorColumn* VisibilityColumn = DataStorage->GetColumn<FVisibleInEditorColumn>(Row);
+			if (ensure(VisibilityColumn))
+			{
+				VisibilityColumn->bIsVisibleInEditor = bVisible;
+				DataStorage->AddColumn<FVisibilityChangedTag>(Row);
+			}
+		}
+
+		// Emit an undo change if a transaction is open
+		if (GUndo && WorldIn)
+		{
+			GUndo->StoreUndo(WorldIn, MakeUnique<FVisibilityColumnChange>(MoveTemp(RowsToChange), bVisible));
+		}
+	}
+
+	void SetAllNonActorVisiblity(UWorld* WorldIn, bool bVisible)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+		
+		QueryHandle Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.Compile());
+		ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+		RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
+	}
+
+	void SetUnselectedNonActorVisibility(UWorld* WorldIn, bool bVisible)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		// Note that it is insufficient to just set the visibility of unselected items, even
+		//  if the selected ones are already visible, because in some cases the visibility handling
+		//  needs to propagate the visibility to some children that might otherwise remain invisible,
+		//  as they are not directly selected. For this reason, we go with this two step approach.
+
+		SetAllNonActorVisiblity(WorldIn, false);
+		SetSelectedNonActorVisibility(WorldIn, true, 
+			// This seems to be the current behavior for actors, so we match it
+			/*bApplyToHierarchy*/ false);
+	}
+
+	bool HaveAnySelectedVisibleNonActor(UWorld* WorldIn, bool bIncludeHierarchy)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+		if (!DataStorage)
+		{
+			return false;
+		}
+
+		bool bHaveVisible = false;
+		if (!bIncludeHierarchy)
+		{
+			// Query gets world and visibility columns for all selected non-actors
+			QueryHandle Query = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+				.None<FTypedElementActorTag>()
+				.All<FTypedElementSelectionColumn>()
+				.Compile());
+			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+
+			DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding(
+				[WorldIn, &bHaveVisible](RowHandle Row, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+			{
+				if (WorldColumn.World.Get() != WorldIn)
+				{
+					return;
+				}
+
+				bHaveVisible = bHaveVisible || VisibilityColumn.bIsVisibleInEditor;
+			}));
+		}
+		else
+		{
+			WalkSelectedHierarchies(*DataStorage, WorldIn, [&bHaveVisible](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+			{
+				if (const FVisibleInEditorColumn* VisibilityColumn = Context.GetColumn<FVisibleInEditorColumn>(Target))
+				{
+					bHaveVisible = bHaveVisible || VisibilityColumn->bIsVisibleInEditor;
+				}
+			});
+		}
+
+		return bHaveVisible;
+	}
+} // namespace UE::EditorActor::Private
+
 
 struct FGarbageEliminationScopeGuard
 {
@@ -1596,6 +1831,10 @@ void UUnrealEdEngine::Internal_HideSelected( UWorld* InWorld, bool bApplyToChild
 			}
 		}
 	}
+
+	// Hide selected non-actor elements via TEDS
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, false, bApplyToChildHierarchy);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1640,6 +1879,10 @@ void UUnrealEdEngine::edactHideUnselected( UWorld* InWorld )
 			}
 		}
 	}
+
+	// Hide unselected non-actor elements via TEDS
+	UE::EditorActor::Private::SetUnselectedNonActorVisibility(InWorld, false);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1684,6 +1927,12 @@ void UUnrealEdEngine::Internal_ToggleSelectedVisibility(UWorld* InWorld, bool bA
 			}
 		}
 	}
+
+	// Check non-actor element visibility to include in the toggle decision
+	if (bTargetVisibility)
+	{
+		bTargetVisibility = !UE::EditorActor::Private::HaveAnySelectedVisibleNonActor(InWorld, bApplyToChildHierarchy);
+	}
 	
 	// Apply the target visibility to the target actors
 	if ( ActorsToConsider.Num() > 0 )
@@ -1715,6 +1964,10 @@ void UUnrealEdEngine::Internal_ToggleSelectedVisibility(UWorld* InWorld, bool bA
 			}
 		}
 	}
+
+	// Apply the target visibility to non-actor elements
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, bTargetVisibility, bApplyToChildHierarchy);
+	
 	RedrawLevelEditingViewports();
 }
 
@@ -1757,6 +2010,10 @@ void UUnrealEdEngine::edactUnHideAll( UWorld* InWorld )
 			}
 		}
 	}
+
+	// Unhide all non-actor elements via TEDS
+	UE::EditorActor::Private::SetAllNonActorVisiblity(InWorld, true);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1988,6 +2245,10 @@ void UUnrealEdEngine::Internal_UnhideSelected(UWorld* InWorld, bool bApplyToChil
 			}
 		}
 	}
+
+	// Show selected non-actor elements via TEDS
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, true, bApplyToChildHierarchy);
+
 	RedrawLevelEditingViewports();
 }
 

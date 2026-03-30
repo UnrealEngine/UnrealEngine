@@ -73,6 +73,9 @@ public:
 	 */
 	static void FillActorVisibilityMenu(UToolMenu* Menu);
 
+	/** Fills in menu options for typed element visibility menu */
+	static void FillElementVisibilityMenu(UToolMenu* Menu);
+
 	/**
 	 * Fills in menu options for the actor level menu
 	 *
@@ -703,14 +706,13 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 				false, // default value
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"));
 
-			// TODO: The visibility actions don't yet properly support elements, but should
-			//Section.AddSubMenu(
-			//	"VisibilitySubMenu",
-			//	LOCTEXT("VisibilityElementSubMenu", "Visibility"),
-			//	LOCTEXT("VisibilityElementSubMenu_ToolTip", "Selected element visibility options"),
-			//	FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillActorVisibilityMenu),
-			//	false, // default value
-			//	FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visibility"));
+			Section.AddSubMenu(
+				"VisibilitySubMenu",
+				LOCTEXT("VisibilityElementSubMenu", "Visibility"),
+				LOCTEXT("VisibilityElementSubMenu_ToolTip", "Selected element visibility options"),
+				FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillElementVisibilityMenu),
+				false, // default value
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visibility"));
 
 			Section.AddSubMenu(
 				"TransformSubMenu",
@@ -1236,7 +1238,7 @@ void FLevelEditorContextMenu::BuildGroupMenu(FToolMenuSection& Section, const FS
 	}
 }
 
-void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
+void FLevelEditorContextMenuImpl::FillElementVisibilityMenu(UToolMenu* Menu)
 {
 	{
 		FToolMenuSection& Section = Menu->AddSection("VisibilitySelected", LOCTEXT("VisibilitySelectedHeader", "Selection"));
@@ -1253,6 +1255,11 @@ void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedOnly);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowAll);
 	}
+}
+
+void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
+{
+	FillElementVisibilityMenu(Menu);
 
 	{
 		FToolMenuSection& Section = Menu->AddSection("VisibilityStartup", LOCTEXT("VisibilityStartupHeader", "Startup"));

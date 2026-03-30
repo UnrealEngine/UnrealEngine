@@ -6,6 +6,12 @@
 #include "Factories/Factory.h"
 #include "Animation/AnimSequence.h"
 #include "Components/LightComponent.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Handles.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementActorTag
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/MessageDialog.h"
@@ -194,6 +200,90 @@ namespace LevelEditorActionsHelpers
 			return FPackageName::DoesPackageExist(Pkg->GetName(), &FileName);
 		}
 		return false;
+	}
+
+	// Call VisitFn on each selected non-actor with a FVisibleInEditorColumn. Returns true if completed fully.
+	bool ForEachSelectedHideableNonActor(UWorld* WorldIn,
+		TFunctionRef<void(UE::Editor::DataStorage::Queries::EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)> VisitFn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return false;
+		}
+		// Note: this query currently never gets unregistered because it is constantly used in CanExecute calls
+		//  while the visibility submenu is open, and we can't unregister on module shutdown because the level
+		//  editor isn't really a module that would be deactivated. 
+		static QueryHandle Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.All<FTypedElementSelectionColumn>()
+			.Compile());
+
+		FQueryResult QueryResult = DataStorage->RunQuery(Query, ERunQueryFlags::Default,  
+			[WorldIn, &VisitFn](EFlowControl& Flow, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+				{
+					if (WorldColumn.World.Get() != WorldIn)
+					{
+						return;
+					}
+					VisitFn(Flow, VisibilityColumn);
+				});
+
+		return QueryResult.Completed == FQueryResult::ECompletion::Fully;
+	}
+
+	bool HaveSelectedVisibleNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (VisibilityColumn.bIsVisibleInEditor)
+			{
+				bToReturn = true;
+				Flow = EFlowControl::Break;
+			}
+		});
+		return bSuccess && bToReturn;
+	}
+
+	bool HaveSelectedHiddenNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (!VisibilityColumn.bIsVisibleInEditor)
+			{
+				bToReturn = true;
+				Flow = EFlowControl::Break;
+			}
+		});
+		return bSuccess && bToReturn;
+	}
+
+	bool HaveSelectedHideableNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			bToReturn = true;
+			Flow = EFlowControl::Break;
+		});
+		return bSuccess && bToReturn;
 	}
 }
 
@@ -2384,7 +2474,8 @@ bool FLevelEditorActionCallbacks::CanHideSelectedActors()
 			return true;
 		}
 	}
-	return false;
+
+	return LevelEditorActionsHelpers::HaveSelectedVisibleNonActors(GetWorld());
 }
 
 bool FLevelEditorActionCallbacks::CanShowSelectedActors()
@@ -2397,12 +2488,14 @@ bool FLevelEditorActionCallbacks::CanShowSelectedActors()
 			return true;
 		}
 	}
-	return false;
+
+	return LevelEditorActionsHelpers::HaveSelectedHiddenNonActors(GetWorld());
 }
 
 bool FLevelEditorActionCallbacks::CanToggleSelectedActorsVisibility()
 {
-	return GEditor->GetSelectedActorCount() > 0;
+	return GEditor->GetSelectedActorCount() > 0
+		|| LevelEditorActionsHelpers::HaveSelectedHideableNonActors(GetWorld());
 }
 
 void FLevelEditorActionCallbacks::OnSelectOwningHLODCluster()
@@ -4483,17 +4576,17 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( FixupGroupActor, "Fixup Group Actor", "Removes null actors and deletes the GroupActor if it is empty.", EUserInterfaceActionType::Button, FInputChord());
 
 #if PLATFORM_MAC
-	UI_COMMAND( ShowAll, "Show All Actors", "Shows all actors", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Command, EKeys::H ) );
+	UI_COMMAND( ShowAll, "Show All", "Shows all items", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Command, EKeys::H ) );
 #else
-	UI_COMMAND( ShowAll, "Show All Actors", "Shows all actors", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Control, EKeys::H ) );
+	UI_COMMAND( ShowAll, "Show All", "Shows all items", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Control, EKeys::H ) );
 #endif
-	UI_COMMAND( ShowSelectedOnly, "Show Only Selected", "Shows only the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ShowSelected, "Show Selected", "Shows the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( HideSelected, "Hide Selected", "Hides the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ToggleSelectedVisibility, "Toggle Selected Visibility", "Hides or shows the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ShowSelectedHierarchy, "Show Selected Hierarchy", "Shows the selected actors and their children", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Shift, EKeys::H ) );
-	UI_COMMAND( HideSelectedHierarchy, "Hide Selected Hierarchy", "Hides the selected actors and their children", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ToggleSelectedHierarchyVisibility, "Toggle Selected Hierarchy Visibility", "Hides or shows the selected actors and their children", EUserInterfaceActionType::Button, FInputChord( EKeys::H ) );
+	UI_COMMAND( ShowSelectedOnly, "Show Only Selected", "Shows only the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ShowSelected, "Show Selected", "Shows the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( HideSelected, "Hide Selected", "Hides the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleSelectedVisibility, "Toggle Selected Visibility", "Hides or shows the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ShowSelectedHierarchy, "Show Selected Hierarchy", "Shows the selected items and their children", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Shift, EKeys::H ) );
+	UI_COMMAND( HideSelectedHierarchy, "Hide Selected Hierarchy", "Hides the selected items and their children", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleSelectedHierarchyVisibility, "Toggle Selected Hierarchy Visibility", "Hides or shows the selected items and their children", EUserInterfaceActionType::Button, FInputChord( EKeys::H ) );
 	UI_COMMAND( ShowAllStartup, "Show All At Startup", "Shows all actors at startup", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ShowSelectedStartup, "Show Selected At Startup", "Shows selected actors at startup", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( HideSelectedStartup, "Hide Selected At Startup", "Hide selected actors at startup", EUserInterfaceActionType::Button, FInputChord() );
