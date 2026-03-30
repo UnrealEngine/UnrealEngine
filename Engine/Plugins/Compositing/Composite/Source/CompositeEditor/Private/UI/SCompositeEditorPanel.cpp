@@ -18,6 +18,7 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
+#include "Sequencer/CompositeDetailKeyframeHandler.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -186,6 +187,7 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bShowPropertyMatrixButton = false;
 	
 	DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+	DetailsView->SetKeyframeHandler(MakeShared<FCompositeDetailKeyframeHandler>());
 	DetailsView->RegisterInstancedCustomPropertyLayout(ACompositeActor::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]
 	{
 		return MakeShared<FCompositeActorPanelDetailCustomization>();

@@ -142,7 +142,7 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 	{
 		const TObjectPtr<UCompositePassBase>& SubPass = InPasses[PassIndex];
 
-		if (IsValid(SubPass) && SubPass->IsActive())
+		if (IsValid(SubPass) && SubPass->GetIsActive())
 		{
 			FCompositeCorePassProxy* ChildPassProxy = SubPass->GetProxy(InBasePassInput, InContext, InFrameAllocator);
 			if (ChildPassProxy != nullptr)
@@ -186,7 +186,7 @@ void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
 	 * Only call the virtual end-of-frame method if our layer hasn't been disabled or removed.
 	 * This is simpler than unregistering and re-registering if the removal is undone.
 	*/
-	if (IsEnabled())
+	if (GetIsEnabled())
 	{
 		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 

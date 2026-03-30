@@ -43,7 +43,7 @@ void UCompositeLayerShadowReflection::PostLoad()
 {
 	Super::PostLoad();
 
-	if (IsEnabled() && !Actors.IsEmpty())
+	if (GetIsEnabled() && !Actors.IsEmpty())
 	{
 		SetHiddenPrimitiveState(true);
 	}
@@ -130,7 +130,7 @@ void UCompositeLayerShadowReflection::PostTransacted(const FTransactionObjectEve
 
 void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 {
-	// Note: OnEndOfFrameUpdate is only called from the base layer if IsEnabled() is true.
+	// Note: OnEndOfFrameUpdate is only called from the base layer if GetIsEnabled() is true.
 
 	/**
 	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
@@ -155,9 +155,9 @@ void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerShadowReflection::IsActive() const
+bool UCompositeLayerShadowReflection::GetIsActive() const
 {
-	return Super::IsActive()
+	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>());
 }
 
@@ -226,7 +226,7 @@ void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> I
 
 	Actors = MoveTemp(InActors);
 
-	if (IsEnabled() && !Actors.IsEmpty())
+	if (GetIsEnabled() && !Actors.IsEmpty())
 	{
 		SetHiddenPrimitiveState(true);
 	}
@@ -260,9 +260,9 @@ void UCompositeLayerShadowReflection::SetRenderTargetResolution(FIntPoint InRend
 	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
-void UCompositeLayerShadowReflection::SetEnabled(bool bInEnabled)
+void UCompositeLayerShadowReflection::SetIsEnabled(bool bInEnabled)
 {
-	Super::SetEnabled(bInEnabled);
+	Super::SetIsEnabled(bInEnabled);
 
 	SetHiddenPrimitiveState(bInEnabled && !Actors.IsEmpty());
 }

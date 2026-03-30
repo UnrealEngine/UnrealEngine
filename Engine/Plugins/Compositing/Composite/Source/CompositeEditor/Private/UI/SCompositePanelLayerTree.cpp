@@ -504,7 +504,7 @@ private:
 	{
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
-			return CompositeActor->IsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return CompositeActor->GetIsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 
 		return ECheckBoxState::Unchecked;
@@ -528,7 +528,7 @@ private:
 		{
 			const bool bIsActive = (InCheckBoxState == ECheckBoxState::Checked);
 			// No transactions, the property is non-transactional
-			CompositeActor->SetActive(bIsActive);
+			CompositeActor->SetIsActive(bIsActive);
 			OnCompositeActorActivated.ExecuteIfBound(bIsActive ? CompositeActor : nullptr);
 		}
 	}
@@ -540,7 +540,7 @@ private:
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 			{
-				return CompositeLayer->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				return CompositeLayer->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 			
 			// In the case where there is a valid layer index, but the layer itself is null
@@ -549,7 +549,7 @@ private:
 
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
-			return CompositeActor->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return CompositeActor->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 		
 		return ECheckBoxState::Unchecked;
@@ -565,20 +565,20 @@ private:
 				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 				CompositeLayer->Modify();
 
-				CompositeLayer->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+				CompositeLayer->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 				return;
 			}
 
 			// In the case where there is a valid layer index, but the layer itself is null
 			return;
 		}
-		
+
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
 			FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 			CompositeActor->Modify();
 
-			CompositeActor->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+			CompositeActor->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 			return;
 		}
 	}
@@ -1503,7 +1503,7 @@ bool SCompositePanelLayerTree::CanPilotCamera() const
 		// If the active composite actor is not included in the currently selected items, disable the Pilot button
 		const bool bSelectionContainsActiveCompositeActor = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 		{
-			return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+			return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 		});
 
 		if (!bSelectionContainsActiveCompositeActor)
@@ -1531,7 +1531,7 @@ void SCompositePanelLayerTree::OnPilotCameraToggled(bool bPilotCamera)
 			// If the active composite actor is not included in the currently selected items, don't try and pilot anything
 			const bool bSelectionContainsActiveCompositeActor = SelectedItems.ContainsByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 			{
-				return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+				return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 			});
 
 			if (!bSelectionContainsActiveCompositeActor)
@@ -1560,7 +1560,7 @@ AActor* SCompositePanelLayerTree::GetActiveCompositeActorCamera() const
 	TStrongObjectPtr<ACompositeActor> ActiveCompositeActor = nullptr;
 	const FCompositeActorTreeItemPtr* ActiveTreeItem = CompositeActorTreeItems.FindByPredicate([](const FCompositeActorTreeItemPtr& InTreeItem)
 	{
-		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->IsActive();
+		return InTreeItem.IsValid() && InTreeItem->HasValidCompositeActor() && InTreeItem->CompositeActor->GetIsActive();
 	});
 	
 	if (ActiveTreeItem)
@@ -1672,7 +1672,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalActiveCheckState() const
 			continue;
 		}
 
-		if (TreeItem->CompositeActor->IsActive())
+		if (TreeItem->CompositeActor->GetIsActive())
 		{
 			bAnyEnabled = true;
 		}
@@ -1698,7 +1698,7 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 			{
 				if (CompositeActor->IsInVPRole())
 				{
-					CompositeActor->SetActive(true);
+					CompositeActor->SetIsActive(true);
 					OnCompositeActorActivated(CompositeActor);
 					bActivated = true;
 				}
@@ -1718,7 +1718,7 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 				TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
 				if (CompositeActor->IsInVPRole())
 				{
-					CompositeActor->SetActive(true);
+					CompositeActor->SetIsActive(true);
 					OnCompositeActorActivated(CompositeActor);
 					break;
 				}
@@ -1734,12 +1734,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 				continue;
 			}
 
-			if (TreeItem->CompositeActor->IsActive())
+			if (TreeItem->CompositeActor->GetIsActive())
 			{
 				LastActiveActor = TreeItem->CompositeActor;
 			}
 
-			TreeItem->CompositeActor->SetActive(false);
+			TreeItem->CompositeActor->SetIsActive(false);
 			OnCompositeActorActivated(nullptr);
 		}
 	}
@@ -1756,7 +1756,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 			continue;
 		}
 
-		if (TreeItem->CompositeActor->IsEnabled())
+		if (TreeItem->CompositeActor->GetIsEnabled())
 		{
 			bAnyEnabled = true;
 		}
@@ -1776,7 +1776,7 @@ ECheckBoxState SCompositePanelLayerTree::GetGlobalEnabledCheckState() const
 
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->IsEnabled())
+				if (CompositeLayer->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -1815,7 +1815,7 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 		}
 
 		TreeItem->CompositeActor->Modify();
-		TreeItem->CompositeActor->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+		TreeItem->CompositeActor->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
 		
 		for (const FCompositeActorTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
@@ -1829,7 +1829,7 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 			if (UCompositeLayerBase* CompositeLayer = ChildTreeItem->GetCompositeLayer())
 			{
 				CompositeLayer->Modify();
-				CompositeLayer->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+				CompositeLayer->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
 			}
 		}
 	}
@@ -2684,7 +2684,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		{
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
-				if (Layer->IsEnabled())
+				if (Layer->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -2692,7 +2692,7 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 		}
 		else
 		{
-			if (PinnedCompositeActor->IsEnabled())
+			if (PinnedCompositeActor->GetIsEnabled())
 			{
 				bAnyEnabled = true;
 			}
@@ -2715,13 +2715,13 @@ void SCompositePanelLayerTree::EnableSelectedItems()
 			if (UCompositeLayerBase* Layer = Item->GetCompositeLayer())
 			{
 				Layer->Modify();
-				Layer->SetEnabled(bSetEnabled);
+				Layer->SetIsEnabled(bSetEnabled);
 			}
 		}
 		else
 		{
 			PinnedCompositeActor->Modify();
-			PinnedCompositeActor->SetEnabled(bSetEnabled);
+			PinnedCompositeActor->SetIsEnabled(bSetEnabled);
 		}
 	}
 }

@@ -87,19 +87,19 @@ public:
 
 	/** Get the (locally) active state. */
 	UFUNCTION(BlueprintGetter)
-	UE_API bool IsActive() const;
+	UE_API bool GetIsActive() const;
 
 	/** Set the (locally) active state. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetActive(bool bInActive);
+	UE_API void SetIsActive(bool bInActive);
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
-	UE_API bool IsEnabled() const;
+	UE_API bool GetIsEnabled() const;
 
 	/** Set the enabled state. */
-	UFUNCTION(BlueprintSetter)
-	UE_API void SetEnabled(bool bInEnabled);
+	UFUNCTION(BlueprintSetter, CallInEditor)
+	UE_API void SetIsEnabled(bool bInEnabled);
 
 	/** Camera component getter. */
 	UFUNCTION(BlueprintGetter)
@@ -114,7 +114,7 @@ public:
 	UE_API const TSoftObjectPtr<AActor>& GetCameraActor();
 
 	/** Camera actor setter. */
-	UFUNCTION(BlueprintSetter)
+	UFUNCTION(BlueprintSetter, CallInEditor)
 	UE_API void SetCameraActor(const TSoftObjectPtr<AActor>& InActor);
 
 	/** Get the composite layers. */
@@ -162,16 +162,16 @@ private:
 #endif
 
 	/** Whether or not the composite behavior is active locally - used primarily for multi-user. */
-	UPROPERTY(NonTransactional, EditInstanceOnly, BlueprintGetter = IsActive, BlueprintSetter = SetActive, Category = "Composite", meta = (AllowPrivateAccess = true))
+	UPROPERTY(NonTransactional, EditInstanceOnly, BlueprintGetter = GetIsActive, BlueprintSetter = SetIsActive, Category = "Composite", meta = (AllowPrivateAccess = true))
 	bool bIsActive;
 
 	/** Whether or not the composite behavior is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (DisplayName = "Enabled", AllowPrivateAccess = true, DisplayPriority = "0"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsEnabled, BlueprintSetter = SetIsEnabled, Interp, Category = "Composite", meta = (DisplayName = "Enabled", AllowPrivateAccess = true, DisplayPriority = "0"))
 	bool bIsEnabled;
 
 private:
 	/** The primary camera used for the composite. Used by the camera view projection component for continuous view-projection matrix updates. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Category = "Composite", meta = (AllowPrivateAccess))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Interp, Category = "Composite", meta = (AllowPrivateAccess))
 	TSoftObjectPtr<AActor> CameraActor;
 
 	/** Level sequence containing the camera spawnable binding. Used to resolve spawnable cameras across reloads. */

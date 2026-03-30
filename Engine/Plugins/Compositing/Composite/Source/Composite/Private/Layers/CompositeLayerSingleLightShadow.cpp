@@ -226,9 +226,9 @@ void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerSingleLightShadow::IsActive() const
+bool UCompositeLayerSingleLightShadow::GetIsActive() const
 {
-	return Super::IsActive()
+	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
 		&& IsValid(Light)
 		&& ShadowStrength > 0.0f;

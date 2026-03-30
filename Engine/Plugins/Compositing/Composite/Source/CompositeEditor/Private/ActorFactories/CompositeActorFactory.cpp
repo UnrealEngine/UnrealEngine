@@ -36,7 +36,7 @@ void UCompositeActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		NewLayers.Add(NewObject<UCompositeLayerPlate>(CompositeActor, TEXT("PlateLayer"), RF_Transactional));
 
 		// By default, we disable the shadow reflection catcher due to its significant added cost.
-		NewLayers[1]->SetEnabled(false);
+		NewLayers[1]->SetIsEnabled(false);
 
 		// No need to call Modify() on the spawned actor
 		CompositeActor->SetCompositeLayers(NewLayers);

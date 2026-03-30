@@ -648,9 +648,9 @@ private:
 		{
 			if (UCompositePassBase* Pass = TreeItem->GetPass())
 			{
-				return Pass->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				return Pass->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
-			
+
 			// In the case where there is a valid pass index, but the pass itself is null
 			return ECheckBoxState::Unchecked;
 		}
@@ -668,7 +668,7 @@ private:
 
 			if (UCompositePassBase* Pass = ChildTreeItem->GetPass())
 			{
-				if (Pass->IsEnabled())
+				if (Pass->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -720,7 +720,7 @@ private:
 				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 				Pass->Modify();
 
-				Pass->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+				Pass->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 				return;
 			}
 
@@ -740,7 +740,7 @@ private:
 			if (UCompositePassBase* Pass = ChildTreeItem->GetPass())
 			{
 				Pass->Modify();
-				Pass->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+				Pass->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 			}
 		}
 	}
@@ -1480,7 +1480,7 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 				continue;
 			}
 			
-			if (Pass->IsEnabled())
+			if (Pass->GetIsEnabled())
 			{
 				bAnyPassesEnabled = true;
 			}
@@ -1569,7 +1569,7 @@ void SCompositePassTree::OnGlobalEnabledStateChanged(ECheckBoxState CheckBoxStat
 			}
 
 			Pass->Modify();
-			Pass->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+			Pass->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
 		}
 	};
 	
@@ -2220,7 +2220,7 @@ void SCompositePassTree::EnableSelectedItems()
 		{
 			if (UCompositePassBase* Pass = Item->GetPass())
 			{
-				if (Pass->IsEnabled())
+				if (Pass->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -2234,7 +2234,7 @@ void SCompositePassTree::EnableSelectedItems()
 				{
 					if (UCompositePassBase* Pass = ChildItem->GetPass())
 					{
-						if (Pass->IsEnabled())
+						if (Pass->GetIsEnabled())
 						{
 							bAnyEnabled = true;
 						}
@@ -2256,7 +2256,7 @@ void SCompositePassTree::EnableSelectedItems()
 			if (UCompositePassBase* Pass = Item->GetPass())
 			{
 				Pass->Modify();
-				Pass->SetEnabled(bSetEnabled);
+				Pass->SetIsEnabled(bSetEnabled);
 			}
 		}
 		else
@@ -2268,7 +2268,7 @@ void SCompositePassTree::EnableSelectedItems()
 					if (UCompositePassBase* Pass = ChildItem->GetPass())
 					{
 						Pass->Modify();
-						Pass->SetEnabled(bSetEnabled);
+						Pass->SetIsEnabled(bSetEnabled);
 					}
 				}
 			}

@@ -268,9 +268,9 @@ void UCompositeLayerPlanarReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerPlanarReflection::IsActive() const
+bool UCompositeLayerPlanarReflection::GetIsActive() const
 {
-	return Super::IsActive()
+	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
 		&& IsValid(GetSceneCaptureComponent());
 }

@@ -57,7 +57,7 @@ public:
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
-	UE_API virtual bool IsActive() const override;
+	UE_API virtual bool GetIsActive() const override;
 
 	/** Calculate the final texture UV scale. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
@@ -97,7 +97,7 @@ public:
 	float Overscan;
 
 private:
-	/** Cached scale UV computed in IsActive() and reused in GetProxy(). Reset after consumption. */
+	/** Cached scale UV computed in GetIsActive() and reused in GetProxy(). Reset after consumption. */
 	mutable TOptional<FVector2f> CachedScaleUV;
 };
 

@@ -62,19 +62,19 @@ public:
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 #endif
 
-	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when IsActive() returns true. */
+	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const { return nullptr; }
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
-	UE_API virtual bool IsEnabled() const;
+	UE_API virtual bool GetIsEnabled() const;
 
 	/** Set the enabled state. */
-	UFUNCTION(BlueprintSetter)
-	UE_API virtual void SetEnabled(bool bInEnabled);
+	UFUNCTION(BlueprintSetter, CallInEditor)
+	UE_API virtual void SetIsEnabled(bool bInEnabled);
 
 	/** Returns true if the pass should participate in rendering this frame. Checked before GetProxy() is called. */
-	virtual bool IsActive() const { return IsEnabled(); }
+	virtual bool GetIsActive() const { return GetIsEnabled(); }
 
 #if WITH_EDITOR
 	/** Gets the display name of the pass */
@@ -109,7 +109,7 @@ public:
 	
 protected:
 	/** Whether or not the pass is active. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (DisplayPriority = "1"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsEnabled, BlueprintSetter = SetIsEnabled, Interp, Category = "Composite", meta = (DisplayPriority = "1"))
 	bool bIsEnabled = true;
 
 #if WITH_EDITORONLY_DATA

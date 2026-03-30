@@ -129,9 +129,9 @@ UCompositePassBlur::UCompositePassBlur(const FObjectInitializer& ObjectInitializ
 
 UCompositePassBlur::~UCompositePassBlur() = default;
 
-bool UCompositePassBlur::IsActive() const
+bool UCompositePassBlur::GetIsActive() const
 {
-	return Super::IsActive() && Radius > 1;
+	return Super::GetIsActive() && Radius > 1;
 }
 
 FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

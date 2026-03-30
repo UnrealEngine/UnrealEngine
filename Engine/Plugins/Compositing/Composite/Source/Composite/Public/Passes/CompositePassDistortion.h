@@ -35,7 +35,7 @@ public:
 	virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
-	virtual bool IsActive() const override;
+	virtual bool GetIsActive() const override;
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 

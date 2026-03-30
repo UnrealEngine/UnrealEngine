@@ -111,7 +111,7 @@ FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::Composi
 {
 	using namespace UE::CompositeCore;
 
-	// Use cached value from IsActive() if available, otherwise compute fresh.
+	// Use cached value from GetIsActive() if available, otherwise compute fresh.
 	const FVector2f ScaleUV = CachedScaleUV.IsSet() ? CachedScaleUV.GetValue() : CalculateScale();
 	CachedScaleUV.Reset();
 
@@ -121,11 +121,11 @@ FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::Composi
 	return Proxy;
 }
 
-bool UCompositePassCenteredScale::IsActive() const
+bool UCompositePassCenteredScale::GetIsActive() const
 {
 	CachedScaleUV = CalculateScale();
 
-	return IsEnabled()
+	return GetIsEnabled()
 		&& (ScaleMode != ECompositePassScaleMode::None || OverscanUncropMode != ECompositePassOverscanUncropMode::None)
 		&& !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
 }

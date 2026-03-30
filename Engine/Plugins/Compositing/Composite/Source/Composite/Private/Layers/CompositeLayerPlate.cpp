@@ -164,9 +164,9 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 
 UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 
-void UCompositeLayerPlate::SetEnabled(bool bInEnabled)
+void UCompositeLayerPlate::SetIsEnabled(bool bInEnabled)
 {
-	Super::SetEnabled(bInEnabled);
+	Super::SetIsEnabled(bInEnabled);
 
 	PropagateStateChange(bInEnabled ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
 }
@@ -393,7 +393,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
-		SetEnabled(bIsEnabled);
+		SetIsEnabled(bIsEnabled);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{
@@ -494,7 +494,7 @@ int32 UCompositeLayerPlate::FindLastValidPassIndex(TArrayView<const TObjectPtr<U
 	{
 		const TObjectPtr<UCompositePassBase>& Pass = InPasses[PassIndex];
 
-		if (IsValid(Pass) && Pass->IsActive())
+		if (IsValid(Pass) && Pass->GetIsActive())
 		{
 			LastValidPassIndex = PassIndex;
 		}
@@ -528,7 +528,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	{
 		const TObjectPtr<UCompositePassBase>& Prepass = InPasses[PassIndex];
 
-		if (!IsValid(Prepass) || !Prepass->IsActive())
+		if (!IsValid(Prepass) || !Prepass->GetIsActive())
 		{
 			continue;
 		}
@@ -723,7 +723,7 @@ int32 UCompositeLayerPlate::GetValidPassesNum(TArrayView<const TObjectPtr<UCompo
 	{
 		const TObjectPtr<UCompositePassBase>& Pass = InPasses[Index];
 
-		if (IsValid(Pass) && Pass->IsActive())
+		if (IsValid(Pass) && Pass->GetIsActive())
 		{
 			++Count;
 		}
@@ -769,7 +769,7 @@ void UCompositeLayerPlate::TryCloseMediaProfileSource()
 
 bool UCompositeLayerPlate::IsRendering() const
 {
-	if (IsEnabled())
+	if (GetIsEnabled())
 	{
 		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 

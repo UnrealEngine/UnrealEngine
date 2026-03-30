@@ -54,9 +54,9 @@ UCompositePassMaterial::UCompositePassMaterial(const FObjectInitializer& ObjectI
 
 UCompositePassMaterial::~UCompositePassMaterial() = default;
 
-bool UCompositePassMaterial::IsActive() const
+bool UCompositePassMaterial::GetIsActive() const
 {
-	return Super::IsActive() && IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial();
+	return Super::GetIsActive() && IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial();
 }
 
 FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

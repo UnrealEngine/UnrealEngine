@@ -43,12 +43,12 @@ UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializ
 
 UCompositePassBase::~UCompositePassBase() = default;
 
-bool UCompositePassBase::IsEnabled() const
+bool UCompositePassBase::GetIsEnabled() const
 {
 	return bIsEnabled;
 }
 
-void UCompositePassBase::SetEnabled(bool bInEnabled)
+void UCompositePassBase::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 }

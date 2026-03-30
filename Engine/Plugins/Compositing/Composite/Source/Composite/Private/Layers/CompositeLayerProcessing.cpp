@@ -54,7 +54,7 @@ FCompositeCorePassProxy* UCompositeLayerProcessing::GetProxy(const UE::Composite
 	{
 		const TObjectPtr<UCompositePassBase>& Pass = LayerPasses[PassIndex];
 
-		if (IsValid(Pass) && Pass->IsActive())
+		if (IsValid(Pass) && Pass->GetIsActive())
 		{
 			FCompositeCorePassProxy* PassProxy = Pass->GetProxy(BasePassInput, InContext, InFrameAllocator);
 			if (PassProxy != nullptr)

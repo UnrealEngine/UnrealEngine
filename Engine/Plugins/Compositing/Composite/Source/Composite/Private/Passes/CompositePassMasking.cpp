@@ -124,9 +124,9 @@ UCompositePassMasking::UCompositePassMasking(const FObjectInitializer& ObjectIni
 
 UCompositePassMasking::~UCompositePassMasking() = default;
 
-bool UCompositePassMasking::IsActive() const
+bool UCompositePassMasking::GetIsActive() const
 {
-	return IsEnabled() && IsValid(MaskTexture);
+	return GetIsEnabled() && IsValid(MaskTexture);
 }
 
 FCompositeCorePassProxy* UCompositePassMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

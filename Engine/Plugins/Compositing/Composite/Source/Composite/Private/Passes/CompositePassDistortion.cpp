@@ -170,11 +170,11 @@ void UCompositePassDistortion::PostInitProperties()
 	}
 }
 
-bool UCompositePassDistortion::IsActive() const
+bool UCompositePassDistortion::GetIsActive() const
 {
 	bool bIsDistortionActive = false;
 
-	if (Super::IsActive())
+	if (Super::GetIsActive())
 	{
 		static IConsoleVariable* PaniniCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LensDistortion.Panini.D"));
 		if (LensDistortionSVE && LensDistortionSVE->HasDistortionState_AnyThread())

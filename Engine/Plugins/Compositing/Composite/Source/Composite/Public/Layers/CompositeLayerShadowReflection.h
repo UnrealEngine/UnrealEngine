@@ -78,7 +78,7 @@ public:
 	/** End-of-frame update callback. */
 	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
 
-	UE_API virtual bool IsActive() const override;
+	UE_API virtual bool GetIsActive() const override;
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	/** Get the render target resolution for the scene captures. */
@@ -98,7 +98,7 @@ public:
 	UE_API void SetActors(TArray<TSoftObjectPtr<AActor>> InActors);
 
 	/** Set the enabled state. */
-	UE_API virtual void SetEnabled(bool bInEnabled) override;
+	UE_API virtual void SetIsEnabled(bool bInEnabled) override;
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

@@ -87,7 +87,7 @@ namespace UE
 				// Iterate backwards so that lower passes in the UI are executed first
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->IsEnabled())
+					if (!IsValid(Layer) || !Layer->GetIsEnabled())
 					{
 						continue;
 					}
@@ -114,7 +114,7 @@ namespace UE
 
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->IsActive())
+					if (!IsValid(Layer) || !Layer->GetIsActive())
 					{
 						continue;
 					}
@@ -242,7 +242,7 @@ namespace UE
 				for (const auto& Pair : InSceneCapturesPerLayer)
 				{
 					const TWeakObjectPtr<const UCompositeLayerBase>& Layer = Pair.Key;
-					if (Layer.IsValid() && Layer->IsEnabled())
+					if (Layer.IsValid() && Layer->GetIsEnabled())
 					{
 						for (const TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : Pair.Value.Components)
 						{
@@ -353,7 +353,7 @@ void ACompositeActor::PostLoad()
 	if (VPRole.IsValid())
 	{
 		// Note that if multiple actors have the same role, this could shift which actor is active on load.
-		SetActive(IsInVPRole());
+		SetIsActive(IsInVPRole());
 	}
 }
 
@@ -522,11 +522,11 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsActive))
 	{
-		SetActive(bIsActive);
+		SetIsActive(bIsActive);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
-		SetEnabled(bIsEnabled);
+		SetIsEnabled(bIsEnabled);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeLayers))
 	{
@@ -549,7 +549,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			{
 				const TObjectPtr<UCompositeLayerBase>& Layer = CompositeLayers[Index];
 
-				if (!IsValid(Layer) || !Layer->IsEnabled())
+				if (!IsValid(Layer) || !Layer->GetIsEnabled())
 				{
 					continue;
 				}
@@ -624,16 +624,16 @@ void ACompositeActor::PostEditUndo()
 
 	// Deactivate the current actor if any other actor is already active
 	// This can a occur when a previously active actor deletion is undone.
-	if (IsActive())
+	if (GetIsActive())
 	{
 		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
 			for (const TWeakObjectPtr<ACompositeActor> Actor : Subsystem->GetActors())
 			{
 				ACompositeActor* OtherActor = Actor.Get();
-				if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->IsActive())
+				if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->GetIsActive())
 				{
-					SetActive(false);
+					SetIsActive(false);
 					break;
 				}
 			}
@@ -662,12 +662,12 @@ bool ACompositeActor::ShouldTickIfViewportsOnly() const
 }
 #endif
 
-bool ACompositeActor::IsActive() const
+bool ACompositeActor::GetIsActive() const
 {
 	return bIsActive;
 }
 
-void ACompositeActor::SetActive(bool bInActive)
+void ACompositeActor::SetIsActive(bool bInActive)
 {
 	bIsActive = bInActive;
 
@@ -697,12 +697,12 @@ void ACompositeActor::SetActive(bool bInActive)
 	}
 }
 
-bool ACompositeActor::IsEnabled() const
+bool ACompositeActor::GetIsEnabled() const
 {
 	return bIsEnabled;
 }
 
-void ACompositeActor::SetEnabled(bool bInEnabled)
+void ACompositeActor::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
@@ -963,7 +963,7 @@ void ACompositeActor::SetVPRole(FGameplayTag Value)
 {
 	VPRole = Value;
 
-	SetActive(IsInVPRole());
+	SetIsActive(IsInVPRole());
 }
 
 template<>
@@ -1111,7 +1111,7 @@ bool ACompositeActor::IsRendering() const
 	}
 #endif
 
-	return IsEnabled() && IsActive();
+	return GetIsEnabled() && GetIsActive();
 }
 
 bool ACompositeActor::IsInVPRole() const

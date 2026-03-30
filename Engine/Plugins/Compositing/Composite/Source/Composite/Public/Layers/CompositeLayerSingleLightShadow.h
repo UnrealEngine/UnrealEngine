@@ -54,7 +54,7 @@ public:
 	/** End-of-frame update callback. */
 	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
 
-	UE_API virtual bool IsActive() const override;
+	UE_API virtual bool GetIsActive() const override;
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:

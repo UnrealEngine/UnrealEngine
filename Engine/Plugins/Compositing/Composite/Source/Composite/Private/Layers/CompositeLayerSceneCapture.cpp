@@ -138,9 +138,9 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerSceneCapture::IsActive() const
+bool UCompositeLayerSceneCapture::GetIsActive() const
 {
-	return Super::IsActive()
+	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
 		&& IsValid(GetSceneCaptureComponent());
 }

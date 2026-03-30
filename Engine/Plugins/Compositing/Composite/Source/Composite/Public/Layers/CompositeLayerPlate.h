@@ -54,7 +54,7 @@ public:
 	UE_API virtual void OnRenderingStateChange(ECompositeStateChangeType ChangeType) override;
 
 	/** Set the enabled state. */
-	UE_API virtual void SetEnabled(bool bInEnabled) override;
+	UE_API virtual void SetIsEnabled(bool bInEnabled) override;
 
 	//~ Begin FTickableGameObject interface
 	UE_API virtual void Tick(float DeltaTime) override;
