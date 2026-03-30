@@ -123,11 +123,14 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		TArray<FString>& ImagePath = StereoPairImagePaths.Add(CameraId);
 		Resolver.GetFramePathsForCameraIndex(Index, ImagePath);
 
-		TOptional<FCameraCalibration> CameraCalibration = Private::GetCalibrationForView(Calibrations, View, Index);
+		TOptional<FCameraCalibration> CameraCalibrationOpt = Private::GetCalibrationForView(Calibrations, View, Index);
 
-		if (CameraCalibration.IsSet())
+		if (CameraCalibrationOpt.IsSet())
 		{
-			MatchedCalibrations.Add(MoveTemp(CameraCalibration.GetValue()));
+			FCameraCalibration CameraCalibration = MoveTemp(CameraCalibrationOpt.GetValue());
+			StereoPairImageSizes.Add(CameraId, FIntVector2(CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y));
+
+			MatchedCalibrations.Add(MoveTemp(CameraCalibration));
 		}
 		else
 		{
@@ -244,4 +247,21 @@ TArray<FString> UMetaHumanRobustFeatureMatcher::GetCameraNames() const
 	StereoPairImagePaths.GenerateKeyArray(CameraNames);
 
 	return CameraNames;
+}
+
+TArray<FIntVector2> UMetaHumanRobustFeatureMatcher::GetImageSizes() const
+{
+	TArray<FIntVector2> ImageSizes;
+
+	TArray<FString> CameraNames = GetCameraNames();
+	for (const FString& CameraName : CameraNames)
+	{
+		const FIntVector2* Found = StereoPairImageSizes.Find(CameraName);
+		if (ensure(Found))
+		{
+			ImageSizes.Add(*Found);
+		}
+	}
+
+	return ImageSizes;
 }

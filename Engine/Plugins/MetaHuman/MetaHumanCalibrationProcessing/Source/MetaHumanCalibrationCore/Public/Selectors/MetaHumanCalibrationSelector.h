@@ -19,8 +19,8 @@ class UMetaHumanCalibrationSelectorSettings : public UObject
 	GENERATED_BODY()
 };
 
-UCLASS(BlueprintType, Blueprintable, MinimalAPI, Abstract)
-class UMetaHumanCalibrationSelector : public UObject
+UCLASS(BlueprintType, Blueprintable, Abstract)
+class UE_API UMetaHumanCalibrationSelector : public UObject
 {
 	GENERATED_BODY()
 
@@ -40,7 +40,7 @@ public:
 
 protected:
 
-	UE_API virtual UCameraCalibration* SelectCalibration_Implementation(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCameraCalibrations) const;
+	virtual UCameraCalibration* SelectCalibration_Implementation(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCameraCalibrations) const;
 
 	virtual TArray<UCameraCalibration*> OrderCalibrations_Implementation(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCameraCalibrations) const
 		PURE_VIRTUAL(UMetaHumanCalibrationSelector::OrderCalibrations_Implementation, return TArray<UCameraCalibration*>(););

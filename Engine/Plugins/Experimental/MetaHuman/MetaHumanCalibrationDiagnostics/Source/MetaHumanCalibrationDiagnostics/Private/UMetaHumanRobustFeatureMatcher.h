@@ -62,8 +62,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
 	TArray<FString> GetCameraNames() const;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
+	TArray<FIntVector2> GetImageSizes() const;
+
 private:
 
 	TMap<FString, TArray<FString>> StereoPairImagePaths;
+	TMap<FString, FIntVector2> StereoPairImageSizes;
 	TSharedPtr<UE::Wrappers::FMetaHumanRobustFeatureMatcher> FeatureMatcher;
 };

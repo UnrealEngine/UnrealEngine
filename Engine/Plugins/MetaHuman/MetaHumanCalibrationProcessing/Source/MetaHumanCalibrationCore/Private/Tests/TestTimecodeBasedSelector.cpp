@@ -61,12 +61,12 @@ UCameraCalibration* CreateCalibrationWithMetadata(
 }
 
 /**
- * Calls OrderCalibrations_Implementation on a new UMetaHumanTimecodeBasedSelector instance.
+ * Calls OrderCalibrations on a new UMetaHumanTimecodeBasedSelector instance.
  */
 TArray<UCameraCalibration*> RunSelector(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCalibrations)
 {
 	UMetaHumanTimecodeBasedSelector* Selector = NewObject<UMetaHumanTimecodeBasedSelector>();
-	return Selector->OrderCalibrations_Implementation(InCaptureData, InCalibrations);
+	return Selector->OrderCalibrations(InCaptureData, InCalibrations);
 }
 
 } // namespace TimecodeBasedSelectorTestUtils
