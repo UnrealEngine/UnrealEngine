@@ -15,6 +15,7 @@ FSandboxedEditingApp::FSandboxedEditingApp()
 	, StatusBarFeature(SandboxModel)
 	, BrowserFeature(SandboxModel, SandboxIntegration->GetExternalSandboxViewModel())
 	, StartupBehaviorHandler(SandboxModel)
+	, ShutdownCleanupHandler(SandboxModel)
 {
 	SandboxIntegration->GetEntryPoint()->OnRequestSummonUI().AddLambda([this] { BrowserFeature.SummonUI(); });
 }

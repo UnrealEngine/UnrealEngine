@@ -4,6 +4,7 @@
 
 #include "Features/Browser/BrowserFeature.h"
 #include "Features/StatusBar/StatusBarFeature.h"
+#include "Framework/Cleanup/ShutdownCleanupHandler.h"
 #include "Framework/StartupBehavior/StartupBehaviorHandler.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -40,6 +41,8 @@ private:
 	const FBrowserFeature BrowserFeature;
 	/** Handles startup behavior (creating/loading sandboxes on editor startup). */
 	const FStartupBehaviorHandler StartupBehaviorHandler;
+	/** Handles cleanup of empty sandboxes on editor shutdown. */
+	const FShutdownCleanupHandler ShutdownCleanupHandler;
 };
 }
 

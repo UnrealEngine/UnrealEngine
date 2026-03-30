@@ -53,6 +53,10 @@ public:
 	/** Internal tracking of the last used sandbox path (auto-updated, not user-editable) */
 	UPROPERTY(config)
 	FString LastUsedSandboxPath;
+
+	/** Automatically delete sandboxes with no file changes when the editor shuts down */
+	UPROPERTY(config, EditAnywhere, Category = "Cleanup", meta = (DisplayName = "Delete Empty Sandboxes on Exit", ToolTip = "Automatically delete sandboxes with no file changes when the editor shuts down"))
+	bool bDeleteEmptySandboxesOnExit = false;
 };
 
 
