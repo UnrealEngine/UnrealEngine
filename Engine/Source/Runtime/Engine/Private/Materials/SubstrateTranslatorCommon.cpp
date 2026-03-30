@@ -405,12 +405,14 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		{
 			FSubstrateTreeValidation Result;
 			Result.MaterialType = A.MaterialType | B.MaterialType;
+			Result.bValid = A.bValid && B.bValid;
 			return Result;
 		};
 		auto MergeSubstrateTreeValidation = [](const FSubstrateTreeValidation& A, const FSubstrateTreeValidation& B)
 		{
 			FSubstrateTreeValidation Result;
 			Result.MaterialType = A.MaterialType | B.MaterialType;
+			Result.bValid = A.bValid && B.bValid;
 			return Result;
 		};
 
