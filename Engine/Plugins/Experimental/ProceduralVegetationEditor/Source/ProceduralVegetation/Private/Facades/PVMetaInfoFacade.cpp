@@ -47,6 +47,9 @@ namespace PV::Facades
 		GraftUpAlignmentAttribute.Add();
 		GraftHealthAttribute.Add();
 		GraftTipAttribute.Add();
+		LeafGrowthAttribute.Add();
+		AbscissionSenescenseAttribute.Add();
+		LateralElongationAttribute.Add();
 	}
 
 	bool FMetaInfoFacade::IsValid() const
@@ -112,6 +115,36 @@ namespace PV::Facades
 			GraftData.Tip = (GraftTipAttribute[0] > 0);
 		
 		return GraftData;
+	}
+
+	void FMetaInfoFacade::SetLeafGrowth(const TArray<float>& InLeafGrowth)
+	{
+		check(!IsConst());
+		if (Collection->NumElements(GroupNames::DetailsGroup) == 0)
+		{
+			Collection->AddElements(1, GroupNames::DetailsGroup);
+		}
+		LeafGrowthAttribute.Modify()[0] = InLeafGrowth;
+	}
+
+	void FMetaInfoFacade::SetAbscissionSenescense(const TArray<float>& InAbscissionSenescense)
+	{
+		check(!IsConst());
+		if (Collection->NumElements(GroupNames::DetailsGroup) == 0)
+		{
+			Collection->AddElements(1, GroupNames::DetailsGroup);
+		}
+		AbscissionSenescenseAttribute.Modify()[0] = InAbscissionSenescense;
+	}
+
+	void FMetaInfoFacade::SetLateralElongation(const TArray<float>& InLateralElongation)
+	{
+		check(!IsConst());
+		if (Collection->NumElements(GroupNames::DetailsGroup) == 0)
+		{
+			Collection->AddElements(1, GroupNames::DetailsGroup);
+		}
+		LateralElongationAttribute.Modify()[0] = InLateralElongation;
 	}
 
 	const TArray<float>& FMetaInfoFacade::GetLeafGrowth() const

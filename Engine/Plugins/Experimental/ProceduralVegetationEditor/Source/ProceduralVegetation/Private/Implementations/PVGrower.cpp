@@ -7,6 +7,7 @@
 #include "Algo/Accumulate.h"
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Helpers/PVAttributesHelper.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -90,7 +91,7 @@ void FPVGrower::Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGro
 	{
 		SplitBranchSourcePoints(Skeleton);
 	}
-	FillCollection(InCollection, Skeleton);
+	FillCollection(InCollection, Skeleton, InGrowerParams);
 	//PrintPoints();
 }
 
@@ -105,11 +106,11 @@ void FPVGrower::Grow(const FManagedArrayCollection& InCollection, const FPVGrowe
 	{
 		SplitBranchSourcePoints(Skeleton);
 	}
-	FillCollection(Collection, Skeleton);
+	FillCollection(Collection, Skeleton, InGrowerParams);
 	//PrintPoints();
 }
 
-void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton)
+void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, const FPVGrowerParams& GrowerParams)
 {
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
@@ -223,6 +224,45 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 
 	check(PointFacade.IsValid());
 	check(BranchFacade.IsValid());
+
+	PV::Facades::FMetaInfoFacade MetaInfoFacade(Collection);
+
+	const TArray<float> LeafGrowthData = {
+		GrowerParams.LeafGrowth.Ethylene,
+		GrowerParams.LeafGrowth.StartScale,
+		GrowerParams.LeafGrowth.EndScale,
+		static_cast<float>(GrowerParams.LeafGrowth.Density),
+		GrowerParams.LeafGrowth.AbscisicAcid,
+		GrowerParams.LeafGrowth.EthyleneThreshold,
+		GrowerParams.LeafGrowth.LeafAuxinRetention
+	};
+	MetaInfoFacade.SetLeafGrowth(LeafGrowthData);
+
+	const TArray<float> AbscissionSenescenseData = {
+		GrowerParams.GravityParams.BranchWeightBreakThreshold,
+		static_cast<float>(GrowerParams.AgeSenescence.Threshold),
+		static_cast<float>(GrowerParams.AgeSenescence.AbscissionMin),
+		static_cast<float>(GrowerParams.AgeSenescence.AbscissionMax),
+		GrowerParams.AgeSenescence.ScaleRetention,
+		GrowerParams.LightSenescence.Threshold,
+		static_cast<float>(GrowerParams.LightSenescence.AbscissionMin),
+		static_cast<float>(GrowerParams.LightSenescence.AbscissionMax),
+		GrowerParams.LightSenescence.ScaleRetention
+	};
+	MetaInfoFacade.SetAbscissionSenescense(AbscissionSenescenseData);
+
+	const TArray<float> LateralElongationData = {
+		GrowerParams.LateralParams.Elongation,
+		GrowerParams.LateralParams.SeedScaleEffect,
+		GrowerParams.LateralParams.WhorledImpact,
+		GrowerParams.GravityParams.CellDensity.GetLowerBoundValue(),
+		GrowerParams.GravityParams.CellDensity.GetUpperBoundValue(),
+		GrowerParams.GravityParams.CellDensityCore,
+		GrowerParams.GravityParams.CellDevelopmentTime,
+		GrowerParams.GravityParams.LeafWeight,
+		GrowerParams.GravityParams.CellDensityInput
+	};
+	MetaInfoFacade.SetLateralElongation(LateralElongationData);
 }
 
 void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints)

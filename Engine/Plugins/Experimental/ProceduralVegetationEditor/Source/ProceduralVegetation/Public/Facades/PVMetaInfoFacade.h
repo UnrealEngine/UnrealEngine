@@ -30,6 +30,10 @@ namespace PV::Facades
 		void SetGraftAttributes(const FGraftData& InGraftData);
 		FGraftData GetGraftAttributes() const;
 		
+		void SetLeafGrowth(const TArray<float>& InLeafGrowth);
+		void SetAbscissionSenescense(const TArray<float>& InAbscissionSenescense);
+		void SetLateralElongation(const TArray<float>& InLateralElongation);
+
 		const TArray<float>& GetLeafGrowth() const;
 		const TArray<float>& GetAbscissionSenescense() const;
 		const TArray<float>& GetLateralElongation() const;

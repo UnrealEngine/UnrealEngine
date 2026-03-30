@@ -221,7 +221,7 @@ namespace PV::Facades
 				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLateralMeristemAttribute, LateralElongationAttribute))
 				{
 					VisualizationValues.SetNum(BudLateralMeristemAttribute.Num());
-					const float CellDensity = (1 - LateralElongationAttribute[0].SeedScaleEffect) * (LateralElongationAttribute[0].Elongation * 100.0f);
+					const float CellDensityMax = LateralElongationAttribute[0].Elongation * 100.0f;
 
 					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
@@ -230,7 +230,7 @@ namespace PV::Facades
 						{
 							const float CurrentLateralMeristem = BudLateralMeristemAttribute[BranchPointIndex].LateralMeristem;
 							VisualizationValues[BranchPointIndex] = FMath::GetMappedRangeValueClamped(
-								FVector2f{0.0f, CellDensity},
+								FVector2f{0.0f, CellDensityMax},
 								FVector2f{0.0f, 1.0f},
 								CurrentLateralMeristem
 							);

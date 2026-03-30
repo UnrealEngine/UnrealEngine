@@ -19,7 +19,7 @@ struct FPVGrower
 
 	static void Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection, bool bUseSplitPoints = true);
 
-	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, const FPVGrowerParams& GrowerParams);
 
 	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints = true);
 
