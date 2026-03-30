@@ -2592,7 +2592,7 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 
 	// Copy the task
 	IDToNode.Add(TaskNode.ID, Nodes.Num());
-	FInstancedStruct& Node = Nodes.Add_GetRef(TaskNode.Node);
+	FInstancedStruct& Node = Nodes.Add_GetRef(FInstancedStruct(TaskNode.GetNode()));
 	InstantiateStructSubobjects(Node);
 	
 	FStateTreeTaskBase& Task = Node.GetMutable<FStateTreeTaskBase>();
@@ -2642,7 +2642,7 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 
 	// Copy the evaluator
 	IDToNode.Add(EvalNode.ID, Nodes.Num());
-	FInstancedStruct& Node = Nodes.Add_GetRef(EvalNode.Node);
+	FInstancedStruct& Node = Nodes.Add_GetRef(FInstancedStruct(EvalNode.GetNode()));
 	InstantiateStructSubobjects(Node);
 	
 	FStateTreeEvaluatorBase& Eval = Node.GetMutable<FStateTreeEvaluatorBase>();

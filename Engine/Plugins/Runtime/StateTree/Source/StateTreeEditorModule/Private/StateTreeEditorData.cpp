@@ -1578,7 +1578,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStructBoundPropertyFunctions(FGuid 
 				return EStateTreeVisitor::Break;
 			}
 
-			if (const UStruct* NodeStruct = FunctionNode->Node.GetScriptStruct())
+			if (const UStruct* NodeStruct = FunctionNode->GetNode().GetScriptStruct())
 			{
 				FStateTreeBindableStructDesc Desc;
 				Desc.Struct = FunctionNode->GetInstance().GetStruct();

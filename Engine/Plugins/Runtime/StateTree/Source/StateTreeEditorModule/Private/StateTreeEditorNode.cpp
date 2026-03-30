@@ -10,16 +10,38 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorNode)
 
+void FStateTreeEditorNode::Reset()
+{
+	Node.Reset();
+	Instance.Reset();
+	InstanceObject = nullptr;
+	ExecutionRuntimeData.Reset();
+	ExecutionRuntimeDataObject = nullptr;
+	ID = FGuid();
+	CachedNodeName.Reset();
+	// don't init the ExpressionIndent and ExpressionOperand
+}
+
 void FStateTreeEditorNode::InitializeAs(TNotNull<UObject*> InOuter, TNotNull<const UScriptStruct*> InNodeStruct)
 {
 	Reset();
 	Node.InitializeAs(InNodeStruct);
+	ID = FGuid::NewGuid();
+	InitializeInstanceData(InOuter);
+}
+
+void FStateTreeEditorNode::ReallocInstanceData(TNotNull<UObject*> InOuter)
+{
+	Instance.Reset();
+	InstanceObject = nullptr;
+	ExecutionRuntimeData.Reset();
+	ExecutionRuntimeDataObject = nullptr;
+	CachedNodeName.Reset();
 	InitializeInstanceData(InOuter);
 }
 
 void FStateTreeEditorNode::InitializeInstanceData(TNotNull<UObject*> InOuter)
 {
-	ID = FGuid::NewGuid();
 	const FStateTreeNodeBase& NodeBase = GetNode().Get<FStateTreeNodeBase>();
 	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(NodeBase.GetInstanceDataType()))
 	{
@@ -29,6 +51,7 @@ void FStateTreeEditorNode::InitializeInstanceData(TNotNull<UObject*> InOuter)
 	{
 		InstanceObject = NewObject<UObject>(InOuter, InstanceClass);
 	}
+
 	if (const UScriptStruct* RuntimeType = Cast<const UScriptStruct>(NodeBase.GetExecutionRuntimeDataType()))
 	{
 		ExecutionRuntimeData.InitializeAs(RuntimeType);
@@ -162,29 +185,37 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 }
 
 FName FStateTreeEditorNode::GetName() const
-{
-	const UScriptStruct* NodeType = Node.GetScriptStruct();
-	if (!NodeType)
+{	
+	if (!CachedNodeName.IsSet())
 	{
-		return FName();
-	}
-
-	if (const FStateTreeNodeBase* NodePtr = Node.GetPtr<FStateTreeNodeBase>())
-	{
-		if (NodePtr->Name.IsNone())
-		{
-			if (InstanceObject &&
-					(NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintTaskWrapper>::Get())
-					|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintEvaluatorWrapper>::Get())
-					|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConditionWrapper>::Get())
-					|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConsiderationWrapper>::Get())))
+		auto MakeName = [this]() -> FName
 			{
-				return FName(InstanceObject->GetClass()->GetDisplayNameText().ToString());
-			}
-			return FName(NodeType->GetDisplayNameText().ToString());
-		}
-		return NodePtr->Name;
+				const UScriptStruct* NodeType = Node.GetScriptStruct();
+				if (!NodeType)
+				{
+					return FName();
+				}
+
+				if (const FStateTreeNodeBase* NodePtr = Node.GetPtr<FStateTreeNodeBase>())
+				{
+					if (NodePtr->Name.IsNone())
+					{
+						if (InstanceObject &&
+							(NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintTaskWrapper>::Get())
+								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintEvaluatorWrapper>::Get())
+								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConditionWrapper>::Get())
+								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConsiderationWrapper>::Get())))
+						{
+							return FName(InstanceObject->GetClass()->GetDisplayNameText().ToString());
+						}
+						return FName(NodeType->GetDisplayNameText().ToString());
+					}
+					return NodePtr->Name;
+				}
+				return FName();
+			};
+
+		CachedNodeName = MakeName();
 	}
-	
-	return FName();
+	return CachedNodeName.Get(FName());
 }

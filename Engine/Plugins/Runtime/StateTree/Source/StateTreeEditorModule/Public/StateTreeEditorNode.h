@@ -27,15 +27,8 @@ struct FStateTreeEditorNode
 {
 	GENERATED_BODY()
 
-	void Reset()
-	{
-		Node.Reset();
-		Instance.Reset();
-		InstanceObject = nullptr;
-		ExecutionRuntimeData.Reset();
-		ExecutionRuntimeDataObject = nullptr;
-		ID = FGuid();
-	}
+	/** Resets node and instance fields to their default values. */
+	UE_API void Reset();
 
 	/**
 	 * Initializes the node as the given type, resetting any previous state.
@@ -47,6 +40,7 @@ struct FStateTreeEditorNode
 	{
 		Reset();
 		Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
+		ID = FGuid::NewGuid();
 		InitializeInstanceData(InOuter);
 	}
 
@@ -58,6 +52,9 @@ struct FStateTreeEditorNode
 	 * @param InNodeStruct Node struct type to initialize with.
 	 */
 	UE_API void InitializeAs(TNotNull<UObject*> InOuter, TNotNull<const UScriptStruct*> InNodeStruct);
+
+	/** Resets and reallocates instance and execution runtime data to match the current node type, preserving the node ID. */
+	UE_API void ReallocInstanceData(TNotNull<UObject*> InOuter);
 
 	/**
 	 * Fixes UObject instance data of the node, ensuring proper outers and making duplicates unique.
@@ -156,6 +153,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = Node)
 	EStateTreeExpressionOperand ExpressionOperand = EStateTreeExpressionOperand::And;
+
+private:
+	mutable TOptional<FName> CachedNodeName;
 };
 
 template <typename T>

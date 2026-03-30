@@ -630,27 +630,7 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 
 	FStateTreeEditorNode OldEditorNode = EditorNode;
 
-	EditorNode.Instance.Reset();
-	EditorNode.InstanceObject = nullptr;
-	EditorNode.ExecutionRuntimeData.Reset();
-	EditorNode.ExecutionRuntimeDataObject = nullptr;
-
-	if (const UScriptStruct* InstanceType = Cast<UScriptStruct>(DesiredType))
-	{
-		EditorNode.Instance.InitializeAs(InstanceType);
-	}
-	else if (const UClass* InstanceClass = Cast<UClass>(DesiredType))
-	{
-		EditorNode.InstanceObject = NewObject<UObject>(&InstanceOuter, InstanceClass);
-	}
-	if (const UScriptStruct* InstanceType = Cast<UScriptStruct>(ExecutionRuntimeDesiredType))
-	{
-		EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-	}
-	else if (const UClass* InstanceClass = Cast<UClass>(ExecutionRuntimeDesiredType))
-	{
-		EditorNode.ExecutionRuntimeDataObject = NewObject<UObject>(&InstanceOuter, InstanceClass);
-	}
+	EditorNode.ReallocInstanceData(&InstanceOuter);
 
 	RetainProperties(OldEditorNode, EditorNode);
 
