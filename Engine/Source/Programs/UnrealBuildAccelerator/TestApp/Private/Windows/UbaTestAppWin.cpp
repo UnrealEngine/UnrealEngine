@@ -252,254 +252,265 @@ int wmain(int argc, wchar_t* argv[])
 				return LogError(L"Child process failed");
 			CloseHandle(pi.hProcess);
 		}
+		return 0;
+	}
 
-	}
-	else if (wcscmp(argv[1], L"-child") == 0)
+	for (int i = 1; i != argc; ++i)
 	{
-		if (GetFileAttributes(L"FileW2") == INVALID_FILE_ATTRIBUTES)
-			return LogError(L"Child process could not get attributes of FileW2");
-		if (GetFileAttributes(L"FileWF") == INVALID_FILE_ATTRIBUTES)
-			return LogError(L"Child process could not get attributes of FileWF");
-		if (GetFileAttributes(L"FileW") != INVALID_FILE_ATTRIBUTES)
-			return LogError(L"Child process found FileW which should not exist anymore");
-	}
-	else if (wcscmp(argv[1], L"-reuse") == 0)
-	{
-		if (detoursHandle)
-			return LogError(L"Did not find UbaDetours.dll in process!!!\n");
+		wchar_t* arg = argv[i];
 
-		wchar_t arguments[1024];
-		if (requestNextProcess(0, arguments, sizeof(arguments)))
-			return LogError(L"Didn't expect another process");
-		while (true)
-			if (requestNextProcess(0, arguments, sizeof(arguments)))
-				break;
-	}
-	else if (wcsncmp(argv[1], L"-file=", 6) == 0)
-	{
-		wchar_t arguments[1024];
-		const wchar_t* file = argv[1] + 6;
-		while (true)
+		if (wcscmp(arg, L"-child") == 0)
 		{
+			if (GetFileAttributes(L"FileW2") == INVALID_FILE_ATTRIBUTES)
+				return LogError(L"Child process could not get attributes of FileW2");
+			if (GetFileAttributes(L"FileWF") == INVALID_FILE_ATTRIBUTES)
+				return LogError(L"Child process could not get attributes of FileWF");
+			if (GetFileAttributes(L"FileW") != INVALID_FILE_ATTRIBUTES)
+				return LogError(L"Child process found FileW which should not exist anymore");
+		}
+		else if (wcscmp(arg, L"-reuse") == 0)
+		{
+			if (detoursHandle)
+				return LogError(L"Did not find UbaDetours.dll in process!!!\n");
+
+			wchar_t arguments[1024];
+			if (requestNextProcess(0, arguments, sizeof(arguments)))
+				return LogError(L"Didn't expect another process");
+			while (true)
+				if (requestNextProcess(0, arguments, sizeof(arguments)))
+					break;
+		}
+		else if (wcsncmp(arg, L"-file=", 6) == 0)
+		{
+			wchar_t arguments[1024];
+			const wchar_t* file = arg + 6;
+			while (true)
+			{
+				HANDLE rh = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+				if (rh == INVALID_HANDLE_VALUE)
+					return LogError(L"Failed to open file %s", file);
+				char data[17] = {};
+				DWORD bytesRead;
+				if (!ReadFile(rh, data, 16, &bytesRead, NULL) || bytesRead != 16)
+					return LogError(L"Failed to read 16 bytes from file %s", file);
+				CloseHandle(rh);
+
+				srand(GetProcessId(GetCurrentProcess()));
+				Sleep(rand() % 2000);
+				wchar_t outFile[1024];
+				wcscpy_s(outFile, 1024, file);
+				outFile[wcslen(file)-3] = 0;
+				wcscat_s(outFile, 1024, L".out");
+
+				HANDLE wh = CreateFileW(outFile, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+				if (wh == INVALID_HANDLE_VALUE)
+					return LogError(L"Failed to create file File");
+				data[16] = 1;
+				DWORD bytesWritten;
+				if (!WriteFile(wh, data, 17, &bytesWritten, NULL) || bytesWritten != 17)
+					return LogError(L"Failed to read 16 bytes from file %s", file);
+
+				CloseHandle(wh);
+
+				// Request new process
+				if (!requestNextProcess(0, arguments, 1024))
+					break; // No process available, exit loop
+				file = arguments + 6;
+			}
+
+			return 0;
+		}
+		else if (wcsncmp(arg, L"-getFileAttributes=", 6) == 0)
+		{
+			const wchar_t* str = arg + 19;
+			DWORD attr = GetFileAttributesW(str);
+			return attr == INVALID_FILE_ATTRIBUTES ? 255 : attr;
+		}
+		else if (wcsncmp(arg, L"-stdout=", 8) == 0)
+		{
+			const wchar_t* str = arg + 8;
+			if (wcscmp(str, L"rootprocess") == 0)
+			{
+				STARTUPINFOW si;
+				memset(&si, 0, sizeof(si));
+				PROCESS_INFORMATION pi;
+				memset(&pi, 0, sizeof(pi));
+				wchar_t childArg[1024];
+				wcscpy_s(childArg, 1024, argv[0]);
+				wcscat_s(childArg, 1024, L" -stdout=childprocess");
+				//wcscpy_s(childArg, 1024, L"\"c:\\sdk\\AutoSDK/HostWin64/Win64/MetalDeveloperTools/4.1/metal/macos/bin/metal.exe\" -v --target=air64-apple-darwin18.7.0 16384");
+
+				SECURITY_ATTRIBUTES saAttr;
+				saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
+				saAttr.bInheritHandle = TRUE;
+				saAttr.lpSecurityDescriptor = NULL;
+				HANDLE readPipe;
+				HANDLE writePipe;
+				if (!CreatePipe(&readPipe, &writePipe, &saAttr, 0))
+					return 1;
+
+				if (!SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0))
+					return 2;
+
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+				si.hStdOutput = writePipe;
+				si.hStdError = writePipe;
+
+				DWORD flags = 0;//CREATE_NO_WINDOW;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, flags, nullptr, nullptr, &si, &pi))
+					return 3;
+				CloseHandle(pi.hThread);
+				CloseHandle(writePipe);
+
+				char buf[4096] = { 0 };
+				DWORD readCount = 0;
+				if (!::ReadFile(readPipe, buf, sizeof(buf) - 1, &readCount, NULL))
+				{
+					LogError(L"Failed to read pipe %u %u", GetLastError(), readCount);
+					return 4;
+				}
+				buf[readCount] = 0;
+				if (strncmp(buf, "childprocess", 12) != 0)
+					return 5;
+
+				if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
+					return 6;
+				CloseHandle(pi.hProcess);
+			}
+			wprintf(L"%s\n", str);
+		}
+		else if (wcsncmp(arg, L"-virtualFile", 12) == 0)
+		{
+			const wchar_t* file = L"VirtualFile.in";
 			HANDLE rh = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 			if (rh == INVALID_HANDLE_VALUE)
 				return LogError(L"Failed to open file %s", file);
-			char data[17] = {};
+			char data[4] = {};
 			DWORD bytesRead;
-			if (!ReadFile(rh, data, 16, &bytesRead, NULL) || bytesRead != 16)
-				return LogError(L"Failed to read 16 bytes from file %s", file);
+			if (!ReadFile(rh, data, 4, &bytesRead, NULL) || bytesRead != 3)
+				return LogError(L"Failed to read 3 bytes from file %s", file);
 			CloseHandle(rh);
+			if (memcmp(data, "FOO", 3) != 0)
+				return LogError(L"File %s has wrong content", file);
 
-			srand(GetProcessId(GetCurrentProcess()));
-			Sleep(rand() % 2000);
-			wchar_t outFile[1024];
-			wcscpy_s(outFile, 1024, file);
-			outFile[wcslen(file)-3] = 0;
-			wcscat_s(outFile, 1024, L".out");
-
-			HANDLE wh = CreateFileW(outFile, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+			file = L"VirtualFile.out";
+			HANDLE wh = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
 			if (wh == INVALID_HANDLE_VALUE)
-				return LogError(L"Failed to create file File");
-			data[16] = 1;
-			DWORD bytesWritten;
-			if (!WriteFile(wh, data, 17, &bytesWritten, NULL) || bytesWritten != 17)
-				return LogError(L"Failed to read 16 bytes from file %s", file);
-
+				return LogError(L"Failed to open file %s for write", file);
+			if (!WriteFile(wh, "BAR", 3, NULL, NULL))
+				return LogError(L"Failed to write 3 bytes to file %s", file);
 			CloseHandle(wh);
-
-			// Request new process
-			if (!requestNextProcess(0, arguments, 1024))
-				break; // No process available, exit loop
-			file = arguments + 6;
 		}
-
-		return 0;
-	}
-	else if (wcsncmp(argv[1], L"-GetFileAttributes=", 6) == 0)
-	{
-		const wchar_t* str = argv[1] + 19;
-		DWORD attr = GetFileAttributesW(str);
-		return attr == INVALID_FILE_ATTRIBUTES ? 255 : attr;
-	}
-	else if (wcsncmp(argv[1], L"-stdout=", 8) == 0)
-	{
-		const wchar_t* str = argv[1] + 8;
-		if (wcscmp(str, L"rootprocess") == 0)
+		else if (wcsncmp(arg, L"-read=", 6) == 0)
 		{
-			STARTUPINFOW si;
-			memset(&si, 0, sizeof(si));
-			PROCESS_INFORMATION pi;
-			memset(&pi, 0, sizeof(pi));
-			wchar_t arg[1024];
-			wcscpy_s(arg, 1024, argv[0]);
-			wcscat_s(arg, 1024, L" -stdout=childprocess");
-			//wcscpy_s(arg, 1024, L"\"c:\\sdk\\AutoSDK/HostWin64/Win64/MetalDeveloperTools/4.1/metal/macos/bin/metal.exe\" -v --target=air64-apple-darwin18.7.0 16384");
+			int callIndex = _wtoi(arg + 6);
 
-			SECURITY_ATTRIBUTES saAttr;
-			saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
-			saAttr.bInheritHandle = TRUE;
-			saAttr.lpSecurityDescriptor = NULL;
-			HANDLE readPipe;
-			HANDLE writePipe;
-			if (!CreatePipe(&readPipe, &writePipe, &saAttr, 0))
-				return 1;
+			wchar_t buf[32];
+			int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
+			if (read != 2)
+				return LogError(L"Expected to read two bytes but got %i", read);
+			buf[1] = 0;
 
-			if (!SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0))
-				return 2;
-
-			si.dwFlags = STARTF_USESTDHANDLES;
-			si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-			si.hStdOutput = writePipe;
-			si.hStdError = writePipe;
-
-			DWORD flags = 0;//CREATE_NO_WINDOW;
-			if (!CreateProcessW(nullptr, arg, nullptr, nullptr, TRUE, flags, nullptr, nullptr, &si, &pi))
-				return 3;
-			CloseHandle(pi.hThread);
-			CloseHandle(writePipe);
-
-			char buf[4096] = { 0 };
-			DWORD readCount = 0;
-			if (!::ReadFile(readPipe, buf, sizeof(buf) - 1, &readCount, NULL))
-			{
-				LogError(L"Failed to read pipe %u %u", GetLastError(), readCount);
-				return 4;
-			}
-			buf[readCount] = 0;
-			if (strncmp(buf, "childprocess", 12) != 0)
-				return 5;
-
-			if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
-				return 6;
-			CloseHandle(pi.hProcess);
+			int readIndex = _wtoi(buf);
+			if (callIndex != readIndex)
+				return LogError(L"ReadTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
+			return 0;
 		}
-		wprintf(L"%s\n", str);
-	}
-	else if (wcsncmp(argv[1], L"-virtualFile", 12) == 0)
-	{
-		const wchar_t* file = L"VirtualFile.in";
-		HANDLE rh = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-		if (rh == INVALID_HANDLE_VALUE)
-			return LogError(L"Failed to open file %s", file);
-		char data[4] = {};
-		DWORD bytesRead;
-		if (!ReadFile(rh, data, 4, &bytesRead, NULL) || bytesRead != 3)
-			return LogError(L"Failed to read 3 bytes from file %s", file);
-		CloseHandle(rh);
-		if (memcmp(data, "FOO", 3) != 0)
-			return LogError(L"File %s has wrong content", file);
+		else if (wcsncmp(arg, L"-write=", 7) == 0)
+		{
+			int callIndex = _wtoi(arg + 7);
+			if (callIndex > 9)
+				return LogError(L"CallIndex too large (%i)", callIndex);
+			wchar_t buf[32];
+			buf[0] = wchar_t('1' + callIndex);
+			return WriteTestFile(buf, 2, L"SpecialFile1");
+		}
+		else if (wcsncmp(arg, L"-readwrite=", 11) == 0)
+		{
+			int callIndex = _wtoi(arg + 11);
+			if (callIndex > 9)
+				return LogError(L"CallIndex too large (%i)", callIndex);
 
-		file = L"VirtualFile.out";
-		HANDLE wh = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
-		if (wh == INVALID_HANDLE_VALUE)
-			return LogError(L"Failed to open file %s for write", file);
-		if (!WriteFile(wh, "BAR", 3, NULL, NULL))
-			return LogError(L"Failed to write 3 bytes to file %s", file);
-		CloseHandle(wh);
-	}
-	else if (wcsncmp(argv[1], L"-read=", 6) == 0)
-	{
-		int callIndex = _wtoi(argv[1] + 6);
+			wchar_t buf[32];
+			int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
+			if (read != 2)
+				return LogError(L"Expected to read two bytes but got %i", read);
+			buf[1] = 0;
 
-		wchar_t buf[32];
-		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
-		if (read != 2)
-			return LogError(L"Expected to read two bytes but got %i", read);
-		buf[1] = 0;
+			int readIndex = _wtoi(buf);
+			if (callIndex != readIndex)
+				return LogError(L"ReadWriteTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
 
-		int readIndex = _wtoi(buf);
-		if (callIndex != readIndex)
-			return LogError(L"ReadTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
-		return 0;
-	}
-	else if (wcsncmp(argv[1], L"-write=", 7) == 0)
-	{
-		int callIndex = _wtoi(argv[1] + 7);
-		if (callIndex > 9)
-			return LogError(L"CallIndex too large (%i)", callIndex);
-		wchar_t buf[32];
-		buf[0] = wchar_t('1' + callIndex);
-		return WriteTestFile(buf, 2, L"SpecialFile1");
-	}
-	else if (wcsncmp(argv[1], L"-readwrite=", 11) == 0)
-	{
-		int callIndex = _wtoi(argv[1] + 11);
-		if (callIndex > 9)
-			return LogError(L"CallIndex too large (%i)", callIndex);
+			buf[0] = wchar_t('1' + readIndex);
+			return WriteTestFile(buf, 2, L"SpecialFile1");
+		}
+		else if (wcscmp(arg, L"-testRegisterVirtualFile") == 0)
+		{
+			wchar_t data[3];
+			if (ReadTestFile(data, 6, L"First.txt") == -1)
+				return -1;
+			if (memcmp(data, L"Foo", 6) != 0)
+				return -1;
+			if (ReadTestFile(data, 6, L"Second.txt") == -1)
+				return -1;
+			if (memcmp(data, L"Bar", 6) != 0)
+				return -1;
+		}
+		else if (wcsncmp(arg, L"-writeFileMap=", 14) == 0)
+		{
+			wchar_t* toWrite = arg + 14;
+			if (WriteTestFile(toWrite, (wcslen(toWrite) + 1)*sizeof(wchar_t), L"File.h") == -1)
+				return -1;
+		}
+		else if (wcsncmp(arg, L"-readFileMap=", 13) == 0)
+		{
+			wchar_t* toExpect = arg + 13;
+			wchar_t buf[32];
+			if (ReadTestFile(buf, sizeof(buf), L"File.h") == -1)
+				return -1;
+			if (wcscmp(toExpect, buf) != 0)
+				return LogError(L"-readFileMap did not read what was expected");
+		}
+		else if (wcscmp(arg, L"-readWriteFileMap") == 0)
+		{
+			wchar_t buf[32];
+			if (ReadTestFile(buf, 1, L"File.h") == -1)
+				return -1;
+			buf[0] = 'M';
+			if (WriteTestFile(buf, 1, L"File.h") == -1)
+				return -1;
+			buf[0] = 0;
+			if (ReadTestFile(buf, 1, L"File.h") == -1)
+				return -1;
+			if (buf[0] != 'M')
+				return -1;
+		}
+		else if (wcsncmp(arg, L"-createFileEmptyFile=", 21) == 0)
+		{
+			wchar_t* fileName = arg + 22;
+			if (WriteTestFile("", 0, fileName) == -1)
+				return -1;
+		}
+		else
+		{
+			if (!detoursHandle)
+				return LogError(L"Did not find UbaDetours.dll in process!!!\n");
 
-		wchar_t buf[32];
-		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
-		if (read != 2)
-			return LogError(L"Expected to read two bytes but got %i", read);
-		buf[1] = 0;
+			using u32 = unsigned int;
+			using UbaSendCustomMessageFunc = u32(const void* send, u32 sendSize, void* recv, u32 recvCapacity);
 
-		int readIndex = _wtoi(buf);
-		if (callIndex != readIndex)
-			return LogError(L"ReadWriteTestFile callIndex (%i) different from readIndex (%i)", callIndex, readIndex);
+			UbaSendCustomMessageFunc* sendMessage = (UbaSendCustomMessageFunc*)GetProcAddress(detoursHandle, "UbaSendCustomMessage");
+			if (!sendMessage)
+				return LogError(L"Couldn't find UbaSendCustomMessage function in UbaDetours.dll");
 
-		buf[0] = wchar_t('1' + readIndex);
-		return WriteTestFile(buf, 2, L"SpecialFile1");
+			const wchar_t* helloMsg = L"Hello from client";
+			wchar_t response[256];
+			u32 responseSize = (*sendMessage)(helloMsg, u32(wcslen(helloMsg)) * 2, response, 256 * 2);
+			if (responseSize == 0)
+				return LogError(L"Didn't get proper response from session");
+			//wprintf(L"Recv: %.*s\n", responseSize / 2, response);
+		}
 	}
-	else if (wcscmp(argv[1], L"-testRegisterVirtualFile") == 0)
-	{
-		wchar_t data[3];
-		if (ReadTestFile(data, 6, L"First.txt") == -1)
-			return -1;
-		if (memcmp(data, L"Foo", 6) != 0)
-			return -1;
-		if (ReadTestFile(data, 6, L"Second.txt") == -1)
-			return -1;
-		if (memcmp(data, L"Bar", 6) != 0)
-			return -1;
-	}
-	else if (wcsncmp(argv[1], L"-writeFileMap=", 14) == 0)
-	{
-		wchar_t* toWrite = argv[1] + 14;
-		if (WriteTestFile(toWrite, (wcslen(toWrite) + 1)*sizeof(wchar_t), L"File.h") == -1)
-			return -1;
-	}
-	else if (wcsncmp(argv[1], L"-readFileMap=", 13) == 0)
-	{
-		wchar_t* toExpect = argv[1] + 13;
-		wchar_t buf[32];
-		if (ReadTestFile(buf, sizeof(buf), L"File.h") == -1)
-			return -1;
-		if (wcscmp(toExpect, buf) != 0)
-			return LogError(L"-readFileMap did not read what was expected");
-	}
-	else if (wcscmp(argv[1], L"-readWriteFileMap") == 0)
-	{
-		wchar_t buf[32];
-		if (ReadTestFile(buf, 1, L"File.h") == -1)
-			return -1;
-		buf[0] = 'M';
-		if (WriteTestFile(buf, 1, L"File.h") == -1)
-			return -1;
-		buf[0] = 0;
-		if (ReadTestFile(buf, 1, L"File.h") == -1)
-			return -1;
-		if (buf[0] != 'M')
-			return -1;
-	}
-	else
-	{
-		if (!detoursHandle)
-			return LogError(L"Did not find UbaDetours.dll in process!!!\n");
-
-		using u32 = unsigned int;
-		using UbaSendCustomMessageFunc = u32(const void* send, u32 sendSize, void* recv, u32 recvCapacity);
-
-		UbaSendCustomMessageFunc* sendMessage = (UbaSendCustomMessageFunc*)GetProcAddress(detoursHandle, "UbaSendCustomMessage");
-		if (!sendMessage)
-			return LogError(L"Couldn't find UbaSendCustomMessage function in UbaDetours.dll");
-
-		const wchar_t* helloMsg = L"Hello from client";
-		wchar_t response[256];
-		u32 responseSize = (*sendMessage)(helloMsg, u32(wcslen(helloMsg)) * 2, response, 256 * 2);
-		if (responseSize == 0)
-			return LogError(L"Didn't get proper response from session");
-		//wprintf(L"Recv: %.*s\n", responseSize / 2, response);
-	}
-
 	return 0;
 }

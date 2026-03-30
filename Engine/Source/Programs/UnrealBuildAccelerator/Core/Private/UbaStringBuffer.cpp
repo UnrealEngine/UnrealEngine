@@ -518,6 +518,11 @@ namespace uba
 		return s ? StringView(s, TStrlen(s)) : StringView();;
 	}
 
+	StringView ToView(StringView sv)
+	{
+		return sv;
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	LastErrorToText::LastErrorToText() : LastErrorToText(GetLastError())

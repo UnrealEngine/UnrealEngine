@@ -123,7 +123,7 @@ int main(int argc, char* argv[])
 		if (stat("FileW", &attrW2) == -1)
 			return LogError("stat for FileW failed");
 		if (S_ISREG(attrW2.st_mode) == 0)
-			return LogError("stat for FileW did not return normal file (%u)", attrW2.st_mode);
+			return LogError("stat for FileW did not return normal file (0x%x)", attrW2.st_mode);
 
 		if (rename("FileW", "FileW2") == -1)
 			return LogError("rename for FileW to FileW2 failed");
@@ -276,7 +276,7 @@ int main(int argc, char* argv[])
 			return LogError("stat for 'FileW' in child process failed");
 		return 0;
 	}
-	else if (strncmp(argv[1], "-GetFileAttributes=", 6) == 0)
+	else if (strncmp(argv[1], "-getFileAttributes=", 6) == 0)
 	{
 		const char* str = argv[1] + 19;
 		struct stat attr;

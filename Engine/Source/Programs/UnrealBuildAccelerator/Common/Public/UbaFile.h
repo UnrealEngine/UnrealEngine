@@ -62,7 +62,7 @@ namespace uba
 		u64 index = 0;
 	};
 	bool GetFileInformationByHandle(FileInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile);
-	bool GetFileInformation(FileInformation& out, Logger& logger, const tchar* fileName);
+	bool GetFileInformation(FileInformation& out, Logger& logger, StringView fileName);
 
 	bool ReadFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, void* b, u64 bufferLen);
 	bool WriteFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, const void* b, u64 bufferLen);

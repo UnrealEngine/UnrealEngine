@@ -22,13 +22,12 @@ namespace uba
 
 	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath)
 	{
-		outLastSlash = TStrrchr(filePath.data, PathSeparator);
-		UBA_ASSERTF(outLastSlash, TC("Can't get dir key for path %s"), filePath.data);
-		if (!outLastSlash)
+		StringView dirPath = filePath.GetPath();
+		outLastSlash = dirPath.data + dirPath.count;
+		UBA_ASSERTF(dirPath.count, TC("Can't get dir key for path %s"), filePath.data);
+		if (!dirPath.count)
 			return false;
-
-		u64 dirLen = u64(outLastSlash - filePath.data);
-		outDirPath.Append(filePath.data, dirLen);
+		outDirPath.Append(dirPath);
 		outDirKey = CaseInsensitiveFs ? ToStringKeyLower(outDirPath) : ToStringKey(outDirPath);
 		return true;
 	}
@@ -301,7 +300,7 @@ namespace uba
 		FileInformation fileInfo;
 		if (!getFileInformation(fileInfo, filePathKey))
 			return false;
-		return WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo);
+		return WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote);
 	}
 
 	bool DirectoryTableHolder::AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath)
@@ -327,19 +326,10 @@ namespace uba
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
 		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath.data, &dirKey, &fileName);
-
-		// We need to make sure as far down as possible that the directories are created.. overlay entries must always somehow be attached to the end of the normal table
-		// TODO: This must ALSO be made for remotes
-		//if (!m_runningRemote)
-		//{
-		//	StringView dirName(fixedFilePath.data, u32(fileName.data - fixedFilePath.data) - 1);
-		//	WriteDirectoryEntries(dirKey, dirName);
-		//}
-
-		return WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo);
+		return WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo)
+	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir)
 	{
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
 
@@ -349,6 +339,18 @@ namespace uba
 		if (!dir.offset)
 		{
 			StringView dirPath(filePath.data, u32(fileName.data - filePath.data) - 1);
+
+			// I have a feeling there is a bug here somehow but can't create it in unit tests.
+			// Essentially the theory is that if a remote helper runs in a directory tree and gets the attribute of a overlay file (prepopulated)
+			// That will create the entire hierarchy to the overlay file.
+			// It then queries a sibling directory for a file. Now the dir hierarchy exists but sibling directory will not exist since the directory table
+			// does not know that it has not queried the directory for the main table.
+			if (populateMainTableParentDir)
+			{
+				UBA_ASSERT(!m_runningRemote);
+				WriteDirectoryEntries(dirKey, dirPath);
+			}
+
 			WriteOverlayDirectoryEntriesRecursive(overlay, dirKey, dirPath);
 		}
 
@@ -464,7 +466,7 @@ namespace uba
 		if (!shouldWriteToDisk)
 		{
 			UBA_FOR_ASSERT(u32 res =) WriteDirectoryEntries(dirKey, dirName);
-			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data);
+			UBA_ASSERTF(res, TC("Failed to write directory entries for %.*s"), dirName.count, dirName.data);
 		}
 
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
@@ -514,8 +516,8 @@ namespace uba
 		if (shouldWriteToDisk)
 		{
 			FileInformation info;
-			if (!GetFileInformation(info, m_logger, filePath.data))
-				return m_logger.Error(TC("Failed to get file information for %s while checking file added for write. This should not happen! (%s)"), filePath.data, LastErrorToText().data);
+			if (!GetFileInformation(info, m_logger, filePath))
+				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s)"), filePath.count, filePath.data, LastErrorToText().data);
 
 			attributes = info.attributes;
 			volumeSerial = info.volumeSerialNumber;
@@ -608,7 +610,7 @@ namespace uba
 			info.lastWriteTime = lastWriteTime;
 			info.size = fileSize;
 			info.volumeSerialNumber = volumeIndex;
-			if (!WriteOverlayEntry(*overlay, dirKey, filePath, ToView(lastSlash + 1), info))
+			if (!WriteOverlayEntry(*overlay, dirKey, filePath, ToView(lastSlash + 1), info, false))
 				return false;
 		}
 
@@ -638,7 +640,7 @@ namespace uba
 		{
 			// TODO: If it does not exist in overlay nor main it should not create any entry
 			FileInformation fileInfo;
-			if (!WriteOverlayEntry(*overlay, dirKey, filePath, ToView(lastSlash+1), fileInfo))
+			if (!WriteOverlayEntry(*overlay, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote))
 				return false;
 		}
 

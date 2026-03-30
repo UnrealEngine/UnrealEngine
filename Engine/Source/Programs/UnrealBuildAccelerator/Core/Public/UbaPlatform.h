@@ -152,7 +152,6 @@ namespace uba
 	inline LARGE_INTEGER ToLargeInteger(u32 high, u32 low) { LARGE_INTEGER li; li.HighPart = (LONG)high; li.LowPart = low; return li; }
 	inline bool IsDirectory(u32 attributes) { return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0; }
 	inline bool IsExecutable(u32 attributes) { return false; }
-	inline bool IsUncPath(const tchar* path) { return path[0] == '\\' && path[1] == '\\'; }
 	inline tchar* TStrdup(const tchar* s) { return _wcsdup(s); }
 	#define TStrlen(s) u32(wcslen(s))
 	#define TStrchr(a, b) wcschr(a, b)
@@ -197,7 +196,6 @@ namespace uba
 	inline timespec ToTimeSpec(u64 time) { timespec ts; ts.tv_sec = time / 10'000'000ull; ts.tv_nsec = (time - (u64(ts.tv_sec) * 10'000'000ull)) * 100; return ts; }
 	inline bool IsDirectory(u32 attributes) { return S_ISDIR(attributes); }
 	inline bool IsExecutable(u32 attributes) { return (attributes & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0; }
-	inline bool IsUncPath(const tchar* path) { return false; }
 	inline tchar* TStrdup(const tchar* s) { return strdup(s); }
 	#if PLATFORM_LINUX
 	inline constexpr bool CaseInsensitiveFs = false;

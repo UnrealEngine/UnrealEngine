@@ -12,6 +12,8 @@ namespace uba
 	#define Local_GetLongPathNameW GetLongPathNameW
 	#endif
 
+	inline bool IsUncPath(const tchar* path) { return IsWindows ? (path[0] == '\\' && path[1] == '\\') : false; }
+	inline bool IsUncPath(StringView path) { return IsUncPath(path.data); }
 
 	inline bool FixPath2(const tchar* fileName, u32 fileNameLen, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
 	{
@@ -393,6 +395,16 @@ namespace uba
 	inline bool IsAbsolutePath(const tchar* path)
 	{
 		if (!path)
+			return false;
+		if constexpr (IsWindows)
+			return (path[0] && path[1] == ':') || IsUncPath(path);
+		else
+			return path[0] == '/';
+	}
+
+	inline bool IsAbsolutePath(StringView path)
+	{
+		if (!path.count)
 			return false;
 		if constexpr (IsWindows)
 			return (path[0] && path[1] == ':') || IsUncPath(path);

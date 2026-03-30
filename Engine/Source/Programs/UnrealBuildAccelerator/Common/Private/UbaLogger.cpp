@@ -110,19 +110,17 @@ namespace uba
 	{
 		va_list arg;
 		va_start(arg, format);
-		tchar buffer[1024];
-		int count = Tvsprintf_s(buffer, 1024, format, arg);
-		if (count <= 0)
-			TStrcpy_s(buffer, 1024, format);
+		StringBuffer<2048> buffer;
+		buffer.Append(format, arg);
 		va_end(arg);
 #if PLATFORM_WINDOWS
-		wprintf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
+		wprintf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer.data);
 		fflush(stdout);
 		if (IsDebuggerPresent())
 			DebugBreak();
 		ExitProcess(code);
 #else
-		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
+		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer.data);
 		fflush(stdout);
 		kill(getpid(), SIGKILL);
 #endif

@@ -4,6 +4,7 @@
 
 #include "UbaFile.h"
 #include "UbaLogger.h"
+#include "UbaPathUtils.h"
 #include "UbaProcessStats.h"
 #include "UbaStringBuffer.h"
 
@@ -45,7 +46,7 @@ namespace uba
 		StringBuffer<> str;
 		str.Append(TCV("\\??\\"));
 
-		if (IsUncPath(dirPath.data))
+		if (IsUncPath(dirPath))
 		{
 			if (!dirPath.Skip(2).Contains('\\'))
 				return false;

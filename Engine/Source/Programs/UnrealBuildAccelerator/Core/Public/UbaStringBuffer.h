@@ -133,6 +133,7 @@ namespace uba
 	};
 
 	StringView ToView(const tchar* s);
+	StringView ToView(StringView sv);
 
 	template<typename T, size_t size>
 	constexpr StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }

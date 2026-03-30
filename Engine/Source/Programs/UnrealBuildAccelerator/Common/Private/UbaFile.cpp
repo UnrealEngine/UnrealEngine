@@ -77,19 +77,36 @@ namespace uba
 		return (HANDLE)(fh == InvalidFileHandle ? InvalidFileHandle : (fh & FileHandleFlagMask));
 	}
 
-	#define PREFIX_FILENAME(fileName, prefix) \
-		UBA_ASSERT(TStrlen(fileName) < MaxPath); \
-		StringBuffer<MaxPath> STRING_JOIN(longName, __LINE__); \
-		if (IsAbsolutePath(fileName) && !IsUncPath(fileName)) \
-		{ \
-			auto& lsb = STRING_JOIN(longName, __LINE__); \
-			lsb.Append(TC(prefix)); \
-			FixPath(fileName, nullptr, 0, lsb); \
-			fileName = lsb.data; \
+	template<typename T>
+	void PrefixFileName(T& fileName, StringView prefix, StringBufferBase& temp)
+	{
+		StringView sv(ToView(fileName));
+		if (IsAbsolutePath(sv) && !IsUncPath(sv))
+		{
+			UBA_ASSERT(sv.count < MaxPath);
+			temp.Append(prefix);
+			FixPath(temp, sv, {});
+			if constexpr (std::is_same_v<T, StringView>)
+				fileName = temp;
+			else
+				fileName = temp.data;
 		}
-	#define MAKE_LONG_FILENAME(fileName) PREFIX_FILENAME(fileName, "\\\\?\\")
-	#define MAKE_NT_FILENAME(fileName)  PREFIX_FILENAME(fileName, "\\??\\")
+		else if constexpr (std::is_same_v<T, StringView>)
+		{
+			if (fileName.data[fileName.count] != 0) // must be null terminated
+			{
+				temp.Append(fileName);
+				fileName = temp;
+			}
+		}
+		
+	}
 
+	#define PREFIX_FILENAME(fileName, prefix) \
+		StringBuffer<MaxPath> STRING_JOIN(temp, __LINE__); \
+		PrefixFileName(fileName, prefix, STRING_JOIN(temp, __LINE__));
+	#define MAKE_LONG_FILENAME(fileName) PREFIX_FILENAME(fileName, TCV("\\\\?\\"))
+	#define MAKE_NT_FILENAME(fileName)  PREFIX_FILENAME(fileName, TCV("\\??\\"))
 #else
 	int asFileDescriptor(FileHandle fh)
 	{
@@ -97,6 +114,13 @@ namespace uba
 			return (int)fh;
 		return (int)(fh & FileHandleFlagMask);
 	}
+	#define ENSURE_TERMINATED(fileName) \
+		StringBuffer<MaxPath> STRING_JOIN(temp, __LINE__); \
+		if (fileName.data[fileName.count] != 0) \
+		{ \
+			STRING_JOIN(temp, __LINE__).Append(fileName); \
+			fileName = STRING_JOIN(temp, __LINE__); \
+		}
 #endif
 
 
@@ -249,7 +273,7 @@ namespace uba
 		return true;
 #else
 		FileInformation info;
-		if (!GetFileInformation(info, logger, fileName))
+		if (!GetFileInformation(info, logger, ToView(fileName)))
 			return false;
 		out.attributes = info.attributes;
 		out.lastWriteTime = info.lastWriteTime;
@@ -285,24 +309,25 @@ namespace uba
 #endif
 	}
 
-	bool GetFileInformation(FileInformation& out, Logger& logger, const tchar* fileName)
+	bool GetFileInformation(FileInformation& out, Logger& logger, StringView fileName)
 	{
 #if PLATFORM_WINDOWS
 		MAKE_LONG_FILENAME(fileName);
-		FileHandle h = uba::CreateFileW(fileName, 0, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
+		FileHandle h = uba::CreateFileW(fileName.data, 0, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
 		if (h == InvalidFileHandle)
 			return false;// logger.Error(TC("GetFileInformation: CreateFile failed for file %s (%s)"), fileName, LastErrorToText().data);
-		auto handleGuard = MakeGuard([&]() { uba::CloseFile(fileName, h); });
-		if (!GetFileInformationByHandle(out, logger, fileName, h))
+		auto handleGuard = MakeGuard([&]() { uba::CloseFile(fileName.data, h); });
+		if (!GetFileInformationByHandle(out, logger, fileName.data, h))
 			return false;// logger.Error(TC("Failed to get file information for %s while checking file added for write. This should not happen! (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
+		ENSURE_TERMINATED(fileName);
 		struct stat attr;
-		int res = stat(fileName, &attr);
+		int res = stat(fileName.data, &attr);
 		if (res != 0)
 		{
 			if (errno != ENOENT)
-				logger.Warning(TC("GetFileInformation: stat failed for file %s and this error handling not implemented (%s)"), fileName, strerror(errno));
+				logger.Warning(TC("GetFileInformation: stat failed for file %s and this error handling not implemented (%s)"), fileName.data, strerror(errno));
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
 		}
@@ -926,7 +951,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		return FILE_ATTRIBUTE_NORMAL;
 #else
-		return S_IRUSR | S_IWUSR | (execute ? S_IXUSR : 0) | S_IRGRP | S_IROTH;
+		return S_IFREG | S_IRUSR | S_IWUSR | (execute ? S_IXUSR : 0) | S_IRGRP | S_IROTH;
 #endif
 	}
 

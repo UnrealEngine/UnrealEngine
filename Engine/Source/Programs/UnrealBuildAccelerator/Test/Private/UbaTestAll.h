@@ -88,6 +88,8 @@ namespace uba
 		UBA_TEST(TestRegisterVirtualFile) \
 		UBA_TEST(TestRemoteRegisterVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
+		UBA_TEST(TestOverlayAccessOrdering) \
+		UBA_TEST(TestOverlayAccessOrderingRemote) \
 		UBA_TEST(TestSessionSpecialCopy) \
 		UBA_TEST(TestFileMapWrite) \
 		UBA_TEST(TestFileMapWriteRemote) \
