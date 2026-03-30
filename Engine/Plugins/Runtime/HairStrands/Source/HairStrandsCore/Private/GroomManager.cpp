@@ -83,6 +83,7 @@ float GetHairStrandsAutoLODBias()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Foward declaration
 
+bool IsHairStrandsForceRebuildBVH();
 bool IsHairStrandsTransferPositionOnLODChange();
 uint32 GetHairRaytracingProceduralSplits();
 void CreateHairStrandsDebugAttributeBuffer(FRDGBuilder& GraphBuilder, FRDGExternalBuffer* DebugAttributeBuffer, uint32 VertexCount, const FName& OwnerName);
@@ -1207,15 +1208,14 @@ void AddDrawDebugClusterPass(
 static void RunHairStrandsInterpolation_Strands(
 	FRDGBuilder& GraphBuilder,
 	FSceneInterface* Scene,
-	const TArray<const FSceneView*>& Views,
+	const TArray<const FSceneView*>& Views, 
 	const FSceneView* View,
 	const uint32 ViewUniqueID,
 	const uint32 TotalRegisteredInstanceCount,
 	const FHairStrandsInstances& Instances,
 	const FShaderPrintData* ShaderPrintData,
 	FHairTransientResources& TransientResources,
-	FGlobalShaderMap* ShaderMap,
-	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager)
+	FGlobalShaderMap* ShaderMap)
 {
 	if (Instances.IsEmpty()) { return; }
 	if (!IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Scene->GetShaderPlatform())) { return;  }
@@ -1824,10 +1824,8 @@ static void RunHairStrandsInterpolation_Strands(
 					InstanceData.Instance->Strands.CachedHairRootScale != HairRootScaleRT ||
 					InstanceData.Instance->Strands.CachedHairTipScale != HairTipScaleRT ||
 					InstanceData.Instance->Strands.CachedProceduralSplits != ProceduralSplits;
-
-				const bool bFirstTime = InstanceData.Instance->Strands.RenRaytracingResource->RayTracingGeometry.GetRequiresBuild();
-				InstanceData.bNeedRaytracingBuild = bFirstTime;
-				if (bFirstTime || InstanceData.bNeedRaytracingUpdate)
+				InstanceData.bNeedRaytracingBuild = !InstanceData.Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized;
+				if (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
 				{
 					// The entire RT buffer needs to be updated for ensuring invalid segments marked. 
 					// When building the RT geometry, the entire buffer is processed, and having partially updated 
@@ -1861,20 +1859,14 @@ static void RunHairStrandsInterpolation_Strands(
 		}
 
 		// 2. Build/update acceleration structure
-		FScene* RenderScene = static_cast<FScene*>(Scene->GetRenderScene());
-
 		for (FInstanceData& InstanceData : InstanceDatas)
 		{
-			if (InstanceData.bNeedRaytracing)
+			if (InstanceData.bNeedRaytracing && (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate))
 			{
-				RegisterHairStrandsWithRayTracingManager(
+				AddBuildStrandsAccelerationStructurePass(
 					GraphBuilder,
-					DynamicGeometryUpdateManager,
-					RenderScene,
-					View,
 					InstanceData.Instance,
 					ProceduralSplits,
-					InstanceData.bNeedRaytracingBuild,
 					InstanceData.bNeedRaytracingUpdate,
 					InstanceData.RDGResources.Raytracing_PositionBuffer.Buffer,
 					InstanceData.RDGResources.Raytracing_IndexBuffer.Buffer);
@@ -1932,14 +1924,13 @@ uint32 GetHairCardsInterpolationType();
 static void RunHairStrandsInterpolation_Cards(
 	FRDGBuilder& GraphBuilder,
 	FSceneInterface* Scene,
-	const TArray<const FSceneView*>& Views,
+	const TArray<const FSceneView*>& Views, 
 	const FSceneView* View,
 	const uint32 ViewUniqueID,
 	const FHairStrandsInstances& Instances,
 	const FShaderPrintData* ShaderPrintData,
 	FHairTransientResources& TransientResources,
-	FGlobalShaderMap* ShaderMap,
-	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager)
+	FGlobalShaderMap* ShaderMap)
 {
 	const bool bCardSupported = IsHairStrandsEnabled(EHairStrandsShaderType::Cards, Scene->GetShaderPlatform());
 	const bool bMeshSupported = IsHairStrandsEnabled(EHairStrandsShaderType::Meshes, Scene->GetShaderPlatform());
@@ -2265,18 +2256,13 @@ static void RunHairStrandsInterpolation_Cards(
 	#if RHI_RAYTRACING
 	if (IsHairRayTracingEnabled() && IsRayTracingEnabled() && !bIsReflectionCapture)
 	{
-		FScene* RenderScene = static_cast<FScene*>(Scene->GetRenderScene());
-
 		for (uint32 InstanceIndex : CardInstances)
 		{
 			FInstanceData& InstanceData = InstanceDatas[InstanceIndex];
 			if (InstanceData.CardInstance->RaytracingResource)
 			{
-				RegisterHairCardsWithRayTracingManager(
+				AddBuildHairCardAccelerationStructurePass(
 					GraphBuilder,
-					DynamicGeometryUpdateManager,
-					RenderScene,
-					View,
 					InstanceData.Instance,
 					InstanceData.HairLODIndex,
 					InstanceData.bNeedDeformation);
@@ -2308,18 +2294,13 @@ static void RunHairStrandsInterpolation_Cards(
 	#if RHI_RAYTRACING
 	if (IsHairRayTracingEnabled() && IsRayTracingEnabled() && !bIsReflectionCapture)
 	{
-		FScene* RenderScene = static_cast<FScene*>(Scene->GetRenderScene());
-
 		for (uint32 InstanceIndex : MeshInstances)
 		{
 			FInstanceData& InstanceData = InstanceDatas[InstanceIndex];
 			if (InstanceData.MeshInstance->RaytracingResource)
 			{
-				RegisterHairMeshesWithRayTracingManager(
+				AddBuildHairMeshAccelerationStructurePass(
 					GraphBuilder,
-					DynamicGeometryUpdateManager,
-					RenderScene,
-					View,
 					InstanceData.Instance,
 					InstanceData.HairLODIndex,
 					InstanceData.bNeedDeformation);
@@ -3514,8 +3495,7 @@ void ProcessHairStrandsBookmark(
 			*Instances,
 			Parameters.ShaderPrintData,
 			*Parameters.TransientResources,
-			Parameters.ShaderMap,
-			Parameters.DynamicGeometryUpdateManager);
+			Parameters.ShaderMap);
 	}
 	else if (Bookmark == EHairStrandsBookmark::ProcessStrandsInterpolation)
 	{
@@ -3531,8 +3511,7 @@ void ProcessHairStrandsBookmark(
 			*Instances,
 			Parameters.ShaderPrintData,
 			*Parameters.TransientResources,
-			Parameters.ShaderMap,
-			Parameters.DynamicGeometryUpdateManager);
+			Parameters.ShaderMap);
 	}
 	else if (Bookmark == EHairStrandsBookmark::ProcessDebug)
 	{

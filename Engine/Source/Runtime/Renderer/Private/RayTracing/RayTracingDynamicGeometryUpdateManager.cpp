@@ -429,18 +429,23 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		AddDispatchCommands(RHICmdList, Scene, View, PrimitiveSceneProxy, UpdateParams, PrimitiveId, RWBuffer, NumVertices, VertexBufferOffset, VertexBufferSize, GeometryBuildParams);
 	}
 
-	bool bRecreateGeometry = false;
+	bool bRefit = true;
 
 	// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
 	if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != VertexBufferSize)
 	{
 		RWBuffer->Initialize(RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
-		bRecreateGeometry = true;
+		bRefit = false;
 	}
 
 	if (!Geometry.IsValid() || Geometry.IsEvicted())
 	{
-		bRecreateGeometry = true;
+		bRefit = false;
+	}
+
+	if (!Geometry.Initializer.bAllowUpdate)
+	{
+		bRefit = false;
 	}
 
 	check(Geometry.IsInitialized());
@@ -457,7 +462,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		Segment.NumPrimitives = UpdateParams.NumTriangles;
 		Segment.MaxVertices = NumVertices;
 		Geometry.Initializer.Segments.Add(Segment);
-		bRecreateGeometry = true;
+		bRefit = false;
 	}
 
 	if (UpdateParams.bAlphaMasked)
@@ -483,18 +488,17 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	}
 #endif
 
-	if (bRecreateGeometry)
+	if (!bRefit)
 	{
 		checkf(Geometry.RawData.IsEmpty() && Geometry.Initializer.OfflineData == nullptr, TEXT("Dynamic ray tracing geometry '%s' is not expected to have offline acceleration structure data."), *Geometry.Initializer.DebugName.ToString());
 		Geometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
 	}
 
-	EAccelerationStructureBuildMode BuildMode = (Geometry.GetRequiresBuild() || !Geometry.Initializer.bAllowUpdate)
+	EAccelerationStructureBuildMode BuildMode = Geometry.GetRequiresBuild()
 		? EAccelerationStructureBuildMode::Build
 		: EAccelerationStructureBuildMode::Update;
 
 	GeometryBuildParams.Geometry = UpdateParams.Geometry;
-	GeometryBuildParams.ExternalDependencies = UpdateParams.ExternalDependencies;
 
 	if (bUseSharedVertexBuffer)
 	{
@@ -717,7 +721,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
-	RDG_BUFFER_ACCESS_ARRAY(ExternalDependencies)
 
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -949,23 +952,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		PassParams->View = {};
 		PassParams->Scene = nullptr;
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer;
-
-		// Collect all external dependencies from registered geometries (e.g., hair RT buffers)
-		TSet<FRDGBufferRef> UniqueExternalDependencies;
-		for (const FRayTracingDynamicGeometryBuildParams& BuildParam : DynamicGeometryBuilds)
-		{
-			UniqueExternalDependencies.Append(BuildParam.ExternalDependencies);
-		}
-		for (const FRayTracingDynamicGeometryBuildParams& UpdateParam : DynamicGeometryUpdates)
-		{
-			UniqueExternalDependencies.Append(UpdateParam.ExternalDependencies);
-		}
-
-		PassParams->ExternalDependencies.Reserve(UniqueExternalDependencies.Num());
-		for (FRDGBufferRef Buffer : UniqueExternalDependencies)
-		{
-			PassParams->ExternalDependencies.Add(FRDGBufferAccess(Buffer, ERHIAccess::SRVCompute));
-		}
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdateBuild"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
 			[this, PassParams, bSlowPath](FRHICommandList& RHICmdList)

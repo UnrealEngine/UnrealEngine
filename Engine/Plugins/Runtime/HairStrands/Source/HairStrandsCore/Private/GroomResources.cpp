@@ -2052,109 +2052,10 @@ void FHairStrandsRaytracingResource::InternalAllocate(FRDGBuilder& GraphBuilder,
 		InternalCreateVertexBufferRDG<FHairStrandsRaytracingFormat>(GraphBuilder, MaxVertexCount, PositionBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_PositionBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 		InternalCreateStructuredBufferRDG<FHairStrandsIndexFormat>(GraphBuilder, MaxIndexCount, IndexBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_IndexBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 
-		FRayTracingGeometryInitializer Initializer;
-
-		#if HAIR_RESOURCE_DEBUG_NAME
-		FString DebugName = FString::Printf(TEXT("AS_Hair_LOD%d_%s"), ResourceName.LODIndex, *ResourceName.AssetName.ToString());
-		Initializer.DebugName = FName(DebugName);
-		#else
-		static const FName DebugName("AS_Hair");
-		static int32 DebugNumber = 0;
-		Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
-		#endif
-
-		#if RHI_ENABLE_RESOURCE_INFO
-		Initializer.OwnerName = OwnerName;
-		#endif
-
-		Initializer.bAllowUpdate = false; // Strands always rebuild, never refit
-		Initializer.bAllowCompaction = false;
-		Initializer.bFastBuild = true;
-		Initializer.bTemplate = true;
-
-		// Setup segment with buffer pointers
-		FRayTracingGeometrySegment Segment;
-		Segment.VertexBuffer = PositionBuffer.Buffer->GetRHI();
-		Segment.VertexBufferOffset = 0;
-		Segment.VertexBufferElementType = FHairStrandsRaytracingFormat::VertexElementType;
-		Segment.MaxVertices = MaxVertexCount;
-
-		if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
-		{
-			Initializer.GeometryType = RTGT_LinearSweptSpheres;
-			Initializer.IndexBuffer = IndexBuffer.Buffer ? IndexBuffer.Buffer->GetRHI() : nullptr;
-			Initializer.IndexBufferOffset = 0;
-			Initializer.TotalPrimitiveCount = MaxIndexCount / 2;
-
-			Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
-			Segment.NumPrimitives = MaxIndexCount / 2;
-		}
-		else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
-		{
-			Initializer.GeometryType = RTGT_Procedural;
-			Initializer.IndexBuffer = nullptr;
-			Initializer.TotalPrimitiveCount = MaxVertexCount / 2;
-
-			Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte * 2;
-			Segment.NumPrimitives = MaxVertexCount / 2;
-		}
-		else 
-		{
-			Initializer.GeometryType = RTGT_Triangles;
-			Initializer.IndexBuffer = IndexBuffer.Buffer ? IndexBuffer.Buffer->GetRHI() : nullptr;
-			Initializer.IndexBufferOffset = 0;
-			Initializer.TotalPrimitiveCount = MaxIndexCount / 3;
-
-			Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
-			Segment.NumPrimitives = MaxIndexCount / 3;
-		}
-
-		Initializer.Segments.Add(Segment);
-
-		// Release existing RT geometry before re-creating. InternalAllocate can be called multiple
-		// times without InternalRelease (e.g., async streaming scale-up). InitResource() is a no-op
-		// on an already-initialized resource, which would leave the RHI geometry sized for the old
-		// primitive count. ReleaseResource also clears the initializer, so SetInitializer must come after.
-		if (RayTracingGeometry.IsInitialized())
-		{
-			RayTracingGeometry.ReleaseResource();
-		}
-
-		RayTracingGeometry.SetInitializer(Initializer);
-
-		// InitRHI will call CreateRayTracingGeometry with Skip priority
-		// bTemplate=true ensures no immediate BLAS build, manager will handle it later
-		RayTracingGeometry.InitResource(GraphBuilder.RHICmdList);
-
-		RayTracingGeometry.LODIndex = 0;
-		RayTracingGeometry.SetRequiresBuild(true);
-	}
-	else
-	{
-		if (!RayTracingGeometry.IsInitialized())
-		{
-			FRayTracingGeometryInitializer Initializer;
-
-			#if HAIR_RESOURCE_DEBUG_NAME
-			FString DebugName = FString::Printf(TEXT("AS_Hair_LOD%d_%s"), ResourceName.LODIndex, *ResourceName.AssetName.ToString());
-			Initializer.DebugName = FName(DebugName);
-			#else
-			static const FName DebugName("AS_Hair");
-			static int32 DebugNumber = 0;
-			Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
-			#endif
-
-			#if RHI_ENABLE_RESOURCE_INFO
-			Initializer.OwnerName = OwnerName;
-			#endif
-
-			Initializer.bAllowUpdate = true; // Cards/Meshes can refit
-			Initializer.bFastBuild = true;
-			Initializer.bTemplate = true;
-
-			RayTracingGeometry.SetInitializer(Initializer);
-			RayTracingGeometry.InitResource(GraphBuilder.RHICmdList);
-		}
+		// Force reallocating and rebuilding the RT geometry
+		RayTracingGeometry.ReleaseRHI();
+		RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
+		bIsRTGeometryInitialized = false;
 	}
 }
 
@@ -2162,8 +2063,9 @@ void FHairStrandsRaytracingResource::InternalRelease()
 {
 	PositionBuffer.Release();
 	IndexBuffer.Release();
-	RayTracingGeometry.ReleaseResource();
+	RayTracingGeometry.ReleaseRHI();
 	RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
+	bIsRTGeometryInitialized = false;
 }
 #endif
 
