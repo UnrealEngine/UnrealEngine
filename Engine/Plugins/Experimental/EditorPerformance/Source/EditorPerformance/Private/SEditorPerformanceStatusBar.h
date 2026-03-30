@@ -49,6 +49,7 @@ private:
 	FText							CurrentNotificationMessage;
 	FName							CurrentNotificationName;
 	TArray<FName>					AcknowledgedNotifications;
+	TMap<FName, double>				NotificationLastShownTimes;
 	uint32							WarningCount = 0;
 
 	TSharedPtr<SButton>				StatusBarButton;

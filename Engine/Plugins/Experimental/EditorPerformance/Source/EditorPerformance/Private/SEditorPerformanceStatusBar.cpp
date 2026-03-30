@@ -53,6 +53,14 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "EditorPerformance"
 
 
+static float GKPINotificationCooldownSeconds = 300.0f;
+static FAutoConsoleVariableRef CVarKPINotificationCooldownSeconds(
+	TEXT("Editor.PerformanceKPI.NotificationCooldown"),
+	GKPINotificationCooldownSeconds,
+	TEXT("Minimum time in seconds between repeated notifications for the same KPI failure."),
+	ECVF_Default);
+
+
 FReply SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked()
 {
 	FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance").ShowPerformanceReportTab();
@@ -148,7 +156,10 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 				// Turn into a warning state if the user wants to be notified
 				EditorPerformanceState = FMath::Max(EEditorPerformanceState::Warnings, EditorPerformanceState);
 
-				if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
+				const double* LastShownTime = NotificationLastShownTimes.Find(KPIValue.Path);
+				const bool bWithinCooldown = LastShownTime && (FPlatformTime::Seconds() - *LastShownTime < (double)GKPINotificationCooldownSeconds);
+
+				if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone() && !bWithinCooldown)
 				{
 					NotificationTitle = KPIValue.DisplayName;
 
@@ -273,6 +284,7 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 			{
 				AcknowledgeNotificationPromise.SetValue(NotificationItem);
 				NotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+				NotificationLastShownTimes.Add(CurrentNotificationName, FPlatformTime::Seconds());
 			}
 		}
 	}
