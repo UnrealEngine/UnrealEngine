@@ -10,6 +10,11 @@
 #include "TedsOutlinerFilter.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 
+namespace UE::Editor::DataStorage
+{
+	class IUiProvider;
+}
+
 struct FTypedElementWorldColumn;
 class ISceneOutliner;
 struct FSceneOutlinerInitializationOptions;
@@ -59,12 +64,12 @@ private:
 	void UnregisterLevelEditorTedsOutlinerTab();
 	TSharedRef<SDockTab> OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs);
 	TSharedRef<SWidget> CreateLevelEditorTedsOutliner();
-	void AddFavoriteFilters(FTedsOutlinerParams& Params) const;
 	
 private:
 	FName TedsOutlinerTabName;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
 	DataStorage::ICoreProvider* Storage = nullptr;
+	DataStorage::IUiProvider* StorageUi = nullptr;
 };
 
 class FTedsSceneOutlinerWorldFilter : public FTedsOutlinerFilter

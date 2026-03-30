@@ -5,7 +5,6 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "LevelEditor.h"
-#include "LevelEditorContextMenu.h"
 #include "SceneOutlinerHelpers.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerMode.h"
@@ -13,13 +12,10 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Columns/TedsActorSocketColumns.h"
 #include "TedsAlertColumns.h"
@@ -180,105 +176,43 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 		.Text(LOCTEXT("TEDSPluginNotEnabledText", "You need to enable the Typed Element Data Storage plugin to see the table viewer!"));
 	}
 
-	using namespace DataStorage::Queries;
-
 	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
-	// The Outliner is populated with Actors and Entities
-	const FQueryDescription OutlinerQueryDescription =
-		Select()
-		.Where()
-			.All<FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementWorldColumn>()
-			.None<FHideRowFromUITag>()
-		.Compile();
-
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowHeaderRow = true;
-	InitOptions.FilterBarOptions.bHasFilterBar = true;
-	InitOptions.bShowTransient = true;
-	InitOptions.OutlinerIdentifier = "TEDSOutliner";
-
-	// Similar to what is done in SLevelEditor::CreateSceneOutliner, bind a callback that adjusts 
-	//  the context menu to have all the level editor context menu sections.
-	TWeakPtr<ILevelEditor> WeakLevelEditor;
-	if (const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	if (Storage && StorageUi)
 	{
-		WeakLevelEditor = LevelEditorModule->GetLevelEditorInstance();
-	}
-	InitOptions.ModifyContextMenu.BindLambda([WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
-	{
-		static const FName ContextMenuName = "LevelEditor.TedsOutliner.ContextMenu";
-		FLevelEditorContextMenu::RegisterAsDerivedMenu(ContextMenuName, OutMenuName);
-		OutMenuName = ContextMenuName;
+		const RowHandle WidgetPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo("LevelEditor", "SceneOutliner", "TedsOutliner").GeneratePurposeID());
 
-		if (WeakLevelEditor.IsValid())
+		IUiProvider::FWidgetConstructorPtr OutSceneOutlinerConstructorPtr;
+
+		auto AssignWidgetToColumn = [&OutSceneOutlinerConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				OutSceneOutlinerConstructorPtr = MoveTemp(WidgetConstructor);
+				return false;
+			};
+
+		StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+		if (OutSceneOutlinerConstructorPtr)
 		{
-			FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
-		}
-	});
+			const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
+			
+			if (RowHandle RowHandle = Storage->AddRow(Storage->FindTable(NamePurposeTableName));
+				Storage->IsRowAvailable(RowHandle))
+			{
+				DataStorage::FMetaData OutlinerMetaData;
+				OutlinerMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), TedsOutlinerTabName.ToString());
 
-	FTedsOutlinerParams Params(nullptr);
-	Params.QueryDescription = OutlinerQueryDescription;
-	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
-	
-	const TArray<FHierarchyHandle> Hierarchies{
-		Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		};
-	
-	Params.HierarchyData = MakeShared<FTedsOutlinerMultiHierarchyInterface>(MakeShared<FHierarchyViewerMultiData>(*Storage, Hierarchies));
-	
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>(AActor::StaticClass()));
-	Params.Filters.Add(MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter")));
-	
-	/** Example ways to create filters using query descriptions and functions
-	 * Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
-	 * Params.Filters.Emplace(
-	 * 	...
-	 *	Storage->RegisterQuery(
-	 *		Select()
-	 *		.Where(TColumn<FActorComponentTypeTag>())
-	 *		.Compile()));
-	 *
-	 * Params.Filters.Emplace(
-	 *	...
-	 *	[](TQueryContext<SingleRowInfo> Context, const FTedsActorMobilityColumn& MobilityColumn)
-	 *	{
-	 *		return MobilityColumn.Mobility == EComponentMobility::Static;
-	 *	});
-	 */
-	AddFavoriteFilters(Params);
-	
-	const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (LevelEditorModule)
-	{
-		if (auto LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin())
-		{
-			Params.SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+				if (const TSharedPtr<SWidget> OutlinerWidget =
+					StorageUi->ConstructWidget(RowHandle, *OutSceneOutlinerConstructorPtr, FGenericMetaDataView(OutlinerMetaData)))
+				{
+					return OutlinerWidget.ToSharedRef();
+				}
+			}
 		}
 	}
 	
-	TSharedRef<ISceneOutliner> TEDSOutlinerShared = CreateTedsOutliner(InitOptions, Params);
-	
-	return TEDSOutlinerShared;
-}
-
-void FTedsOutlinerModule::AddFavoriteFilters(FTedsOutlinerParams& Params) const
-{
-	const TSharedRef<FFilterCategory> FavoriteFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("FavoriteFilters", "Favorites"), LOCTEXT("FavoriteFiltersTooltip", "Filter by Favorite state"));
-
-	// Create the filter
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>(
-		"FilterByFavorites",
-		LOCTEXT("FavoriteFilterDisplayName", "Favorite"),
-		LOCTEXT("FavoriteFilterDisplayNameToolTip", "Filter by Favorites"),
-		FName("Icons.Star"),
-		FavoriteFiltersCategory,
-		Storage->RegisterQuery(
-			Select()
-			.Where()
-			.All<FFavoriteTag>()
-			.Compile())
-		));
+	return SNullWidget::NullWidget;
 }
 
 TSharedRef<SDockTab> FTedsOutlinerModule::OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs)

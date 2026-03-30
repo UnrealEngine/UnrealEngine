@@ -145,6 +145,9 @@ struct FTedsOutlinerParams
 
 	// If true, the Teds Outliner will create observers to track addition/removal of rows and update the Outliner
 	bool bUseDefaultObservers;
+	
+	// If true, the Teds Outliner will create a view button (settings cog) pre-populated with hierarchy actions
+	bool bShowViewButton = false;
 
 	// If specified, this is how the TEDS Outliner will handle hierarchies. If not specified - there will be no hierarchies shown as a
 	// parent-child relation in the tree view

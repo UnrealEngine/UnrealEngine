@@ -36,6 +36,7 @@ public:
 	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
 	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	UE_API virtual void Tick() override;
+	UE_API virtual bool ShowViewButton() const override;
 	/* end ISceneOutlinerMode interface */
 
 protected:
@@ -45,7 +46,7 @@ protected:
 	UE_API void OnSelectionChanged();
 
 protected:
-
+	bool bShowViewButton = false;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 };
