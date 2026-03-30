@@ -245,7 +245,7 @@ namespace EpicGames.Serialization
 	sealed class CbBinaryAttachmentJsonConverter : JsonConverter<CbBinaryAttachment>
 	{
 		/// <inheritdoc/>
-		public override CbBinaryAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.ValueSpan);
+		public override CbBinaryAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, CbBinaryAttachment value, JsonSerializerOptions options) => writer.WriteStringValue(value.Hash.ToUtf8String().Span);
@@ -319,7 +319,7 @@ namespace EpicGames.Serialization
 	sealed class CbObjectAttachmentJsonConverter : JsonConverter<CbObjectAttachment>
 	{
 		/// <inheritdoc/>
-		public override CbObjectAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.ValueSpan);
+		public override CbObjectAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, CbObjectAttachment value, JsonSerializerOptions options) => writer.WriteStringValue(value.Hash.ToUtf8String().Span);

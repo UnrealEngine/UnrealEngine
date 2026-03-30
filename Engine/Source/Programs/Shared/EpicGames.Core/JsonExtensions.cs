@@ -24,7 +24,7 @@ namespace EpicGames.Core
 		{
 			if (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 			{
-				propertyName = reader.ValueSpan;
+				propertyName = reader.GetUtf8String();
 				return reader.Read();
 			}
 			else

@@ -361,7 +361,7 @@ namespace EpicGames.Core
 					}
 					else
 					{
-						return Encoding.UTF8.GetString(reader.ValueSpan);
+						return reader.GetString()!;
 					}
 				default:
 					throw new InvalidOperationException("Unhandled property type");

@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -47,6 +50,90 @@ namespace EpicGames.Core.Tests
 			JsonLogEvent jev2 = JsonLogEvent.Parse(ev2.ToJsonBytes());
 			string jevs2 = jev2.ToString();
 			Assert.AreEqual(jevs, jevs2);
+		}
+		
+		[TestMethod]
+		[DataRow(5)]   // splits inside "message" (top-level property name)
+		[DataRow(42)]  // splits inside "properties" (top-level property name)
+		[DataRow(52)]  // splits inside "Foo" (nested property in ReadProperties)
+		[DataRow(60)]  // splits inside "$type" (nested property in ReadObjectPropertyValue)
+		[DataRow(77)]  // splits inside "$text" (nested property in ReadObjectPropertyValue)
+		[DataRow(92)]  // splits inside "count" (nested property in ReadProperties)
+		public void ReadMultiSegment(int splitPoint)
+		{
+			string json = "{\"message\":\"hello\",\"format\":\"{Foo}\",\"properties\":{\"Foo\":{\"$type\":\"Symbol\",\"$text\":\"bar\"},\"count\":42}}";
+			byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+			// Reference: deserialize from contiguous span (known good)
+			LogEvent expected = LogEvent.Read(bytes);
+
+			// Test: deserialize from multi-segment sequence (exercises TryReadNextPropertyName across segment boundaries)
+			ReadOnlySequence<byte> sequence = ReadOnlySequence.Create<byte>([bytes.AsMemory(0, splitPoint), bytes.AsMemory(splitPoint)]);
+			Utf8JsonReader reader = new(sequence);
+			reader.Read();
+			LogEvent actual = LogEvent.Read(ref reader);
+
+			Assert.AreEqual(Encoding.UTF8.GetString(expected.ToJsonBytes()), Encoding.UTF8.GetString(actual.ToJsonBytes()));
+		}
+
+		[TestMethod]
+		[DataRow(63)]  // splits \n escape in "Foo" value (between \ and n)
+		[DataRow(83)]  // splits first \" escape in "Bar" value (between \ and ")
+		[DataRow(87)]  // splits second \" escape in "Bar" value (between \ and ")
+		public void ReadMultiSegmentEscapedStrings(int splitPoint)
+		{
+			// String values with JSON escape sequences (\n, \") — exercises reader.GetString()! at line 352
+			string json = """{"message":"hello","format":"{Foo}","properties":{"Foo":"line1\nline2","Bar":"say \"hi\""}}""";
+			byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+			LogEvent expected = LogEvent.Read(bytes);
+
+			ReadOnlySequence<byte> sequence = ReadOnlySequence.Create<byte>([bytes.AsMemory(0, splitPoint), bytes.AsMemory(splitPoint)]);
+			Utf8JsonReader reader = new(sequence);
+			reader.Read();
+			LogEvent actual = LogEvent.Read(ref reader);
+
+			Assert.AreEqual(Encoding.UTF8.GetString(expected.ToJsonBytes()), Encoding.UTF8.GetString(actual.ToJsonBytes()));
+		}
+
+		[TestMethod]
+		[DataRow(59)]  // splits inside "$type" property name
+		[DataRow(75)]  // splits inside "$text" property name
+		[DataRow(87)]  // splits \\ escape in $text value (between first \ and second \)
+		[DataRow(91)]  // splits second \\ escape in $text value
+		public void ReadMultiSegmentEscapedObjectValue(int splitPoint)
+		{
+			// $text with backslash escapes — exercises ReadObjectPropertyValue + TryReadNextPropertyName
+			string json = """{"message":"test","format":"{Msg}","properties":{"Msg":{"$type":"Source","$text":"path\\to\\file"}}}""";
+			byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+			LogEvent expected = LogEvent.Read(bytes);
+
+			ReadOnlySequence<byte> sequence = ReadOnlySequence.Create<byte>([bytes.AsMemory(0, splitPoint), bytes.AsMemory(splitPoint)]);
+			Utf8JsonReader reader = new(sequence);
+			reader.Read();
+			LogEvent actual = LogEvent.Read(ref reader);
+
+			Assert.AreEqual(Encoding.UTF8.GetString(expected.ToJsonBytes()), Encoding.UTF8.GetString(actual.ToJsonBytes()));
+		}
+
+		[TestMethod]
+		[DataRow(52)]  // splits at decimal point in 3.14159 (between 3 and .)
+		[DataRow(54)]  // splits inside decimal digits (between 4 and 1)
+		public void ReadMultiSegmentNumberDouble(int splitPoint)
+		{
+			// Non-integer number exercises the TryGetDouble path (line 358) across segment boundaries
+			string json = """{"message":"test","format":"{X}","properties":{"X":3.14159}}""";
+			byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+			LogEvent expected = LogEvent.Read(bytes);
+
+			ReadOnlySequence<byte> sequence = ReadOnlySequence.Create<byte>([bytes.AsMemory(0, splitPoint), bytes.AsMemory(splitPoint)]);
+			Utf8JsonReader reader = new(sequence);
+			reader.Read();
+			LogEvent actual = LogEvent.Read(ref reader);
+
+			Assert.AreEqual(Encoding.UTF8.GetString(expected.ToJsonBytes()), Encoding.UTF8.GetString(actual.ToJsonBytes()));
 		}
 	}
 }

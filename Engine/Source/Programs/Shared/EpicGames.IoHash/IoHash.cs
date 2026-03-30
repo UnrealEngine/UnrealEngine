@@ -455,7 +455,7 @@ namespace EpicGames.Core
 	sealed class IoHashJsonConverter : JsonConverter<IoHash>
 	{
 		/// <inheritdoc/>
-		public override IoHash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.ValueSpan);
+		public override IoHash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, IoHash value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToUtf8String().Span);

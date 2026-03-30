@@ -4,6 +4,7 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -70,6 +71,22 @@ namespace EpicGames.IoHash.Tests
 
 			Assert.IsFalse(Core.IoHash.TryParse(String.Empty, out _));
 			Assert.IsFalse(Core.IoHash.TryParse(Encoding.ASCII.GetBytes(String.Empty), out _));
+		}
+
+		[TestMethod]
+		[DataRow(5)]
+		[DataRow(22)]
+		[DataRow(30)]
+		public void JsonConverterMultiSegment(int splitPoint)
+		{
+			string json = $"\"{s_testHash}\"";
+			byte[] bytes = Encoding.UTF8.GetBytes(json);
+			ReadOnlySequence<byte> sequence = Core.ReadOnlySequence.Create<byte>([bytes.AsMemory(0, splitPoint), bytes.AsMemory(splitPoint)]);
+
+			Utf8JsonReader reader = new(sequence);
+			reader.Read();
+			Core.IoHash result = JsonSerializer.Deserialize<Core.IoHash>(ref reader);
+			Assert.AreEqual(s_testHash, result);
 		}
 	}
 }

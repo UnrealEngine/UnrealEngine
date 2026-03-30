@@ -168,7 +168,7 @@ namespace EpicGames.Horde.Storage
 	sealed class RefNameJsonConverter : JsonConverter<RefName>
 	{
 		/// <inheritdoc/>
-		public override RefName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(new Utf8String(reader.ValueSpan.ToArray()));
+		public override RefName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(new Utf8String(reader.GetUtf8String().ToArray()));
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, RefName value, JsonSerializerOptions options) => writer.WriteStringValue(value.Text.Span);
