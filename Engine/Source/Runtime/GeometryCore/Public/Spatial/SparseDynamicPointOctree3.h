@@ -397,8 +397,8 @@ protected:
 
 	bool CellContains(const FSparsePointOctreeCell& Cell, const FVector3d& Position) const
 	{
-		FAxisAlignedBox3d CellBox = GetCellBox(Cell);
-		return CellBox.Contains(Position);
+		// Note: Uses PointToIndex for consistency; GetCellBox(Cell).Contains(Position) may disagree due to floating point error
+		return PointToIndex(Cell.Level, Position) == Cell.Index;
 	}
 
 	uint32 GetCellForPoint(int32 PointID) const
@@ -420,9 +420,19 @@ protected:
 	inline double FindNearestRayCellIntersection(const FSparsePointOctreeCell& Cell, const FRay3d& Ray) const;
 
 private:
+	// Helper to iterate over root cells in a query range. 
+	// Calls IsInRangeFn on each candidate cell, and then ProcessCellFn on the cell if IsInRangeFn returns true.
+	template<typename IsInRangeFn, typename ProcessCellFn>
+	void ForEachRootCellInBounds(const FAxisAlignedBox3d& Bounds, const IsInRangeFn& IsInRange, const ProcessCellFn& ProcessCell) const;
+
+
 	// Helper to iterate over the root cells within a radius. Note the RootFn can return a refined search radius squared, which will let the iteration visit fewer root cells.
 	// RootFn is passed the current squared search radius, and returns the (possibly smaller) squared search radius.
 	void IterateRootsInRadius(FVector3d QueryPt, double InitialRadius, TFunctionRef<double(double RadSq, const FSparsePointOctreeCell& Root)> RootFn) const;
+
+	// Helper to gather relevant root cells for a range query
+	template<typename ArrayType>
+	inline void GatherRootCellsForRangeQuery(const FAxisAlignedBox3d& Bounds, ArrayType& OutRootCells) const;
 };
 
 
@@ -459,6 +469,7 @@ void FSparseDynamicPointOctree3::ConfigureFromPointCountEstimate(double MaxBound
 
 bool FSparseDynamicPointOctree3::ContainsPoint(int32 PointID) const
 {
+	checkSlow(PointID >= 0);
 	return (PointID < PointIDToCellMap.Num() && PointIDToCellMap[PointID] != InvalidCellID);
 }
 
@@ -525,6 +536,7 @@ void FSparseDynamicPointOctree3::Insert_NewChildCell(int32 PointID, const FVecto
 
 void FSparseDynamicPointOctree3::Insert_ToCell(int32 PointID, const FVector3d& Position, const FSparsePointOctreeCell& ExistingCell)
 {
+	check(ExistingCell.CellID != InvalidCellID);
 	checkSlow(CellRefCounts.IsValid(ExistingCell.CellID));
 
 	PointIDToCellMap.InsertAt(ExistingCell.CellID, PointID, InvalidCellID);
@@ -532,7 +544,6 @@ void FSparseDynamicPointOctree3::Insert_ToCell(int32 PointID, const FVector3d& P
 	CellPointLists.Insert(ExistingCell.CellID, PointID);
 
 	checkSlow(CellContains(ExistingCell, Position));
-	checkSlow(PointToIndex(ExistingCell.Level, Position) == ExistingCell.Index);
 }
 
 
@@ -973,6 +984,68 @@ int32 FSparseDynamicPointOctree3::FindNearestHitPoint(const FRay3d& Ray,
 
 
 
+template<typename IsInRangeFn, typename ProcessCellFn>
+void FSparseDynamicPointOctree3::ForEachRootCellInBounds(
+	const FAxisAlignedBox3d& Bounds,
+	const IsInRangeFn& IsInRange,
+	const ProcessCellFn& ProcessCell) const
+{
+	FVector3i RootMinIndex = PointToIndex(0, Bounds.Min);
+	FVector3i RootMaxIndex = PointToIndex(0, Bounds.Max);
+
+	// Clamp to the range of allocated root cells
+	FAxisAlignedBox3i IndexBounds = RootCells.GetBoundsInclusive();
+	RootMinIndex = Max(RootMinIndex, IndexBounds.Min);
+	RootMaxIndex = Min(RootMaxIndex, IndexBounds.Max);
+
+	// Early out if query is outside allocated cell bounds
+	for (int i = 0; i < 3; ++i)
+	{
+		if (RootMinIndex[i] > RootMaxIndex[i])
+		{
+			return;
+		}
+	}
+
+	// If the clamped range would iterate more coordinates than there are allocated cells,
+	// fall back to iterating only allocated cells. Use double to avoid int32 overflow.
+	FVector3d QuerySize = FVector3d(RootMaxIndex) - FVector3d(RootMinIndex) + FVector3d::One();
+	if (static_cast<double>(RootCells.GetCount()) < QuerySize.X * QuerySize.Y * QuerySize.Z)
+	{
+		RootCells.AllocatedIteration([this, &IsInRange, &ProcessCell](const uint32* RootCellID)
+		{
+			const FSparsePointOctreeCell& RootCell = Cells[*RootCellID];
+			if (IsInRange(RootCell))
+			{
+				ProcessCell(RootCell);
+			}
+		});
+	}
+	else
+	{
+		RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [this, &IsInRange, &ProcessCell](uint32 RootCellID)
+		{
+			const FSparsePointOctreeCell& RootCell = Cells[RootCellID];
+			if (IsInRange(RootCell))
+			{
+				ProcessCell(RootCell);
+			}
+		});
+	}
+}
+
+
+template<typename ArrayType>
+void FSparseDynamicPointOctree3::GatherRootCellsForRangeQuery(
+	const FAxisAlignedBox3d& Bounds,
+	ArrayType& OutRootCells) const
+{
+	ForEachRootCellInBounds(Bounds,
+		[this, &Bounds](const FSparsePointOctreeCell& Cell) { return GetCellBox(Cell).Intersects(Bounds); },
+		[&OutRootCells](const FSparsePointOctreeCell& Cell) { OutRootCells.Add(&Cell); });
+}
+
+
 void FSparseDynamicPointOctree3::RangeQuery(
 	const FAxisAlignedBox3d& Bounds,
 	TFunctionRef<bool(int)> PredicateFunc,
@@ -985,13 +1058,7 @@ void FSparseDynamicPointOctree3::RangeQuery(
 	Queue.Reset();
 	Queue.Reserve(128);
 
-	FVector3i RootMinIndex = PointToIndex(0, Bounds.Min);
-	FVector3i RootMaxIndex = PointToIndex(0, Bounds.Max);
-	RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [&](uint32 RootCellID)
-	{
-		const FSparsePointOctreeCell* RootCell = &Cells[RootCellID];
-		Queue.Add(RootCell);
-	});
+	GatherRootCellsForRangeQuery(Bounds, Queue);
 
 	while (Queue.Num() > 0)
 	{
@@ -1042,13 +1109,7 @@ void FSparseDynamicPointOctree3::ParallelRangeQuery(
 
 	FCriticalSection OutputLock;
 
-	FVector3i RootMinIndex = PointToIndex(0, Bounds.Min);
-	FVector3i RootMaxIndex = PointToIndex(0, Bounds.Max);
-	RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [&](uint32 RootCellID)
-	{
-		const FSparsePointOctreeCell* RootCell = &Cells[RootCellID];
-		ProcessRootCells.Add(RootCell);
-	});
+	GatherRootCellsForRangeQuery(Bounds, ProcessRootCells);
 
 	ParallelFor(ProcessRootCells.Num(), [&](int idx)
 	{
@@ -1216,8 +1277,7 @@ void FSparseDynamicPointOctree3::CheckValidity(
 			{
 				CheckOrFailF(CellRefCounts.IsValid(CellID));
 				FSparsePointOctreeCell Cell = Cells[CellID];
-				FAxisAlignedBox3d CellBounds = GetCellBox(Cell);
-				CheckOrFailF(CellBounds.Contains(Position));
+				CheckOrFailF(CellContains(Cell, Position));
 				CheckOrFailF(CellPointLists.Contains(CellID, PointID));
 
 				PointsAtLevel[Cell.Level]++;

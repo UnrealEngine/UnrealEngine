@@ -349,7 +349,7 @@ TArray<const FSparseOctreeCell*, TInlineAllocator<32>> FSparseDynamicOctree3::In
 		// Double-check that there are enough root cells that we are likely to save time by local iteration,
 		//  since we could have a huge iteration range but only a couple cells allocated in that range.
 		// Use double for the query size here to avoid overflow.
-		FVector3d QuerySize(RootMaxIndex - RootMinIndex + FVector3i(1, 1, 1));
+		FVector3d QuerySize = FVector3d(RootMaxIndex) - FVector3d(RootMinIndex) + FVector3d::One();
 		if (RootCells.GetCount() > QuerySize.X * QuerySize.Y * QuerySize.Z) // There are enough root cells that we could save time by local iteration
 		{
 			if (bCheckOverlapFnInRangeBounds)
