@@ -135,7 +135,8 @@ protected:
 	UE_API bool IsSelected() const;
 
 	/** Set the item this widget is responsible for to be hidden or shown */
-	UE_API void SetIsVisible(RowHandle InRow, const bool bVisible);
+	UE_API void SetIsVisible(RowHandle InRow, const bool bVisible, 
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo = nullptr);
 
 	RowHandle TargetRow = UE::Editor::DataStorage::InvalidRowHandle;
 	RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
@@ -152,14 +153,17 @@ protected:
 private:
 
 	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
-	static UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
+	static UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible, 
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
 	// Recursive internal method to set visibility on a row and all its children.
 	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
-		TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible);
+		TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible,
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
 	// Legacy method to work on Outliner tree items since they don't use the new hierarchy interface yet.
-	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
+	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible,
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
 	// Returns the tree item associated with this widget.
 	UE_API FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;

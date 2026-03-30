@@ -6,6 +6,7 @@
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
+#include "CoreGlobals.h" // GUndo
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -15,6 +16,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/ITransaction.h"
 #include "Widgets/SBoxPanel.h"
 #include "ISceneOutliner.h"
 #include "ActorTreeItem.h"
@@ -178,6 +180,8 @@ void STedsVisibilityWidget::OnDragEnter(const FGeometry& MyGeometry, const FDrag
 
 FReply STedsVisibilityWidget::HandleClick()
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (!IsEnabled())
 	{
 		return FReply::Unhandled();
@@ -191,16 +195,44 @@ FReply STedsVisibilityWidget::HandleClick()
 	TArray<RowHandle> SelectedRows;
 	GetSelectedRows(SelectedRows);
 
+	FRowHandleArray ChangedRows;
 	if (SelectedRows.Contains(TargetRow))
 	{
 		for (RowHandle Row : SelectedRows)
 		{
-			SetIsVisible(Row, bVisible);
+			SetIsVisible(Row, bVisible, &ChangedRows);
 		}
 	}
 	else
 	{
-		SetIsVisible(TargetRow, bVisible);
+		SetIsVisible(TargetRow, bVisible, &ChangedRows);
+	}
+
+	// Store undo change for the changed rows
+	if (GUndo && !ChangedRows.IsEmpty())
+	{
+		// We need some UObject to use for the transaction. We'll grab the world from one of the rows
+		UWorld* WorldToUse = nullptr;
+		ICoreProvider* DataStorage = GetDataStorage();
+		if (ensure(DataStorage))
+		{
+			for (RowHandle Row : ChangedRows.GetRows())
+			{
+				if (const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(Row))
+				{
+					if (UWorld* World = WorldColumn->World.Get())
+					{
+						WorldToUse = World;
+						break;
+					}
+				}
+			}
+		}
+		
+		if (ensure(WorldToUse))
+		{
+			GUndo->StoreUndo(WorldToUse, MakeUnique<FVisibilityColumnChange>(MoveTemp(ChangedRows), bVisible));
+		}
 	}
 
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
@@ -297,7 +329,7 @@ bool STedsVisibilityWidget::IsSelected() const
 	return false;
 }
 
-void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
+void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible, UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -310,31 +342,37 @@ void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
 		{
 			if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
 			{
-				SetVisibility_Recursive(*DataStorage, InRow, DataInterface, bVisible);
+				SetVisibility_Recursive(*DataStorage, InRow, DataInterface, bVisible, ChangedRowsToAppendTo);
 			}
 		}
 		// The Teds Outliner doesn't use the new hierarchy data yet so we have a fallback to the tree item API
 		else if (TSharedPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow))
 		{
-			SetVisibility_Recursive(*DataStorage, RowTreeItem, bVisible);
+			SetVisibility_Recursive(*DataStorage, RowTreeItem, bVisible, ChangedRowsToAppendTo);
 		}
 		
 	}
 }
 
-void STedsVisibilityWidget::CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible)
+void STedsVisibilityWidget::CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible,
+	UE::Editor::DataStorage::FRowHandleArray* ChangedRowsOut)
 {
 	// Set new visibility on the TargetRow
 	FVisibleInEditorColumn* VisibileInEditorColumn = DataStorage.GetColumn<FVisibleInEditorColumn>(Row);
-	if (VisibileInEditorColumn)
+	if (VisibileInEditorColumn && VisibileInEditorColumn->bIsVisibleInEditor != bVisible)
 	{
 		VisibileInEditorColumn->bIsVisibleInEditor = bVisible;
+		DataStorage.AddColumn<FVisibilityChangedTag>(Row);
+		if (ChangedRowsOut)
+		{
+			ChangedRowsOut->Add(Row);
+		}
 	}
-	DataStorage.AddColumn<FVisibilityChangedTag>(Row);
 }
 
 void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
-	TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible)
+	TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible, 
+	UE::Editor::DataStorage::FRowHandleArray* ChangedRowsOut)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -346,11 +384,12 @@ void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICo
 
 	for (RowHandle ChildRow : Children.GetRows())
 	{
-		CommitVisibility(DataStorage, ChildRow, bVisible);
+		CommitVisibility(DataStorage, ChildRow, bVisible, ChangedRowsOut);
 	}
 }
 
-void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible)
+void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible, 
+	UE::Editor::DataStorage::FRowHandleArray* ChangedRowsOut)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::Outliner;
@@ -360,11 +399,11 @@ void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICo
 		if (FActorTreeItem* ActorTreeItem = TreeItem->CastTo<FActorTreeItem>())
 		{
 			RowHandle ActorRow = DataStorageCompat->FindRowWithCompatibleObject(ActorTreeItem->Actor);
-			CommitVisibility(DataStorage, ActorRow, bVisible);
+			CommitVisibility(DataStorage, ActorRow, bVisible, ChangedRowsOut);
 		}
 		else if (FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
 		{
-			CommitVisibility(DataStorage, TedsItem->GetRowHandle(), bVisible);
+			CommitVisibility(DataStorage, TedsItem->GetRowHandle(), bVisible, ChangedRowsOut);
 		}
 	}
 
@@ -373,7 +412,7 @@ void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICo
 		auto ChildTreeItem = ChildTreeItemPtr.Pin();
 		if (ChildTreeItem.IsValid())
 		{
-			SetVisibility_Recursive(DataStorage, ChildTreeItem, bVisible);
+			SetVisibility_Recursive(DataStorage, ChildTreeItem, bVisible, ChangedRowsOut);
 		}
 	}
 }
