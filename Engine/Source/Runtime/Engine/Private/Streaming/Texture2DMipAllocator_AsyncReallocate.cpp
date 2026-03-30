@@ -126,10 +126,12 @@ void FTexture2DMipAllocator_AsyncReallocate::UnlockNewMips()
 	// Unlock any locked mips.
 	if (IntermediateTextureRHI)
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
 		for (int32 MipIndex : LockedMipIndices)
 		{
-			RHIUnlockTexture2D(IntermediateTextureRHI, MipIndex, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
+			RHICmdList.UnlockTexture2D(IntermediateTextureRHI, MipIndex, false, bFlushRHIThread);
 		}
 		LockedMipIndices.Empty();
 	}
