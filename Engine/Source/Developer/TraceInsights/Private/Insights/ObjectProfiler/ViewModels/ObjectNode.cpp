@@ -185,6 +185,39 @@ int64 FObjectNode::GetEstimatedMemorySize(const FBaseTreeNode& Node)
 	return 0;
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+// static
+TOptional<double> FObjectNode::GetEstimatedMemoryImpact(const FBaseTreeNode& Node)
+{
+	const int64 EstimatedSize = FObjectNode::GetEstimatedMemorySize(Node);
+	if (EstimatedSize > 0)
+	{
+		TSharedPtr<FBaseTreeNode> ParentNode = Node.GetParent();
+		if (ParentNode.IsValid())
+		{
+			// GetRoot
+			while (true)
+			{
+				TSharedPtr<FBaseTreeNode> ParentParentNode = ParentNode->GetParent();
+				if (!ParentParentNode.IsValid())
+				{
+					break;
+				}
+				ParentNode = ParentParentNode;
+			}
+
+			const int64 ParentEstimatedMemSize = FObjectNode::GetEstimatedMemorySize(*ParentNode);
+			if (ParentEstimatedMemSize > 0)
+			{
+				const double Ratio = double(EstimatedSize) / double(ParentEstimatedMemSize);
+				return Ratio;
+			}
+		}
+	}
+	return TOptional<double>();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 double FObjectNode::GetEstimatedMemoryImpact() const
@@ -195,6 +228,17 @@ double FObjectNode::GetEstimatedMemoryImpact() const
 		TSharedPtr<FBaseTreeNode> ParentNode = GetParent();
 		if (ParentNode.IsValid())
 		{
+			// GetRoot
+			while (true)
+			{
+				TSharedPtr<FBaseTreeNode> ParentParentNode = ParentNode->GetParent();
+				if (!ParentParentNode.IsValid())
+				{
+					break;
+				}
+				ParentNode = ParentParentNode;
+			}
+
 			const int64 ParentEstimatedMemSize = FObjectNode::GetEstimatedMemorySize(*ParentNode);
 			if (ParentEstimatedMemSize > 0)
 			{
@@ -203,6 +247,32 @@ double FObjectNode::GetEstimatedMemoryImpact() const
 		}
 	}
 	return 0.0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// static
+uint32 FObjectNode::GetNumReferences(const FBaseTreeNode& Node)
+{
+	if (Node.Is<FObjectNode>())
+	{
+		return Node.As<FObjectNode>().GetNumReferences();
+	}
+
+	if (Node.IsGroup() && Node.Is<FTableTreeNode>())
+	{
+		const FTableTreeNode& TableNode = Node.As<FTableTreeNode>();
+		if (TableNode.HasAggregatedValue(FObjectTableColumns::ReferencesColumnId))
+		{
+			const FTableCellValue& NumRefs = TableNode.GetAggregatedValue(FObjectTableColumns::ReferencesColumnId);
+			if (NumRefs.DataType == ETableCellDataType::Int64)
+			{
+				return uint32(NumRefs.Int64);
+			}
+		}
+	}
+
+	return 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

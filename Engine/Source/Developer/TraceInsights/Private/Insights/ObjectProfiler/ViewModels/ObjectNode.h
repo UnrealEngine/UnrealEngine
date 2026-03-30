@@ -86,15 +86,18 @@ public:
 
 	int64 GetSystemMemorySize() const { return SystemMemorySize; }
 	int64 GetVideoMemorySize() const { return VideoMemorySize; }
-	int64 GetEstimatedMemorySize() const { return SystemMemorySize + VideoMemorySize; }
 
 	static int64 GetEstimatedMemorySize(const FBaseTreeNode& Node);
+	int64 GetEstimatedMemorySize() const { return SystemMemorySize + VideoMemorySize; }
+
+	static TOptional<double> GetEstimatedMemoryImpact(const FBaseTreeNode& Node);
 	double GetEstimatedMemoryImpact() const;
 
 	int64 GetInclusiveSystemMemorySize() const { return InclSystemMemorySize; }
 	int64 GetInclusiveVideoMemorySize() const { return InclVideoMemorySize; }
 	int64 GetInclusiveEstimatedMemorySize() const { return InclSystemMemorySize + InclVideoMemorySize; }
 
+	static uint32 GetNumReferences(const FBaseTreeNode& Node);
 	virtual uint32 GetNumReferences() const { return MatchedActors.Num(); }
 
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
