@@ -720,7 +720,7 @@ namespace UE::MetaHuman::Private
 			return nullptr;
 		}
 
-		USkeletalMesh* NewSkeletalMesh = NewObject<USkeletalMesh>(InOuter, *InName, RF_Transient);
+		USkeletalMesh* NewSkeletalMesh = NewObject<USkeletalMesh>(InOuter, *InName, RF_Public);
 
 		FStaticToSkeletalMeshConverter::FInitializationParams InitParams;
 		InitParams.Materials = InMaterials;
