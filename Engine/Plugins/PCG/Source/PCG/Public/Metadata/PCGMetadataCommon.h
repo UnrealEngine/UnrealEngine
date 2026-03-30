@@ -299,6 +299,21 @@ struct FPCGMetadataAttributeDesc
 	
 	// For already predefined structs, replace `EPCGMetadataTypes::Struct` by its predefined type.
 	PCG_API void FixLegacyTypeId();
+	
+	/** Returns true if the attribute is not a container (Array/Set/Map). */
+	PCG_API bool IsSingleValue() const;
+
+	/** Returns true if the attribute is an array. */
+	PCG_API bool IsArray() const;
+
+	/** Returns true if the attribute is a set. */
+	PCG_API bool IsSet() const;
+
+	/** Returns true if the attribute is a map. */
+	PCG_API bool IsMap() const;
+
+	/** Returns the string representing the type of this descriptor. */
+	FString GetTypeString() const;
 };
 
 /**

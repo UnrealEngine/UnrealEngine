@@ -25,6 +25,10 @@
 //  - GetWithConstructibleType:          Get/Set with constructible type conversion (float<->double) using AllowConstructible flag
 //  - GetWithBroadcastableType:          Get/Set with broadcastable type conversion (float->FVector/FString) using AllowBroadcast flag
 //  - SoftObjectPathToStringWithStrictType: FSoftObjectPath/FSoftClassPath to FString conversion with StrictType flag
+//  - CopyToSameType:                     CopyTo copies values between same-type accessors (float, vector, string)
+//  - CopyToPartialRange:                 CopyTo copies a sub-range leaving untouched entries at their defaults
+//  - CopyToConstructibleType:            CopyTo with AllowConstructible copies between constructible types (float->double)
+//  - CopyToBroadcastableType:            CopyTo with AllowBroadcast copies between broadcastable types (float->FVector)
 // =============================================================================
 
 #include "PCGTestsCommon.h"
@@ -881,5 +885,232 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 	{
 		float TempFloat = 0.0f;
 		REQUIRE_FALSE(SoftPathAccessor->Get(TempFloat, *Keys, EPCGAttributeAccessorFlags::StrictType));
+	}
+}
+
+// Tests that CopyTo copies values between accessors of the same underlying type (float->float, vector->vector, string->string).
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToSameType", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData SrcData(CreatePointData());
+
+	TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcData.PointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("FloatAttribute")));
+	REQUIRE(SrcKeys);
+	REQUIRE_EQUAL(SrcKeys->GetNum(), ValuesSize+1);
+
+	// Destination data with entries (values at defaults)
+	auto CopyAndValidate = [this, &SrcKeys]<typename T>(const IPCGAttributeAccessor& SrcAccessor, FName Name, T DestDefaultValue, const T(&Values)[3])
+	{
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttribute<T>* DestAttr = DestPointData->MutableMetadata()->CreateAttribute<T>(Name, DestDefaultValue, false, false);
+		DestPointData->SetNumPoints(ValuesSize+1);
+		TPCGValueRange<int64> DestMetadataEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(Name));
+		REQUIRE(DestKeys);
+		REQUIRE_EQUAL(DestKeys->GetNum(), ValuesSize+1);
+		
+		REQUIRE(SrcAccessor.CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize));
+		for (int32 i = 0; i < ValuesSize; ++i)
+		{
+			// Reverse order for values.
+			REQUIRE_EQUAL(DestAttr->GetValueFromItemKey(DestMetadataEntryRange[i]), Values[ValuesSize-i-1]);
+		}
+		
+		REQUIRE_EQUAL(DestAttr->GetValueFromItemKey(DestMetadataEntryRange[3]), DestDefaultValue);
+	};
+
+	SECTION("Float")
+	{
+		CopyAndValidate(*SrcData.FloatAccessor, TEXT("DestFloat"), 0.1f, FloatValues);
+	}
+
+	SECTION("Vector")
+	{
+		CopyAndValidate(*SrcData.VectorAccessor, TEXT("DestVector"), FVector::OneVector, VectorValues);
+	}
+
+	SECTION("String")
+	{
+		CopyAndValidate(*SrcData.StringAccessor, TEXT("DestString"), FString{TEXT("Journey before Destination")}, StringValues);
+	}
+}
+
+// Tests that CopyTo can copy a sub-range starting at a non-zero index, leaving entries outside the range at their attribute defaults.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToPartialRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	// Source with sequential mapping
+	AttributeData SrcData(CreatePointData());
+	TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcData.PointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("FloatAttribute")));
+	REQUIRE(SrcKeys);
+
+	// Destination with distinctive default
+	constexpr float DestDefault = -1.0f;
+	UPCGBasePointData* DestPointData = CreatePointData();
+	FPCGMetadataAttribute<float>* DestFloatAttr = DestPointData->MutableMetadata()->CreateAttribute<float>(TEXT("DestFloat"), DestDefault, true, false);
+
+	DestPointData->SetNumPoints(ValuesSize + 1);
+	TPCGValueRange<int64> DestMetadataEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+	TUniquePtr<IPCGAttributeAccessor> DestFloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestFloatAttr, DestPointData->MutableMetadata());
+	TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestFloat")));
+	REQUIRE(DestKeys);
+
+	SECTION("Copy from index 1 with count 2")
+	{
+		REQUIRE(SrcData.FloatAccessor->CopyTo(*SrcKeys, *DestFloatAccessor, *DestKeys, 1, 2));
+		// Entry 0 and 3 should be untouched (default)
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[0]), DestDefault);
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[3]), DestDefault);
+		// Entries 1 and 2 should have source values (reverse order)
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[1]), FloatValues[1]);
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[2]), FloatValues[0]);
+	}
+
+	SECTION("Copy only first element")
+	{
+		REQUIRE(SrcData.FloatAccessor->CopyTo(*SrcKeys, *DestFloatAccessor, *DestKeys, 0, 1));
+		// Entry 0 should have source value (reverse order)
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[0]), FloatValues[2]);
+		// Entries 1, 2 and 3 should be untouched (default)
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[1]), DestDefault);
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[2]), DestDefault);
+		REQUIRE_EQUAL(DestFloatAttr->GetValueFromItemKey(DestMetadataEntryRange[3]), DestDefault);
+	}
+}
+
+// Tests that CopyTo with AllowConstructible copies between constructible types (float->double), fails without the flag, and works with larger element counts.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToConstructibleType", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+	
+	auto ExecuteTest = [this](int32 Count, EPCGAttributeAccessorFlags Flags, bool bShouldFail)
+	{
+		// Source: float
+		UPCGBasePointData* SrcPointData = CreatePointData();
+		FPCGMetadataAttribute<float>* SrcFloatAttr = SrcPointData->MutableMetadata()->CreateAttribute<float>(TEXT("SrcFloat"), 0.0f, true, false);
+		SrcPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+		TArray<float> Values;
+		Values.SetNumUninitialized(Count);
+
+		FRandomStream RandomStream(42);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+			Values[i] = RandomStream.FRand();
+			SrcFloatAttr->SetValue(SrcEntryRange[i], Values[i]);
+		}
+			
+		TUniquePtr<IPCGAttributeAccessor> SrcFloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcFloatAttr, SrcPointData->MutableMetadata());
+		TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcFloat")));
+		REQUIRE(SrcKeys);
+
+		// Destination: double
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttribute<double>* DestDoubleAttr = DestPointData->MutableMetadata()->CreateAttribute<double>(TEXT("DestDouble"), 0.0, true, false);
+		DestPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+			
+		TUniquePtr<IPCGAttributeAccessor> DestDoubleAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestDoubleAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestDouble")));
+		REQUIRE(DestKeys);
+			
+		REQUIRE(SrcFloatAccessor->CopyTo(*SrcKeys, *DestDoubleAccessor, *DestKeys, 0, Count, Flags) != bShouldFail);
+		if (!bShouldFail)
+		{
+			for (int32 i = 0; i < Count; ++i)
+			{
+				REQUIRE_EQUAL(DestDoubleAttr->GetValueFromItemKey(DestEntryRange[i]), static_cast<double>(Values[i]));
+			}
+		}
+	};
+	
+	SECTION("CopyTo float->double without AllowConstructible fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::StrictType, /*bShouldFail=*/true);
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	SECTION("CopyTo float->double with AllowConstructible succeeds")
+	{
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::AllowConstructible, /*bShouldFail=*/false);
+	}
+
+	SECTION("CopyTo float->double with large count")
+	{
+		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowConstructible, /*bShouldFail=*/false);
+	}
+}
+
+// Tests that CopyTo with AllowBroadcast copies between broadcastable types (float->FVector), fails without the flag, and works with larger element counts.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToBroadcastableType", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	auto ExecuteTest = [this](int32 Count, EPCGAttributeAccessorFlags Flags, bool bShouldFail)
+	{
+		// Source: float
+		UPCGBasePointData* SrcPointData = CreatePointData();
+		FPCGMetadataAttribute<float>* SrcFloatAttr = SrcPointData->MutableMetadata()->CreateAttribute<float>(TEXT("SrcFloat"), 0.0f, true, false);
+		SrcPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+		TArray<float> Values;
+		Values.SetNumUninitialized(Count);
+
+		FRandomStream RandomStream(42);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+			Values[i] = RandomStream.FRand();
+			SrcFloatAttr->SetValue(SrcEntryRange[i], Values[i]);
+		}
+	
+		TUniquePtr<IPCGAttributeAccessor> SrcFloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcFloatAttr, SrcPointData->MutableMetadata());
+		TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcFloat")));
+		REQUIRE(SrcKeys);
+
+		// Destination: FVector
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttribute<FVector>* DestVectorAttr = DestPointData->MutableMetadata()->CreateAttribute<FVector>(TEXT("DestVector"), FVector::ZeroVector, false, false);
+		DestPointData->SetNumPoints(ValuesSize);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestVectorAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestVectorAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestVector")));
+		REQUIRE(DestKeys);
+			
+		REQUIRE(SrcFloatAccessor->CopyTo(*SrcKeys, *DestVectorAccessor, *DestKeys, 0, ValuesSize, Flags) != bShouldFail);
+		if (!bShouldFail)
+		{
+			for (int32 i = 0; i < ValuesSize; ++i)
+			{
+				REQUIRE_EQUAL(DestVectorAttr->GetValueFromItemKey(DestEntryRange[i]), FVector(Values[i]));
+			}
+		}
+	};
+
+	SECTION("CopyTo float->FVector without AllowBroadcast fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::StrictType, /*bShouldFail=*/true);
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	SECTION("CopyTo float->FVector with AllowBroadcast succeeds")
+	{
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
+	}
+
+	SECTION("CopyTo float->FVector with large count")
+	{
+		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
 	}
 }

@@ -79,6 +79,79 @@ void FPCGMetadataAttributeDesc::FixLegacyTypeId()
 	FixType(KeyType, KeyTypeObject);
 }
 
+bool FPCGMetadataAttributeDesc::IsSingleValue() const
+{
+	return ContainerTypes.IsEmpty() || ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::None;
+}
+
+bool FPCGMetadataAttributeDesc::IsArray() const
+{
+	return !ContainerTypes.IsEmpty() && ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Array;
+}
+
+bool FPCGMetadataAttributeDesc::IsSet() const
+{
+	return !ContainerTypes.IsEmpty() && ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Set;
+}
+
+bool FPCGMetadataAttributeDesc::IsMap() const
+{
+	return !ContainerTypes.IsEmpty() && ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map;
+}
+
+FString FPCGMetadataAttributeDesc::GetTypeString() const
+{
+	const UEnum* TypeEnum = StaticEnum<EPCGMetadataTypes>();
+	check(TypeEnum);
+	
+	TStringBuilder<256> Builder;
+	
+	auto FillTypeStr = [TypeEnum, &Builder](EPCGMetadataTypes InType, const UObject* InTypeObject)
+	{
+		Builder += TypeEnum->GetNameStringByValue(static_cast<int64>(InType));
+
+		if (InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum
+			|| InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftObject 
+			|| InType == EPCGMetadataTypes::Class || InType == EPCGMetadataTypes::SoftClass)
+		{
+			Builder += TEXT("<");
+			Builder += InTypeObject ? InTypeObject->GetName() : TEXT("UNKNOWN");
+			Builder += TEXT(">");
+		}
+	};
+	
+	if (IsSingleValue())
+	{
+		FillTypeStr(ValueType, ValueTypeObject);
+	}
+	else if (IsArray())
+	{
+		Builder += TEXT("Array<");
+		FillTypeStr(ValueType, ValueTypeObject);
+		Builder += TEXT(">");
+	}
+	else if (IsSet())
+	{
+		Builder += TEXT("Set<");
+		FillTypeStr(ValueType, ValueTypeObject);
+		Builder += TEXT(">");
+	}
+	else if (IsMap())
+	{
+		Builder += TEXT("Map<");
+		FillTypeStr(KeyType, KeyTypeObject);
+		Builder += TEXT(",");
+		FillTypeStr(ValueType, ValueTypeObject);
+		Builder += TEXT(">");
+	}
+	else
+	{
+		checkNoEntry();
+	}
+	
+	return Builder.ToString();
+}
+
 int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc)
 {
 	int32 Hash = GetTypeHash(Desc.Name);
