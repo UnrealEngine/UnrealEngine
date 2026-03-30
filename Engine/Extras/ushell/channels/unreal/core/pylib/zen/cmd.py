@@ -567,6 +567,7 @@ class ZenUtilityBaseCmd(ZenBaseCmd):
         if override:
             from pathlib import Path
             bin_path = Path(override)
+            self.print_info(f"Using zen binary from UE_ZEN_BINARY_PATH: {bin_path}")
         else:
             ue_context = self.get_unreal_context()
             engine = ue_context.get_engine()
@@ -583,6 +584,8 @@ class ZenUtilityBaseCmd(ZenBaseCmd):
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
 
         global_args = os.environ.get("UE_ZEN_ARGS", "").split()
+        if global_args:
+            self.print_info(f"Using extra zen args from UE_ZEN_ARGS: {' '.join(global_args)}")
         final_args = list(global_args)
         if cmdargs: final_args += cmdargs
         if self.args.zenargs: final_args += self.args.zenargs

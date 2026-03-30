@@ -104,4 +104,6 @@ class Ai(unrealcmd.Cmd):
             "claude",
             "--append-system-prompt-file", prompt_file.name
         )
-        sp.run(cmd)
+        env = os.environ.copy()
+        env["MSYS2_ARG_CONV_EXCL"] = "*"
+        sp.run(cmd, env=env)

@@ -678,12 +678,20 @@ def _get_sources_user(add_func) -> None:
     if from_home.is_dir():
         add_func(from_home, "$home.")
 
-    if from_env := os.getenv("FLOW_CHANNELS_DIR"):
-        import shlex
-        for item in shlex.split(from_env):
-            item = Path(item).resolve()
-            if item.is_dir():
-                add_func(item, "$env.")
+    from_env = os.getenv("FLOW_CHANNELS_DIR")
+    if not from_env:
+        return
+
+    items = set()
+
+    import shlex
+    for item in shlex.split(from_env):
+        item = Path(item).resolve()
+        if item.is_dir():
+            items.add(item)
+
+    for item in items:
+        add_func(item, "$env.")
 
 #-------------------------------------------------------------------------------
 def _get_sources() -> _Sources:

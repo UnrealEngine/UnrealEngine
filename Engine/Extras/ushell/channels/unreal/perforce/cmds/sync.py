@@ -314,23 +314,49 @@ class Sync(_SyncBase):
             return False
         finally:
             if not self.args.dryrun:
-                # Record the synced changelist in Build.version
-                with open(build_ver_path, "r") as x:
-                    lines = list(x.readlines())
+                self._record_cl(version_cl)
 
-                import stat
-                build_ver_mode = os.stat(build_ver_path).st_mode
-                os.chmod(build_ver_path, build_ver_mode|stat.S_IWRITE)
+    def _record_cl(self, version_cl):
+        self._update_build_version(version_cl)
+        self._update_ugs_state(version_cl)
 
-                with open(build_ver_path, "w") as x:
-                    for line in lines:
-                        if r'"Changelist"' in line:
-                            line = line.split(":", 2)
-                            line = line[0] + f": {version_cl},\n"
-                        elif r'"BranchName"' in line:
-                            line = "\t\"BranchName\": \"X\"\n"
-                            line = line.replace("X", self._branch_root[:-1].replace("/", "+"))
-                        x.write(line)
+    def _update_build_version(self, version_cl):
+        build_ver_path = self._local_root + "Engine/Build/Build.version"
+        if not os.path.isfile(build_ver_path):
+            return
+
+        # Record the synced changelist in Build.version
+        with open(build_ver_path, "r") as x:
+            lines = list(x.readlines())
+
+        import stat
+        build_ver_mode = os.stat(build_ver_path).st_mode
+        os.chmod(build_ver_path, build_ver_mode|stat.S_IWRITE)
+
+        with open(build_ver_path, "w") as x:
+            for line in lines:
+                if r'"Changelist"' in line:
+                    line = line.split(":", 2)
+                    line = line[0] + f": {version_cl},\n"
+                elif r'"BranchName"' in line:
+                    line = "\t\"BranchName\": \"X\"\n"
+                    line = line.replace("X", self._branch_root[:-1].replace("/", "+"))
+                x.write(line)
+
+    def _update_ugs_state(self, version_cl):
+        state_path = Path(self._local_root) / ".ugs/state.json"
+        if not state_path.is_file():
+            return
+
+        import json
+        with open(state_path, "r") as x:
+            data = json.load(x)
+
+        data["LastSyncChangeNumber"] = version_cl
+
+        with open(state_path, "w") as x:
+            json.dump(data, x, indent="\t")
+            x.write("\n")
 
     def _apply_p4sync_txt(self, syncer):
         view_filter = syncer.get_view_filter()

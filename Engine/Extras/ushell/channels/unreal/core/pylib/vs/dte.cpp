@@ -239,16 +239,40 @@ bool Dte::open_file(const wchar_t* path, int line) const
     if (FAILED(_dte->get_ItemOperations(item_ops)))
         return false;
 
-    const wchar_t* view_kind = L"{7651A703-06E5-11D1-8EBD-00A0C90F26EA}"; // from vsViewKindTextView
+    BStr path_str(path);
+    BStr view_kind(L"{7651A703-06E5-11D1-8EBD-00A0C90F26EA}"); // from vsViewKindTextView
+
+    VARIANT_BOOL is_open = FALSE;
+    item_ops->IsFileOpen(path_str, view_kind, &is_open);
+
+    ComPtr<Document> document;
+    _dte->get_ActiveDocument(document);
 
     ComPtr<Window> window;
-    if (FAILED(item_ops->OpenFile(BStr(path), BStr(view_kind), window)))
+    if (FAILED(item_ops->OpenFile(path_str, view_kind, window)))
         return false;
 
     if (line < 0)
         return true;
 
-    ComPtr<Document> document;
+    if (is_open == VARIANT_FALSE)
+    {
+        // File open is async. A crude attempt to wait for it without having to
+        // implement event subscription.
+
+        for (int i = 0; i++ < 16; ::Sleep(250))
+        {
+            ComPtr<Document> candidate;
+            if (FAILED(_dte->get_ActiveDocument(candidate)))
+                break;
+
+            if (candidate.get() != document.get())
+                break;
+        }
+
+        ::Sleep(250);
+    }
+
     if (SUCCEEDED(_dte->get_ActiveDocument(document)))
     {
         ComPtr<IDispatch> selection;

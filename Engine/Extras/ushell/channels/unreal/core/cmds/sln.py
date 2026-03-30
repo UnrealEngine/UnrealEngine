@@ -52,7 +52,6 @@ class _Base(unrealcmd.MultiPlatformCmd):
         try:
             ppn_path = engine.get_dir() / "Intermediate/ProjectFiles/PrimaryProjectName.txt"
             if not ppn_path.is_file():
-                # Old path, needs to be maintained while projects prior to UE5.1 are supported
                 ppn_path = engine.get_dir() / ("Intermediate/ProjectFiles/M" + "asterProjectName.txt")
             with ppn_path.open("rb") as ppn_file:
                 name = ppn_file.read().decode().strip()
@@ -404,15 +403,16 @@ class File(_Base):
         if len(vs_instances) > 1:
             try:
                 sln_path = self._get_sln_path()
-                print("Using ", sln_path)
+                print("Using:", sln_path)
             except EnvironmentError:
                 sln_path = None
 
-            for instance in vs_instances:
-                candidate = instance.get_sln_path()
-                if candidate and sln_path.samefile(candidate):
-                    target_vs = instance
-                    break
+            if sln_path.is_file():
+                for instance in vs_instances:
+                    candidate = instance.get_sln_path()
+                    if candidate and sln_path.samefile(candidate):
+                        target_vs = instance
+                        break
         else:
             target_vs = vs_instances[0]
 
