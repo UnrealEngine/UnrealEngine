@@ -14,14 +14,16 @@ void FMetaHumanSpeech2FaceModule::StartupModule()
 #if WITH_EDITOR
 	using namespace UE::MetaHuman::Private;
 
+	AudioDrivenAnimationSolveOverridesName = FAudioDrivenAnimationSolveOverrides::StaticStruct()->GetFName();
+
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FAudioDrivenAnimationSolveOverrides::StaticStruct()->GetFName(),
+		AudioDrivenAnimationSolveOverridesName,
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAudioSolveOverridesPropertyTypeCustomization::MakeInstance)
 	);
 
 	PropertyModule.NotifyCustomizationModuleChanged();
-#endif // WITH_EDTIOR
+#endif // WITH_EDITOR
 }
 
 void FMetaHumanSpeech2FaceModule::ShutdownModule()
@@ -33,11 +35,11 @@ void FMetaHumanSpeech2FaceModule::ShutdownModule()
 
 		if (PropertyModule)
 		{
-			PropertyModule->UnregisterCustomPropertyTypeLayout(FAudioDrivenAnimationSolveOverrides::StaticStruct()->GetFName());
+			PropertyModule->UnregisterCustomPropertyTypeLayout(AudioDrivenAnimationSolveOverridesName);
 			PropertyModule->NotifyCustomizationModuleChanged();
 		}
 	}
-#endif // WITH_EDTIOR
+#endif // WITH_EDITOR
 }
 
 IMPLEMENT_MODULE(FMetaHumanSpeech2FaceModule, MetaHumanSpeech2Face)

@@ -15,9 +15,10 @@ public:
 
 	virtual void StartupModule() override
 	{
+		MetaHumanMaterialBakingOptionsName = FMetaHumanMaterialBakingOptions::StaticStruct()->GetFName();
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-		PropertyModule.RegisterCustomPropertyTypeLayout(FMetaHumanMaterialBakingOptions::StaticStruct()->GetFName(),
+		PropertyModule.RegisterCustomPropertyTypeLayout(MetaHumanMaterialBakingOptionsName,
 														FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanMaterialBakingOptionsDetailCustomziation::MakeInstance));
 	}
 
@@ -25,9 +26,12 @@ public:
 	{
 		if (FPropertyEditorModule* PropertyModulePtr = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
-			PropertyModulePtr->UnregisterCustomPropertyTypeLayout(FMetaHumanMaterialBakingOptions::StaticStruct()->GetFName());
+			PropertyModulePtr->UnregisterCustomPropertyTypeLayout(MetaHumanMaterialBakingOptionsName);
 		}
 	}
+
+private:
+	FName MetaHumanMaterialBakingOptionsName;
 };
 
 IMPLEMENT_MODULE(FMetaHumanDefaultEditorPipelineModule, MetaHumanDefaultEditorPipeline);

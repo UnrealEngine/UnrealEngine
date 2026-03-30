@@ -13,15 +13,18 @@
 
 void FCaptureDataEditorModule::StartupModule()
 {
+	CaptureMetadataName = UCaptureMetadata::StaticClass()->GetFName();
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyEditorModule.RegisterCustomClassLayout(UCaptureMetadata::StaticClass()->GetFName(),
+	PropertyEditorModule.RegisterCustomClassLayout(CaptureMetadataName,
 												   FOnGetDetailCustomizationInstance::CreateStatic(&FCaptureMetadataCustomization::MakeInstance));
 }
 
 void FCaptureDataEditorModule::ShutdownModule()
 {
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyEditorModule.UnregisterCustomClassLayout(UCaptureMetadata::StaticClass()->GetFName());
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->UnregisterCustomClassLayout(CaptureMetadataName);
+	}
 }
 
 void FCaptureDataEditorModule::DeferMarkDirty(TWeakObjectPtr<UObject> InObject)
