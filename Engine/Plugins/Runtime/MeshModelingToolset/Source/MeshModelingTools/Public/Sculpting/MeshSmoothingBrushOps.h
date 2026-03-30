@@ -39,7 +39,7 @@ public:
 
 	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
 	UPROPERTY(EditAnywhere, Category = SmoothBrush)
-	bool bPreserveUVFlow = false;
+	bool bPreserveUVFlow = true;
 
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
@@ -68,7 +68,7 @@ public:
 
 	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
 	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush)
-	bool bPreserveUVFlow = false;
+	bool bPreserveUVFlow = true;
 
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
