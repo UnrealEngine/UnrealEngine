@@ -92,6 +92,14 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	TSubclassOf<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponentClass;
 
+	/**
+	 * Passed to UInstancedSkinnedMeshComponent::SetAnimationMinScreenSize.
+	 * Values: < 0 = always animate, 0 = use r.Skinning.DefaultAnimationMinScreenSize, > 0 = custom threshold.
+	 * @see UInstancedSkinnedMeshComponent::SetAnimationMinScreenSize
+	 */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	float AnimationMinScreenSize = 0.0f;
+
 	bool operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const
 	{		
 		return Asset == Other.Asset && 
@@ -103,7 +111,8 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 			bCastShadows == Other.bCastShadows && 
 			Mobility == Other.Mobility &&
 			bRequiresExternalInstanceIDTracking == Other.bRequiresExternalInstanceIDTracking &&
-			LocalTransform.Equals(Other.LocalTransform);
+			LocalTransform.Equals(Other.LocalTransform) &&
+			AnimationMinScreenSize == Other.AnimationMinScreenSize;
 	}
 	
 	friend inline uint32 GetTypeHash(const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc)
@@ -116,6 +125,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		Hash = HashCombine(GetTypeHash(MeshDesc.Mobility), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.LocalTransform), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.bRequiresExternalInstanceIDTracking), Hash);
+		Hash = HashCombine(GetTypeHash(MeshDesc.AnimationMinScreenSize), Hash);
 		for (UMaterialInterface* MaterialOverride : MeshDesc.MaterialOverrides)
 		{
 			if (MaterialOverride)

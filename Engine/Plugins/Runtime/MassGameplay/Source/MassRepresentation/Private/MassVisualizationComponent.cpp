@@ -1328,6 +1328,7 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 				}
 
 				InstancedSkinnedMeshComponent->SetCullDistances(0, 1000000); // @todo: Need to figure out what to do here, either LOD or cull distances.
+				InstancedSkinnedMeshComponent->SetAnimationMinScreenSize(InstancedSkinnedMeshDesc.AnimationMinScreenSize);
 				InstancedSkinnedMeshComponent->SetupAttachment(ActorOwner->GetRootComponent());
 				InstancedSkinnedMeshComponent->SetCanEverAffectNavigation(false);
 				InstancedSkinnedMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
