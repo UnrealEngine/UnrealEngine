@@ -694,8 +694,13 @@ namespace Gauntlet
 		/// Filename is saved as png in the format of: yy-MM-dd-HH-mm-ss-ff
 		/// </summary>
 		/// <param name="OutputDirectory">Folder to copy screenshots to</param>
-		public void TakeScreenshot(string OutputDirectory)
+		public void TakeScreenshot(string OutputDirectory, string ScreenshotName)
 		{
+			if (string.IsNullOrEmpty(ScreenshotName))
+			{
+				ScreenshotName = $"{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
+			}
+
 			if (string.IsNullOrEmpty(OutputDirectory))
 			{
 				throw new AutomationException("Screenshot output directory must not be null or empty!");
@@ -706,8 +711,7 @@ namespace Gauntlet
 				CreateDirectory(OutputDirectory);
 			}
 
-			string FileName = $"{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
-			string FilePath = Path.Combine(OutputDirectory, FileName);
+			string FilePath = Path.Combine(OutputDirectory, ScreenshotName);
 			try
 			{
 				(Driver as ITakesScreenshot).GetScreenshot().SaveAsFile(FilePath);
@@ -767,7 +771,7 @@ namespace Gauntlet
 				iterationCounter++;
 				if (iterationCounter >= screenshotCheckCount)
 				{
-					TakeScreenshot(ScreenshotDirectory);
+					TakeScreenshot(ScreenshotDirectory, string.Empty);
 					iterationCounter = 0;
 				}
 			}
@@ -812,7 +816,7 @@ namespace Gauntlet
 			}
 		}
 
-		private string GetScreenshotDirectory()
+		public string GetScreenshotDirectory()
 		{
 			string ScreenshotDirectory = AppiumConfig.ScreenshotDirectory;
 			if (string.IsNullOrEmpty(ScreenshotDirectory))

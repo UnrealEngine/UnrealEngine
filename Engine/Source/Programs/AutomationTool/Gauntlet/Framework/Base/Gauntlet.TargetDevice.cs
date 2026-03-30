@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
+using EpicGames.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using AutomationTool;
-using UnrealBuildTool;
-using System.Threading;
-using System.Text.RegularExpressions;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using UnrealBuildTool;
 
 namespace Gauntlet
 {
@@ -127,6 +128,15 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="FilesToCopy">The collection of files to copy</param>
 		void CopyAdditionalFiles(IEnumerable<UnrealFileToCopy> FilesToCopy);
+
+		/// <summary>
+		/// Take a screenshot using device soft
+		/// Filename is saved in the format of: yy-MM-dd-HH-mm-ss-ff
+		/// </summary>
+		public void TakeScreenshot(string ScreenshotName) 
+		{
+			Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Screenshot capture is not implemented");
+		}
 
 		// End new flow //
 	};

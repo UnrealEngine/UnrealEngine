@@ -1263,6 +1263,13 @@ namespace Gauntlet
 		/// <returns></returns>
 		public override void StopTest(StopReason InReason)
 		{
+			if (Context.TestParams.ParseParam("FailurePrtScr") && (GetTestResult() != TestResult.Passed || InReason != StopReason.Completed))
+			{
+				foreach (ITargetDevice TargetDevice in UnrealApp.UnrealDeviceReservation.ReservedDevices)
+				{
+					TargetDevice.TakeScreenshot("FailureScreenshot.png");
+				}
+			}
 			base.StopTest(InReason);
 
 			// Warn if there are still deferred roles that have not been launched when the test is finished

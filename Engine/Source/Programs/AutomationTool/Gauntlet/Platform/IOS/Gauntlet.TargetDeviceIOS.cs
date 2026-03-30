@@ -440,6 +440,17 @@ namespace Gauntlet
 		{
 			return Name;
 		}
+
+		public void TakeScreenshot(string ScreenshotName)
+		{
+			if (AppiumContainer is null)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Cannot perform screenshot, AppiumContainer is null");
+				return;
+			}
+
+			AppiumContainer.TakeScreenshot(AppiumContainer.GetScreenshotDirectory(), ScreenshotName);
+		}
 		#endregion
 
 		public void FullClean()

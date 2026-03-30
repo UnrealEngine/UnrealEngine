@@ -1346,7 +1346,7 @@ namespace Gauntlet
 
 			while (!ScreenshotTrigger.WaitOne(Period))
 			{
-				TakeScreenshot();
+				TakeScreenshot(string.Empty);
 			}
 		}
 		/// <summary>
@@ -1395,15 +1395,18 @@ namespace Gauntlet
 		/// <summary>
 		/// Takes a screenshot using adb and saves to the phone's sdcard in a temp directory. 
 		/// </summary>
-		public void TakeScreenshot()
+		public void TakeScreenshot(string ScreenshotName)
 		{
-			string FileName = $"{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
+			if (string.IsNullOrEmpty(ScreenshotName))
+			{
+				ScreenshotName = $"{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
+			}
 			try
 			{
 				RunAdbDeviceCommand("shell mkdir -p /sdcard/Screenshots/");
-				RunAdbDeviceCommand(string.Format($"shell screencap -p /sdcard/Screenshots/{FileName}"));
+				RunAdbDeviceCommand(string.Format($"shell screencap -p /sdcard/Screenshots/{ScreenshotName}"));
 
-				Log.Verbose("Saved screenshot: {ScreenshotFile}", FileName);
+				Log.Verbose("Saved screenshot: {ScreenshotFile}", ScreenshotName);
 			}
 			catch (Exception Ex)
 			{
