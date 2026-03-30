@@ -42,6 +42,7 @@ struct FDefaultTSDelegateUserPolicy;
 struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 {
 	static CORE_API void PlatformInit();
+	static CORE_API void PlatformTearDown();
 
 	static FString GetEnvironmentVariable(const TCHAR* VariableName);
 

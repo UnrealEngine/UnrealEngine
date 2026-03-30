@@ -544,46 +544,80 @@ void FApplePlatformMisc::PlatformInit()
 {
 	// start monitoring network status
 	UE::FApplePlatformMisc::PathMonitor = nw_path_monitor_create();
-	nw_path_monitor_set_update_handler(
-		UE::FApplePlatformMisc::PathMonitor, 
-		^(nw_path_t InPath)
-		{
-			bool bIsConstrained = nw_path_is_constrained(InPath);
-			bool bIsExpensive   = nw_path_is_expensive(InPath);
+	if (UE::FApplePlatformMisc::PathMonitor == nullptr)
+	{
+		UE_LOG(LogApplePlatformMisc, Warning, TEXT("Failed to create nw_path_monitor for network monitoring"));
+	}
+	else
+	{
+		nw_path_monitor_set_update_handler(
+			UE::FApplePlatformMisc::PathMonitor,
+			^(nw_path_t InPath)
+			{
+				bool bIsConstrained = nw_path_is_constrained(InPath);
+				bool bIsExpensive   = nw_path_is_expensive(InPath);
 
-			UE_LOG(LogInit, Log, TEXT("Network path changed (IsConstrained=%d, IsExpensive=%d)"), bIsConstrained, bIsExpensive);
-			
-			// cache the path we get
-			if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
-			{
-				nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
-			}
-			UE::FApplePlatformMisc::CachedNetworkPath = InPath;
-			nw_retain(UE::FApplePlatformMisc::CachedNetworkPath);
-			if (FTaskGraphInterface::IsRunning())
-			{
-				ENetworkConnectionType ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
-				if (ConnectionType != UE::FApplePlatformMisc::LastReportedNetworkType)
+				UE_LOG(LogApplePlatformMisc, Log, TEXT("Network path changed (IsConstrained=%d, IsExpensive=%d)"), bIsConstrained, bIsExpensive);
+
+				// cache the path we get
+				if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
 				{
-					UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
-					FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
-						FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
-					}, TStatId(), nullptr, ENamedThreads::GameThread);
+					nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
 				}
-				
-				// Adding a reference, so path survives to the task body.
-				nw_retain(InPath);
-				FFunctionGraphTask::CreateAndDispatchWhenReady(
-				// nw_path_t is actually a pointer, so captured by value.
-				[InPath] ()
-				{
-					UE::FApplePlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
-				}, TStatId());
-			}
-		}
-	);
-	
-	nw_path_monitor_set_queue(UE::FApplePlatformMisc::PathMonitor, dispatch_get_main_queue());
-	nw_path_monitor_start(UE::FApplePlatformMisc::PathMonitor);
+				UE::FApplePlatformMisc::CachedNetworkPath = InPath;
+				nw_retain(UE::FApplePlatformMisc::CachedNetworkPath);
 
+				ENetworkConnectionType ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
+
+				if (FTaskGraphInterface::IsRunning())
+				{
+					if (ConnectionType != UE::FApplePlatformMisc::LastReportedNetworkType)
+					{
+						UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
+						FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
+							FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+							FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+						}, TStatId(), nullptr, ENamedThreads::GameThread);
+					}
+
+					// Adding a reference, so path survives to the task body.
+					nw_retain(InPath);
+					FFunctionGraphTask::CreateAndDispatchWhenReady(
+					// nw_path_t is actually a pointer, so captured by value.
+					[InPath] ()
+					{
+						UE::FApplePlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+					}, TStatId());
+				}
+				else
+				{
+					// Task graph not running yet (early startup). Set the initial status synchronously so it isn't silently dropped.
+					UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
+					FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+				}
+			}
+		);
+
+		nw_path_monitor_set_queue(UE::FApplePlatformMisc::PathMonitor, dispatch_get_main_queue());
+		nw_path_monitor_start(UE::FApplePlatformMisc::PathMonitor);
+
+		// The nw_path_monitor callback will fire shortly after start.
+		// If the task graph is not yet running at that point, the callback sets the initial network status synchronously
+	}
+}
+
+void FApplePlatformMisc::PlatformTearDown()
+{
+	if (UE::FApplePlatformMisc::PathMonitor != nullptr)
+	{
+		nw_path_monitor_cancel(UE::FApplePlatformMisc::PathMonitor);
+		nw_release(UE::FApplePlatformMisc::PathMonitor);
+		UE::FApplePlatformMisc::PathMonitor = nullptr;
+	}
+
+	if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
+	{
+		nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
+		UE::FApplePlatformMisc::CachedNetworkPath = nullptr;
+	}
 }

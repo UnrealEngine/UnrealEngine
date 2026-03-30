@@ -198,6 +198,10 @@ void FIOSPlatformMisc::PlatformInit()
 	FApplePlatformMisc::PlatformInit();
 }
 
+void FIOSPlatformMisc::PlatformTearDown()
+{
+	FApplePlatformMisc::PlatformTearDown();
+}
 
 // Defines the PlatformFeatures module name for iOS, used by PlatformFeatures.h.
 const TCHAR* FIOSPlatformMisc::GetPlatformFeaturesModuleName()

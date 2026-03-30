@@ -647,6 +647,7 @@ void FMacPlatformMisc::PlatformTearDown()
 		[GMacAppInfo.StdErrPipe release];
 	}
 	FPlatformProcess::CeaseBeingFirstInstance();
+	FApplePlatformMisc::PlatformTearDown();
 }
 
 TArray<uint8> FMacPlatformMisc::GetMacAddress()

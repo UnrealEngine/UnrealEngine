@@ -26,6 +26,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 {
     static void PlatformPreInit();
 	static void PlatformInit();
+	static void PlatformTearDown();
     static void PlatformHandleSplashScreen(bool ShowSplashScreen = false);
 	static const TCHAR* GetPlatformFeaturesModuleName();
 
