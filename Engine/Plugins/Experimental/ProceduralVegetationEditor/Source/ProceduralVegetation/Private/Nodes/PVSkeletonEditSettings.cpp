@@ -7,6 +7,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
 
 #include "Implementations/PVCarve.h"
 
@@ -93,7 +94,6 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 			if (MaxBudNumber && Offsets.Num() >= *MaxBudNumber + 1)
 			{
 				TManagedArray<FVector3f>& Positions = PointFacade.ModifyPositions();
-				TManagedArray<FVector3f>& FoliagePositions = FoliageFacade.ModifyPivotPositions();
 				TManagedArray<TArray<FVector3f>>& BudDirections = BudVectorsFacade.ModifyBudDirections();
 
 				const TArray<FVector3f> OriginalPositions = Positions.GetConstArray();
@@ -101,7 +101,7 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 				for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 				{
 					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
+					for (int32 BranchPointIndex = !BranchFacade.IsTrunk(BranchIndex); BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
 					{
 						const int32 PointIndex = BranchPoints[BranchPointIndex];
 						const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
@@ -118,43 +118,25 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 
 							TArray<FVector3f>& BudDirection = BudDirections[PointIndex];
 							BudDirection[PV::Facades::BudDirectionsApical] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsApical]);
-							BudDirection[PV::Facades::BudDirectionsAxillary] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsAxillary]);
-							BudDirection[PV::Facades::BudDirectionsGuideCurve] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsGuideCurve]);
-							BudDirection[PV::Facades::BudDirectionsUpVector] = Rotation.RotateVector(BudDirection[PV::Facades::BudDirectionsUpVector]);
-
-							const float PointLFR = PointFacade.GetLengthFromRoot(PointIndex);
-							const float PreviousPointLFR = PointFacade.GetLengthFromRoot(PreviousPointIndex);
-							for (const int32 FoliageEntryId : FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex))
-							{
-								const float FoliageLFR = FoliageFacade.GetLengthFromRoot(FoliageEntryId);
-								if (FoliageLFR <= PointLFR && FoliageLFR > PreviousPointLFR)
-								{
-									FoliagePositions[FoliageEntryId] += Offsets[PointBudNumber];
-									FoliageFacade.SetUpVector(
-										FoliageEntryId,
-										Rotation.RotateVector(FoliageFacade.GetUpVector(FoliageEntryId))
-									);
-									FoliageFacade.SetNormalVector(
-										FoliageEntryId,
-										Rotation.RotateVector(FoliageFacade.GetNormalVector(FoliageEntryId))
-									);
-								}
-							}
+							BudDirection[PV::Facades::BudDirectionsAxillary] = Rotation.
+								RotateVector(BudDirection[PV::Facades::BudDirectionsAxillary]);
+							BudDirection[PV::Facades::BudDirectionsGuideCurve] = Rotation.RotateVector(
+								BudDirection[PV::Facades::BudDirectionsGuideCurve]);
+							BudDirection[PV::Facades::BudDirectionsUpVector] = Rotation.
+								RotateVector(BudDirection[PV::Facades::BudDirectionsUpVector]);
 						}
 					}
 				}
 			}
-			
+
 			TArray<bool> RemovedPoints = InputSettings->SkeletonEditSettings.RemovedPoints;
 
 			TArray<bool> PointsToRemove;
 			TArray<bool> BranchesToRemove;
-			TArray<bool> FoliageInstancesToRemove;
 			if (MaxBudNumber && RemovedPoints.Num() >= *MaxBudNumber + 1)
 			{
 				PointsToRemove.Init(false, PointFacade.GetElementCount());
 				BranchesToRemove.Init(false, BranchFacade.GetElementCount());
-				FoliageInstancesToRemove.Init(false, FoliageFacade.NumFoliageEntries());
 
 				for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 				{
@@ -165,37 +147,46 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						const int32 PointIndex = BranchPoints[BranchPointIndex];
 						const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
-						PointsToRemove[PointIndex] = RemovedPoints[PointBudNumber];
-						
-						bAllPointsRemoved &= PointsToRemove[PointIndex];
+						if (!PointsToRemove[PointIndex])
+						{
+							PointsToRemove[PointIndex] = RemovedPoints[PointBudNumber];
+						}
+
+						if (BranchPointIndex != 0)
+						{
+							bAllPointsRemoved &= PointsToRemove[PointIndex];
+						}
+
 						if (PointsToRemove[PointIndex])
 						{
 							if (FirstPointRemovedIndex == INDEX_NONE)
 							{
 								FirstPointRemovedIndex = BranchPointIndex;
 							}
-							const int32 PreviousPointIndex = BranchPointIndex > 0
-								? BranchPoints[BranchPointIndex - 1]
-								: GetParentPoint(BranchIndex);
-							const float PointLFR = PointFacade.GetLengthFromRoot(PointIndex);
-							const float PreviousPointLFR = PointFacade.GetLengthFromRoot(PreviousPointIndex);
-							for (const int32 FoliageEntryId : FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex))
-							{
-								const float FoliageLFR = FoliageFacade.GetLengthFromRoot(FoliageEntryId);
-								if (FoliageLFR <= PointLFR && FoliageLFR > PreviousPointLFR)
-								{
-									FoliageInstancesToRemove[FoliageEntryId] = true;
-								}
-							}
 						}
 					}
 					BranchesToRemove[BranchIndex] = bAllPointsRemoved;
+					if (bAllPointsRemoved)
+					{
+						const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
+						for (int32 BranchChildNumber : BranchFacade.GetChildren(BranchIndex))
+						{
+							if (const int32 ChildBranchIndex = BranchNumbers.Find(BranchChildNumber); ChildBranchIndex != INDEX_NONE)
+							{
+								for (int32 ChildPoint : BranchFacade.GetPoints(ChildBranchIndex))
+								{
+									PointsToRemove[ChildPoint] = true;
+								}
+								BranchesToRemove[ChildBranchIndex] = true;
+							}
+						}
+					}
 
 					if (FirstPointRemovedIndex != INDEX_NONE)
 					{
 						const float Ratio = static_cast<float>(FirstPointRemovedIndex) / static_cast<float>(BranchPoints.Num());
 						// Rescale the branches based on the cut point
-						for (int32 Index = 0; Index <= FirstPointRemovedIndex; ++Index)
+						for (int32 Index = !BranchFacade.IsTrunk(BranchIndex); Index <= FirstPointRemovedIndex; ++Index)
 						{
 							PointFacade.SetPointScale(BranchPoints[Index], PointFacade.GetPointScale(BranchPoints[Index]) * Ratio);
 						}
@@ -203,8 +194,10 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 						{
 							if (const int32 ChildBranchIndex = BranchFacade.GetBranchNumbers().Find(ChildBranch); ChildBranchIndex != INDEX_NONE)
 							{
-								for (int32 ChildBranchPoint : BranchFacade.GetPoints(ChildBranchIndex))
+								const TArray<int32>& ChildBranchPoints = BranchFacade.GetPoints(ChildBranchIndex);
+								for (int32 ChildBranchPointIndex = 1; ChildBranchPointIndex < ChildBranchPoints.Num(); ChildBranchPointIndex++)
 								{
+									const int32 ChildBranchPoint = ChildBranchPoints[ChildBranchPointIndex];
 									PointFacade.SetPointScale(ChildBranchPoint, PointFacade.GetPointScale(ChildBranchPoint) * Ratio);
 								}
 							}
@@ -212,10 +205,10 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 					}
 				}
 
-				const FManagedArrayCollection InCollection = OutCollection;
-				FPVCarve::RemoveEntriesAndRecomputeAttributes(
+				// Foliage Instances are not being used now with the new Grower
+				TArray<bool> FoliageInstancesToRemove;
+				PV::Facades::FTreeFacade::RemoveEntriesAndReIndexAttributes(
 					OutCollection,
-					InCollection,
 					PointsToRemove,
 					BranchesToRemove,
 					FoliageInstancesToRemove

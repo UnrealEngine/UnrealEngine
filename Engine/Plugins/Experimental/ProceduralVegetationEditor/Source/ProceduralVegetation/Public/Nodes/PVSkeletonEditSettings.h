@@ -21,8 +21,9 @@ enum class EPointSelectionSmoothnessMethod: uint8
 UENUM()
 enum class ESkeletonSelectionMode: uint8
 {
-	SelectByDistance,
+	SelectByTreeDistance,
 	SelectByNeighbours,
+	SelectByEuclideanDistance,
 };
 
 UENUM()
@@ -55,11 +56,8 @@ struct FPVSkeletonSelectionParams
 	int32 NumPointsSelection = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
-		meta = (UIMin=0, ClampMin=0, EditCondition="SkeletonSelectionMode == ESkeletonSelectionMode::SelectByDistance", EditConditionHides))
+		meta = (UIMin=0, ClampMin=0, EditCondition="SkeletonSelectionMode != ESkeletonSelectionMode::SelectByNeighbours", EditConditionHides))
 	float SelectionDistance = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	bool bRootSelectsBranch = false;
 };
 
 USTRUCT()
@@ -87,10 +85,10 @@ struct FPVSkeletonEditParams
 		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == ESkeletonEditMode::BranchRemoval", EditConditionHides))
 	FPVBranchRemovalParams BranchRemovalParams;
 
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Edits")
+	UPROPERTY()
 	TArray<FVector3f> RelativeOffsets;
 
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Edits")
+	UPROPERTY()
 	TArray<bool> RemovedPoints;
 };
 

@@ -35,19 +35,30 @@ struct HPVSkeletonPointProxy : HHitProxy
 };
 
 
-
 struct FSkeletonPointsSelection
 {
 	FSkeletonPointsSelection(const FManagedArrayCollection* const InCollection);
 
 	void SelectPoint(int32 InBranchIndex, int32 InBranchPointIndex);
-	void ExtendSelection(const int32 NumNeighbours, const EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear);
-	void ExtendSelectionByDistance(const float MaxDistance, const TArray<FVector3f>& Offsets, const EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear);
+	void ExtendSelection(
+		const ESkeletonSelectionMode SelectionMode,
+		const float ExtensionLimit,
+		const TArray<FVector3f>& Offsets,
+		const EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear
+	);
+	void ApplySelectionWeights(
+		const ESkeletonSelectionMode SelectionMode,
+		const float ExtensionLimit,
+		const EPointSelectionSmoothnessMethod SmoothnessMethod
+	);
 	void ClearSelection();
 
 	bool HasSelection();
-	
-	float GetWeightBySelectedSmoothness(float Weight, const EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear);
+
+	float GetWeightBySelectedSmoothness(
+		float Weight,
+		const EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear
+	);
 
 	int32 GetSelectedBranchIndex()
 	{
@@ -91,14 +102,14 @@ public:
 
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	
+
 	virtual void OnNodeSettingsUpdated() override;
 
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	
+
 private:
 	void OnGizmoTransformBegin(UTransformProxy* TransformProxy);
 	void OnGizmoTransformChanged(UTransformProxy* TransformProxy, FTransform Transform);
@@ -113,6 +124,6 @@ protected:
 
 private:
 	TUniquePtr<FSkeletonPointsSelection> Selection;
-	
+
 	FQuat4f PreviousRotation = FQuat4f::Identity;
 };
