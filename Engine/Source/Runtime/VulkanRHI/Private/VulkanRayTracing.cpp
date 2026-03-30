@@ -596,7 +596,10 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			return BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferUAV, Buffer, ExtraOffset);
+			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferUAV);
+			check(ExtraOffset < Buffer->GetCurrentSize());
+			BindlessDescriptorManager->UpdateDescriptor({}, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset, true);
+			return BindlessHandle;
 		}
 		return FRHIDescriptorHandle();
 	};
@@ -631,17 +634,15 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 
 void FVulkanRayTracingGeometry::ReleaseBindlessHandles()
 {
-	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
-
 	for (FRHIDescriptorHandle BindlesHandle : HitGroupSystemVertexViews)
 	{
-		BindlessDescriptorManager->FreeDescriptor(BindlesHandle);
+		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlesHandle);
 	}
 	HitGroupSystemVertexViews.Reset(Initializer.Segments.Num());
 
 	if (HitGroupSystemIndexView.IsValid())
 	{
-		BindlessDescriptorManager->FreeDescriptor(HitGroupSystemIndexView);
+		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(HitGroupSystemIndexView);
 		HitGroupSystemIndexView = FRHIDescriptorHandle();
 	}
 }
@@ -757,11 +758,12 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 		);
 
 #if VULKAN_USE_DEBUG_NAMES
-		VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle;
-
-		FString DebugNameString = Initializer.DebugName.ToString();
-		DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
-		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+		if (const VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle)
+		{
+			FString DebugNameString = Initializer.DebugName.ToString();
+			DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+		}
 #endif
 	}
 }
@@ -1460,10 +1462,20 @@ public:
 					}
 				}
 
-				VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo;
-				ZeroVulkanStruct(RayTracingPipelineInterfaceCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR);
-				RayTracingPipelineInterfaceCreateInfo.maxPipelineRayHitAttributeSize = Key.MaxAttributeSizeInBytes;
-				RayTracingPipelineInterfaceCreateInfo.maxPipelineRayPayloadSize = Key.MaxPayloadSizeInBytes;
+				const VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR,
+					.pNext = nullptr,
+					.maxPipelineRayPayloadSize = Key.MaxPayloadSizeInBytes,
+					.maxPipelineRayHitAttributeSize = Key.MaxAttributeSizeInBytes
+				};
+
+				const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+					.pNext = nullptr,
+					.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR |
+							 Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
+							 (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres ? VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV : 0ull)
+				};
 
 				VkRayTracingPipelineCreateInfoKHR RayTracingPipelineCreateInfo;
 				ZeroVulkanStruct(RayTracingPipelineCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR);
@@ -1474,16 +1486,8 @@ public:
 				RayTracingPipelineCreateInfo.pGroups = &ShaderGroup;
 				RayTracingPipelineCreateInfo.maxPipelineRayRecursionDepth = 1;
 				RayTracingPipelineCreateInfo.layout = Device.GetBindlessDescriptorManager()->GetPipelineLayout();
-				RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-
-				VkPipelineCreateFlags2CreateInfoKHR PipelineFlags2;
-				ZeroVulkanStruct(PipelineFlags2, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR);
-				PipelineFlags2.flags = RayTracingPipelineCreateInfo.flags | VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV;
-
-				if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
-				{
-					RayTracingPipelineCreateInfo.pNext = &PipelineFlags2;
-				}
+				RayTracingPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfoKHR
+				RayTracingPipelineCreateInfo.pNext = &Flags2CreateInfo;
 
 				const VkResult Result = Device.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bPartial, PipelineLibrary->PipelineHandle);
 				if (!bPartial)
@@ -1634,15 +1638,26 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice& In
 		Pipelines.Add(PipelineLibrary->PipelineHandle);
 	}
 
-	VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo;
-	ZeroVulkanStruct(RayTracingPipelineInterfaceCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR);
-	RayTracingPipelineInterfaceCreateInfo.maxPipelineRayPayloadSize = Initializer.MaxPayloadSizeInBytes;
-	RayTracingPipelineInterfaceCreateInfo.maxPipelineRayHitAttributeSize = Initializer.MaxAttributeSizeInBytes;
+	const VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR,
+		.pNext = nullptr,
+		.maxPipelineRayPayloadSize = Initializer.MaxPayloadSizeInBytes,
+		.maxPipelineRayHitAttributeSize = Initializer.MaxAttributeSizeInBytes
+	};
 
-	VkPipelineLibraryCreateInfoKHR PipelineLibraryCreateInfo;
-	ZeroVulkanStruct(PipelineLibraryCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR);
-	PipelineLibraryCreateInfo.libraryCount = Pipelines.Num();
-	PipelineLibraryCreateInfo.pLibraries = Pipelines.GetData();
+	const VkPipelineLibraryCreateInfoKHR PipelineLibraryCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
+		.pNext = nullptr,
+		.libraryCount = (uint32)Pipelines.Num(),
+		.pLibraries = Pipelines.GetData()
+	};
+
+	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+		.pNext = nullptr,
+		.flags = Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
+				 (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres ? VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV : 0ull)
+	};
 
 	VkRayTracingPipelineCreateInfoKHR RayTracingPipelineCreateInfo;
 	ZeroVulkanStruct(RayTracingPipelineCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR);
@@ -1650,17 +1665,9 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice& In
 	RayTracingPipelineCreateInfo.pLibraryInterface = &RayTracingPipelineInterfaceCreateInfo;
 	RayTracingPipelineCreateInfo.maxPipelineRayRecursionDepth = 1;
 	RayTracingPipelineCreateInfo.layout = InDevice.GetBindlessDescriptorManager()->GetPipelineLayout();
-	RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+	RayTracingPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
+	RayTracingPipelineCreateInfo.pNext = &Flags2CreateInfo;
 
-	VkPipelineCreateFlags2CreateInfoKHR PipelineFlags2;
-	ZeroVulkanStruct(PipelineFlags2, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR);
-	PipelineFlags2.flags = RayTracingPipelineCreateInfo.flags | VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV;
-
-	if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
-	{
-		RayTracingPipelineCreateInfo.pNext = &PipelineFlags2;
-	}
-	
 	VERIFYVULKANRESULT_EXPANDED(InDevice.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bIsPartialPipeline, Pipeline));
 
 	// Grab all shader handles for each stage

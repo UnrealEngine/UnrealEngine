@@ -2258,7 +2258,6 @@ void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrC
 	if (Image != VK_NULL_HANDLE && GetViewType() != VK_IMAGE_VIEW_TYPE_MAX_ENUM)
 	{
 		const FVulkanTextureViewDesc ViewDesc = CreateTextureViewDesc(this, ViewUsageFlags, SamplerYcbcrConversion);
-		const ERHIDescriptorType DescriptorType = SupportsSampling() ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
 
 		if (DefaultView)
 		{
@@ -2267,6 +2266,10 @@ void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrC
 		}
 		else
 		{
+			const ERHIDescriptorType DescriptorType =
+				(FullAspectMask != PartialAspectMask) ? ERHIDescriptorType::Invalid :
+				SupportsSampling() ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
+
 			DefaultView = new FVulkanView(*Device, DescriptorType);
 			DefaultView->CreateTextureView(Image, ViewDesc);
 		}
@@ -2290,6 +2293,9 @@ void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrC
 			}
 			else
 			{
+				const ERHIDescriptorType DescriptorType =
+					SupportsSampling() ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
+
 				PartialView = new FVulkanView(*Device, DescriptorType);
 				PartialView->CreateTextureView(Image, PartialViewDesc);
 			}

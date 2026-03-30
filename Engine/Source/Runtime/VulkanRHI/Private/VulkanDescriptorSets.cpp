@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VulkanDescriptorSets.h"
+#include "VulkanDevice.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 TAutoConsoleVariable<int32> GDynamicGlobalUBs(
 	TEXT("r.Vulkan.DynamicGlobalUBs"),
@@ -536,4 +538,19 @@ void FVulkanDescriptorSetWriter::SetExcludedResources(const TArrayView<uint32> E
 		ExcludedMask[Index] |= (1 << Mask);
 	}
 #endif
+}
+
+bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer)
+{
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
+		return true;
+	}
+	else
+	{
+		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
+		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
+		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), Range);
+	}
 }

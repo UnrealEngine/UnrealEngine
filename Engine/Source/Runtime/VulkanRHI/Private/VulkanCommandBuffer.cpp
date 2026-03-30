@@ -235,7 +235,8 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* OptionalQueryPool)
 
 void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPass RenderPassHandle)
 {
-	checkf((GetCommandBufferType() != EVulkanCommandBufferType::Secondary) || (RenderPassHandle != VK_NULL_HANDLE),
+	const bool bIsSecondaryCommandBuffer = GetCommandBufferType() == EVulkanCommandBufferType::Secondary;
+	checkf(!bIsSecondaryCommandBuffer || (RenderPassHandle != VK_NULL_HANDLE),
 		TEXT("Secondary command buffers require the render pass handle!"));
 
 	{
@@ -255,23 +256,44 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 	ZeroVulkanStruct(BeginInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
 	BeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
+	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 	VkCommandBufferInheritanceInfo InheritanceInfo;
-	if (GetCommandBufferType() == EVulkanCommandBufferType::Secondary)
+	VkCommandBufferInheritanceDescriptorHeapInfoEXT DescriptorHeapInfo;
+	if (bIsSecondaryCommandBuffer)
 	{
 		BeginInfo.flags |= VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
 		BeginInfo.pInheritanceInfo = &InheritanceInfo;
 
 		ZeroVulkanStruct(InheritanceInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO);
 		InheritanceInfo.renderPass = RenderPassHandle;
+
+		if (BindlessDescriptorManager->UseDescriptorHeaps())
+		{
+			DescriptorHeapInfo = {
+				.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_DESCRIPTOR_HEAP_INFO_EXT,
+				.pNext = nullptr,
+				.pSamplerHeapBindInfo = &BindlessDescriptorManager->GetSamplerBindHeapInfo(),
+				.pResourceHeapBindInfo = &BindlessDescriptorManager->GetResourceBindHeapInfo()
+			};
+
+			AddToPNext(InheritanceInfo, DescriptorHeapInfo);
+		}
 	}
 
 	VERIFYVULKANRESULT(VulkanRHI::vkBeginCommandBuffer(CommandBufferHandle, &BeginInfo));
 
 	if (Device.SupportsBindless())
 	{
-		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-		const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
-		BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
+		if (BindlessDescriptorManager->UseDescriptorBuffers())
+		{
+			const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
+			BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
+		}
+		else if (BindlessDescriptorManager->UseDescriptorHeaps() && !bIsSecondaryCommandBuffer)
+		{
+			VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
+			VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
+		}
 	}
 
 	if (OptionalQueryPool)

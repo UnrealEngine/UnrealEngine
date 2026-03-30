@@ -228,17 +228,28 @@ FVulkanSamplerState::FVulkanSamplerState(const VkSamplerCreateInfo& InInfo, FVul
 	, BindlessHandle()
 	, bIsImmutable(bInIsImmutable)
 {
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateSampler(InDevice.GetHandle(), &InInfo, VULKAN_CPU_ALLOCATOR, &Sampler));
+	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = InDevice.GetBindlessDescriptorManager();
+	checkf(BindlessDescriptorManager, TEXT("SamplerState is being created before creation of the vulkan bindless manager."));
+
+	BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::Sampler);
+
+	if (BindlessDescriptorManager->UseDescriptorHeaps())
+	{
+		BindlessDescriptorManager->UpdateDescriptor(BindlessHandle, InInfo);
+	}
+	else
+	{
+		VERIFYVULKANRESULT(VulkanRHI::vkCreateSampler(InDevice.GetHandle(), &InInfo, VULKAN_CPU_ALLOCATOR, &Sampler));
+
+		if (BindlessDescriptorManager->UseDescriptorBuffers())
+		{
+			BindlessDescriptorManager->UpdateDescriptor(BindlessHandle, Sampler);
+		}
+	}
 
 	if (UseVulkanDescriptorCache())
 	{
 		SamplerId = ++GVulkanSamplerHandleIdCounter;
-	}
-
-	checkf(InDevice.GetBindlessDescriptorManager(), TEXT("SamplerState is being created before creation of the vulkan bindless manager."));
-	if (InDevice.GetBindlessDescriptorManager()->GetConfiguration() != ERHIBindlessConfiguration::Disabled)
-	{
-		BindlessHandle = InDevice.GetBindlessDescriptorManager()->AllocateDescriptor(Sampler);
 	}
 }
 

@@ -1504,24 +1504,48 @@ void FVulkanPipelineStateCacheManager::CreateEmptyFragmentStageLibrary()
 	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo;
 	TArrayView<uint32> SpirvCode;
 	ANSICHAR EntryPoint[24];
+	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
 	if (!FVulkanPlatform::SupportsNullPixelShader())
 	{
 		ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
 		ZeroVulkanStruct(ShaderStageCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
 
 		FVulkanPixelShader* PixelShader = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)).GetPixelShader());
-
 		SpirvCode = PixelShader->GetSpirvCode().GetCodeView();
-		ModuleCreateInfo.codeSize = SpirvCode.Num() * sizeof(uint32);
-		ModuleCreateInfo.pCode = SpirvCode.GetData();
-
-		ShaderStageCreateInfo.pNext = &ModuleCreateInfo;
-		ShaderStageCreateInfo.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-
 		PixelShader->GetEntryPoint(EntryPoint, 24);
-		ShaderStageCreateInfo.pName = EntryPoint;
+
+		ModuleCreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.codeSize = SpirvCode.Num() * sizeof(uint32),
+			.pCode = SpirvCode.GetData()
+		};
+
+		ShaderStageCreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.pNext = &ModuleCreateInfo,
+			.flags = 0,
+			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+			.module = VK_NULL_HANDLE,
+			.pName = EntryPoint,
+			.pSpecializationInfo = nullptr // :todo:
+		};
 
 		GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
+
+		if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(SF_Pixel);
+			BindingMappingInfo = {
+				.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+				.pNext = nullptr,
+				.mappingCount = (uint32)BindingMappings.Num(),
+				.pMappings = BindingMappings.GetData()
+			};
+
+			AddToPNext(ShaderStageCreateInfo, BindingMappingInfo);
+		}
 	}
 
 	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &EmptyFragmentStageLibrary));
@@ -1612,11 +1636,11 @@ VkPipeline FVulkanPipelineStateCacheManager::FindOrCreateFragmentOutputStateLibr
 	DynamicStateCreateInfo.pDynamicStates = FragmentOutputStateDynamicStates;
 
 	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-	.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-	.pNext = &LibraryInfo,
-	.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR | 
-			 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-			 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0ull)
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+		.pNext = &LibraryInfo,
+		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR | 
+				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
+				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0ull)
 	};
 
 	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
@@ -1765,6 +1789,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	ANSICHAR EntryPoints[ShaderStage::NumGraphicsStages][24];
 	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo[ShaderStage::NumGraphicsStages];
 	VkSpecializationInfo SpecializationInfo[ShaderStage::NumGraphicsStages];
+	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo[ShaderStage::NumGraphicsStages];
 	for (int32 ShaderStage = 0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
 	{
 		if (!ShaderModules[ShaderStage].IsValid() || (Shaders[ShaderStage] == nullptr))
@@ -1796,9 +1821,9 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 						.pNext = nullptr,
 						.requiredSubgroupSize = ShaderHeader.WaveSize
 					};
-				ShaderStages[PipelineInfo.stageCount].pNext = &RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount];
+					AddToPNext(ShaderStages[PipelineInfo.stageCount], RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount]);
+				}
 			}
-		}
 		}
 
 		const uint32 NumSpecConsts = PSO->SpecializationConstants[ShaderStage].Num();
@@ -1813,6 +1838,19 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 			};
 
 			ShaderStages[PipelineInfo.stageCount].pSpecializationInfo = &SpecializationInfo[ShaderStage];
+		}
+
+		if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(ShaderStage::GetFrequencyForGfxStage(CurrStage));
+			BindingMappingInfo[PipelineInfo.stageCount] = {
+				.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+				.pNext = nullptr,
+				.mappingCount = (uint32)BindingMappings.Num(),
+				.pMappings = BindingMappings.GetData()
+			};
+
+			AddToPNext(ShaderStages[PipelineInfo.stageCount], BindingMappingInfo[PipelineInfo.stageCount]);
 		}
 
 		PipelineInfo.stageCount++;
@@ -2990,6 +3028,21 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 
 		AddToPNext(PipelineInfo, Flags2CreateInfo);
 	}
+
+	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
+	if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(SF_Compute);
+		BindingMappingInfo = {
+			.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+			.pNext = nullptr,
+			.mappingCount = (uint32)BindingMappings.Num(),
+			.pMappings = BindingMappings.GetData()
+		};
+
+		AddToPNext(PipelineInfo.stage, BindingMappingInfo);
+	}
+
 
 	VkResult Result;
 	{

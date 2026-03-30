@@ -16,6 +16,12 @@ class FVulkanBuffer;
 class FVulkanBindlessDescriptorManager
 {
 public:
+	enum class EBindlessType : uint8
+	{
+		DescriptorHeap,
+		DescriptorBuffer,
+		Disabled
+	};
 
 	enum class EPushConstantRangeType : uint8
 	{
@@ -30,29 +36,40 @@ public:
 	void Init();
 	void Deinit();
 
-	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
-
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
 	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount);
-
-	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize);
-	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, FVulkanBuffer* Buffer, uint32 ExtraOffset);
-
-	FRHIDescriptorHandle AllocateDescriptor(VkSampler VulkanSampler);
-
 	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorType DescriptorType);
 
-	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
-	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
+	// Descriptor Heap update functions
+	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, const VkSamplerCreateInfo& SamplerCreateInfo);
+	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkImageDescriptorInfoEXT& ImageDescriptorInfo, bool bImmediateUpdate = true)
+	{
+		check(DescriptorHandle.GetType() == ERHIDescriptorType::TextureSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TextureUAV);
+		UpdateDescriptorInternal(Contexts, DescriptorHandle, VkResourceDescriptorDataEXT{ .pImage = &ImageDescriptorInfo }, bImmediateUpdate);
+	}
+	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkTexelBufferDescriptorInfoEXT& TexelBufferDescriptorInfo, bool bImmediateUpdate = true)
+	{
+		check(DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferUAV);
+		UpdateDescriptorInternal(Contexts, DescriptorHandle, VkResourceDescriptorDataEXT{ .pTexelBuffer = &TexelBufferDescriptorInfo }, bImmediateUpdate);
+	}
+	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkDeviceAddressRangeEXT& DeviceAddressRange, bool bImmediateUpdate = true)
+	{
+		check(DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV ||DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV || DescriptorHandle.GetType() == ERHIDescriptorType::AccelerationStructure);
+		UpdateDescriptorInternal(Contexts, DescriptorHandle, VkResourceDescriptorDataEXT{ .pAddressRange = &DeviceAddressRange }, bImmediateUpdate);
+	}
 
+	// Descriptor Buffer functions
+	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
+	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
+	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkBuffer VulkanBuffer, VkDeviceSize BufferOffset, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
-
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkBufferViewCreateInfo& ViewInfo, bool bImmediateUpdate = true);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkAccelerationStructureKHR AccelerationStructure, bool bImmediateUpdate = true);
-
 	void RegisterUniformBuffers(FVulkanCommandListContext& Context, VkShaderStageFlags StageFlags, TConstArrayView<VkWriteDescriptorSet> UBDescriptors);
+
+	TConstArrayView<VkDescriptorSetAndBindingMappingEXT> GetBindingMappings(EShaderFrequency Frequency) const;
 
 	ERHIBindlessConfiguration GetConfiguration() const
 	{
@@ -66,12 +83,13 @@ public:
 
 	VkPipelineCreateFlagBits2 GetPipelineCreateFlag() const
 	{
-		return VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT;
+		return UseDescriptorBuffers() ? VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT :
+			   UseDescriptorHeaps() ? VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT : 0ull;
 	}
 
 	VkPipelineLayout GetPipelineLayout() const
 	{
-		return BindlessPipelineLayout;
+		return UseDescriptorBuffers() ? BindlessPipelineLayout : nullptr;
 	}
 
 	// Returns descriptor set layouts for a single stage
@@ -80,9 +98,29 @@ public:
 		return BindlessDescriptorSetLayouts;
 	}
 
-	static TConstArrayView<VkPushConstantRange> GetPushConstantRanges()
+	TConstArrayView<VkPushConstantRange> GetPushConstantRanges() const
 	{
-		return PushConstantRanges;
+		return UseDescriptorHeaps() ? TConstArrayView<VkPushConstantRange>() : PushConstantRanges;
+	}
+
+	bool UseDescriptorHeaps() const
+	{
+		return BindlessType == EBindlessType::DescriptorHeap;
+	}
+
+	bool UseDescriptorBuffers() const
+	{
+		return BindlessType == EBindlessType::DescriptorBuffer;
+	}
+
+	const VkBindHeapInfoEXT& GetSamplerBindHeapInfo() const
+	{
+		return SamplerBindHeapInfo;
+	}
+
+	const VkBindHeapInfoEXT& GetResourceBindHeapInfo() const
+	{
+		return ResourceBindHeapInfo;
 	}
 
 private:
@@ -90,6 +128,8 @@ private:
 
 	ERHIBindlessConfiguration Configuration{};
 	ERHIPipeline              ConfiguredPipelines = ERHIPipeline::None;
+
+	EBindlessType BindlessType = EBindlessType::Disabled;
 
 	struct BindlessSetState
 	{
@@ -108,32 +148,44 @@ private:
 			}
 		}
 
-		TArray<VkDescriptorType, TInlineAllocator<2>> DescriptorTypes;
 		FRHIHeapDescriptorAllocator* Allocator = nullptr;
 
-		VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
-
-		uint32 DescriptorCapacity = 0;
 		uint32 DescriptorSize = 0;
 
 		VkBuffer BufferHandle = VK_NULL_HANDLE;
 		VkDeviceMemory MemoryHandle = VK_NULL_HANDLE;
 		uint8* MappedPointer = nullptr;
 
+		// Descriptor Buffer specific
+		TArray<VkDescriptorType, TInlineAllocator<2>> DescriptorTypes;
+		VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
+		uint32 DescriptorCapacity = 0;
 		uint8* CPUDescriptorMemory = nullptr;
 	};
-	BindlessSetState BindlessSetStates[VulkanBindless::NumBindlessSets];
+	BindlessSetState SamplerState;
+	BindlessSetState ResourceState;
 
+	BindlessSetState& GetBindlessState(ERHIDescriptorType RHIDescriptorType);
+
+	// Descriptor Heap specific values
+	VkBindHeapInfoEXT SamplerBindHeapInfo;
+	VkBindHeapInfoEXT ResourceBindHeapInfo;
+	TArray<VkDescriptorSetAndBindingMappingEXT> GraphicsBindingMappings[SF_NumGraphicsFrequencies];
+	TArray<VkDescriptorSetAndBindingMappingEXT> ComputeBindingMappings;
+
+	// Descriptor Heap functions
+	void InitDescriptorHeaps();
+	void UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkResourceDescriptorDataEXT& DescriptorData, bool bImmediateUpdate);
+
+	// Descriptor Buffer specific values
 	VkDescriptorSetLayout SingleUseUBDescriptorSetLayout = VK_NULL_HANDLE;
-
 	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::NumBindlessSets];
 	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
 	static const VkPushConstantRange PushConstantRanges[(uint8)EPushConstantRangeType::Count];
 
-	BindlessSetState& GetBindlessState(ERHIDescriptorType RHIDescriptorType);
-	BindlessSetState& GetBindlessState(VkDescriptorType DescriptorType);
-
+	// Descriptor Buffer functions
+	void InitDescriptorBuffers();
 	void UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);
 };

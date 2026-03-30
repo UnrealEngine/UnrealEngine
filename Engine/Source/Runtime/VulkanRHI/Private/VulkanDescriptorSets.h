@@ -529,6 +529,8 @@ public:
 		return NumWrites;
 	}
 
+	bool WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer);
+
 	bool WriteUniformBuffer(uint32 DescriptorIndex, VkBuffer BufferHandle, uint32 HandleId, VkDeviceSize Offset, VkDeviceSize Range)
 	{
 		return WriteBuffer<VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER>(DescriptorIndex, BufferHandle, HandleId, Offset, Range);
@@ -596,7 +598,6 @@ public:
 	{
 		return WriteBufferView<VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER>(DescriptorIndex, View);
 	}
-
 
 	bool WriteAccelerationStructure(uint32 DescriptorIndex, VkAccelerationStructureKHR InAccelerationStructure)
 	{
@@ -802,6 +803,9 @@ protected:
 	uint32* DynamicOffsets;
 
 	uint32 NumWrites;
+
+	// UB handles when running with bindless descriptor heaps
+	TArray<uint32> BindlessUBIndices;
 
 	FVulkanHashableDescriptorInfo* HashableDescriptorInfos;
 	mutable FVulkanDSetKey Key;

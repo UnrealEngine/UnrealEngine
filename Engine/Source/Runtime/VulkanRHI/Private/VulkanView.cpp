@@ -91,7 +91,7 @@ void FVulkanView::InitAsTypedBufferView(const FVulkanContextArray& Contexts, FVu
 	const uint32 TotalOffset = Buffer->GetOffset() + InOffset;
 
 	check(UEFormat != PF_Unknown);
-	VkFormat Format = GVulkanBufferFormat[UEFormat];
+	const VkFormat Format = GVulkanBufferFormat[UEFormat];
 	check(Format != VK_FORMAT_UNDEFINED);
 
 	VkBufferViewCreateInfo ViewInfo;
@@ -221,8 +221,23 @@ void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage
 
 	if (BindlessHandle.IsValid())
 	{
-		const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
+		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			const bool bIsDepthStencil = VKHasAnyFlags(ViewDesc.AspectFlags, (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
+			const VkImageDescriptorInfoEXT ImageDescriptorInfo = {
+				.sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT,
+				.pNext = nullptr,
+				.pView = &ViewInfo,
+				.layout = (DescriptorType == ERHIDescriptorType::TextureUAV) ? VK_IMAGE_LAYOUT_GENERAL : bIsDepthStencil ? VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+			};
+
+			Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, ImageDescriptorInfo, bImmediateUpdate);
+		}
+		else
+		{
+			const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+			Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
+		}
 	}
 }
 
@@ -268,16 +283,26 @@ void FVulkanView::InitAsAccelerationStructureView(const FVulkanContextArray& Con
 	Storage.Emplace<FAccelerationStructureView>();
 	FAccelerationStructureView& ASV = Storage.Get<FAccelerationStructureView>();
 
-	VkAccelerationStructureCreateInfoKHR CreateInfo;
-	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR);
-	CreateInfo.buffer = Buffer->GetHandle();
-	CreateInfo.offset = Buffer->GetOffset() + Offset;
-	CreateInfo.size = Size;
-	CreateInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-
+	const VkAccelerationStructureCreateInfoKHR CreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+		.pNext = nullptr,
+		.createFlags = 0,
+		.buffer = Buffer->GetHandle(),
+		.offset = Buffer->GetOffset() + Offset,
+		.size = Size,
+		.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+		.deviceAddress = 0
+	};
 	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAccelerationStructureKHR(Device.GetHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &ASV.Handle));
 
-	Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, ASV.Handle, true);
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + Offset, Size, true);
+	}
+	else
+	{
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, ASV.Handle, true);
+	}
 }
 
 //
