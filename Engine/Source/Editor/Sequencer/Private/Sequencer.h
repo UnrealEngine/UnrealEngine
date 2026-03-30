@@ -100,8 +100,9 @@ namespace UE
 
 	namespace Sequencer
 	{
+	class SSequencerWrapperWidget;
 
-		struct FViewModelTypeID;
+	struct FViewModelTypeID;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
 		class FSequencerEditorViewModelImpl;
@@ -721,12 +722,15 @@ public:
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FSequencer, STATGROUP_Tickables); }
 
 public:
+	
+	TSharedRef<SSequencer> GetUnderlyingSequencerWidget() const { return SequencerWidget.ToSharedRef(); }
 
 	//~ ISequencer Interface
 
 	virtual void Close() override;
 	virtual FOnCloseEvent& OnCloseEvent() override { return OnCloseEventDelegate; }
 	virtual TSharedRef<SWidget> GetSequencerWidget() const override;
+	virtual UE::Sequencer::ISequencerWidget& GetSequencerWidgetInterface() const override;
 	virtual FMovieSceneSequenceIDRef GetRootTemplateID() const override { return ActiveTemplateIDs[0]; }
 	virtual FMovieSceneSequenceIDRef GetFocusedTemplateID() const override { return ActiveTemplateIDs.Top(); }
 	virtual const TArray<FMovieSceneSequenceID>& GetSubSequenceHierarchy() const override { return ActiveTemplateIDs; };
@@ -1207,6 +1211,8 @@ private:
 	void RestorePlaybackSpeedAfterPlay();
 
 	FGuid FindUnspawnedObjectGuid(UObject& InObject);
+	
+	void DestroySequencerWidget();
 
 public:
 
@@ -1362,6 +1368,8 @@ private:
 
 	/** Main sequencer widget */
 	TSharedPtr<SSequencer> SequencerWidget;
+	/** Returned by the public API GetSequencerWidget. Allows for the underlying SSequencer widget to be destroyed by ~FSequencer. */
+	TSharedPtr<UE::Sequencer::SSequencerWrapperWidget> SequencerWrapperWidget;
 
 	/** Spawn register for keeping track of what is spawned */
 	TSharedPtr<FMovieSceneSpawnRegister> SpawnRegister;

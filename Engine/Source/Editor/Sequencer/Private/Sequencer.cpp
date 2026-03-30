@@ -199,6 +199,7 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Widgets/SSequencerWrapper.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -730,6 +731,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		.AddMenuExtender(InitParams.ViewParams.AddMenuExtender)
 		.ToolbarExtender(InitParams.ViewParams.ToolbarExtender)
 		.ShowPlaybackRangeInTimeSlider(InitParams.ViewParams.bShowPlaybackRangeInTimeSlider);
+	SequencerWrapperWidget = SNew(SSequencerWrapperWidget, SequencerWidget.ToSharedRef());
 
 	if (GetHostCapabilities().bSupportsCurveEditor)
 	{
@@ -934,7 +936,7 @@ FSequencer::~FSequencer()
 	}
 
 	ViewModel.Reset();
-	SequencerWidget.Reset();
+	DestroySequencerWidget();
 
 	TrackEditors.Empty();
 
@@ -976,7 +978,7 @@ void FSequencer::Close()
 		TrackEditor->OnRelease();
 	}
 
-	SequencerWidget.Reset();
+	DestroySequencerWidget();
 	TrackEditors.Empty();
 
 	GUnrealEd->UpdatePivotLocationForSelection();
@@ -1271,9 +1273,13 @@ void FSequencer::Tick(float InDeltaTime)
 
 TSharedRef<SWidget> FSequencer::GetSequencerWidget() const
 {
-	return SequencerWidget.ToSharedRef();
+	return SequencerWrapperWidget.ToSharedRef();
 }
 
+UE::Sequencer::ISequencerWidget& FSequencer::GetSequencerWidgetInterface() const
+{
+	return *SequencerWrapperWidget;
+}
 
 UMovieSceneSequence* FSequencer::GetRootMovieSceneSequence() const
 {
@@ -4389,6 +4395,25 @@ FGuid FSequencer::FindUnspawnedObjectGuid(UObject& InObject)
 	}
 
 	return FGuid();
+}
+
+void FSequencer::DestroySequencerWidget()
+{
+	const TWeakPtr<SSequencer> WeakSequencerWidget = SequencerWidget.ToWeakPtr();
+	
+	if (SequencerWidget)
+	{
+		SequencerWidget.Reset();
+	}
+	
+	if (SequencerWrapperWidget)
+	{
+		SequencerWrapperWidget->DestroySequencerWidget();
+		SequencerWrapperWidget.Reset();
+	}
+	
+	// Last reference to SSequencer should have been nuked now.
+	ensure(!WeakSequencerWidget.IsValid());
 }
 
 UMovieSceneFolder* FSequencer::CreateFoldersRecursively(const TArray<FName>& FolderPath, int32 FolderPathIndex, UMovieScene* OwningMovieScene, UMovieSceneFolder* ParentFolder, TArrayView<UMovieSceneFolder* const> FoldersToSearch)

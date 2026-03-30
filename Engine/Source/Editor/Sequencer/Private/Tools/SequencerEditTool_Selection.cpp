@@ -207,7 +207,7 @@ public:
 	FMarqueeDragOperation(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 		: Sequencer(InSequencer)
 		, TrackArea(InTrackArea)
-		, SequencerWidget(StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget()))
+		, SequencerWidget(InSequencer.GetUnderlyingSequencerWidget())
 		, PreviewState(ESelectionPreviewState::Selected)
 	{}
 

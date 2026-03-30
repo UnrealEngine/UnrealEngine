@@ -334,11 +334,7 @@ void FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor()
 TSharedPtr<SSequencer> FSequencerViewOptionsMenu::GetSequencerWidget() const
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (Sequencer.IsValid())
-	{
-		return StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
-	}
-	return nullptr;
+	return Sequencer ? Sequencer->GetUnderlyingSequencerWidget().ToSharedPtr() : nullptr;
 }
 } // namespace UE::Sequencer
 

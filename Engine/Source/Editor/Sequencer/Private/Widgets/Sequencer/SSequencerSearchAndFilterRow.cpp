@@ -167,7 +167,7 @@ void SSequencerSearchAndFilterRow::ScrollIntoView(const TWeakViewModelPtr<IOutli
 {
 	if (const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin())
 	{
-		const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(SequencerPin->GetSequencerWidget());
+		const TSharedRef<SSequencer> SequencerWidget = SequencerPin->GetUnderlyingSequencerWidget();
 		SequencerWidget->GetTreeView()->RequestScrollIntoView(InItem);
 	}
 }

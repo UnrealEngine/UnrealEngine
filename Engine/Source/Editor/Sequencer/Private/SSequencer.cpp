@@ -1602,7 +1602,7 @@ void SSequencer::RegisterViewOptionsToolMenu()
 			const TSharedPtr<ISequencer> SequencerPin = Context ? Context->WeakSequencer.Pin() : nullptr;
 			if (SequencerPin)
 			{
-				const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(SequencerPin->GetSequencerWidget());
+				const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedPtr<FSequencer>(SequencerPin)->GetUnderlyingSequencerWidget();
 				SequencerWidget->PopulateViewOptionMenu(Menu);
 			}
 		}));
