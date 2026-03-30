@@ -185,9 +185,7 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 }
 
 FName FStateTreeEditorNode::GetName() const
-{	
-	if (!CachedNodeName.IsSet())
-	{
+{
 		auto MakeName = [this]() -> FName
 			{
 				const UScriptStruct* NodeType = Node.GetScriptStruct();
@@ -214,8 +212,5 @@ FName FStateTreeEditorNode::GetName() const
 				}
 				return FName();
 			};
-
-		CachedNodeName = MakeName();
-	}
-	return CachedNodeName.Get(FName());
+	return MakeName();
 }
