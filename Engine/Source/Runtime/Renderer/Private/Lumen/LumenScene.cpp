@@ -1435,7 +1435,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 				const FInstanceSceneDataBuffers *InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
 				const int32 NumInstances = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-				bool bUpdatePrimitiveBounds = NumInstances > 1;
+				int32 PrimitiveGroupIndexIfUpdatePrimitiveBounds = INDEX_NONE;
 				int32 PrimitiveCullingInfoIndex = INDEX_NONE;
 				FRenderBounds PrimitiveWorldBounds;
 
@@ -1444,41 +1444,46 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 				for (int32 PrimitiveGroupIndex : PrimitiveSceneInfo->LumenPrimitiveGroupIndices)
 				{
-					FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
-
-					if (PrimitiveGroup.PrimitiveInstanceIndex >= 0)
+					if (LumenSceneData->PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
 					{
-						FBox WorldSpaceBoundingBox = PrimitiveSceneInfo->Proxy->GetBounds().GetBox();
+						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 
-						if (InstanceData)
+						if (PrimitiveGroup.PrimitiveInstanceIndex >= 0 && PrimitiveGroup.GetPrimitives()[0] == PrimitiveSceneInfo)
 						{
-							WorldSpaceBoundingBox = InstanceData->GetInstanceWorldBounds(PrimitiveGroup.PrimitiveInstanceIndex).GetBox();
+							check(PrimitiveGroup.GetPrimitives().Num() == 1);
 
-							check(bUpdatePrimitiveBounds || NumInstances == 1);
-							if (bUpdatePrimitiveBounds)
+							FBox WorldSpaceBoundingBox;
+							if (InstanceData)
 							{
-								check(PrimitiveCullingInfoIndex == INDEX_NONE || PrimitiveCullingInfoIndex == PrimitiveGroup.PrimitiveCullingInfoIndex);
-								PrimitiveCullingInfoIndex = PrimitiveGroup.PrimitiveCullingInfoIndex;
-								PrimitiveWorldBounds += WorldSpaceBoundingBox;
+								WorldSpaceBoundingBox = InstanceData->GetInstanceWorldBounds(PrimitiveGroup.PrimitiveInstanceIndex).GetBox();
+
+								if (NumInstances > 1)
+								{
+									check(PrimitiveCullingInfoIndex == INDEX_NONE || PrimitiveCullingInfoIndex == PrimitiveGroup.PrimitiveCullingInfoIndex);
+
+									PrimitiveGroupIndexIfUpdatePrimitiveBounds = PrimitiveGroupIndex;
+									PrimitiveCullingInfoIndex = PrimitiveGroup.PrimitiveCullingInfoIndex;
+									PrimitiveWorldBounds += WorldSpaceBoundingBox;
+								}
 							}
+							else
+							{
+								WorldSpaceBoundingBox = PrimitiveSceneInfo->Proxy->GetBounds().GetBox();
+							}
+
+							const FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetMeshCardsToWorld(PrimitiveGroup.PrimitiveInstanceIndex);
+
+							LumenSceneData->UpdateMeshCards(LocalToWorld, PrimitiveGroup.MeshCardsIndex, CardRepresentationData->MeshCardsBuildData);
+							LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
+
+							LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 						}
-
-						LumenSceneData->UpdateMeshCards(PrimitiveToWorld, PrimitiveGroup.MeshCardsIndex, CardRepresentationData->MeshCardsBuildData);
-						LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
-
-						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
-					}
-					else
-					{
-						// Primitive group is merged from multiple instances or components. In either case, there is no separate primitive bounds to update
-						bUpdatePrimitiveBounds = false;
 					}
 				}
 
-				if (bUpdatePrimitiveBounds)
+				if (PrimitiveGroupIndexIfUpdatePrimitiveBounds >= 0)
 				{
-					const int32 PrimitiveGroupIndex = PrimitiveSceneInfo->LumenPrimitiveGroupIndices.Last();
-					const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
+					const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndexIfUpdatePrimitiveBounds];
 					check(PrimitiveCullingInfoIndex == PrimitiveGroup.PrimitiveCullingInfoIndex);
 					LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, PrimitiveWorldBounds, /*bForcePrimitiveLevel*/ true);
 				}

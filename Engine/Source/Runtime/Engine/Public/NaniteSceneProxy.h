@@ -592,7 +592,9 @@ protected:
 	const FStaticMeshRenderData* RenderData;
 	const FDistanceFieldVolumeData* DistanceFieldData;
 	const FCardRepresentationData* CardRepresentationData;
-
+	
+	/** Whether CardRepresentationData is generated at runtime */
+	uint32 bHasRuntimeCardRepresentationData : 1;
 	uint32 bHasMaterialErrors : 1;
 	
 	uint32 MeshPaintTextureCoordinateIndex : 2;

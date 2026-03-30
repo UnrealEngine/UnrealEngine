@@ -12,6 +12,8 @@
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"
 #include "SplineMeshSceneProxyDesc.h"
+#include "DistanceFieldAtlas.h"
+#include "MeshCardBuild.h"
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
 
@@ -49,6 +51,25 @@ void FSplineMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactory
 void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
+}
+
+bool FSplineMeshSceneProxyCommon::OnMeshCardsTransformChanged(const FVector& LocalToWorldScale)
+{
+	const FVector3f NewLocalToWorldScale(LocalToWorldScale);
+	const bool bWasUniform = CachedLocalToWorldScale.IsUniform();
+	const bool bIsUniform = NewLocalToWorldScale.IsUniform();
+
+	// Uniformity changed or non-uniform scale changed
+	const bool bRefitCardRepresentation = bWasUniform != bIsUniform || !(bIsUniform || (NewLocalToWorldScale - CachedLocalToWorldScale).IsNearlyZero());
+
+	CachedLocalToWorldScale = NewLocalToWorldScale;
+	return bRefitCardRepresentation;
+}
+
+FMatrix FSplineMeshSceneProxyCommon::GetMeshCardsToWorld(const FMatrix& LocalToWorld) const
+{
+	return FTransform(FQuat(MeshCardsToLocalRotation), FVector(MeshCardsToLocalTranslation)).ToMatrixNoScale()
+		* (bCardsInWorldScale ? LocalToWorld.GetMatrixWithoutScale() : LocalToWorld);
 }
 
 void FSplineMeshSceneProxyCommon::SetSplineTextureCoord_RenderThread(uint32 SplineIndex, FUintVector2 TexCoord)
@@ -550,6 +571,88 @@ void FNaniteSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmd
 
 	// NOTE: The proxy's local bounds have already been padded for WPO/Displacement
 	SplineMeshInstanceData.UpdateDefaultInstance(GetLocalToWorld(), GetLocalBounds());
+
+	if (IsVisibleInLumenScene() && CardRepresentationData)
+	{
+		const FVector LocalToWorldScale = GetLocalToWorld().GetScaleVector();
+		const bool bRefitCardRepresentation = OnMeshCardsTransformChanged(LocalToWorldScale);
+
+		if (bRefitCardRepresentation || !bHasRuntimeCardRepresentationData)
+		{
+			if (bHasRuntimeCardRepresentationData)
+			{
+				delete CardRepresentationData;
+				CardRepresentationData = RenderData->LODResources[0].CardRepresentationData;
+			}
+
+			FSplineMeshSceneProxyDesc SplineDesc;
+			SplineDesc.InitializeFrom(GetSplineMeshParams(), StaticMesh, RenderData);
+
+			FBox MeshCardsBounds;
+			FTransform MeshCardsToLocal;
+			bCardsInWorldScale = SplineDesc.ComputeDistortedBoundsForLumenCardCapture(LocalToWorldScale, MeshCardsBounds, MeshCardsToLocal);
+
+			FVector LocalBoundsExtent = GetLocalBounds().BoxExtent;
+			if (bCardsInWorldScale)
+			{
+				LocalBoundsExtent *= LocalToWorldScale;
+			}
+			
+			auto GetBoxSurfaceArea = [](const FVector& Extent)
+			{
+				return Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X;
+			};
+
+			FCardRepresentationData* NewCardRepresentationData;
+			if (GetBoxSurfaceArea(LocalBoundsExtent) < GetBoxSurfaceArea(MeshCardsBounds.GetExtent()))
+			{
+				MeshCardsToLocalRotation = FQuat4f::Identity;
+				MeshCardsToLocalTranslation = FVector3f::ZeroVector;
+				bCardsInWorldScale = false;
+
+				NewCardRepresentationData = new FCardRepresentationData;
+				NewCardRepresentationData->MeshCardsBuildData.Bounds = GetLocalBounds().GetBox();
+				NewCardRepresentationData->MeshCardsBuildData.bMostlyTwoSided = CardRepresentationData->MeshCardsBuildData.bMostlyTwoSided;
+
+				MeshCardRepresentation::SetCardsFromBounds(NewCardRepresentationData->MeshCardsBuildData);
+			}
+			else
+			{
+				MeshCardsToLocalRotation = FQuat4f(MeshCardsToLocal.GetRotation());
+				MeshCardsToLocalTranslation = FVector3f(MeshCardsToLocal.GetTranslation());
+
+				// Mesh cards bounds is the SDF bounds or the render data bounds (see FMeshUtilities::GenerateCardRepresentationData)
+				// while the new bounds is computed based on SourceMeshBounds which is the LOD0 bounds.
+				// Try to match by expanding the new bounds by the same ratio.
+				FVector ExpandedBoxExtent;
+				if (DistanceFieldData && DistanceFieldData->LocalSpaceMeshBounds.IsValid)
+				{
+					ExpandedBoxExtent = FVector(DistanceFieldData->LocalSpaceMeshBounds.GetExtent());
+				}
+				else
+				{
+					ExpandedBoxExtent = RenderData->Bounds.BoxExtent;
+				}
+
+				const FVector ExpansionScale = FVector::Max(ExpandedBoxExtent / FVector::Max(SplineDesc.SourceMeshBounds.BoxExtent, FVector::OneVector), FVector::OneVector);
+				const FVector MeshCardsCenter = MeshCardsBounds.GetCenter();
+				const FVector MeshCardsExtent = MeshCardsBounds.GetExtent() * ExpansionScale;
+				MeshCardsBounds = FBox(MeshCardsCenter - MeshCardsExtent, MeshCardsCenter + MeshCardsExtent);
+			
+				NewCardRepresentationData = new FCardRepresentationData;
+				NewCardRepresentationData->MeshCardsBuildData = CardRepresentationData->MeshCardsBuildData;
+				NewCardRepresentationData->MeshCardsBuildData.FitToNewBounds(MeshCardsBounds);
+			}
+
+			CardRepresentationData = NewCardRepresentationData;
+			bHasRuntimeCardRepresentationData = true;
+		}
+	}
+}
+
+FMatrix FNaniteSplineMeshSceneProxy::GetMeshCardsToWorld(int32 InstanceIndex) const
+{
+	return FSplineMeshSceneProxyCommon::GetMeshCardsToWorld(GetLocalToWorld());
 }
 
 #if RHI_RAYTRACING

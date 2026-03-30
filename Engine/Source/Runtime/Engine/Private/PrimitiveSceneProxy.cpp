@@ -711,6 +711,22 @@ HHitProxy* FActorPrimitiveComponentInterface::CreatePrimitiveHitProxies(TArray<T
 	}
 }
 
+FMatrix FPrimitiveSceneProxy::GetMeshCardsToWorld(int32 InstanceIndex) const
+{
+	if (const FInstanceSceneDataBuffers* InstanceData = GetInstanceSceneDataBuffers())
+	{
+		// Instance data must be available on CPU.
+		check(!InstanceData->IsInstanceDataGPUOnly());
+
+		const int32 PrimitiveInstanceIndex = FMath::Clamp(InstanceIndex, 0, InstanceData->GetNumInstances() - 1);
+		return InstanceData->GetInstanceToWorld(PrimitiveInstanceIndex);
+	}
+	else
+	{
+		return GetLocalToWorld();
+	}
+}
+
 FPrimitiveViewRelevance FPrimitiveSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	return FPrimitiveViewRelevance();

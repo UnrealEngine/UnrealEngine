@@ -433,6 +433,27 @@ void FCardRepresentationData::CacheDerivedData(
 
 #endif
 
+void FMeshCardsBuildData::FitToNewBounds(const FBox& NewBounds)
+{
+	const FVector OldOrigin = Bounds.GetCenter();
+	const FVector OldExtent = Bounds.GetExtent();
+	const FVector NewOrigin = NewBounds.GetCenter();
+	// Make sure the new bounds isn't empty. Matches the behavior in BuildMeshCards()
+	const FVector NewExtent = FVector::Max(NewBounds.GetExtent() + 1.0, FVector::OneVector);
+
+	const FVector3f OldToNewScale(NewExtent / OldExtent);
+
+	for (FLumenCardBuildData& Card : CardBuildData)
+	{
+		const FVector3f CardSpaceScale = Card.OBB.RotateLocalToCard(OldToNewScale).GetAbs();
+		
+		Card.OBB.Extent *= CardSpaceScale;
+		Card.OBB.Origin = (Card.OBB.Origin - FVector3f(OldOrigin)) * OldToNewScale + FVector3f(NewOrigin);
+	}
+
+	Bounds = FBox(NewOrigin - NewExtent, NewOrigin + NewExtent);
+}
+
 int32 GUseAsyncCardRepresentationBuildQueue = 1;
 static FAutoConsoleVariableRef CVarCardRepresentationAsyncBuildQueue(
 	TEXT("r.MeshCardRepresentation.Async"),

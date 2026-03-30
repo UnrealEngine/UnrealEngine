@@ -504,6 +504,8 @@ public:
 
 	virtual const class FCardRepresentationData* GetMeshCardRepresentation() const { return nullptr; }
 
+	ENGINE_API virtual FMatrix GetMeshCardsToWorld(int32 InstanceIndex) const;
+
 	/** 
 	* Gives the primitive an opportunity to override MeshBatch arguments for a specific View
 	* Only called for a MeshBatch with a bViewDependentArguments property set

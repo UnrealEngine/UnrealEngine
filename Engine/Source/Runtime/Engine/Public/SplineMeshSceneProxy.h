@@ -14,6 +14,7 @@
 #include "SplineMeshShaderParams.h"
 #include "NaniteSceneProxy.h"
 #include "InstanceDataSceneProxy.h"
+#include "SplineMeshSceneProxyDesc.h"
 
 struct FSplineMeshSceneProxyDesc;
 
@@ -112,11 +113,20 @@ public:
 protected:
 	void RepackSplineMeshParamsInternal();
 
+	bool OnMeshCardsTransformChanged(const FVector& LocalToWorldScale);
+
+	FMatrix GetMeshCardsToWorld(const FMatrix& LocalToWorld) const;
+
 protected:
 	/** Parameters that define the spline, used to deform mesh */
 	FSplineMeshShaderParams SplineParams;
 
 	FSplineMeshSceneInstanceDataBuffers SplineMeshInstanceData;
+
+	FQuat4f MeshCardsToLocalRotation = FQuat4f::Identity;
+	FVector3f MeshCardsToLocalTranslation = FVector3f::ZeroVector;
+	FVector3f CachedLocalToWorldScale = FVector3f::OneVector;
+	bool bCardsInWorldScale = false;
 
 	bool bUpdateRayTracingGeometry = true;
 	FRWBuffer RayTracingDynamicVertexBuffer;
@@ -179,6 +189,7 @@ public:
 	// FPrimitiveSceneProxy interface
 	virtual SIZE_T GetTypeHash() const override;
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
+	virtual FMatrix GetMeshCardsToWorld(int32 InstanceIndex) const override;
 #if RHI_RAYTRACING
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 	virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const override;

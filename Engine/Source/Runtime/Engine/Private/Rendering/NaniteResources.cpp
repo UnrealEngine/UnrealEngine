@@ -932,6 +932,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	// Copy the pointer to the volume data, async building of the data may modify the one on FStaticMeshLODResources while we are rendering
 	DistanceFieldData = MeshResources.DistanceFieldData;
 	CardRepresentationData = MeshResources.CardRepresentationData;
+	bHasRuntimeCardRepresentationData = false;
 
 	bEvaluateWorldPositionOffset = ProxyDesc.bEvaluateWorldPositionOffset;
 	
@@ -1195,6 +1196,13 @@ FSceneProxy::~FSceneProxy()
 #if RHI_RAYTRACING
 	ReleaseDynamicRayTracingGeometries();
 #endif
+
+	if (bHasRuntimeCardRepresentationData)
+	{
+		delete CardRepresentationData;
+		CardRepresentationData = nullptr;
+		bHasRuntimeCardRepresentationData = false;
+	}
 }
 
 void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)

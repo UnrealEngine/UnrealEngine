@@ -914,15 +914,7 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 			ensure(PrimitiveGroup.GetPrimitives().Num() == 1);
 			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveGroup.GetPrimitives()[0];
 
-			FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
-			if (const FInstanceSceneDataBuffers *InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
-			{
-				// Instance data must be available on CPU.
-				check(!InstanceData->IsInstanceDataGPUOnly());
-
-				const int32 PrimitiveInstanceIndex = FMath::Clamp(PrimitiveGroup.PrimitiveInstanceIndex, 0, InstanceData->GetNumInstances() - 1);
-				LocalToWorld = InstanceData->GetInstanceToWorld(PrimitiveInstanceIndex);
-			}
+			const FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetMeshCardsToWorld(PrimitiveGroup.PrimitiveInstanceIndex);
 
 			const FCardRepresentationData* CardRepresentationData = PrimitiveSceneInfo->Proxy->GetMeshCardRepresentation();
 			if (CardRepresentationData)
@@ -992,7 +984,8 @@ bool MeshCardCullTest(const FLumenCardBuildData& CardBuildData, const FVector3f 
 	}
 #endif
 
-	const FVector3f ScaledBoundsSize = 2.0f * CardBuildData.OBB.Extent * LocalToWorldScale;
+	const FVector3f CardSpaceScale = CardBuildData.OBB.RotateLocalToCard(LocalToWorldScale).GetAbs();
+	const FVector3f ScaledBoundsSize = 2.0f * CardBuildData.OBB.Extent * CardSpaceScale;
 	const float SurfaceArea = ScaledBoundsSize.X * ScaledBoundsSize.Y;
 	const bool bCardPassedCulling = (!GLumenMeshCardsCullFaces || SurfaceArea > MinFaceSurfaceArea);
 

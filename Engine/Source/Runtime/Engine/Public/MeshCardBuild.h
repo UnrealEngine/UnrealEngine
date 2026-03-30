@@ -106,6 +106,8 @@ public:
 		return Bounds.ContainsNaN() || CardBuildData.ContainsByPredicate([](const FLumenCardBuildData& Data) { return Data.ContainsNaN(); });
 	}
 
+	void FitToNewBounds(const FBox& NewBounds);
+
 	friend FArchive& operator<<(FArchive& Ar, FMeshCardsBuildData& Data)
 	{
 		// Note: this is derived data, no need for versioning (bump the DDC guid)
