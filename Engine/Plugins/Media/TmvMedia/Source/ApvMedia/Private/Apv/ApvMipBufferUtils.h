@@ -139,6 +139,9 @@ namespace UE::ApvMedia
 
 		//case EEncoding::VLog: // Panasonic V-Log -- unmatched
 
+		case EEncoding::HLG:
+			return EApvMediaColorTransfer::Arib_std_b67;
+
 		default:
 			return TOptional<EApvMediaColorTransfer>();
 		}
@@ -168,6 +171,9 @@ namespace UE::ApvMedia
 
 		case EApvMediaColorTransfer::Log316:
 			return EEncoding::SLog3;
+
+		case EApvMediaColorTransfer::Arib_std_b67:
+			return EEncoding::HLG;
 
 		default:
 			return EEncoding::sRGB;
