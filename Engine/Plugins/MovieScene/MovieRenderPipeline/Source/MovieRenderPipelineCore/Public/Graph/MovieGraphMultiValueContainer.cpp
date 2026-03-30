@@ -197,6 +197,12 @@ void UMovieGraphMultiValueContainer::SetValueType(const FName& InPropertyName, E
 {
 	if (ValuesView->HasProperty(InPropertyName))
 	{
+		// Skip if the type already matches to avoid unnecessary property change events (which can dirty packages)
+		if ((ValuesView->GetValueType(InPropertyName) == ValueType) && (ValuesView->GetValueTypeObject(InPropertyName) == InValueTypeObject))
+		{
+			return;
+		}
+
 		ValuesView->SetValueType(InPropertyName, ValueType, InValueTypeObject);
 
 #if WITH_EDITOR
