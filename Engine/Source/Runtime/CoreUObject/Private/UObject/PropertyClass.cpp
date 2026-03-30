@@ -186,8 +186,17 @@ bool FClassProperty::Identical(TNotNull<const void*> A, const void* B, uint32 Po
 	if (!(PortFlags & PPF_AvoidRemoteObjectMigration))
 #endif
 	{
-		check(ObjectA == nullptr || ObjectA.IsA<UClass>());
-		check(ObjectB == nullptr || ObjectB.IsA<UClass>());
+		// We need to see A and B in the same check.
+		checkf(
+			(ObjectA == nullptr || ObjectA.IsA<UClass>()) && (ObjectB == nullptr || ObjectB.IsA<UClass>()),
+			TEXT("FClassProperty::Identical - ObjectA: (Name: %s Path: %s Class: %s) ObjectB: (Name: %s Path: %s Class: %s)"),
+			ObjectA ? *ObjectA->GetName() : TEXT("nullptr"),
+			ObjectA ? *ObjectA->GetPathName() : TEXT("nullptr"),
+			ObjectA ? *ObjectA->GetClass()->GetName() : TEXT("nullptr"),
+			ObjectB ? *ObjectB->GetName() : TEXT("nullptr"),
+			ObjectB ? *ObjectB->GetPathName() : TEXT("nullptr"),
+			ObjectB ? *ObjectB->GetClass()->GetName() : TEXT("nullptr")
+		);
 	}
 
 	return (ObjectA == ObjectB);
