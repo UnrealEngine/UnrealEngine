@@ -432,9 +432,11 @@ protected:
 	IRISCORE_API void SetPollWithObject(FNetRefHandle ObjectToPollWith, FNetRefHandle Object);
 
 	/** Transform a poll frequency (in updates per second) to an equivalent number of frames. */
+	UE_DEPRECATED(5.8, "FObjectPollFrequencyLimiter will internally convert poll frequency to its internal representation.")
 	IRISCORE_API uint8 ConvertPollFrequencyIntoFrames(float PollFrequency) const;
 
 	/** Re-initialize the poll frequency of all replicated root objects. */
+	UE_DEPRECATED(5.8, "FObjectPollFrequencyLimiter will re-initialize poll frequencies when its update frequency is changed. This method is a no-op")
 	IRISCORE_API void ReinitPollFrequency();
 
 	/** Re-initialize config-driven parameters found in ObjectReplicationBridgeConfig. */
@@ -478,7 +480,7 @@ protected:
 	float GetMaxTickRate() const { return MaxTickRate; }
 
 	/** Change the max tick rate to match the one from the engine */
-	void SetMaxTickRate(float InMaxTickRate) { MaxTickRate = InMaxTickRate; }
+	IRISCORE_API void SetMaxTickRate(float InMaxTickRate);
 
 	/**
 	 * Parses a list of arguments and returns a list of Connection's that match them
@@ -549,9 +551,6 @@ private:
 
 	/** Tries to load the classes used in poll period overrides. */
 	void FindClassesInPollPeriodOverrides();
-
-	/** Returns the poll frequency of a specific root object. */
-	float GetPollFrequencyOfRootObject(UE::Net::FInternalNetRefIndex RootObjectIndex) const;
 
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
 	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);

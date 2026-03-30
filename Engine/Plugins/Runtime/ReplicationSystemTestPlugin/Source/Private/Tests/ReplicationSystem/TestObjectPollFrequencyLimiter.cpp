@@ -15,25 +15,30 @@ namespace UE::Net::Private
 
 UE_NET_TEST(ObjectPollFrequencyLimiter, ObjectsToPollAreSpreadOutWhenCreatingObjectAndUpdatingOncePerFrame)
 {
-	constexpr uint32 PollFrequency = 17U;
-	constexpr uint32 MaxObjectCount = PollFrequency + 1U;
+	constexpr float UpdateFrequency = 1.0f;
+	constexpr uint32 PollFramesBetweenUpdates = 17U;
+	constexpr FInternalNetRefIndex MaxObjectCount = PollFramesBetweenUpdates + 1;
+	constexpr FInternalNetRefIndex MaxInternalIndex = MaxObjectCount + 1;
 
 	FObjectPollFrequencyLimiter FrequencyLimiter;
-	FrequencyLimiter.Init(MaxObjectCount + 1);
+	FrequencyLimiter.Init(MaxInternalIndex);
+	FrequencyLimiter.SetUpdateFrequency(UpdateFrequency);
 
-	FNetBitArray EmptyBitArray(MaxObjectCount + 1);
-	FNetBitArray ScopeBitArray(MaxObjectCount + 1);
+	FNetBitArray EmptyBitArray(MaxInternalIndex);
+	FNetBitArray ScopeBitArray(MaxInternalIndex);
 
 	// Create one object at a time and update.
-	FNetBitArray OutputArray(MaxObjectCount + 1);
+	FNetBitArray OutputArray(MaxInternalIndex);
 	FNetBitArrayView OutputBitArrayView = MakeNetBitArrayView(OutputArray);
 
 	for (uint32 It = 0, EndIt = MaxObjectCount; It < EndIt; ++It)
 	{
 		FInternalNetRefIndex ObjectIndex = It + 1U;
-		FrequencyLimiter.SetPollFramePeriod(ObjectIndex, PollFrequency);
+		FrequencyLimiter.SetPollFrequency(ObjectIndex, UpdateFrequency/(PollFramesBetweenUpdates + 1));
 
-		ScopeBitArray.SetBits(1, ObjectIndex);
+		// Add object to the scope
+		ScopeBitArray.SetBit(ObjectIndex);
+
 		FrequencyLimiter.Update(MakeNetBitArrayView(ScopeBitArray), MakeNetBitArrayView(EmptyBitArray), OutputBitArrayView);
 	}
 
@@ -54,20 +59,24 @@ UE_NET_TEST(ObjectPollFrequencyLimiter, ObjectsToPollAreSpreadOutRegardlessOfUpd
 	constexpr int32 RandSeed = 1192314641;
 	FMath::RandInit(RandSeed);
 
-	constexpr uint32 MaxObjectCount = 128;
-	FObjectPollFrequencyLimiter FrequencyLimiter;
-	FrequencyLimiter.Init(MaxObjectCount + 1);
+	constexpr float UpdateFrequency = 1.0f;
+	constexpr uint32 PollFramesBetweenUpdates = 8U;
+	constexpr FInternalNetRefIndex MaxObjectCount = 128;
+	constexpr FInternalNetRefIndex MaxInternalIndex = MaxObjectCount + 1;
 
-	constexpr uint32 PollFrequency = 8U;
-	// With three times as many objects as the poll frequency we expect three objects to be polled per frame.
-	constexpr uint32 PollFrequencyObjectCount = 4U*(PollFrequency + 1U);
+	FObjectPollFrequencyLimiter FrequencyLimiter;
+	FrequencyLimiter.Init(MaxInternalIndex);
+	FrequencyLimiter.SetUpdateFrequency(UpdateFrequency);
+
+	// With four times as many objects as the poll frequency we expect four objects to be polled per frame.
+	constexpr uint32 PollFrequencyObjectCount = 4U*(PollFramesBetweenUpdates + 1U);
 	constexpr uint32 MaxUpdateCountPerIteration = 5U;
 
-	FNetBitArray EmptyBitArray(MaxObjectCount + 1);
-	FNetBitArray ScopeBitArray(MaxObjectCount + 1);
+	FNetBitArray EmptyBitArray(MaxInternalIndex);
+	FNetBitArray ScopeBitArray(MaxInternalIndex);
 
 	// Create an arbitrary number of objects with arbitrary number of frames in between.
-	FNetBitArray OutputArray(MaxObjectCount + 1);
+	FNetBitArray OutputArray(MaxInternalIndex);
 	{
 		FNetBitArrayView OutputBitArrayView = MakeNetBitArrayView(OutputArray);
 
@@ -85,7 +94,8 @@ UE_NET_TEST(ObjectPollFrequencyLimiter, ObjectsToPollAreSpreadOutRegardlessOfUpd
 			{
 				++CreatedObjectCount;
 				FInternalNetRefIndex ObjectIndex = CreatedObjectCount;
-				FrequencyLimiter.SetPollFramePeriod(ObjectIndex, PollFrequency);
+				// + 1 is to get the exact PollFramesBetweenUpdates when calling SetPollFrequency.
+				FrequencyLimiter.SetPollFrequency(ObjectIndex, UpdateFrequency/(PollFramesBetweenUpdates + 1));
 			}
 
 			if (CreatedObjectCount > 0)
@@ -97,14 +107,14 @@ UE_NET_TEST(ObjectPollFrequencyLimiter, ObjectsToPollAreSpreadOutRegardlessOfUpd
 	}
 
 	// Verify the objects get polled evenly.
-	for (uint32 PollIt = 0; PollIt <= PollFrequency; ++PollIt)
+	for (uint32 PollIt = 0; PollIt <= PollFramesBetweenUpdates; ++PollIt)
 	{
 		OutputArray.ClearAllBits();
 		FNetBitArrayView OutputBitArrayView = MakeNetBitArrayView(OutputArray);
 		FrequencyLimiter.Update(MakeNetBitArrayView(ScopeBitArray), MakeNetBitArrayView(EmptyBitArray), OutputBitArrayView);
 
 		uint32 PollCount = OutputArray.CountSetBits();
-		const uint32 ExpectedPollCount = PollFrequencyObjectCount/(PollFrequency + 1U);
+		const uint32 ExpectedPollCount = PollFrequencyObjectCount/(PollFramesBetweenUpdates + 1U);
 		UE_NET_ASSERT_EQ(PollCount, ExpectedPollCount);
 	}
 }

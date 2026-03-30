@@ -807,8 +807,6 @@ void UEngineReplicationBridge::SetNetDriver(UNetDriver* const InNetDriver)
 void UEngineReplicationBridge::OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate)
 {
 	SetMaxTickRate(static_cast<float>(FPlatformMath::Max(InNetDriver->GetNetServerMaxTickRate(), 0)));
-
-	ReinitPollFrequency();
 }
 
 bool UEngineReplicationBridge::RemapPathForPIE(uint32 ConnectionId, FString& Str, bool bReading) const

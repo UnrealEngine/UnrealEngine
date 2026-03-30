@@ -344,12 +344,6 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(
 	return NullOpt;
 }
 
-float UNetSubObjectFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)
-{
-	ensureMsgf(false, TEXT("UNetSubObjectFactory::GetPollFrequency called but subobjects should never support this. Instance: %s, NetRefHandle: %s"), *GetNameSafe(RootObjectInstance), *Bridge->PrintObjectFromNetRefHandle(RootObjectHandle));
-	return 100.0f;
-}
-
 //------------------------------------------------------------------------
 
 namespace UE::Net

@@ -184,14 +184,6 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetRootObjectFactory::GetWorldInfo
 	return NullOpt;
 }
 
-float UNetRootObjectFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)
-{
-	//TODO: Figure what we want to do with the default frequency of these objects.
-	//      Could be time to add a enum (every frame, 30htz, etc.)
-
-	return UE::Net::Private::DefaultRootObjectNetUpdateFrequency;
-}
-
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetRootObjectFactory::CreateAndFillHeader(UE::Net::FNetRefHandle Handle)
 {
 	using namespace UE::Net;

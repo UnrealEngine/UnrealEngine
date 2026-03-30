@@ -683,20 +683,6 @@ TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const
 	return OutData;
 }
 
-float UNetActorFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)
-{
-	using namespace UE::Net;
-
-	const AActor* Actor = Cast<AActor>(RootObjectInstance);
-	if (!Actor)
-	{
-		// Return the CDO default value
-		return AActor::StaticClass()->GetDefaultObject<AActor>()->GetNetUpdateFrequency();
-	}
-
-	return Actor->GetNetUpdateFrequency();
-}
-
  namespace UE::Net
  {
 

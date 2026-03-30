@@ -204,8 +204,9 @@ public:
 	 */
 	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const PURE_VIRTUAL(UNetObjectFactory::GetWorldInfo, return NullOpt;);
 
+	UE_DEPRECATED(5.8, "This method is no longer supported.")
 	/** Return the poll frequency of a root object managed by this factory. */
-	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) PURE_VIRTUAL(UNetObjectFactory::GetPollFrequency, return 100.f;);
+	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) { return 100.0f; }
 
 public:
 
