@@ -71,6 +71,16 @@
 		{
 			"Name": "StreamingADA",
 			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanCoreML",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Mac",
+				"IOS",
+				"TVOS",
+				"VisionOS"
+			]
 		}
 	]
 }
