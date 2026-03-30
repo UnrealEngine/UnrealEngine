@@ -1686,8 +1686,8 @@ bool URigVM::InitializeInstance(FRigVMExtendedExecuteContext& Context, bool bCop
 	TGuardValue<int32> GuardThreadId(Context.ExecutingThreadId, FPlatformTLS::GetCurrentThreadId());
 
 	const int32 LazyBranchSize = GetByteCode().BranchInfos.Num();
-	Context.LazyBranchExecuteState.Reset(LazyBranchSize);
-	Context.LazyBranchExecuteState.SetNumZeroed(LazyBranchSize);
+	Context.Frame->LazyBranchExecuteState.Reset(LazyBranchSize);
+	Context.Frame->LazyBranchExecuteState.SetNumZeroed(LazyBranchSize);
 
 	if (bCopyMemory)
 	{
@@ -1757,8 +1757,8 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	{
 		Context.ResetExecutionState();
 		Context.SetVM(this);
-		Context.SliceOffsetsPerInstruction.AddZeroed(Instructions.Num());
-		Context.SliceOffsetsPerCallable.AddZeroed(ByteCode.NumCallables());
+		Context.Frame->SliceOffsetsPerInstruction.AddZeroed(Instructions.Num());
+		Context.Frame->SliceOffsetsPerCallable.AddZeroed(ByteCode.NumCallables());
 	}
 
 	ensure(Context.GetVM() == this);

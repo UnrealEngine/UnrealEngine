@@ -74,7 +74,7 @@ public:
 		TRigVMLazyValueBase::MemoryHandle = &NativizedMemoryHandle;
 	}
 
-	TRigVMNativizedLazyValue(const ComputedType& Value, const FProperty* Property, int32 InBranchIndex, FRigVMNativizedContext& Context, const TFunction<ERigVMExecuteResult()>& ComputeCallback)
+	TRigVMNativizedLazyValue(const ComputedType& Value, const FProperty* Property, int32 InBranchIndex, const TFunction<ERigVMExecuteResult()>& ComputeCallback)
 	: TRigVMLazyValue<ComputedType>(Value)
 	, LazyBranch(InBranchIndex, ComputeCallback)
 	, NativizedMemoryHandle((uint8*)&Value, Property, nullptr, &LazyBranch)
@@ -82,6 +82,11 @@ public:
 		TRigVMLazyValueBase::MemoryHandle = &NativizedMemoryHandle;
 	}
 
+	TRigVMNativizedLazyValue(const ComputedType& Value, const FProperty* Property, const TFunction<ERigVMExecuteResult()>& ComputeCallback)
+	: TRigVMNativizedLazyValue(Value, Property, INDEX_NONE, ComputeCallback)
+	{
+	}
+	
 	virtual ~TRigVMNativizedLazyValue() override
 	{
 	}
@@ -214,8 +219,8 @@ protected:
 	{
 		Context.ResetExecutionState();
 		Context.SetVM(this);
-		Context.SliceOffsetsPerInstruction.SetNumZeroed(InNumberInstructions);
-		Context.SliceOffsetsPerCallable.SetNumZeroed(InNumberCallables);
+		Context.Frame->SliceOffsetsPerInstruction.SetNumZeroed(InNumberInstructions);
+		Context.Frame->SliceOffsetsPerCallable.SetNumZeroed(InNumberCallables);
 		Context.GetPublicData<ExecuteContextType>().EventName = InEntryName;
 		SetupInstructionTracking(Context, InNumberInstructions, InNumberCallables, InEntryName);
 		return Context.GetPublicData<ExecuteContextType>();
@@ -348,16 +353,24 @@ protected:
 		return EmptyValue;
 	}
 
+public:
+	
 	template<typename TargetT, typename SourceT>
-	void Copy(FRigVMNativizedContext& Context, const SourceT& InSource, TargetT& InTarget)
+	static void Copy(const SourceT& InSource, TargetT& InTarget)
 	{
 		InTarget = InSource;
 	}
 
 	template<typename ArrayType>
-	typename ArrayType::ElementType& GetOperandSlice(FRigVMNativizedContext& Context, ArrayType& InOutArray, const typename ArrayType::ElementType* InDefaultValue = nullptr)
+	static typename ArrayType::ElementType& GetOperandSlice(FRigVMNativizedContext& Context, ArrayType& InOutArray, const typename ArrayType::ElementType* InDefaultValue = nullptr)
 	{
-		const int32 SliceIndex = Context.ExecuteContext.GetSlice().GetIndex();
+		return GetOperandSlice(Context.ExecuteContext, InOutArray, InDefaultValue);
+	}
+
+	template<typename ArrayType>
+	static typename ArrayType::ElementType& GetOperandSlice(FRigVMExtendedExecuteContext& Context, ArrayType& InOutArray, const typename ArrayType::ElementType* InDefaultValue = nullptr)
+	{
+		const int32 SliceIndex = Context.GetSlice().GetIndex();
 		if(InOutArray.Num() <= SliceIndex)
 		{
 			const int32 FirstInsertedItem = InOutArray.AddDefaulted(1 + SliceIndex - InOutArray.Num());
@@ -371,9 +384,7 @@ protected:
 		}
 		return InOutArray[SliceIndex];
 	}
-
-public:
-
+	
 	template <
 		typename T,
 		typename TEnableIf<TRigVMIsBaseStructure<T>::Value, T>::Type* = nullptr
@@ -490,7 +501,7 @@ protected:
 			: Context(InContext.ExecuteContext)
 			, PublicData(InContext.PublicContextBase)
 			, PreviousInstructionIndex(INDEX_NONE)
-			, PreviousNumSlices(InContext.ExecuteContext.Slices.Num())
+			, PreviousNumSlices(InContext.ExecuteContext.Frame->Slices.Num())
 			, PreviousCallstackHash(Context.CallstackHash)
 			, bIsCallable(false)
 		{
@@ -523,13 +534,13 @@ protected:
 			}
 			else
 			{
-				while (Context.Slices.Num() > PreviousNumSlices)
+				while (Context.Frame->Slices.Num() > PreviousNumSlices)
 				{
-					if (Context.Slices.Last().IsLoop())
+					if (Context.Frame->Slices.Last().IsLoop())
 					{
 						Context.EndLoopSlice();
 					}
-					else if (Context.Slices.Last().IsCallable())
+					else if (Context.Frame->Slices.Last().IsCallable())
 					{
 						Context.EndCallableSlice();
 					}
@@ -562,19 +573,19 @@ protected:
 };
 
 template<>
-inline void URigVMNativized::Copy(FRigVMNativizedContext& Context, const double& InSource, float& InTarget)
+inline void URigVMNativized::Copy(const double& InSource, float& InTarget)
 {
 	InTarget = static_cast<float>(InSource);
 }
 
 template<>
-inline void URigVMNativized::Copy(FRigVMNativizedContext& Context, const float& InSource, double& InTarget)
+inline void URigVMNativized::Copy(const float& InSource, double& InTarget)
 {
 	InTarget = static_cast<double>(InSource);
 }
 
 template<>
-inline void URigVMNativized::Copy(FRigVMNativizedContext& Context, const TArray<double>& InSource, TArray<float>& InTarget)
+inline void URigVMNativized::Copy(const TArray<double>& InSource, TArray<float>& InTarget)
 {
 	InTarget.Reset();
 	InTarget.Reserve(InSource.Num());
@@ -585,7 +596,7 @@ inline void URigVMNativized::Copy(FRigVMNativizedContext& Context, const TArray<
 }
 
 template<>
-inline void URigVMNativized::Copy(FRigVMNativizedContext& Context, const TArray<float>& InSource, TArray<double>& InTarget)
+inline void URigVMNativized::Copy(const TArray<float>& InSource, TArray<double>& InTarget)
 {
 	InTarget.Reset();
 	InTarget.Reserve(InSource.Num());

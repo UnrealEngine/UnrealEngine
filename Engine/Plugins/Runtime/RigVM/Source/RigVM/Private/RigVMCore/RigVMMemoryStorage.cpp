@@ -101,7 +101,7 @@ ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Cont
 
 ERigVMExecuteResult FRigVMLazyBranch::ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash)
 {
-	FRigVMInstructionSetExecuteState& ExecuteState = Context.LazyBranchExecuteState[BranchInfo.Index];
+	FRigVMInstructionSetExecuteState& ExecuteState = Context.Frame->LazyBranchExecuteState[BranchInfo.Index];
 	const uint32 HashForLazyBranch = Context.GetHashForLazyBranch();
 	if(ExecuteState.RequiresExecute(InSliceHash, HashForLazyBranch))
 	{

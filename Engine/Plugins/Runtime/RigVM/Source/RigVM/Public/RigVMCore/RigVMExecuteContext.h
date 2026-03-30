@@ -43,6 +43,7 @@ struct FRigVMExecuteContext;
 struct FRigVMExtendedExecuteContext;
 struct FRigVMLogSettings;
 struct FRigVMCallableInfo;
+struct FRigVMFunction;
 
 extern UE_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
@@ -309,9 +310,9 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	GENERATED_BODY()
 
 	FRigVMExecuteContext()
-		: EventName(NAME_None)
+		: InstructionIndex(0)
+		, EventName(NAME_None)
 		, FunctionName(NAME_None)
-		, InstructionIndex(0)
 		, NumExecutions(0)
 		, DeltaTime(0.0)
 		, AbsoluteTime(0.0)
@@ -554,6 +555,8 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 		NumExecutions = 0;
 	}
 
+	int32 InstructionIndex;
+	
 protected:
 
 	virtual void Reset()
@@ -564,8 +567,6 @@ protected:
 	FName EventName;
 	
 	FName FunctionName;
-	
-	int32 InstructionIndex;
 
 	uint32 NumExecutions;
 
@@ -620,6 +621,11 @@ protected:
 
 	UEnum* InstanceOpCodeEnum;
 #endif
+
+public:
+	const FRigVMExtendedExecuteContext* GetExtendedExecuteContext() const { return ExtendedExecuteContext; }
+	FRigVMExtendedExecuteContext* GetExtendedExecuteContext() { return ExtendedExecuteContext; }
+	UE_API const FRigVMFunction* FindDispatchFunction(const FName& InDispatchFunctionName) const;
 
 private:
 	// Pointer back to owner execute context. Required for lazy branches Execute
@@ -718,6 +724,38 @@ struct FRigVMExecuteCallstack
 };
 
 /**
+  * Slice addressing and lazy branch execution state for one callable invocation.
+  * Loops push/pop slices here; SliceOffsetsPerInstruction and SliceOffsetsPerCallable
+  * map each node and callsite to the correct offset into Work memory arrays.
+  * Entering a nativized RigVMStruct bends FRigVMExtendedExecuteContext::Frame to point
+  * at the Work-owned FRigVMExecuteCallFrame for the duration of StaticExecute.
+  */
+struct FRigVMExecuteCallFrame
+{
+	void Reset()
+	{
+		Slices.Reset();
+		Slices.Add(FRigVMSlice::MakeForCallable());
+		SliceOffsetsPerInstruction.Reset();
+		SliceOffsetsPerCallable.Reset();
+	}
+	
+	// The list of active slices. Slices can introduced by loops or callables
+	TArray<FRigVMSlice> Slices;
+
+	// The slice offset per instruction. Typically only loop / control flow nodes will
+	// introduce a new loop slice - thus their offset will increase.
+	TArray<uint16> SliceOffsetsPerInstruction;
+
+	// The slice offset per callable. When multiple call sites invoke the same callable,
+	// the offset for that callable index will be increased to make sure each call site
+	// gets its own memory.
+	TArray<uint16> SliceOffsetsPerCallable;
+
+	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
+};
+
+/**
  * The execute context is used for mutable nodes to
  * indicate execution order.
  */
@@ -811,39 +849,39 @@ public:
 
 	const FRigVMSlice& GetSlice() const
 	{
-		return Slices.Last();
+		return Frame->Slices.Last();
 	}
 
 	FRigVMSlice& GetSlice()
 	{
-		return Slices.Last();
+		return Frame->Slices.Last();
 	}
 
 	void BeginLoopSlice(int32 InCount, int32 InRelativeIndex = 0)
 	{
 		ensure(!IsSliceComplete());
-		Slices.Add(FRigVMSlice::MakeForLoop(InCount));
-		Slices.Last().SetRelativeIndex(InRelativeIndex);
-		Slices.Last().SetInstructionOrCallableIndex(GetPublicData<>().InstructionIndex);
-		Slices.Last().SetOffset(SliceOffsetsPerInstruction[GetPublicData<>().InstructionIndex]);
+		Frame->Slices.Add(FRigVMSlice::MakeForLoop(InCount));
+		Frame->Slices.Last().SetRelativeIndex(InRelativeIndex);
+		Frame->Slices.Last().SetInstructionOrCallableIndex(GetPublicData<>().InstructionIndex);
+		Frame->Slices.Last().SetOffset(Frame->SliceOffsetsPerInstruction[GetPublicData<>().InstructionIndex]);
 	}
 
 	void EndLoopSlice()
 	{
-		ensure(Slices.Num() > 1);
-		ensure(Slices.Last().IsLoop());
+		ensure(Frame->Slices.Num() > 1);
+		ensure(Frame->Slices.Last().IsLoop());
 
 		// if this slice has reached its upperbound
 		// we want to make sure to increment the offset
 		// for the instruction the slice originated from,
 		// so that next time around the slice indices are not
 		// reused.
-		const FRigVMSlice PoppedSlice = Slices.Pop();
+		const FRigVMSlice PoppedSlice = Frame->Slices.Pop();
 		if(PoppedSlice.GetRelativeIndex() == PoppedSlice.Num() - 1)
 		{
-			if(SliceOffsetsPerInstruction.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
+			if(Frame->SliceOffsetsPerInstruction.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
 			{
-				SliceOffsetsPerInstruction[PoppedSlice.GetInstructionOrCallableIndex()] += static_cast<uint16>(PoppedSlice.Num());
+				Frame->SliceOffsetsPerInstruction[PoppedSlice.GetInstructionOrCallableIndex()] += static_cast<uint16>(PoppedSlice.Num());
 			}
 		}
 	}
@@ -851,20 +889,20 @@ public:
 	void BeginCallableSlice(int32 InCallableIndex)
 	{
 		ensure(!IsSliceComplete());
-		Slices.Add(FRigVMSlice::MakeForCallable());
-		Slices.Last().SetInstructionOrCallableIndex(InCallableIndex);
-		Slices.Last().SetOffset(SliceOffsetsPerCallable[InCallableIndex]);
+		Frame->Slices.Add(FRigVMSlice::MakeForCallable());
+		Frame->Slices.Last().SetInstructionOrCallableIndex(InCallableIndex);
+		Frame->Slices.Last().SetOffset(Frame->SliceOffsetsPerCallable[InCallableIndex]);
 	}
 
 	void EndCallableSlice()
 	{
-		ensure(Slices.Num() > 0);
-		ensure(Slices.Last().IsCallable());
+		ensure(Frame->Slices.Num() > 0);
+		ensure(Frame->Slices.Last().IsCallable());
 
-		const FRigVMSlice PoppedSlice = Slices.Pop();
-		if(SliceOffsetsPerCallable.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
+		const FRigVMSlice PoppedSlice = Frame->Slices.Pop();
+		if(Frame->SliceOffsetsPerCallable.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
 		{
-			SliceOffsetsPerCallable[PoppedSlice.GetInstructionOrCallableIndex()]++;
+			Frame->SliceOffsetsPerCallable[PoppedSlice.GetInstructionOrCallableIndex()]++;
 		}
 	}
 
@@ -877,7 +915,7 @@ public:
 	uint32 GetSliceHash() const
 	{
 		uint32 Hash = 0;
-		for(const FRigVMSlice& Slice : Slices)
+		for(const FRigVMSlice& Slice : Frame->Slices)
 		{
 			Hash = HashCombine(Hash, Slice.GetHash());
 		}
@@ -963,7 +1001,7 @@ public:
 
 	void InvalidateCachedMemory()
 	{
-		LazyBranchExecuteState.Reset();
+		Frame->LazyBranchExecuteState.Reset();
 	}
 	
 	void UpdateInstanceMemory(FRigVMMemoryStorageStruct* InLiteralMemory)
@@ -1000,6 +1038,8 @@ public:
 	UE_API FString GetVMPathName() const;
 	UE_API void SetVM(URigVM* InVM);
 
+	UE_API const FRigVMFunction* FindDispatchFunction(const FName& InDispatchFunctionName) const;
+
 	uint32 VMHash = 0;
 
 	FRigVMMemoryStorageStruct WorkMemoryStorage;
@@ -1024,22 +1064,15 @@ private:
 	URigVM* VM = nullptr;
 
 public:
-	// The list of active slices. Slices can introduced by loops or callables
-	TArray<FRigVMSlice> Slices;
 
-	// The slice offset per instruction. Typically only loop / control flow nodes will
-	// introduce a new loop slice - thus their offset will increase.
-	TArray<uint16> SliceOffsetsPerInstruction;
-
-	// The slice offset per callable. When multiple call sites invoke the same callable,
-	// the offset for that callable index will be increased to make sure each call site
-	// gets its own memory.
-	TArray<uint16> SliceOffsetsPerCallable;
+	FRigVMExecuteCallFrame FrameStorage;
+	FRigVMExecuteCallFrame* Frame = nullptr;
 
 	FRigVMExecuteCallstack Callstack;
 	uint32 CallstackHash = 0;
 
 	const FRigVMDispatchFactory* Factory = nullptr;
+	mutable TMap<FName, const FRigVMFunction*> DispatchFunctionMap;
 	FRigVMNameCache NameCache;
 	
 	int32 ExecutingThreadId = INDEX_NONE;
@@ -1081,7 +1114,6 @@ public:
 	/** Callback for external objects to be notified when the VM reaches an Exit Operation */
 	TFunction<void(const FName& EventName)> OnExecutionReachedExitCallback;
 
-	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
 	TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
 	TSharedPtr<FRigVMNativizedVMVariables> NativizedVMVariables;
 

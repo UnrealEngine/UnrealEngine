@@ -196,7 +196,7 @@ int32 FRigVMDebugInfo::CompareCallstackPath(const FRigVMExtendedExecuteContext& 
 void FRigVMDebugInfo::CaptureIterationPath(const FRigVMExtendedExecuteContext& Context, TArray<int32, TInlineAllocator<16>>& OutPath)
 {
 	OutPath.Reset();
-	for (const FRigVMSlice& Slice : Context.Slices)
+	for (const FRigVMSlice& Slice : Context.Frame->Slices)
 	{
 		if (Slice.IsLoop())
 		{
@@ -208,7 +208,7 @@ void FRigVMDebugInfo::CaptureIterationPath(const FRigVMExtendedExecuteContext& C
 int32 FRigVMDebugInfo::CompareIterationPath(const FRigVMExtendedExecuteContext& Context, const TArray<int32, TInlineAllocator<16>>& InPath)
 {
 	int32 PathIndex = 0;
-	for (const FRigVMSlice& Slice : Context.Slices)
+	for (const FRigVMSlice& Slice : Context.Frame->Slices)
 	{
 		if (Slice.IsLoop())
 		{

@@ -77,11 +77,19 @@ bool FRigVMExecuteContext::SerializeFromMismatchedTag(const FPropertyTag& Tag, F
 	return false;
 }
 
+const FRigVMFunction* FRigVMExecuteContext::FindDispatchFunction(const FName& InDispatchFunctionName) const
+{
+	check(ExtendedExecuteContext);
+	return ExtendedExecuteContext->FindDispatchFunction(InDispatchFunctionName);
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FRigVMExtendedExecuteContext::~FRigVMExtendedExecuteContext()
 {
 	Reset();
 }
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // --- FRigVMExtendedExecuteContext ---
@@ -99,7 +107,7 @@ void FRigVMExtendedExecuteContext::Reset()
 	
 	OnExecutionReachedExitCallback.Reset();
 
-	LazyBranchExecuteState.Reset();
+	Frame->LazyBranchExecuteState.Reset();
 	ExternalVariableRuntimeData.Reset();
 
 	if(PublicDataScope.IsValid())
@@ -137,11 +145,10 @@ void FRigVMExtendedExecuteContext::ResetExecutionState()
 	}
 
 	VM = nullptr;
-	Slices.Reset();
-	Slices.Add(FRigVMSlice::MakeForCallable());
-	SliceOffsetsPerInstruction.Reset();
-	SliceOffsetsPerCallable.Reset();
+	Frame = &FrameStorage;
+	Frame->Reset();
 	Factory = nullptr;
+	DispatchFunctionMap.Reset();
 }
 
 void FRigVMExtendedExecuteContext::CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other)
@@ -172,11 +179,12 @@ FRigVMExtendedExecuteContext& FRigVMExtendedExecuteContext::operator =(const FRi
 		SetDefaultNameCache();
 	}
 
-	Slices = Other.Slices;
-	SliceOffsetsPerInstruction = Other.SliceOffsetsPerInstruction;
-	SliceOffsetsPerCallable = Other.SliceOffsetsPerCallable;
-
-	LazyBranchExecuteState = Other.LazyBranchExecuteState;
+	FrameStorage.Slices = Other.FrameStorage.Slices;
+	FrameStorage.SliceOffsetsPerInstruction = Other.FrameStorage.SliceOffsetsPerInstruction;
+	FrameStorage.SliceOffsetsPerCallable = Other.FrameStorage.SliceOffsetsPerCallable;
+	FrameStorage.LazyBranchExecuteState = Other.FrameStorage.LazyBranchExecuteState;
+	Frame = &FrameStorage;
+	
 	ExternalVariableRuntimeData = Other.ExternalVariableRuntimeData;
 
 	return *this;
@@ -258,6 +266,30 @@ FString FRigVMExtendedExecuteContext::GetVMPathName() const
 void FRigVMExtendedExecuteContext::SetVM(URigVM* InVM)
 {
 	VM = InVM;
+}
+
+const FRigVMFunction* FRigVMExtendedExecuteContext::FindDispatchFunction(const FName& InDispatchFunctionName) const
+{
+	if (const FRigVMFunction* const* FunctionPtr = DispatchFunctionMap.Find(InDispatchFunctionName))
+	{
+		return *FunctionPtr;
+	}
+
+	if (const URigVM* CurrentVM = GetVM())
+	{
+		const FRigVMFunction* Function = nullptr;
+		if (FRigVMRegistry_NoLock* Registry = CurrentVM->GetLocalizedRegistry())
+		{
+			Function = Registry->FindFunction_NoLock(*InDispatchFunctionName.ToString());
+		}
+		else
+		{
+			Function = FRigVMRegistry::Get().FindFunction(*InDispatchFunctionName.ToString());
+		}
+		DispatchFunctionMap.Add(InDispatchFunctionName, Function);
+		return Function;
+	}
+	return nullptr;
 }
 
 const FRigVMOperand* FRigVMExtendedExecuteContext::GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
