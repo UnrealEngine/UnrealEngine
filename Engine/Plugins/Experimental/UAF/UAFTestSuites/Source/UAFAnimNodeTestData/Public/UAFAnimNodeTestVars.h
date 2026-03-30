@@ -19,6 +19,9 @@ struct FUAFAnimNodeNestedTestStruct
 
 	UPROPERTY()
 	FQuat Quat = FQuat::Identity;
+
+	UPROPERTY()
+	FTransform Transform = FTransform::Identity;
 };
 
 /**
@@ -49,6 +52,9 @@ struct FUAFAnimNodeTestVars
 
 	UPROPERTY(EditAnywhere, Category = "Variables")
 	FQuat QuatVar = FQuat::Identity;
+
+	UPROPERTY(EditAnywhere, Category = "Variables")
+	FTransform TransformVar = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, Category = "Variables")
 	FUAFAnimNodeNestedTestStruct NestedVar;
@@ -131,6 +137,9 @@ struct FUAFTestAnimNodeData : public FUAFAnimNodeData
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableQuat QuatVal = FQuat::Identity;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData")
+	FBindableTransform TransformBindableVal = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableObject ObjectVal = FBindableObject();

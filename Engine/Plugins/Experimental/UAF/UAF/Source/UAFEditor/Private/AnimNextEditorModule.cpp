@@ -198,10 +198,11 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
 	static const FName BindableTypes[] = {
-		"BindableBool",   "BindableFloat",  "BindableDouble",
-		"BindableInt32",  "BindableInt64",  "BindableByte",
-		"BindableName",   "BindableVector", "BindableQuat",
-		"BindableEnum",   "BindableStruct", "BindableObject"
+		"BindableBool",      "BindableFloat",  "BindableDouble",
+		"BindableInt32",     "BindableInt64",  "BindableByte",
+		"BindableName",      "BindableVector", "BindableQuat",
+		"BindableTransform", "BindableEnum",   "BindableStruct",
+		"BindableObject"
 	};
 	for (FName TypeName : BindableTypes)
 	{
@@ -616,10 +617,11 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 
 		static const FName BindableTypes[] = {
-			"BindableBool",   "BindableFloat",  "BindableDouble",
-			"BindableInt32",  "BindableInt64",  "BindableByte",
-			"BindableName",   "BindableVector", "BindableQuat",
-			"BindableEnum",   "BindableStruct", "BindableObject"
+			"BindableBool",      "BindableFloat",  "BindableDouble",
+			"BindableInt32",     "BindableInt64",  "BindableByte",
+			"BindableName",      "BindableVector", "BindableQuat",
+			"BindableTransform", "BindableEnum",   "BindableStruct",
+			"BindableObject"
 		};
 		for (FName TypeName : BindableTypes)
 		{

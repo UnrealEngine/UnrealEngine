@@ -492,6 +492,44 @@ TEST_CASE("FBindableQuat.SubPropertyNestedQuatResolvesToQuat", "[UAF][unit][Must
 }
 
 // ---------------------------------------------------------------------------
+// FBindableTransform
+// ---------------------------------------------------------------------------
+
+TEST_CASE("FBindableTransform.NoBindingReturnsConstantValue", "[UAF][unit][MustPass]")
+{
+	const FTransform Expected(FQuat(FVector::UpVector, UE_HALF_PI), FVector(1.0, 2.0, 3.0), FVector(1.0, 1.0, 1.0));
+	FBindableTransform Field;
+	Field.SetConstantValue(Expected);
+
+	REQUIRE(Field.GetValue(nullptr).Equals(Expected));
+}
+
+TEST_CASE("FBindableTransform.VariableBindingResolvesTransform", "[UAF][unit][MustPass]")
+{
+	auto [Owner, TransformRef] = MakeOwnerAndRef("TransformVar");
+	const FTransform Source(FQuat(FVector::UpVector, UE_HALF_PI), FVector(10.0, 20.0, 30.0), FVector(1.0, 1.0, 1.0));
+	REQUIRE(Owner.SetVariable(TransformRef, Source) == EPropertyBagResult::Success);
+
+	FBindableTransform Field;
+	Field.SetBinding(MakeVariablePropertyBinding(TransformRef));
+
+	REQUIRE(Field.GetValue(&Owner).Equals(Source));
+}
+
+TEST_CASE("FBindableTransform.SubPropertyNestedTransformResolvesToTransform", "[UAF][unit][MustPass]")
+{
+	auto [Owner, NestedRef] = MakeOwnerAndRef("NestedVar");
+	FUAFNestedTestStruct NestedData;
+	NestedData.Transform = FTransform(FQuat(FVector::ForwardVector, UE_HALF_PI), FVector(7.0, 8.0, 9.0));
+	REQUIRE(Owner.SetVariable(NestedRef, NestedData) == EPropertyBagResult::Success);
+
+	FBindableTransform Field;
+	Field.SetBinding(MakeSubPropertyBinding(NestedRef, TEXT("Transform")));
+
+	REQUIRE(Field.GetValue(&Owner).Equals(NestedData.Transform));
+}
+
+// ---------------------------------------------------------------------------
 // FBindableStruct
 // ---------------------------------------------------------------------------
 

@@ -258,6 +258,11 @@ FQuat FBindableQuat::GetValue(FUAFAssetInstance* Instance) const
 	return UE::UAF::Private::ResolveBindableValue<FQuat>(*this, Instance);
 }
 
+FTransform FBindableTransform::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<FTransform>(*this, Instance);
+}
+
 //------------------------------------------------------------------------------
 // FBindableEnum
 //------------------------------------------------------------------------------
@@ -633,14 +638,16 @@ bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAF
 bool FBindableValueBase::ExportTextItem(FString& ValueStr, const FBindableValueBase& DefaultValue,
 	UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
-	// Always compare against a proper type default rather than the passed-in DefaultValue.
-	// This avoids the self-comparison issue when callers pass Data as both value and default
-	// (e.g. FRigVMMemoryStorageStruct::GetDataAsString), which would cause all UPROPERTYs to
-	// appear unchanged and be omitted from the exported text.
-	const FBindableValueBase TypeDefault;
+	// Pass `this` as both Value and Defaults to force ALL UPROPERTYs to be exported.
+	// FProperty::ExportText_Direct unconditionally exports when Data==Delta (pointer equality).
+	// This avoids two issues:
+	// 1. The self-comparison issue when callers pass Data as both value and default
+	//    (e.g. FRigVMMemoryStorageStruct::GetDataAsString).
+	// 2. Properties whose value happens to match a default-constructed instance being omitted
+	//    (e.g. FBindableEnum::ConstantValue == 0 matching the default int32 value).
 	FBindableValueBase::StaticStruct()->ExportText(ValueStr,
 		this,
-		&TypeDefault,
+		this,
 		Parent,
 		PortFlags,
 		ExportRootScope,
@@ -674,8 +681,7 @@ bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 	bool StructType::ExportTextItem(FString& ValueStr, const StructType& DefaultValue, \
 		UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const \
 	{ \
-		const StructType TypeDefault; \
-		StructType::StaticStruct()->ExportText(ValueStr, this, &TypeDefault, Parent, PortFlags, ExportRootScope, /*bAllowNativeOverride=*/false); \
+		StructType::StaticStruct()->ExportText(ValueStr, this, this, Parent, PortFlags, ExportRootScope, /*bAllowNativeOverride=*/false); \
 		ExportBindingText(ValueStr, Binding.Get(), PortFlags); \
 		return true; \
 	} \
@@ -703,6 +709,7 @@ IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableByte)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableName)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableVector)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableQuat)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableTransform)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableEnum)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)

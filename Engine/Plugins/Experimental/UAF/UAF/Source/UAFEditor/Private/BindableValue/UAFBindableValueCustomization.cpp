@@ -84,6 +84,10 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 	{
 		return FAnimNextParamType(EValueType::Struct, EContainerType::None, TBaseStructure<FQuat>::Get());
 	}
+	if (BindableStruct == FBindableTransform::StaticStruct())
+	{
+		return FAnimNextParamType(EValueType::Struct, EContainerType::None, TBaseStructure<FTransform>::Get());
+	}
 
 	if (BindableStruct == FBindableEnum::StaticStruct())
 	{
@@ -489,9 +493,31 @@ void FBindableValueCustomization::CustomizeHeader(
 					Handle->GetValue(Value);
 					return Value;
 				})
-				.OnEnumSelectionChanged_Lambda([Handle = ConstantValueHandle](int32 NewValue, ESelectInfo::Type)
+				.OnEnumSelectionChanged_Lambda([Handle = PropertyHandle, StructType = BindableStruct](int32 NewValue, ESelectInfo::Type)
 				{
-					Handle->SetValue(NewValue);
+					// Use copy+export+SetValueFromFormattedString on the parent handle so
+					// the value change and pin default text update happen atomically.
+					// Direct SetValue on the child handle gets overwritten by the workspace
+					// re-importing the old pin default text during the change notification.
+					FString TextValue;
+					Handle->EnumerateConstRawData(
+						[&TextValue, NewValue, StructType](const void* RawData, const int32, const int32) -> bool
+						{
+							const int32 StructSize = StructType->GetStructureSize();
+
+							TArray<uint8> CopyBuf;
+							CopyBuf.SetNumUninitialized(StructSize);
+							StructType->InitializeStruct(CopyBuf.GetData());
+							StructType->CopyScriptStruct(CopyBuf.GetData(), RawData);
+							static_cast<FBindableEnum*>(static_cast<void*>(CopyBuf.GetData()))->SetConstantValue(NewValue);
+
+							StructType->ExportText(TextValue, CopyBuf.GetData(), CopyBuf.GetData(), nullptr, 0, nullptr, /*bAllowNativeOverride=*/true);
+
+							StructType->DestroyStruct(CopyBuf.GetData());
+							return false;
+						});
+
+					Handle->SetValueFromFormattedString(TextValue);
 				});
 		}
 		else if (bIsBindableStruct && ResolvedStructClass)

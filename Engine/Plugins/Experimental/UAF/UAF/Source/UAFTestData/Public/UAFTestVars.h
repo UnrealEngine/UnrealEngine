@@ -36,6 +36,9 @@ struct FUAFNestedTestStruct
 
 	UPROPERTY()
 	FQuat Quat = FQuat::Identity;
+
+	UPROPERTY()
+	FTransform Transform = FTransform::Identity;
 };
 
 /**
@@ -66,6 +69,9 @@ struct FUAFTestVars
 
 	UPROPERTY()
 	FQuat QuatVar = FQuat::Identity;
+
+	UPROPERTY()
+	FTransform TransformVar = FTransform::Identity;
 
 	UPROPERTY()
 	FUAFNestedTestStruct NestedVar;

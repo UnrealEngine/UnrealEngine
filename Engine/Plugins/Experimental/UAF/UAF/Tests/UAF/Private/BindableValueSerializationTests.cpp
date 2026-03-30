@@ -249,6 +249,15 @@ TEST_CASE("FBindableQuat.BinarySerialize.WithBinding", "[UAF][unit][MustPass]")
 	CHECK(Dst.HasBinding());
 }
 
+TEST_CASE("FBindableTransform.BinarySerialize.WithBinding", "[UAF][unit][MustPass]")
+{
+	FBindableTransform Src(FTransform(FQuat(1.0, 2.0, 3.0, 4.0), FVector(5.0, 6.0, 7.0)));
+	Src.SetBinding(MakeTestBinding());
+	FBindableTransform Dst = BinaryRoundTrip(Src);
+	CHECK(Dst.GetConstantValue().GetTranslation().X == 5.0);
+	CHECK(Dst.HasBinding());
+}
+
 TEST_CASE("FBindableEnum.BinarySerialize.WithBinding", "[UAF][unit][MustPass]")
 {
 	FBindableEnum Src(EUAFTestEnum::ValueB);
@@ -377,6 +386,15 @@ TEST_CASE("FBindableQuat.TextSerialize.WithBinding", "[UAF][unit][MustPass]")
 	CHECK(Dst.HasBinding());
 }
 
+TEST_CASE("FBindableTransform.TextSerialize.WithBinding", "[UAF][unit][MustPass]")
+{
+	FBindableTransform Src(FTransform(FQuat(1.0, 2.0, 3.0, 4.0), FVector(5.0, 6.0, 7.0)));
+	Src.SetBinding(MakeTestBinding());
+	FBindableTransform Dst = TextRoundTrip(Src);
+	CHECK(Dst.GetConstantValue().GetTranslation().X == 5.0);
+	CHECK(Dst.HasBinding());
+}
+
 TEST_CASE("FBindableEnum.TextSerialize.WithBinding", "[UAF][unit][MustPass]")
 {
 	FBindableEnum Src(EUAFTestEnum::ValueB);
@@ -482,6 +500,14 @@ TEST_CASE("FBindableQuat.EditorSetBinding", "[UAF][unit][MustPass]")
 	CHECK(Dst.HasBinding());
 }
 
+TEST_CASE("FBindableTransform.EditorSetBinding", "[UAF][unit][MustPass]")
+{
+	FBindableTransform Src(FTransform(FQuat(1.0, 2.0, 3.0, 4.0), FVector(5.0, 6.0, 7.0)));
+	FBindableTransform Dst = EditorStyleSetBinding(Src, MakeTestBinding());
+	CHECK(Dst.GetConstantValue().GetTranslation().X == 5.0);
+	CHECK(Dst.HasBinding());
+}
+
 TEST_CASE("FBindableEnum.EditorSetBinding", "[UAF][unit][MustPass]")
 {
 	FBindableEnum Src(EUAFTestEnum::ValueB);
@@ -557,6 +583,15 @@ TEST_CASE("FBindableVector.SelfComparisonExport.WithBinding", "[UAF][unit][MustP
 	CHECK(Dst.HasBinding());
 }
 
+TEST_CASE("FBindableTransform.SelfComparisonExport.WithBinding", "[UAF][unit][MustPass]")
+{
+	FBindableTransform Src(FTransform(FQuat::Identity, FVector(1.0, 2.0, 3.0)));
+	Src.SetBinding(MakeTestBinding());
+	FBindableTransform Dst = SelfComparisonRoundTrip(Src);
+	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
+	CHECK(Dst.HasBinding());
+}
+
 TEST_CASE("FBindableEnum.SelfComparisonExport.WithBinding", "[UAF][unit][MustPass]")
 {
 	FBindableEnum Src(EUAFTestEnum::ValueB);
@@ -586,6 +621,81 @@ TEST_CASE("FBindableVector.EditorClearBinding", "[UAF][unit][MustPass]")
 	FBindableVector Dst = EditorStyleClearBinding(Src);
 	CHECK(Dst.GetConstantValue() == FVector(1.0, 2.0, 3.0));
 	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableTransform.EditorClearBinding", "[UAF][unit][MustPass]")
+{
+	FBindableTransform Src(FTransform(FQuat::Identity, FVector(1.0, 2.0, 3.0)));
+	Src.SetBinding(MakeTestBinding());
+	REQUIRE(Src.HasBinding());
+	FBindableTransform Dst = EditorStyleClearBinding(Src);
+	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+// ===========================================================================
+// FBindableEnum zero-value tests — validates that enum values whose underlying
+// int is 0 survive text serialization. Previously ConstantValue=0 was omitted
+// because it matched the default int32 value; the round-trip result would still
+// be 0 "by accident" (it is the default), so we directly assert that the
+// exported text contains the ConstantValue field.
+// ===========================================================================
+
+TEST_CASE("FBindableEnum.TextSerialize.ZeroValueIsExported", "[UAF][unit][MustPass]")
+{
+	FBindableEnum Src(EUAFTestEnum::ValueA); // ValueA == 0
+
+	FString Text;
+	FBindableEnum Default;
+	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
+
+	// The exported text must explicitly contain ConstantValue=0, not omit it
+	CHECK(Text.Contains(TEXT("ConstantValue=0")));
+	CHECK(Text.Contains(TEXT("EnumClass=")));
+
+	// Verify round-trip import also works
+	FBindableEnum Dst;
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueA));
+	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
+}
+
+TEST_CASE("FBindableEnum.TextSerialize.ZeroValueOverwritesNonZero", "[UAF][unit][MustPass]")
+{
+	// Export ValueA (== 0), then import into a struct that already has ValueB (== 1).
+	// If ConstantValue=0 was omitted from the export, the import would leave
+	// the destination at ValueB — proving the bug.
+	FBindableEnum Src(EUAFTestEnum::ValueA);
+
+	FString Text;
+	FBindableEnum Default;
+	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
+
+	FBindableEnum Dst(EUAFTestEnum::ValueB);
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueA));
+	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
+}
+
+TEST_CASE("FBindableEnum.SelfComparisonExport.ZeroValueIsExported", "[UAF][unit][MustPass]")
+{
+	// The RigVM path passes Data as both value and default
+	FBindableEnum Src(EUAFTestEnum::ValueA); // ValueA == 0
+
+	FString Text;
+	Src.ExportTextItem(Text, Src, nullptr, 0, nullptr);
+
+	CHECK_FALSE(Text.StartsWith(TEXT("(,")));
+	CHECK(Text.Contains(TEXT("ConstantValue=0")));
+	CHECK(Text.Contains(TEXT("EnumClass=")));
+
+	FBindableEnum Dst;
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueA));
+	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
 }
 
 // ===========================================================================
@@ -645,5 +755,18 @@ TEST_CASE("FBindableVector.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF][u
 	const bool bImported = Dst.ImportTextItem(Ptr, 0, nullptr, nullptr);
 	REQUIRE(bImported);
 	CHECK(Dst.GetConstantValue() == FVector(1.0, 2.0, 3.0));
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableTransform.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF][unit][MustPass]")
+{
+	// FTransform has deeply nested parens — verify struct boundary detection handles it
+	const FString Buffer = TEXT("(ConstantValue=(Rotation=(X=0.000000,Y=0.000000,Z=0.000000,W=1.000000),Translation=(X=1.000000,Y=2.000000,Z=3.000000),Scale3D=(X=1.000000,Y=1.000000,Z=1.000000))),Sibling=(ConstantValue=0,__Binding=(SourceType=Variable,SourceVariable=(Name=\"FloatVal\")))");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableTransform Dst;
+	const bool bImported = Dst.ImportTextItem(Ptr, 0, nullptr, nullptr);
+	REQUIRE(bImported);
+	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
 	CHECK_FALSE(Dst.HasBinding());
 }

@@ -457,6 +457,41 @@ struct TStructOpsTypeTraits<FBindableQuat> : public TStructOpsTypeTraitsBase2<FB
 };
 
 //------------------------------------------------------------------------------
+// FBindableTransform
+//------------------------------------------------------------------------------
+
+USTRUCT(BlueprintType, MinimalAPI)
+struct FBindableTransform : public FBindableValueBase
+{
+	GENERATED_BODY()
+	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableTransform)
+
+	FBindableTransform() = default;
+	FBindableTransform(const FTransform& InValue) : ConstantValue(InValue) {}
+
+	UAF_API FTransform GetValue(FUAFAssetInstance* Instance) const;
+
+	const FTransform& GetConstantValue() const { return ConstantValue; }
+	void              SetConstantValue(const FTransform& InValue) { ConstantValue = InValue; }
+
+private:
+	UPROPERTY(EditAnywhere, Category = "Value")
+	FTransform ConstantValue = FTransform::Identity;
+};
+
+template<>
+struct TStructOpsTypeTraits<FBindableTransform> : public TStructOpsTypeTraitsBase2<FBindableTransform>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithCopy = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
+	};
+};
+
+//------------------------------------------------------------------------------
 // FBindableEnum
 //------------------------------------------------------------------------------
 
