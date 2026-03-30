@@ -903,7 +903,7 @@ namespace uba
 				auto findIt = m_activeFetches.find(fetchId);
 				if (findIt == m_activeFetches.end())
 					return m_logger.Detail(TC("Can't find active fetch %u, disconnected client? (fetch index %u, client id %u uid %s)"), fetchId, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
-				ActiveFetch& fetch = findIt->second;
+				ActiveFetch& fetch = findIt->second; // This is safe because OnDisconnected can't happen while work is active
 				UBA_ASSERT(fetch.clientId == connectionInfo.GetId());
 				lock.Leave();
 
@@ -920,12 +920,11 @@ namespace uba
 				}
 				memcpy(writer.AllocWrite(toWrite), pos, toWrite);
 
+				fetch.sendCasTime += GetTime() - start;
+
 				bool isDone = fetch.left.fetch_sub(toWrite) == toWrite;
 				if (!isDone)
-				{
-					fetch.sendCasTime += GetTime() - start;
 					return true;
-				}
 
 				fetch.Release(*this, TC("FetchDone"));
 
@@ -935,7 +934,6 @@ namespace uba
 				activeLock.Leave();
 				PushId(fetchId);
 
-				sendCasTime += GetTime() - start;
 				Stats().sendCas += Timer{sendCasTime, 1};
 				return true;
 			}

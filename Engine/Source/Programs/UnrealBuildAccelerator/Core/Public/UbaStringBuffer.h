@@ -95,20 +95,6 @@ namespace uba
 		StringBufferBase(u32 c) : capacity(c) { count = 0; *data = 0; }
 	};
 
-
-	template<u32 Capacity = 512>
-	class StringBuffer : public StringBufferBase
-	{
-	public:
-		StringBuffer() : StringBufferBase(Capacity) { *buf = 0; }
-		explicit StringBuffer(const TString& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
-		explicit StringBuffer(const tchar* str) : StringBufferBase(Capacity) { *buf = 0; if (str) Append(str); }
-		StringBuffer(const StringBufferBase& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
-		StringBuffer(StringView str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
-	private:
-		tchar buf[Capacity];
-	};
-
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	enum NoInitEnum { NoInit };
@@ -120,6 +106,7 @@ namespace uba
 		constexpr StringView(const StringView&) = default;
 		constexpr StringView(const tchar* d, u32 c) : data(d), count(c) {}
 		constexpr StringView(const StringBufferBase& sb) : data(sb.data), count(sb.count) {}
+		constexpr StringView(const tchar* d) = delete;
 		StringView(const TString& str) : data(str.data()), count(u32(str.size())) {}
 
 		tchar operator[](u64 i) const { return data[i]; }
@@ -151,6 +138,21 @@ namespace uba
 	constexpr StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }
 
 	#define TCV(x) AsView(TC(x))
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	template<u32 Capacity = 512>
+	class StringBuffer : public StringBufferBase
+	{
+	public:
+		StringBuffer() : StringBufferBase(Capacity) { *buf = 0; }
+		explicit StringBuffer(const TString& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
+		explicit StringBuffer(const tchar* str) : StringBufferBase(Capacity) { *buf = 0; if (str) Append(str); }
+		StringBuffer(const StringBufferBase& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
+		StringBuffer(StringView str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
+	private:
+		tchar buf[Capacity];
+	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

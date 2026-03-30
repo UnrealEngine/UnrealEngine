@@ -115,6 +115,7 @@ namespace uba
 		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TCV(".cpp"))
+				|| file.EndsWith(TCV(".cc"))
 				|| (file.EndsWith(TCV(".rsp")) && !file.EndsWith(TCV("Shared.rsp")))
 				|| file.EndsWith(TCV(".i")) // .i is preprocessed source code (for static analysis)
 				;
@@ -368,6 +369,7 @@ namespace uba
 		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TCV(".cpp"))
+				|| file.EndsWith(TCV(".cc"))
 				|| (file.EndsWith(TCV(".rsp")) && !file.EndsWith(TCV("Shared.rsp")));
 		}
 

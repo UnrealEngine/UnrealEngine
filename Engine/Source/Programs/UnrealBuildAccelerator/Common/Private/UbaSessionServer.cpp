@@ -48,7 +48,8 @@ namespace uba
 		~RemoteProcess()
 		{
 			if (m_knownInputsDone.IsCreated())
-				m_knownInputsDone.IsSet(50*1000);
+				if (!m_knownInputsDone.IsSet(50*1000))
+					LoggerWithWriter(g_consoleLogWriter).Error(TC("RemoteProcess dtor took more than 50 seconds to exit. Something is very wrong"));
 			delete[] m_knownInputs;
 		}
 
@@ -122,7 +123,7 @@ namespace uba
 		Vector<ReceivedFile> m_receivedFiles;
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
-		bool m_cancelled = false;
+		Atomic<bool> m_cancelled = false;
 		bool m_canCrossArchitecture = false;
 		bool m_canCrossPlatform = false;
 		bool m_isIdle = false;
@@ -900,6 +901,7 @@ namespace uba
 			remoteProcess->m_clientId = ~0u;
 			remoteProcess->m_sessionId = 0;
 
+			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 			if (m_remoteProcessReturnedEvent)
 				m_remoteProcessReturnedEvent(*remoteProcess);
 		}
@@ -944,6 +946,7 @@ namespace uba
 
 		if (!m_queuedRemoteProcesses.empty())
 		{
+			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 			if (m_remoteProcessReturnedEvent)
 			{
 				m_logger.Info(TC("No client sessions connected and there are %llu processes left in the remote queue. Will return all queued remote processes"), m_queuedRemoteProcesses.size());
@@ -1732,13 +1735,14 @@ namespace uba
 			auto returnProcess = [&]()
 				{
 					m_queuedRemoteProcesses.push_front({process});
+					SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 					if (m_remoteProcessReturnedEvent)
 						m_remoteProcessReturnedEvent(*process);
 				};
 
 			auto& startInfo = process->m_startInfo;
 
-			if (!IsAbsolutePath(startInfo.application))
+			if (!IsAbsolutePath(startInfo.application) && !Equals(startInfo.application, TC("speedtest")))
 			{
 				StringBuffer<> temp;
 				if (!SearchPathForFile(m_logger, temp, startInfo.application, startInfo.workingDirStr, {}))
@@ -2063,6 +2067,7 @@ namespace uba
 		m_trace.ProcessReturned(process->m_processId, reason);
 		m_queuedRemoteProcesses.push_front(h);
 
+		SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 		if (m_remoteProcessReturnedEvent)
 			m_remoteProcessReturnedEvent(*process);
 		return true;

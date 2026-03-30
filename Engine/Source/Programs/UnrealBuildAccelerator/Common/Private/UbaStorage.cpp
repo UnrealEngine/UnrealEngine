@@ -362,9 +362,9 @@ namespace uba
 		auto it = m_deferredCasCreationLookupByName.find(fileNameKey);
 		if (it == m_deferredCasCreationLookupByName.end())
 			return;
+		UBA_ASSERT(it->second.manualDelete);
 		CasKey key = it->second.key;
 		m_deferredCasCreationLookupByName.erase(it);
-		UBA_ASSERT(it->second.manualDelete);
 
 		auto it2 = m_deferredCasCreationLookup.find(key);
 		if (it2 == m_deferredCasCreationLookup.end())

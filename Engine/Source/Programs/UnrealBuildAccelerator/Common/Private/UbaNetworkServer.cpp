@@ -528,6 +528,7 @@ namespace uba
 				return;
 			if (m_disconnected)
 				return;
+			m_disconnected = true;
 			lock.Leave();
 			m_backend.Shutdown(m_backendConnection);
 			if (m_client && m_client->connectionCount.fetch_sub(1) == 1)
@@ -538,7 +539,6 @@ namespace uba
 				if (m_server.m_logConnections)
 					m_server.m_logger.Detail(TC("Client %u (%s) disconnected"), m_client->id, GuidToString(m_client->uid).str);
 			}
-			m_disconnected = true;
 		}
 
 		bool SendKeepAlive()
