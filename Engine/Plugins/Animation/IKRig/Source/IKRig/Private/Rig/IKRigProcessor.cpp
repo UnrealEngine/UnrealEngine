@@ -378,7 +378,10 @@ void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 		// reinitialize
 		Initialize(AssetInitializedWith, Skeleton.SkeletalMesh, CopiedGoalContainer);
 		// restore input pose after reinit
-		SetInputPoseGlobal(InputPoseGlobal);
+		if (IsInitialized())
+		{
+			SetInputPoseGlobal(InputPoseGlobal);
+		}
 	}
 
 	if (!bInitialized)

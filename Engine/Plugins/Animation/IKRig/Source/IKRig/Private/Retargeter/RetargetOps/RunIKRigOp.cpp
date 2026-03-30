@@ -281,7 +281,7 @@ void FIKRetargetRunIKRigOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	if (InProcessor.IsIKForcedOff())
+	if (InProcessor.IsIKForcedOff() || !InProcessor.IsInitialized())
 	{
 		return; // skip this op when IK is off
 	}
