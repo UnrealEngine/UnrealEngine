@@ -32,7 +32,10 @@ private:
 	void CustomizeMetadataCategory(IDetailLayoutBuilder& DetailBuilder);
 	void CustomizeSubsequenceCategory(IDetailLayoutBuilder& DetailBuilder);
 
-	/** 
+	/** Creates the appropriate widget for a metadata field based on its type */
+	TSharedRef<SWidget> MakeMetadataWidget(IDetailLayoutBuilder& DetailBuilder, const FAssemblyMetadataDesc& MetadataDesc);
+
+	/**
 	* Given a FAssemblyMetadataDesc, makes a STemplateStringEditableTextBox for a string value that has bEvaluateTokens set to true,
 	* and a SMultiLineEditableTextBox for a string value that has bEvaluateTokens set to false.
 	*/
@@ -87,4 +90,7 @@ private:
 
 	/** Filter allowing cine assembly tokens to evaluate without the namespace prefix */
 	FNamingTokenFilterArgs FilterArgs;
+
+	/** True if the metadata properties are read-only, false if they are editable */
+	bool bIsMetadataReadOnly = true;
 };
