@@ -27,6 +27,10 @@
 		{
 			"Name": "FileSandbox",
 			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
+			"Enabled": true
 		}
 	]
 }

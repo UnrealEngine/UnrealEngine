@@ -4,6 +4,7 @@
 
 #include "Features/Browser/BrowserFeature.h"
 #include "Features/StatusBar/StatusBarFeature.h"
+#include "Framework/StartupBehavior/StartupBehaviorHandler.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -11,7 +12,8 @@ namespace UE::SandboxedEditing
 {
 class FSandboxSystemModel;
 class FSandboxedEditingSandboxIntegration;
-	
+class FStartupBehaviorHandler;
+
 /**
  * Creates all relevant systems to deliver the sandboxed editing experience in the editor.
  * This is a coordinator: It sets up features, which are isolated areas in the editor that interact with sandboxing.
@@ -19,7 +21,6 @@ class FSandboxedEditingSandboxIntegration;
 class FSandboxedEditingApp : public FNoncopyable
 {
 public:
-
 	FSandboxedEditingApp();
 
 private:
@@ -29,14 +30,16 @@ private:
 	 * Shared pointer in case the UI to avoid crash in case that though some bug the UI outlives this app for whatever reason.
 	 */
 	const TSharedRef<FSandboxSystemModel> SandboxModel;
-	
+
 	/** Responsible for registering Sandboxed Editing with the sandbox system. */
 	const TSharedRef<FSandboxedEditingSandboxIntegration> SandboxIntegration;
-	
+
 	/** Extends the status bar for Sandboxed Editing. */
 	const FStatusBarFeature StatusBarFeature;
 	/** Extends the editor with a nomad tab containing a browser for sandboxes. */
 	const FBrowserFeature BrowserFeature;
+	/** Handles startup behavior (creating/loading sandboxes on editor startup). */
+	const FStartupBehaviorHandler StartupBehaviorHandler;
 };
 }
 

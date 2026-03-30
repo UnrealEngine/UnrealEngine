@@ -5,6 +5,7 @@
 #include "EntryPoint/SandboxedEditingEntryPoint.h"
 #include "EntryPoint/SandboxedEditingSandboxIntegration.h"
 #include "Models/SandboxSystemModel.h"
+#include "StartupBehavior/StartupBehaviorHandler.h"
 
 namespace UE::SandboxedEditing
 {
@@ -13,6 +14,7 @@ FSandboxedEditingApp::FSandboxedEditingApp()
 	, SandboxIntegration(MakeShared<FSandboxedEditingSandboxIntegration>())
 	, StatusBarFeature(SandboxModel)
 	, BrowserFeature(SandboxModel, SandboxIntegration->GetExternalSandboxViewModel())
+	, StartupBehaviorHandler(SandboxModel)
 {
 	SandboxIntegration->GetEntryPoint()->OnRequestSummonUI().AddLambda([this] { BrowserFeature.SummonUI(); });
 }

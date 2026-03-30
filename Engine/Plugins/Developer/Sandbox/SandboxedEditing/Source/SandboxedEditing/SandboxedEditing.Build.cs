@@ -19,16 +19,19 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetTools",
 					"DesktopPlatform",
+					"Engine",
 					"FileSandboxCore",
 					"FileSandboxUI",
-					"FileUtilities", 
+					"FileUtilities",
 					"InputCore",
-					"Slate", 
-					"SlateCore", 
+					"NamingTokens",
+					"Slate",
+					"SlateCore",
 					"SourceControl",
-					"ToolMenus", 
-					"ToolWidgets", 
-					"WorkspaceMenuStructure", 
+					"ToolMenus",
+					"ToolWidgets",
+					"UnrealEd",
+					"WorkspaceMenuStructure",
 				}
 			);
 		}
