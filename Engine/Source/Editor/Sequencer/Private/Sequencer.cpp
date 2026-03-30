@@ -4412,7 +4412,7 @@ void FSequencer::DestroySequencerWidget()
 		SequencerWrapperWidget.Reset();
 	}
 	
-	// Last reference to SSequencer should have been nuked now.
+	// Last reference to SSequencer should have been cleared now.
 	ensure(!WeakSequencerWidget.IsValid());
 }
 
