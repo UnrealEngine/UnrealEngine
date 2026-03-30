@@ -89,24 +89,26 @@ public:
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
 
+	CHAOS_API void AddAnisotropicBendingResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
 	CHAOS_API void AddAnisotropicBendingResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
 
 	TArray<TArray<int32>> GetConstraintsArray() const
 	{
 		TArray<TArray<int32>> ConstraintsArray;
 		ConstraintsArray.SetNum(Constraints.Num());
-		for (int32 i = 0; i < Constraints.Num(); i++)
+		for (int32 ConstraintIdx = 0; ConstraintIdx < Constraints.Num(); ConstraintIdx++)
 		{
-			ConstraintsArray[i].SetNum(4);
-			for (int32 j = 0; j < 4; j++)
+			ConstraintsArray[ConstraintIdx].SetNum(4);
+			for (int32 LocalIdx = 0; LocalIdx < 4; LocalIdx++)
 			{
-				ConstraintsArray[i][j] = Constraints[i][j];
+				ConstraintsArray[ConstraintIdx][LocalIdx] = Constraints[ConstraintIdx][LocalIdx];
 			}
 		}
 		return ConstraintsArray;
 	}
 
-	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& ndf);
+	CHAOS_API void AddInternalForceDifferential(const FSolverParticlesRange& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
+	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
 
 	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions,
 		const FCollectionPropertyConstFacade& PropertyCollection,

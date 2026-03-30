@@ -26,178 +26,44 @@ namespace Chaos::Softs
 	class FGaussSeidelParticleSphereRepulsionConstraints
 	{
 	public:
-		//TODO(Yushan): Add unit tests for Gauss Seidel Sphere Repulsion Constraints
-		FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams): Radius(InRadius), Stiffness(InStiffness), DebugDrawParams(InParams)
+		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams);
+
+		virtual ~FGaussSeidelParticleSphereRepulsionConstraints() = default;
+
+		CHAOS_API void AddSphereRepulsionResidualAndHessian(const FSolverParticlesRange& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
+
+		CHAOS_API void VisualizeAllBindings(const FSolverParticles& InParticles, const FSolverReal Dt) const;
+
+		CHAOS_API void Init(const FSolverParticles& InParticles, const FSolverReal Dt) const;
+
+		CHAOS_API void UpdateSphereRepulsionConstraints(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex);
+
+		CHAOS_API void ReturnSphereRepulsionConstraints(TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal);
+
+	protected:
+		TArray<TVec2<int32>> Constraints;
+		FSolverReal Radius = FSolverReal(0);
+		FSolverReal Stiffness = FSolverReal(0);
+		TArray<FSolverReal> ConstraintStiffness;
+	private:
+		struct FSphereSpatialEntry
 		{
-			const TArrayCollectionArray<FPAndInvM>& PAndInvM = InParticles.GetPAndInvM();
-			ReferencePositions.SetNum(PAndInvM.Num());
-			for (int32 i = 0; i < PAndInvM.Num(); ++i)
+			const TConstArrayView<FSolverVec3>* Points;
+			int32 Index;
+
+			FSolverVec3 X() const
 			{
-				ReferencePositions[i] = PAndInvM[i].P;
-			}
-		}
-
-		virtual ~FGaussSeidelParticleSphereRepulsionConstraints()= default;
-
-		//Energy = k/2*(2r-d)^2
-		//Residual = de/dx = -force = -k*(2r-d)*dd/dx
-		//Hessian = de2/dx2 = k*dd/dx*dd/dx-k*(2r-d)*(-dd/dx*dd/dx^T+I)/d
-		void AddSphereRepulsionResidual(const FSolverParticles& InParticles, const int32 p, const FSolverReal Dt, TVec3<FSolverReal>& res)
-		{
-
-		}
-
-		void AddSphereRepulsionHessian(const int32 p, const FSolverReal Dt, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
-		{
-
-		}
-
-		void AddSphereRepulsionResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
-		{
-			Chaos::TVec3<FSolverReal> x0 = InParticles.P(Constraints[ConstraintIndex][0]);
-			Chaos::TVec3<FSolverReal> x1 = InParticles.P(Constraints[ConstraintIndex][1]);
-			Chaos::TVec3<FSolverReal> normal = (x1 - x0).GetSafeNormal();
-			normal = (LocalIndex ? normal : -normal); //dd/dx
-			FSolverReal dist = (x1 - x0).Size();
-			FSolverReal penetration = 2 * Radius - dist; //2r-d
-
-			if (penetration > FSolverReal(0)) {
-				FSolverReal dist_inv = FSolverReal(1) / (dist+FSolverReal(1e-12));
-				Chaos::PMatrix<FSolverReal, 3, 3> outer = Chaos::PMatrix<FSolverReal, 3, 3>::OuterProduct(normal, normal);
-				Chaos::PMatrix<FSolverReal, 3, 3> A = (Chaos::PMatrix<FSolverReal, 3, 3>::Identity - outer) * dist_inv; //(-dd/dx*dd/dx^T+I)/d
-				ParticleHessian += Dt * Dt * ConstraintStiffness[ConstraintIndex] * (outer - penetration * A);
-				ParticleResidual += -Dt * Dt * penetration * ConstraintStiffness[ConstraintIndex] * normal;
-			}
-		}
-
-		void VisualizeAllBindings(const FSolverParticles& InParticles, const FSolverReal Dt) const
-		{
-#if WITH_EDITOR
-			auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
-			for (int32 i = 0; i < Constraints.Num(); i++)
-			{
-				FVector3d SourcePos = DoubleVert(InParticles.P(Constraints[i][0]));
-				FVector3d TargetPos = DoubleVert(InParticles.P(Constraints[i][1]));
-
-				float ParticleThickness = DebugDrawParams.DebugParticleWidth;
-				float LineThickness = DebugDrawParams.DebugLineWidth;
-
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(SourcePos, FColor::Red, false, Dt, 0, ParticleThickness);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(TargetPos, FColor::Red, false, Dt, 0, ParticleThickness);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(SourcePos, TargetPos, FColor::Green, false, Dt, 0, LineThickness);
-			}
-#endif
-		}
-
-		void Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
-		{
-			if (DebugDrawParams.bVisualizeBindings)
-			{
-				VisualizeAllBindings(InParticles, Dt);
+				return (*Points)[Index];
 			}
 
-		}
-
-		void UpdateSphereRepulsionConstraints(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_GaussSeidelSphereRepulsionConstraints);
-			Constraints.Reset();
-			ConstraintStiffness.Reset();
-			if (SurfaceVertices.Num() == 0)
+			template<typename TPayloadType>
+			int32 GetPayload(int32) const
 			{
-				return;
+				return Index;
 			}
-
-			// Build Spatial
-			TArray<FSphereSpatialEntry> Entries;
-			const FSolverReal Diameter = 2.f * Radius;
-			TConstArrayView<FSolverVec3> Points = Particles.XArray();
-
-			Entries.Reset(SurfaceVertices.Num());
-			for (int32 Index = 0; Index < SurfaceVertices.Num(); ++Index)
-			{
-				Entries.Add({ &Points, SurfaceVertices[Index]});
-			}
-			
-			TSpatialHashGridPoints<int32, FSolverReal> SpatialHash(Diameter);
-			SpatialHash.InitializePoints(Entries);
-
-			const FSolverReal DiamSq = FMath::Square(Diameter);
-			constexpr int32 CellRadius = 1; // We set the cell size of the spatial hash such that we only need to look 1 cell away to find proximities.
-			constexpr int32 MaxNumExpectedConnectionsPerParticle = 3;
-			const int32 MaxNumExpectedConnections = MaxNumExpectedConnectionsPerParticle * Entries.Num();
-
-			Constraints = SpatialHash.FindAllSelfProximities(CellRadius, MaxNumExpectedConnections,
-				[this, &Particles, DiamSq, &ComponentIndex](const int32 i1, const int32 i2)
-				{
-					if (ComponentIndex[i1] == ComponentIndex[i2])
-					{
-						return false;
-					}
-					const FSolverReal CombinedMass = Particles.InvM(i1) + Particles.InvM(i2);
-					if (CombinedMass < (FSolverReal)1e-7)
-					{
-						return false;
-					}
-					if (FSolverVec3::DistSquared(this->ReferencePositions[i1], this->ReferencePositions[i2]) < DiamSq)
-					{
-						return false;
-					}
-					return true;
-				}
-			);
-
-			for (const TVec2<int32>& CollisionPair : Constraints)
-			{
-				FSolverReal TotalMass = FSolverReal(0);
-				if (Particles.InvM(CollisionPair[0]) > (FSolverReal)1e-7)
-				{
-					TotalMass += Particles.M(CollisionPair[0]);
-				}
-				if (Particles.InvM(CollisionPair[1]) > (FSolverReal)1e-7)
-				{
-					TotalMass += Particles.M(CollisionPair[1]);
-				}
-				ConstraintStiffness.Add(Stiffness*TotalMass/FSolverReal(2));
-			}
-		}
-
-		void ReturnSphereRepulsionConstraints(TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal)
-		{
-			ExtraConstraints.Init(TArray<int32>(), Constraints.Num());
-			for (int32 i = 0; i < Constraints.Num(); i++)
-			{
-				ExtraConstraints[i].SetNum(2);
-				ExtraConstraints[i][0] = Constraints[i][0];
-				ExtraConstraints[i][1] = Constraints[i][1];
-			}
-			ExtraIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &ExtraIncidentElementsLocal);
-		}
-
-		protected:
-			TArray<TVec2<int32>> Constraints;
-			FSolverReal Radius = FSolverReal(0);
-			FSolverReal Stiffness = FSolverReal(0);
-			TArray<FSolverReal> ConstraintStiffness;
-		private:
-			struct FSphereSpatialEntry
-			{
-				const TConstArrayView<FSolverVec3>* Points;
-				int32 Index;
-
-				FSolverVec3 X() const
-				{
-					return (*Points)[Index];
-				}
-
-				template<typename TPayloadType>
-				int32 GetPayload(int32) const
-				{
-					return Index;
-				}
-			};
-			TArray<FSolverVec3> ReferencePositions;
-			FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
+		};
+		TArray<FSolverVec3> ReferencePositions;
+		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
 	template <typename T, typename ParticleType>

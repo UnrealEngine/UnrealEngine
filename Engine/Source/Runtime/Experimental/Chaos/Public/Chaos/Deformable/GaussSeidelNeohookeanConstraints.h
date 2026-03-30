@@ -23,7 +23,6 @@ namespace Chaos::Softs
 		using GSBase::IncidentElementsLocal;
 		using GSBase::ParticleStartIndex;
 		using GSBase::LocalNewtonTol;
-		using GSBase::Particle2Incident;
 		using GSBase::bDoQuasistatics;
 		using GSBase::ComputeStress;
 		using GSBase::ComputeHessianHelper;

@@ -8,7 +8,7 @@ namespace Chaos::Softs
 	using Chaos::TVec3;
 
 	// -------------------------------------------------------------------
-	// Constructors
+	// Constructors (FSolverParticles — delegate to Range versions)
 	// -------------------------------------------------------------------
 
 	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
@@ -17,11 +17,10 @@ namespace Chaos::Softs
 		const TArray<TArray<FSolverReal>>& InWeights,
 		const TArray<FSolverReal>& InStiffness
 	)
-		: Indices(InIndices), Weights(InWeights), Stiffness(InStiffness)
-	{
-		InitColor(InParticles);
-		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
-	}
+		: FXPBDWeightedSpringConstraints(
+			FSolverParticlesRange(InParticles),
+			InIndices, InWeights, InStiffness)
+	{}
 
 	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
 		const FSolverParticles& InParticles,
@@ -32,21 +31,10 @@ namespace Chaos::Softs
 		const TArray<TArray<FSolverReal>>& InSecondWeights,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
 	)
-		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
-	{
-		ensureMsgf(Indices.Num() == SecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
-
-		for (int32 i = 0; i < Indices.Num(); i++)
-		{
-			TSet<int32> IndicesSet = TSet<int32>(Indices[i]);
-			for (int32 j = 0; j < SecondIndices[i].Num(); j++)
-			{
-				ensureMsgf(!IndicesSet.Contains(SecondIndices[i][j]), TEXT("Indices and Second Indices overlaps. Currently not supported"));
-			}
-		}
-		InitColor(InParticles);
-		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
-	}
+		: FXPBDWeightedSpringConstraints(
+			FSolverParticlesRange(InParticles),
+			InIndices, InWeights, InStiffness, InSecondIndices, InSecondWeights, InParams)
+	{}
 
 	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
 		const FSolverParticles& InParticles,
@@ -58,11 +46,70 @@ namespace Chaos::Softs
 		const TArray<TArray<FSolverReal>>& InSecondWeights,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
 	)
+		: FXPBDWeightedSpringConstraints(
+			FSolverParticlesRange(InParticles),
+			FSolverParticlesRange(InSecondParticles),
+			InIndices, InWeights, InStiffness, InSecondIndices, InSecondWeights, InParams)
+	{}
+
+	// -------------------------------------------------------------------
+	// Constructors (FSolverParticlesRange — primary implementations)
+	// -------------------------------------------------------------------
+
+	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
+		const FSolverParticlesRange& InParticlesRange,
+		const TArray<TArray<int32>>& InIndices,
+		const TArray<TArray<FSolverReal>>& InWeights,
+		const TArray<FSolverReal>& InStiffness
+	)
+		: Indices(InIndices), Weights(InWeights), Stiffness(InStiffness)
+	{
+		// Initialize target positions to zero — caller must call UpdateTargets() before Apply() to set actual targets
+		Constraints.Init(TVector<FSolverReal, 3>((FSolverReal)0.), Indices.Num());
+		InitColor(InParticlesRange);
+		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
+	}
+
+	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
+		const FSolverParticlesRange& InParticlesRange,
+		const TArray<TArray<int32>>& InIndices,
+		const TArray<TArray<FSolverReal>>& InWeights,
+		const TArray<FSolverReal>& InStiffness,
+		const TArray<TArray<int32>>& InSecondIndices,
+		const TArray<TArray<FSolverReal>>& InSecondWeights,
+		const FDeformableXPBDWeightedSpringConstraintParams& InParams
+	)
 		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
 	{
 		ensureMsgf(Indices.Num() == SecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
-		InitColor(InParticles, InSecondParticles);
+		for (int32 ConstraintIdx = 0; ConstraintIdx < Indices.Num(); ConstraintIdx++)
+		{
+			const TSet<int32> IndicesSet = TSet<int32>(Indices[ConstraintIdx]);
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIdx].Num(); SecondLocalIdx++)
+			{
+				ensureMsgf(!IndicesSet.Contains(SecondIndices[ConstraintIdx][SecondLocalIdx]), TEXT("Indices and Second Indices overlaps. Currently not supported"));
+			}
+		}
+		InitColor(InParticlesRange);
+		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
+	}
+
+	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
+		const FSolverParticlesRange& InParticlesRange,
+		const FSolverParticlesRange& InSecondParticlesRange,
+		const TArray<TArray<int32>>& InIndices,
+		const TArray<TArray<FSolverReal>>& InWeights,
+		const TArray<FSolverReal>& InStiffness,
+		const TArray<TArray<int32>>& InSecondIndices,
+		const TArray<TArray<FSolverReal>>& InSecondWeights,
+		const FDeformableXPBDWeightedSpringConstraintParams& InParams
+	)
+		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
+	{
+		ensureMsgf(Indices.Num() == SecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
+
+		InitColor(InParticlesRange, InSecondParticlesRange);
 		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
 	}
 
@@ -104,7 +151,7 @@ namespace Chaos::Softs
 
 	void FXPBDWeightedSpringConstraints::ApplyInParallel(FSolverParticles& Particles, const FSolverReal Dt) const
 	{
-		FSolverParticlesRange Range(&Particles, /*InOffset = */ 0, /*InRange = */ Particles.Size());
+		FSolverParticlesRange Range(Particles);
 		ApplyInParallel(Range, Dt);
 	}
 
@@ -157,7 +204,7 @@ namespace Chaos::Softs
 
 	void FXPBDWeightedSpringConstraints::Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
 	{
-		Init(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()), Dt);
+		Init(FSolverParticlesRange(InParticles), Dt);
 	}
 
 	void FXPBDWeightedSpringConstraints::Init(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, const FSolverReal Dt) const
@@ -181,13 +228,13 @@ namespace Chaos::Softs
 		if (ensure(Indices[ConstraintIndex].Num() == Weights[ConstraintIndex].Num() && 
 			(bUseConstraintTargetPosition || SecondIndices[ConstraintIndex].Num() == SecondWeights[ConstraintIndex].Num())))
 		{
-			auto GetPosition = [bUseParticleX](const FSolverParticlesRange& InParticles, int32 Idx) -> const TVec3<FSolverReal>&
+			auto GetPosition = [bUseParticleX](const FSolverParticlesRange& InParticles, int32 Pdx) -> const TVec3<FSolverReal>&
 				{
-					return bUseParticleX ? InParticles.X(Idx) : InParticles.P(Idx);
+					return bUseParticleX ? InParticles.X(Pdx) : InParticles.P(Pdx);
 				};
-			for (int32 Idx = 0; Idx < Indices[ConstraintIndex].Num(); ++Idx)
+			for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); ++LocalIdx)
 			{
-				OutSpringEdge += Weights[ConstraintIndex][Idx] * GetPosition(InParticles, Indices[ConstraintIndex][Idx]);
+				OutSpringEdge += Weights[ConstraintIndex][LocalIdx] * GetPosition(InParticles, Indices[ConstraintIndex][LocalIdx]);
 			}
 			if (bUseConstraintTargetPosition)
 			{
@@ -195,9 +242,9 @@ namespace Chaos::Softs
 			}
 			else
 			{
-				for (int32 SecondIdx = 0; SecondIdx < SecondIndices[ConstraintIndex].Num(); ++SecondIdx)
+				for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); ++SecondLocalIdx)
 				{
-					OutSpringEdge -= SecondWeights[ConstraintIndex][SecondIdx] * GetPosition(InSecondParticles, SecondIndices[ConstraintIndex][SecondIdx]);
+					OutSpringEdge -= SecondWeights[ConstraintIndex][SecondLocalIdx] * GetPosition(InSecondParticles, SecondIndices[ConstraintIndex][SecondLocalIdx]);
 				}
 			}
 			return true;
@@ -212,14 +259,14 @@ namespace Chaos::Softs
 	// InitColor (private)
 	// -------------------------------------------------------------------
 
-	void FXPBDWeightedSpringConstraints::InitColor(const FSolverParticles& Particles)
+	void FXPBDWeightedSpringConstraints::InitColor(const FSolverParticlesRange& ParticlesRange)
 	{
-		Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, Particles, ConstraintsPerColor);
+		Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, ParticlesRange.Size(), ConstraintsPerColor);
 	}
 
-	void FXPBDWeightedSpringConstraints::InitColor(const FSolverParticles& Particles, const FSolverParticles& SecondParticles)
+	void FXPBDWeightedSpringConstraints::InitColor(const FSolverParticlesRange& ParticlesRange, const FSolverParticlesRange& SecondParticlesRange)
 	{
-		Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, Particles, SecondParticles, ConstraintsPerColor);
+		Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, ParticlesRange.Size(), SecondParticlesRange.Size(), ConstraintsPerColor);
 	}
 
 	// -------------------------------------------------------------------
@@ -242,9 +289,9 @@ namespace Chaos::Softs
 		}
 
 		FSolverReal Denom = AlphaTilde;
-		for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
-			Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
-
+		for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
+		{
+			Denom += Weights[ConstraintIndex][LocalIdx] * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 		}
 
 		if (Denom == (FSolverReal)0.)
@@ -254,13 +301,14 @@ namespace Chaos::Softs
 
 		for (int32 Beta = 0; Beta < 3; Beta++)
 		{
-			FSolverReal Cj = SpringEdge[Beta];
+			const FSolverReal Cj = SpringEdge[Beta];
 			FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 
 			DLambda /= Denom;
 			LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
-			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
-				Particles.P(Indices[ConstraintIndex][j])[Beta] += DLambda * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+			for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
+			{
+				Particles.P(Indices[ConstraintIndex][LocalIdx])[Beta] += DLambda * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 			}
 		}
 	}
@@ -282,12 +330,14 @@ namespace Chaos::Softs
 		}
 
 		FSolverReal Denom = AlphaTilde;
-		for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
-			Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+		for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
+		{
+			Denom += Weights[ConstraintIndex][LocalIdx] * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 		}
 
-		for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++) {
-			Denom += SecondWeights[ConstraintIndex][j] * SecondWeights[ConstraintIndex][j] * Particles.InvM(SecondIndices[ConstraintIndex][j]);
+		for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
+		{
+			Denom += SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondWeights[ConstraintIndex][SecondLocalIdx] * Particles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 		}
 
 		if (Denom == (FSolverReal)0.)
@@ -297,17 +347,19 @@ namespace Chaos::Softs
 
 		for (int32 Beta = 0; Beta < 3; Beta++)
 		{
-			FSolverReal Cj = SpringEdge[Beta];
+			const FSolverReal Cj = SpringEdge[Beta];
 			FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 
 			DLambda /= Denom;
 			LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
-			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
-				Particles.P(Indices[ConstraintIndex][j])[Beta] += DLambda * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+			for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
+			{
+				Particles.P(Indices[ConstraintIndex][LocalIdx])[Beta] += DLambda * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 			}
 
-			for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++) {
-				Particles.P(SecondIndices[ConstraintIndex][j])[Beta] -= DLambda * SecondWeights[ConstraintIndex][j] * Particles.InvM(SecondIndices[ConstraintIndex][j]);
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
+			{
+				Particles.P(SecondIndices[ConstraintIndex][SecondLocalIdx])[Beta] -= DLambda * SecondWeights[ConstraintIndex][SecondLocalIdx] * Particles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 			}
 		}
 	}
@@ -328,26 +380,26 @@ namespace Chaos::Softs
 		}
 
 		TVec3<FSolverReal> SpringEdge((FSolverReal)0.);
-		for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++)
+		for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
 		{
 			for (int32 Alpha = 0; Alpha < 3; Alpha++)
 			{
-				SpringEdge[Alpha] += Weights[ConstraintIndex][j] * Particles.P(Indices[ConstraintIndex][j])[Alpha];
+				SpringEdge[Alpha] += Weights[ConstraintIndex][LocalIdx] * Particles.P(Indices[ConstraintIndex][LocalIdx])[Alpha];
 			}
 		}
-		for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
+		for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
 		{
-			SpringEdge -= SecondWeights[ConstraintIndex][j] * SecondParticles.P(SecondIndices[ConstraintIndex][j]);
+			SpringEdge -= SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondParticles.P(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 		}
 
 		FSolverReal Denom = AlphaTilde;
-		for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++)
+		for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
 		{
-			Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+			Denom += Weights[ConstraintIndex][LocalIdx] * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 		}
-		for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
+		for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
 		{
-			Denom += SecondWeights[ConstraintIndex][j] * SecondWeights[ConstraintIndex][j] * SecondParticles.InvM(SecondIndices[ConstraintIndex][j]);
+			Denom += SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondParticles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 		}
 		if (Denom == (FSolverReal)0.)
 		{
@@ -355,17 +407,17 @@ namespace Chaos::Softs
 		}
 		for (int32 Beta = 0; Beta < 3; Beta++)
 		{
-			FSolverReal Cj = SpringEdge[Beta];
+			const FSolverReal Cj = SpringEdge[Beta];
 			FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 			DLambda /= Denom;
 			LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
-			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++)
+			for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
 			{
-				Particles.P(Indices[ConstraintIndex][j])[Beta] += DLambda * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+				Particles.P(Indices[ConstraintIndex][LocalIdx])[Beta] += DLambda * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 			}
-			for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
 			{
-				SecondParticles.P(SecondIndices[ConstraintIndex][j])[Beta] -= DLambda * SecondWeights[ConstraintIndex][j] * SecondParticles.InvM(SecondIndices[ConstraintIndex][j]);
+				SecondParticles.P(SecondIndices[ConstraintIndex][SecondLocalIdx])[Beta] -= DLambda * SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondParticles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 			}
 		}
 	}
@@ -378,7 +430,7 @@ namespace Chaos::Softs
 			return;
 		}
 
-		FSolverReal AlphaTilde = Stiffness[ConstraintIndex] > SoftMaxStiffness? FSolverReal(2) / (Stiffness[ConstraintIndex] * Dt * Dt) : FSolverReal(0);
+		const FSolverReal AlphaTilde = Stiffness[ConstraintIndex] > SoftMaxStiffness ? FSolverReal(2) / (Stiffness[ConstraintIndex] * Dt * Dt) : FSolverReal(0);
 
 		TVec3<FSolverReal> SpringEdge;
 		if (!ComputeSpringEdge(Particles, SecondParticles, SpringEdge, ConstraintIndex,
@@ -388,13 +440,13 @@ namespace Chaos::Softs
 		}
 
 		FSolverReal Denom = AlphaTilde;
-		for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++)
+		for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
 		{
-			Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+			Denom += Weights[ConstraintIndex][LocalIdx] * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 		}
-		for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
+		for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
 		{
-			Denom += SecondWeights[ConstraintIndex][j] * SecondWeights[ConstraintIndex][j] * SecondParticles.InvM(SecondIndices[ConstraintIndex][j]);
+			Denom += SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondParticles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 		}
 		if (Denom == (FSolverReal)0.)
 		{
@@ -402,17 +454,17 @@ namespace Chaos::Softs
 		}
 		for (int32 Beta = 0; Beta < 3; Beta++)
 		{
-			FSolverReal Cj = SpringEdge[Beta];
+			const FSolverReal Cj = SpringEdge[Beta];
 			FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 			DLambda /= Denom;
 			LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
-			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++)
+			for (int32 LocalIdx = 0; LocalIdx < Indices[ConstraintIndex].Num(); LocalIdx++)
 			{
-				Particles.P(Indices[ConstraintIndex][j])[Beta] += DLambda * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
+				Particles.P(Indices[ConstraintIndex][LocalIdx])[Beta] += DLambda * Weights[ConstraintIndex][LocalIdx] * Particles.InvM(Indices[ConstraintIndex][LocalIdx]);
 			}
-			for (int32 j = 0; j < SecondIndices[ConstraintIndex].Num(); j++)
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < SecondIndices[ConstraintIndex].Num(); SecondLocalIdx++)
 			{
-				SecondParticles.P(SecondIndices[ConstraintIndex][j])[Beta] -= DLambda * SecondWeights[ConstraintIndex][j] * SecondParticles.InvM(SecondIndices[ConstraintIndex][j]);
+				SecondParticles.P(SecondIndices[ConstraintIndex][SecondLocalIdx])[Beta] -= DLambda * SecondWeights[ConstraintIndex][SecondLocalIdx] * SecondParticles.InvM(SecondIndices[ConstraintIndex][SecondLocalIdx]);
 			}
 		}
 	}
@@ -425,8 +477,8 @@ namespace Chaos::Softs
 		const TFunctionRef<void(const FVector& Pos0, const FVector& Pos1, const FLinearColor& Color)>& DrawLine,
 		const TFunctionRef<void(const FVector& Pos, const FLinearColor& Color)>& DrawPoint) const
 	{
-#if WITH_EDITOR
-		auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
+#if CHAOS_DEBUG_DRAW
+		auto DoubleVert = [](const Chaos::TVec3<FSolverReal>& V) { return FVector3d(V.X, V.Y, V.Z); };
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ++ConstraintIndex)
 		{
 			Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
@@ -463,8 +515,8 @@ namespace Chaos::Softs
 
 	void FXPBDWeightedSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
 	{
-#if WITH_EDITOR
-		auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
+#if CHAOS_DEBUG_DRAW
+		auto DoubleVert = [](const Chaos::TVec3<FSolverReal>& V) { return FVector3d(V.X, V.Y, V.Z); };
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ++ConstraintIndex)
 		{
 			Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
@@ -487,8 +539,8 @@ namespace Chaos::Softs
 				}
 			}
 
-			float ParticleThickness = DebugDrawParams.DebugParticleWidth;
-			float LineThickness = DebugDrawParams.DebugLineWidth;
+			const float ParticleThickness = DebugDrawParams.DebugParticleWidth;
+			const float LineThickness = DebugDrawParams.DebugLineWidth;
 
 			if (Indices[ConstraintIndex].Num() > 1)
 			{

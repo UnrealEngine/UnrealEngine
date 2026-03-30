@@ -15,26 +15,31 @@ namespace Chaos::Softs
 
 	FAutoConsoleVariableRef CVarClothCGTol(TEXT("p.Chaos.Cloth.CGTol"), CGTol, TEXT("CG Tolerance [def: 1e-4]"));
 
-	void FGaussSeidelMainConstraints::AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal)
-	{	
+	void FGaussSeidelMainConstraints::AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal)
+	{
+		const TArray<TArray<int32>>* IncidentElementsPtr = &ExtraIncidentElements;
+		const TArray<TArray<int32>>* IncidentElementsLocalPtr = &ExtraIncidentElementsLocal;
+		TArray<TArray<int32>> RecomputedIncidentElements, RecomputedIncidentElementsLocal;
 		if (!IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
 		{
-			ExtraIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &ExtraIncidentElementsLocal);
+			RecomputedIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &RecomputedIncidentElementsLocal);
+			IncidentElementsPtr = &RecomputedIncidentElements;
+			IncidentElementsLocalPtr = &RecomputedIncidentElementsLocal;
 		}
 
 		int32 Offset = StaticConstraints.Num();
 		StaticConstraints += ExtraConstraints;
-		for (int32 i = 0; i < ExtraIncidentElements.Num(); i++)
+		for (int32 ParticleIdx = 0; ParticleIdx < IncidentElementsPtr->Num(); ParticleIdx++)
 		{
-			if (ExtraIncidentElements[i].Num() > 0)
+			if ((*IncidentElementsPtr)[ParticleIdx].Num() > 0)
 			{
-				TArray<int32> ExtraIncidentElementsWithOffset = ExtraIncidentElements[i];
-				for (int32 j = 0; j < ExtraIncidentElementsWithOffset.Num(); j++)
+				TArray<int32> ExtraIncidentElementsWithOffset = (*IncidentElementsPtr)[ParticleIdx];
+				for (int32 LocalIdx = 0; LocalIdx < ExtraIncidentElementsWithOffset.Num(); LocalIdx++)
 				{
-					ExtraIncidentElementsWithOffset[j] += Offset;
+					ExtraIncidentElementsWithOffset[LocalIdx] += Offset;
 				}
-				StaticIncidentElements[i] += ExtraIncidentElementsWithOffset;
-				StaticIncidentElementsLocal[i] += ExtraIncidentElementsLocal[i];
+				StaticIncidentElements[ParticleIdx] += ExtraIncidentElementsWithOffset;
+				StaticIncidentElementsLocal[ParticleIdx] += (*IncidentElementsLocalPtr)[ParticleIdx];
 			}
 		}
 		if (StaticIncidentElementsOffsets.Num() > 0)
@@ -45,29 +50,31 @@ namespace Chaos::Softs
 		StaticIncidentElementsOffsets.Add(StaticConstraints.Num());
 	}
 
-	void FGaussSeidelMainConstraints::AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
+	void FGaussSeidelMainConstraints::AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
 	{
-		if (CheckIncidentElements)
+		const TArray<TArray<int32>>* IncidentElementsPtr = &ExtraIncidentElements;
+		const TArray<TArray<int32>>* IncidentElementsLocalPtr = &ExtraIncidentElementsLocal;
+		TArray<TArray<int32>> RecomputedIncidentElements, RecomputedIncidentElementsLocal;
+		if (CheckIncidentElements && !IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
 		{
-			if (!IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
-			{
-				ExtraIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &ExtraIncidentElementsLocal);
-			}
+			RecomputedIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &RecomputedIncidentElementsLocal);
+			IncidentElementsPtr = &RecomputedIncidentElements;
+			IncidentElementsLocalPtr = &RecomputedIncidentElementsLocal;
 		}
 
 		int32 Offset = TransientConstraints.Num();
 		TransientConstraints += ExtraConstraints;
-		for (int32 i = 0; i < ExtraIncidentElements.Num(); i++)
+		for (int32 ParticleIdx = 0; ParticleIdx < IncidentElementsPtr->Num(); ParticleIdx++)
 		{
-			if (ExtraIncidentElements[i].Num() > 0)
+			if ((*IncidentElementsPtr)[ParticleIdx].Num() > 0)
 			{
-				TArray<int32> ExtraIncidentElementsWithOffset = ExtraIncidentElements[i];
-				for (int32 j = 0; j < ExtraIncidentElementsWithOffset.Num(); j++)
+				TArray<int32> ExtraIncidentElementsWithOffset = (*IncidentElementsPtr)[ParticleIdx];
+				for (int32 LocalIdx = 0; LocalIdx < ExtraIncidentElementsWithOffset.Num(); LocalIdx++)
 				{
-					ExtraIncidentElementsWithOffset[j] += Offset;
+					ExtraIncidentElementsWithOffset[LocalIdx] += Offset;
 				}
-				TransientIncidentElements[i] += ExtraIncidentElementsWithOffset;
-				TransientIncidentElementsLocal[i] += ExtraIncidentElementsLocal[i];
+				TransientIncidentElements[ParticleIdx] += ExtraIncidentElementsWithOffset;
+				TransientIncidentElementsLocal[ParticleIdx] += (*IncidentElementsLocalPtr)[ParticleIdx];
 			}
 		}
 		if (TransientIncidentElementsOffsets.Num() > 0)
@@ -76,32 +83,33 @@ namespace Chaos::Softs
 		}
 		TransientIncidentElementsOffsets.Add(Offset);
 		TransientIncidentElementsOffsets.Add(TransientConstraints.Num());
-	
 	}
 
-	void FGaussSeidelMainConstraints::AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
+	void FGaussSeidelMainConstraints::AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
 	{
-		if (CheckIncidentElements)
+		const TArray<TArray<int32>>* IncidentElementsPtr = &ExtraIncidentElements;
+		const TArray<TArray<int32>>* IncidentElementsLocalPtr = &ExtraIncidentElementsLocal;
+		TArray<TArray<int32>> RecomputedIncidentElements, RecomputedIncidentElementsLocal;
+		if (CheckIncidentElements && !IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
 		{
-			if (!IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
-			{
-				ExtraIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &ExtraIncidentElementsLocal);
-			}
+			RecomputedIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &RecomputedIncidentElementsLocal);
+			IncidentElementsPtr = &RecomputedIncidentElements;
+			IncidentElementsLocalPtr = &RecomputedIncidentElementsLocal;
 		}
 
 		int32 Offset = DynamicConstraints.Num();
 		DynamicConstraints += ExtraConstraints;
-		for (int32 i = 0; i < ExtraIncidentElements.Num(); i++)
+		for (int32 ParticleIdx = 0; ParticleIdx < IncidentElementsPtr->Num(); ParticleIdx++)
 		{
-			if (ExtraIncidentElements[i].Num() > 0)
+			if ((*IncidentElementsPtr)[ParticleIdx].Num() > 0)
 			{
-				TArray<int32> ExtraIncidentElementsWithOffset = ExtraIncidentElements[i];
-				for (int32 j = 0; j < ExtraIncidentElementsWithOffset.Num(); j++)
+				TArray<int32> ExtraIncidentElementsWithOffset = (*IncidentElementsPtr)[ParticleIdx];
+				for (int32 LocalIdx = 0; LocalIdx < ExtraIncidentElementsWithOffset.Num(); LocalIdx++)
 				{
-					ExtraIncidentElementsWithOffset[j] += Offset;
+					ExtraIncidentElementsWithOffset[LocalIdx] += Offset;
 				}
-				DynamicIncidentElements[i] += ExtraIncidentElementsWithOffset;
-				DynamicIncidentElementsLocal[i] += ExtraIncidentElementsLocal[i];
+				DynamicIncidentElements[ParticleIdx] += ExtraIncidentElementsWithOffset;
+				DynamicIncidentElementsLocal[ParticleIdx] += (*IncidentElementsLocalPtr)[ParticleIdx];
 			}
 		}
 		if (DynamicIncidentElementsOffsets.Num() > 0)
@@ -112,7 +120,7 @@ namespace Chaos::Softs
 		DynamicIncidentElementsOffsets.Add(DynamicConstraints.Num());
 	}
 
-	TArray<TVec3<FSolverReal>> FGaussSeidelMainConstraints::ComputeNewtonResiduals(const FSolverParticles& Particles, const FSolverReal Dt, const bool Write2File, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian)
+	TArray<TVec3<FSolverReal>> FGaussSeidelMainConstraints::ComputeNewtonResiduals(const FSolverParticlesRange& ParticlesRange, const FSolverReal Dt, const bool Write2File, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosGaussSeidelComputeNewtonResidual);
 
@@ -121,56 +129,56 @@ namespace Chaos::Softs
 
 		if (AllParticleHessian)
 		{
-			AllParticleHessian->Init(PMatrix<FSolverReal, 3, 3>((FSolverReal)0.), Particles.Size());
+			AllParticleHessian->Init(PMatrix<FSolverReal, 3, 3>((FSolverReal)0.), ParticlesRange.Size());
 		}
 
-		for (int32 k = 0; k < ParticlesPerColor.Num(); k++)
+		for (int32 ColorIdx = 0; ColorIdx < ParticlesPerColor.Num(); ColorIdx++)
 		{
-			PhysicsParallelFor(ParticlesPerColor[k].Num(), [this, &AllParticleHessian, Dt, k, &NewtonResidual, &Particles](const int32 j)
+			PhysicsParallelFor(ParticlesPerColor[ColorIdx].Num(), [this, &AllParticleHessian, Dt, ColorIdx, &NewtonResidual, &ParticlesRange](const int32 BatchIdx)
 				{
-					const int32 p = ParticlesPerColor[k][j];
+					const int32 ParticleIdx = ParticlesPerColor[ColorIdx][BatchIdx];
 
-					if (Particles.InvM(p) != (FSolverReal)0.)
+					if (ParticlesRange.InvM(ParticleIdx) != (FSolverReal)0.)
 					{
 						int32 ConstraintIndex = 0;
 						Chaos::PMatrix<FSolverReal, 3, 3> ParticleHessian((FSolverReal)0., (FSolverReal)0., (FSolverReal)0.);
 
-						this->ComputeInitialResidualAndHessian(Particles, p, Dt, NewtonResidual[p], ParticleHessian);
+						this->ComputeInitialResidualAndHessian(ParticlesRange, ParticleIdx, Dt, NewtonResidual[ParticleIdx], ParticleHessian);
 
-						for (int32 i = 0; i < StaticIncidentElements[p].Num(); i++)
+						for (int32 IncidentIdx = 0; IncidentIdx < StaticIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
-							while (StaticIncidentElements[p][i] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
+							while (StaticIncidentElements[ParticleIdx][IncidentIdx] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
 							{
 								ConstraintIndex += 1;
 							}
 
-							this->AddStaticConstraintResidualAndHessian[ConstraintIndex](Particles, StaticIncidentElements[p][i] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[p][i], Dt, NewtonResidual[p], ParticleHessian);
+							this->AddStaticConstraintResidualAndHessian[ConstraintIndex](ParticlesRange, StaticIncidentElements[ParticleIdx][IncidentIdx] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, NewtonResidual[ParticleIdx], ParticleHessian);
 						}
 
 						ConstraintIndex = 0;
 
-						for (int32 i = 0; i < TransientIncidentElements[p].Num(); i++)
+						for (int32 IncidentIdx = 0; IncidentIdx < TransientIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
-							while (TransientIncidentElements[p][i] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
+							while (TransientIncidentElements[ParticleIdx][IncidentIdx] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
 							{
 								ConstraintIndex += 1;
 							}
 
-							this->AddTransientConstraintResidualAndHessian[ConstraintIndex](Particles, TransientIncidentElements[p][i] - TransientIncidentElementsOffsets[ConstraintIndex], TransientIncidentElementsLocal[p][i], Dt, NewtonResidual[p], ParticleHessian);
+							this->AddTransientConstraintResidualAndHessian[ConstraintIndex](ParticlesRange, TransientIncidentElements[ParticleIdx][IncidentIdx] - TransientIncidentElementsOffsets[ConstraintIndex], TransientIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, NewtonResidual[ParticleIdx], ParticleHessian);
 						}
 
 						if (AllParticleHessian)
 						{
-							(*AllParticleHessian)[p] = ParticleHessian;
+							(*AllParticleHessian)[ParticleIdx] = ParticleHessian;
 						}
 					}
-			}, ParticlesPerColor[k].Num() < 1000);
+			}, ParticlesPerColor[ColorIdx].Num() < 1000);
 		}
 
 		FSolverReal NewtonNorm = (FSolverReal)0.;
-		for (int32 p = 0; p < NewtonResidual.Num(); p++)
+		for (int32 ParticleIdx = 0; ParticleIdx < NewtonResidual.Num(); ParticleIdx++)
 		{
-			NewtonNorm += NewtonResidual[p].SizeSquared();
+			NewtonNorm += NewtonResidual[ParticleIdx].SizeSquared();
 		}
 
 		NewtonNorm = FMath::Sqrt(NewtonNorm);
@@ -199,57 +207,68 @@ namespace Chaos::Softs
 
 	}
 
-	void FGaussSeidelMainConstraints::ApplyCG(FSolverParticles& Particles, const FSolverReal Dt)
+	TArray<TVec3<FSolverReal>> FGaussSeidelMainConstraints::ComputeNewtonResiduals(const FSolverParticles& Particles, const FSolverReal Dt, const bool Write2File, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian)
+	{
+		return ComputeNewtonResiduals(FSolverParticlesRange(Particles), Dt, Write2File, AllParticleHessian);
+	}
+
+	void FGaussSeidelMainConstraints::ApplyCG(FSolverParticlesRange& ParticlesRange, const FSolverReal Dt)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosGaussSeidelApplyCG);
-		TFunction<void(TArray<FSolverVec3>&)> ProjectBCs = [&Particles](TArray<FSolverVec3>& y)
+		TFunction<void(TArray<FSolverVec3>&)> ProjectBCs = [&ParticlesRange](TArray<FSolverVec3>& Y)
 		{
-			for (int32 i = 0; i < y.Num(); i++)
+			for (int32 ParticleIdx = 0; ParticleIdx < Y.Num(); ParticleIdx++)
 			{
-				if (Particles.InvM(i) == 0.f)
+				if (ParticlesRange.InvM(ParticleIdx) == 0.f)
 				{
-					y[i] = FSolverVec3(0.f);
+					Y[ParticleIdx] = FSolverVec3(0.f);
 				}
 			}
 		};
 
-		int32 MaxNewtonIt = 1;
+		const int32 MaxNewtonIt = 1;
 
 		for (int32 It = 0; It < MaxNewtonIt; It++)
 		{
-			const TArray<FSolverVec3> Residual = ComputeNewtonResiduals(Particles, Dt, false, nullptr);
+			const TArray<FSolverVec3> Residual = ComputeNewtonResiduals(ParticlesRange, Dt, false, nullptr);
 
-			auto multiply = [this, &ProjectBCs, &Dt, &Particles](TArray<FSolverVec3>& y, const TArray<FSolverVec3>& x)
+			auto Multiply = [this, &ProjectBCs, &Dt, &ParticlesRange](TArray<FSolverVec3>& Y, const TArray<FSolverVec3>& X)
 			{
-				TArray<FSolverVec3> XProj = x;
+				TArray<FSolverVec3> XProj = X;
 				ProjectBCs(XProj);
 
-				y.Init(FSolverVec3((FSolverReal)0.), XProj.Num());
+				Y.Init(FSolverVec3((FSolverReal)0.), XProj.Num());
 
-				for (int32 i = 0; i < this->AddInternalForceDifferentials.Num(); i++)
+				for (int32 ParticleIdx = 0; ParticleIdx < this->AddInternalForceDifferentials.Num(); ParticleIdx++)
 				{
-					this->AddInternalForceDifferentials[i](Particles, XProj, y);
+					this->AddInternalForceDifferentials[ParticleIdx](ParticlesRange, XProj, Y);
 				}
 
-				PhysicsParallelFor(y.Num(),
-					[&y, &Particles, &XProj, Dt](const int32 i)
+				PhysicsParallelFor(Y.Num(),
+					[&Y, &ParticlesRange, &XProj, Dt](const int32 ParticleIdx)
 					{
-						y[i] = Particles.M(i) * XProj[i] + Dt * Dt * y[i];
+						Y[ParticleIdx] = ParticlesRange.M(ParticleIdx) * XProj[ParticleIdx] + Dt * Dt * Y[ParticleIdx];
 					});
 
-				ProjectBCs(y);
+				ProjectBCs(Y);
 			};
 
-			TArray<FSolverVec3> Deltax;
-			Deltax.Init(FSolverVec3(0.f), Particles.Size());
+			TArray<FSolverVec3> DeltaX;
+			DeltaX.Init(FSolverVec3(0.f), ParticlesRange.Size());
 
-			Chaos::LanczosCG<FSolverReal>(multiply, Deltax, Residual, MaxItCG, CGTol, use_list.Get());
+			Chaos::LanczosCG<FSolverReal>(Multiply, DeltaX, Residual, MaxItCG, CGTol, use_list.Get());
 
-			PhysicsParallelFor(Particles.Size(), [&Particles, &Deltax](const int32 i)
+			PhysicsParallelFor(ParticlesRange.Size(), [&ParticlesRange, &DeltaX](const int32 ParticleIdx)
 				{
-					Particles.P(i) -= Deltax[i];
+					ParticlesRange.P(ParticleIdx) -= DeltaX[ParticleIdx];
 				});
 		}
+	}
+
+	void FGaussSeidelMainConstraints::ApplyCG(FSolverParticles& Particles, const FSolverReal Dt)
+	{
+		FSolverParticlesRange Range(Particles);
+		ApplyCG(Range, Dt);
 	}
 
 	// -------------------------------------------------------------------
@@ -257,7 +276,7 @@ namespace Chaos::Softs
 	// -------------------------------------------------------------------
 
 	FGaussSeidelMainConstraints::FGaussSeidelMainConstraints(
-		const FSolverParticles& InParticles,
+		const FSolverParticlesRange& InParticles,
 		const bool bDoQuasistaticsIn,
 		const bool bDoSORIn,
 		const FSolverReal InOmegaSOR,
@@ -275,24 +294,37 @@ namespace Chaos::Softs
 		InitializeLambdas();
 
 		TVec3<FSolverReal> MaxCoord((FSolverReal)100.), MinCoord((FSolverReal)-100.);
-		for (int32 i = 0; i < (int32)InParticles.Size(); i++)
+		for (int32 ParticleIdx = 0; ParticleIdx < (int32)InParticles.Size(); ParticleIdx++)
 		{
-			for (int32 j = 0; j < 3; j++)
+			for (int32 Alpha = 0; Alpha < 3; Alpha++)
 			{
-				if (InParticles.X(i)[j] < MinCoord[j])
+				if (InParticles.X(ParticleIdx)[Alpha] < MinCoord[Alpha])
 				{
-					MinCoord[j] = InParticles.X(i)[j];
+					MinCoord[Alpha] = InParticles.X(ParticleIdx)[Alpha];
 				}
-				if (InParticles.X(i)[j] > MaxCoord[j])
+				if (InParticles.X(ParticleIdx)[Alpha] > MaxCoord[Alpha])
 				{
-					MaxCoord[j] = InParticles.X(i)[j];
+					MaxCoord[Alpha] = InParticles.X(ParticleIdx)[Alpha];
 				}
 			}
 		}
 		MaxDxSize = (MaxCoord - MinCoord).Size() * MaxDxRatioIn;
 	}
 
-	FGaussSeidelMainConstraints::FGaussSeidelMainConstraints(const FSolverParticles& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn)
+	FGaussSeidelMainConstraints::FGaussSeidelMainConstraints(
+		const FSolverParticles& InParticles,
+		const bool bDoQuasistaticsIn,
+		const bool bDoSORIn,
+		const FSolverReal InOmegaSOR,
+		const int32 ParallelMaxIn,
+		const FSolverReal MaxDxRatioIn,
+		const FDeformableXPBDCorotatedParams& InParams)
+		: FGaussSeidelMainConstraints(
+			FSolverParticlesRange(InParticles),
+			bDoQuasistaticsIn, bDoSORIn, InOmegaSOR, ParallelMaxIn, MaxDxRatioIn, InParams)
+	{}
+
+	FGaussSeidelMainConstraints::FGaussSeidelMainConstraints(const FSolverParticlesRange& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn)
 		: bDoQuasistatics(GetDoQuasistatics(Property, false))
 		, bDoAcceleration(GetAccelerateSolverUsingSOR(Property, true))
 		, OmegaSOR(GetOmegaSOR(Property, (FSolverReal)1.6))
@@ -309,6 +341,12 @@ namespace Chaos::Softs
 		}
 		MaxDxSize = (MaxCoord - MinCoord).Size() * MaxDxRatioIn;
 	}
+
+	FGaussSeidelMainConstraints::FGaussSeidelMainConstraints(const FSolverParticles& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn)
+		: FGaussSeidelMainConstraints(
+			FSolverParticlesRange(InParticles),
+			Property, MaxDxRatioIn)
+	{}
 
 	void FGaussSeidelMainConstraints::Resize(const int32 NewSize)
 	{
@@ -410,19 +448,25 @@ namespace Chaos::Softs
 
 	void FGaussSeidelMainConstraints::Apply(FSolverParticles& Particles, const FSolverReal Dt, const int32 MaxWriteIters, const bool Write2File, const TPBDActiveView<FSolverParticles>* InParticleActiveView)
 	{
+		FSolverParticlesRange ParticlesRange(Particles);
+		Apply(ParticlesRange, Dt, MaxWriteIters, Write2File, InParticleActiveView);
+	}
+
+	void FGaussSeidelMainConstraints::Apply(FSolverParticlesRange& ParticlesRange, const FSolverReal Dt, const int32 MaxWriteIters, const bool Write2File, const TPBDActiveView<FSolverParticles>* InParticleActiveView)
+	{
 		PERF_SCOPE(STAT_ChaosGSMainConstraint_Apply);
 
 		if (DebugResidual && PassedIters < MaxWriteIters)
 		{
-			ComputeNewtonResiduals(Particles, Dt, Write2File);
+			ComputeNewtonResiduals(ParticlesRange, Dt, Write2File);
 		}
 
 		std::atomic<int32> ParticleFailureCounter(0);
 
-		for (int32 i = 0; i < ParticlesPerColor.Num(); i++)
+		for (int32 ColorIdx = 0; ColorIdx < ParticlesPerColor.Num(); ColorIdx++)
 		{
-			int32 NumBatch = ParticlesPerColor[i].Num() / CorotatedParams.XPBDCorotatedBatchSize;
-			if (ParticlesPerColor[i].Num() % CorotatedParams.XPBDCorotatedBatchSize != 0)
+			int32 NumBatch = ParticlesPerColor[ColorIdx].Num() / CorotatedParams.XPBDCorotatedBatchSize;
+			if (ParticlesPerColor[ColorIdx].Num() % CorotatedParams.XPBDCorotatedBatchSize != 0)
 			{
 				NumBatch ++;
 			}
@@ -430,13 +474,13 @@ namespace Chaos::Softs
 			PhysicsParallelFor(NumBatch, [&](const int32 BatchIndex)
 				{
 					for (int32 BatchSubIndex = 0; BatchSubIndex < CorotatedParams.XPBDCorotatedBatchSize; BatchSubIndex++) {
-						int32 TaskIndex = CorotatedParams.XPBDCorotatedBatchSize * BatchIndex + BatchSubIndex;
-						if (TaskIndex < ParticlesPerColor[i].Num())
+						const int32 TaskIndex = CorotatedParams.XPBDCorotatedBatchSize * BatchIndex + BatchSubIndex;
+						if (TaskIndex < ParticlesPerColor[ColorIdx].Num())
 						{
-							if (Particles.InvM(ParticlesPerColor[i][TaskIndex]) != FSolverReal(0))
+							if (ParticlesRange.InvM(ParticlesPerColor[ColorIdx][TaskIndex]) != FSolverReal(0))
 							{
-								int32 ParticleIndex = ParticlesPerColor[i][TaskIndex];
-								if (!ApplySingleParticle(ParticleIndex, Dt, Particles))
+								const int32 ParticleIndex = ParticlesPerColor[ColorIdx][TaskIndex];
+								if (!ApplySingleParticle(ParticleIndex, Dt, ParticlesRange))
 								{
 									ParticleFailureCounter.fetch_add(1, std::memory_order_relaxed);
 								}
@@ -453,14 +497,19 @@ namespace Chaos::Softs
 			PERF_SCOPE(STAT_ChaosGSMainConstraint_Acceleration);
 			if (InParticleActiveView)
 			{
-				InParticleActiveView->ParallelFor(AccelerationTechniquePerParticle, CorotatedParams.XPBDCorotatedBatchSize);
+				// TODO: Update TPBDActiveView to support FSolverParticlesRange
+				InParticleActiveView->ParallelFor(
+					[this, &ParticlesRange](FSolverParticles& /*Unused*/, int32 ParticleIndex)
+					{
+						this->AccelerationTechniquePerParticle(ParticlesRange, ParticleIndex);
+					}, CorotatedParams.XPBDCorotatedBatchSize);
 			}
 			else
 			{
-				PhysicsParallelFor(Particles.Size(), [this, &Particles](const int32 ParticleIndex)
+				PhysicsParallelFor(ParticlesRange.Size(), [this, &ParticlesRange](const int32 ParticleIndex)
 					{
-						this->AccelerationTechniquePerParticle(Particles, ParticleIndex);
-					}, Particles.Size() < 1000);
+						this->AccelerationTechniquePerParticle(ParticlesRange, ParticleIndex);
+					}, ParticlesRange.Size() < 1000);
 			}
 		}
 
@@ -472,42 +521,64 @@ namespace Chaos::Softs
 		}
 	}
 
-	void FGaussSeidelMainConstraints::InitStaticColor(const FSolverParticles& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView)
+	void FGaussSeidelMainConstraints::InitStaticColor(const FSolverParticlesRange& ParticlesRange, const TPBDActiveView<FSolverParticles>* InParticleActiveView)
 	{
-		StaticParticlesPerColor = ComputeNodalColoring(StaticConstraints, Particles, 0, Particles.Size(), StaticIncidentElements, StaticIncidentElementsLocal, InParticleActiveView,  &StaticParticleColors);
+		StaticParticlesPerColor = ComputeNodalColoring(StaticConstraints, ParticlesRange, 0, ParticlesRange.Size(), StaticIncidentElements, StaticIncidentElementsLocal, InParticleActiveView, &StaticParticleColors);
 		ParticleColors = StaticParticleColors;
 		ParticlesPerColor = StaticParticlesPerColor;
+	}
+
+	void FGaussSeidelMainConstraints::InitStaticColor(const FSolverParticles& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView)
+	{
+		InitStaticColor(FSolverParticlesRange(Particles), InParticleActiveView);
+	}
+
+	void FGaussSeidelMainConstraints::InitTransientColor(const FSolverParticlesRange& ParticlesRange)
+	{
+		ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitTransientColor"));
+		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitTransientColor);
+		ParticleColors = StaticParticleColors;
+		ParticlesPerColor = StaticParticlesPerColor;
+		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, TransientConstraints, ParticlesRange, StaticIncidentElements, DynamicIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
 	}
 
 	void FGaussSeidelMainConstraints::InitTransientColor(const FSolverParticles& Particles)
 	{
-		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitTransientColor);
+		InitTransientColor(FSolverParticlesRange(Particles));
+	}
+
+	void FGaussSeidelMainConstraints::InitDynamicColor(const FSolverParticlesRange& ParticlesRange)
+	{
+		ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitDynamicColor"));
+		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitDynamicColor);
 		ParticleColors = StaticParticleColors;
 		ParticlesPerColor = StaticParticlesPerColor;
-		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, TransientConstraints, Particles, StaticIncidentElements, DynamicIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
+		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, ParticlesRange, StaticIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
 	}
 
 	void FGaussSeidelMainConstraints::InitDynamicColor(const FSolverParticles& Particles)
 	{
-		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitDynamicColor);
-		ParticleColors = StaticParticleColors;
-		ParticlesPerColor = StaticParticlesPerColor;
-		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, Particles, StaticIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
+		InitDynamicColor(FSolverParticlesRange(Particles));
 	}
 
-	void FGaussSeidelMainConstraints::Init(const FSolverReal Dt, const FSolverParticles& Particles)
+	void FGaussSeidelMainConstraints::Init(const FSolverReal Dt, const FSolverParticlesRange& ParticlesRange)
 	{
-		Resize((int32)Particles.Size());
+		Resize((int32)ParticlesRange.Size());
 
 		PERF_SCOPE(STAT_ChaosGSMainConstraint_Init);
 		if (!bDoQuasistatics)
 		{
-			for (int32 i = 0; i < xtilde.Num(); i++)
+			for (int32 ParticleIdx = 0; ParticleIdx < xtilde.Num(); ParticleIdx++)
 			{
-				xtilde[i] = Particles.P(i); // Here P = xn + dt*(vn + dt*an) after evolution initial guess
+				xtilde[ParticleIdx] = ParticlesRange.P(ParticleIdx); // Here P = xn + dt*(vn + dt*an) after evolution initial guess
 			}
 		}
 		CurrentIt = 0;
+	}
+
+	void FGaussSeidelMainConstraints::Init(const FSolverReal Dt, const FSolverParticles& Particles)
+	{
+		Init(Dt, FSolverParticlesRange(Particles));
 	}
 
 	bool FGaussSeidelMainConstraints::IsClean(const TArray<TArray<int32>>& ConstraintsIn, const TArray<TArray<int32>>& IncidentElementsIn, const TArray<TArray<int32>>& IncidentElementsLocalIn)
@@ -515,16 +586,16 @@ namespace Chaos::Softs
 		if (IncidentElementsIn.Num() == IncidentElementsLocalIn.Num())
 		{
 			int32 TotalEntries = 0;
-			for (int32 i = 0; i < IncidentElementsIn.Num(); i++)
+			for (int32 ParticleIdx = 0; ParticleIdx < IncidentElementsIn.Num(); ParticleIdx++)
 			{
-				TotalEntries += IncidentElementsIn[i].Num();
-				if (IncidentElementsIn[i].Num() != IncidentElementsLocalIn[i].Num())
+				TotalEntries += IncidentElementsIn[ParticleIdx].Num();
+				if (IncidentElementsIn[ParticleIdx].Num() != IncidentElementsLocalIn[ParticleIdx].Num())
 				{
 					return false;
 				}
-				for (int32 j = 0; j < IncidentElementsIn[i].Num(); j++)
+				for (int32 IncidentIdx = 0; IncidentIdx < IncidentElementsIn[ParticleIdx].Num(); IncidentIdx++)
 				{
-					if (IncidentElementsIn[i][j] >= ConstraintsIn.Num() || IncidentElementsLocalIn[i][j] >= ConstraintsIn[IncidentElementsIn[i][j]].Num())
+					if (IncidentElementsIn[ParticleIdx][IncidentIdx] >= ConstraintsIn.Num() || IncidentElementsLocalIn[ParticleIdx][IncidentIdx] >= ConstraintsIn[IncidentElementsIn[ParticleIdx][IncidentIdx]].Num())
 					{
 						return false;
 					}
@@ -538,7 +609,7 @@ namespace Chaos::Softs
 		return false;
 	}
 
-	bool FGaussSeidelMainConstraints::ApplySingleParticle(const int32 ParticleIdx, const FSolverReal Dt, FSolverParticles& Particles)
+	bool FGaussSeidelMainConstraints::ApplySingleParticle(const int32 ParticleIdx, const FSolverReal Dt, FSolverParticlesRange& Particles)
 	{
 		int32 ConstraintIndex = 0;
 		Chaos::TVector<FSolverReal, 3> ParticleResidual((FSolverReal)0.);
@@ -546,47 +617,47 @@ namespace Chaos::Softs
 
 		ComputeInitialResidualAndHessian(Particles, ParticleIdx, Dt, ParticleResidual, ParticleHessian);
 
-		for (int32 i = 0; i < StaticIncidentElements[ParticleIdx].Num(); i++)
+		for (int32 IncidentIdx = 0; IncidentIdx < StaticIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 		{
-			while (StaticIncidentElements[ParticleIdx][i] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
+			while (StaticIncidentElements[ParticleIdx][IncidentIdx] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
 			{
 				ConstraintIndex ++;
 			}
 
-			AddStaticConstraintResidualAndHessian[ConstraintIndex](Particles, StaticIncidentElements[ParticleIdx][i] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[ParticleIdx][i], Dt, ParticleResidual, ParticleHessian);
+			AddStaticConstraintResidualAndHessian[ConstraintIndex](Particles, StaticIncidentElements[ParticleIdx][IncidentIdx] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, ParticleResidual, ParticleHessian);
 		}
 
 		ConstraintIndex = 0;
 
-		for (int32 i = 0; i < DynamicIncidentElements[ParticleIdx].Num(); i++)
+		for (int32 IncidentIdx = 0; IncidentIdx < DynamicIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 		{
-			while (DynamicIncidentElements[ParticleIdx][i] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1)
+			while (DynamicIncidentElements[ParticleIdx][IncidentIdx] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1)
 			{
 				ConstraintIndex ++;
 			}
 
-			AddDynamicConstraintResidualAndHessian[ConstraintIndex](Particles, DynamicIncidentElements[ParticleIdx][i] - DynamicIncidentElementsOffsets[ConstraintIndex], DynamicIncidentElementsLocal[ParticleIdx][i], Dt, ParticleResidual, ParticleHessian);
+			AddDynamicConstraintResidualAndHessian[ConstraintIndex](Particles, DynamicIncidentElements[ParticleIdx][IncidentIdx] - DynamicIncidentElementsOffsets[ConstraintIndex], DynamicIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, ParticleResidual, ParticleHessian);
 		}
 
 		ConstraintIndex = 0;
 
-		for (int32 i = 0; i < TransientIncidentElements[ParticleIdx].Num(); i++)
+		for (int32 IncidentIdx = 0; IncidentIdx < TransientIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 		{
-			while (TransientIncidentElements[ParticleIdx][i] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
+			while (TransientIncidentElements[ParticleIdx][IncidentIdx] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
 			{
 				ConstraintIndex ++;
 			}
 
-			AddTransientConstraintResidualAndHessian[ConstraintIndex](Particles, TransientIncidentElements[ParticleIdx][i] - TransientIncidentElementsOffsets[ConstraintIndex], TransientIncidentElementsLocal[ParticleIdx][i], Dt, ParticleResidual, ParticleHessian);
+			AddTransientConstraintResidualAndHessian[ConstraintIndex](Particles, TransientIncidentElements[ParticleIdx][IncidentIdx] - TransientIncidentElementsOffsets[ConstraintIndex], TransientIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, ParticleResidual, ParticleHessian);
 		}
 
-		for (int32 i = 0; i < AddPerNodeHessian.Num(); i++)
+		for (int32 HessianIdx = 0; HessianIdx < AddPerNodeHessian.Num(); HessianIdx++)
 		{
-			AddPerNodeHessian[i](ParticleIdx, Dt, ParticleHessian);
+			AddPerNodeHessian[HessianIdx](ParticleIdx, Dt, ParticleHessian);
 		}
-		for (int32 i = 0; i < AddTransientPerNodeHessian.Num(); i++)
+		for (int32 HessianIdx = 0; HessianIdx < AddTransientPerNodeHessian.Num(); HessianIdx++)
 		{
-			AddTransientPerNodeHessian[i](ParticleIdx, Dt, ParticleHessian);
+			AddTransientPerNodeHessian[HessianIdx](ParticleIdx, Dt, ParticleHessian);
 		}
 		FSolverReal HessianScale = (FSolverReal)1.;
 		FSolverReal HessianDet = ParticleHessian.Determinant();
@@ -638,7 +709,7 @@ namespace Chaos::Softs
 
 	void FGaussSeidelMainConstraints::InitializeLambdas()
 	{
-		ComputeInitialResidualAndHessian = [this](const FSolverParticles& Particles, const int32 ParticleIdx, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+		ComputeInitialResidualAndHessian = [this](const FSolverParticlesRange& Particles, const int32 ParticleIdx, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 		{
 			if (!this->bDoQuasistatics) {
 				for (int32 Alpha = 0; Alpha < 3; Alpha++) {
@@ -656,7 +727,7 @@ namespace Chaos::Softs
 			}
 		};
 
-		AccelerationTechniquePerParticle = [this](FSolverParticles& Particles, int32 ParticleIndex)
+		AccelerationTechniquePerParticle = [this](FSolverParticlesRange& Particles, int32 ParticleIndex)
 		{
 			if (Particles.InvM(ParticleIndex) != FSolverReal(0) && CurrentIt > SORStart)
 			{

@@ -144,6 +144,35 @@ namespace Chaos::Softs
 		}
 	}
 
+	FGaussSeidelSpringConstraints::FGaussSeidelSpringConstraints(
+		const TArray<TArray<int32>>& InIndices,
+		const TArray<TArray<FSolverReal>>& InWeights,
+		const TArray<FSolverReal>& InStiffness,
+		const TArray<TArray<int32>>& InSecondIndices,
+		const TArray<TArray<FSolverReal>>& InSecondWeights,
+		const FDeformableXPBDWeightedSpringConstraintParams& InParams,
+		bool bIsAnisotropic,
+		bool bIsZeroRestLength
+	) : DebugDrawParams(InParams)
+	{
+		ensureMsgf(InIndices.Num() == InSecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
+
+		ConstraintsData.AddConstraints(InIndices.Num());
+
+		for (int32 SpringIdx = 0; SpringIdx < InIndices.Num(); ++SpringIdx)
+		{
+			FGaussSeidelSpringConstraintSingleData SingleConstraintData;
+			SingleConstraintData.SingleIndices = InIndices[SpringIdx];
+			SingleConstraintData.SingleSecondIndices = InSecondIndices[SpringIdx];
+			SingleConstraintData.SingleWeights = InWeights[SpringIdx];
+			SingleConstraintData.SingleSecondWeights = InSecondWeights[SpringIdx];
+			SingleConstraintData.SingleStiffness = InStiffness[SpringIdx];
+			SingleConstraintData.bIsAnisotropic = bIsAnisotropic;
+			SingleConstraintData.bIsZeroRestLength = bIsZeroRestLength;
+			ConstraintsData.SetSingleConstraint(SingleConstraintData, SpringIdx);
+		}
+	}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGaussSeidelSpringConstraints::FGaussSeidelSpringConstraints(
 		const TArray<TArray<int32>>& InIndices,
@@ -158,24 +187,24 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		ConstraintsData.AddConstraints(InIndices.Num());
 
-		for (int32 i = 0; i < InIndices.Num(); i++)
+		for (int32 SpringIdx = 0; SpringIdx < InIndices.Num(); SpringIdx++)
 		{
 			FGaussSeidelSpringConstraintSingleData SingleConstraintData;
-			SingleConstraintData.SingleIndices = InIndices[i];
-			SingleConstraintData.SingleSecondIndices = InSecondIndices[i];
-			SingleConstraintData.SingleWeights = InWeights[i];
-			SingleConstraintData.SingleSecondWeights = InSecondWeights[i];
-			SingleConstraintData.SingleStiffness = InStiffness[i];
-			ConstraintsData.SetSingleConstraint(SingleConstraintData, i);
+			SingleConstraintData.SingleIndices = InIndices[SpringIdx];
+			SingleConstraintData.SingleSecondIndices = InSecondIndices[SpringIdx];
+			SingleConstraintData.SingleWeights = InWeights[SpringIdx];
+			SingleConstraintData.SingleSecondWeights = InSecondWeights[SpringIdx];
+			SingleConstraintData.SingleStiffness = InStiffness[SpringIdx];
+			ConstraintsData.SetSingleConstraint(SingleConstraintData, SpringIdx);
 		}
 
-		for (int32 i = 0; i < ConstraintsData.Size(); i++)
+		for (int32 SpringIdx = 0; SpringIdx < ConstraintsData.Size(); SpringIdx++)
 		{
-			const TArray<int32>& SingleIndices = ConstraintsData.GetIndices(i);
-			const TArray<int32>& SingleSecondIndices = ConstraintsData.GetSecondIndices(i);
-			for (int32 j = 0; j < SingleSecondIndices.Num(); j++)
+			const TArray<int32>& SingleIndices = ConstraintsData.GetIndices(SpringIdx);
+			const TArray<int32>& SingleSecondIndices = ConstraintsData.GetSecondIndices(SpringIdx);
+			for (int32 SecondIdx = 0; SecondIdx < SingleSecondIndices.Num(); SecondIdx++)
 			{
-				ensureMsgf(!SingleIndices.Contains(SingleSecondIndices[j]), TEXT("Indices and Second Indices overlaps. Currently not supported"));
+				ensureMsgf(!SingleIndices.Contains(SingleSecondIndices[SecondIdx]), TEXT("Indices and Second Indices overlaps. Currently not supported"));
 			}
 		}
 	}
@@ -192,7 +221,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGaussSeidelSpringConstraints::ComputeInitialWCData(const FSolverParticles& InParticles)
 	{
-		ComputeInitialWCData(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()));
+		ComputeInitialWCData(FSolverParticlesRange(InParticles));
 	}
 
 	void FGaussSeidelSpringConstraints::AddWCHessian(const int32 ParticleIdx, const FSolverReal Dt, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
@@ -225,17 +254,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		ConstraintsData.AddConstraints(InIndices.Num());
 
-		for (int32 i = 0; i < InIndices.Num(); i++)
+		for (int32 SpringIdx = 0; SpringIdx < InIndices.Num(); SpringIdx++)
 		{
 			FGaussSeidelSpringConstraintSingleData SingleConstraintData;
-			SingleConstraintData.SingleIndices = InIndices[i];
-			SingleConstraintData.SingleSecondIndices = InSecondIndices[i];
-			SingleConstraintData.SingleWeights = InWeights[i];
-			SingleConstraintData.SingleSecondWeights = InSecondWeights[i];
-			SingleConstraintData.SingleStiffness = InStiffness[i];
-			SingleConstraintData.bIsAnisotropic = InIsAnisotropic[i];
-			SingleConstraintData.bIsZeroRestLength = InIsZeroRestLength[i];
-			ConstraintsData.SetSingleConstraint(SingleConstraintData, i + Offset);
+			SingleConstraintData.SingleIndices = InIndices[SpringIdx];
+			SingleConstraintData.SingleSecondIndices = InSecondIndices[SpringIdx];
+			SingleConstraintData.SingleWeights = InWeights[SpringIdx];
+			SingleConstraintData.SingleSecondWeights = InSecondWeights[SpringIdx];
+			SingleConstraintData.SingleStiffness = InStiffness[SpringIdx];
+			SingleConstraintData.bIsAnisotropic = InIsAnisotropic[SpringIdx];
+			SingleConstraintData.bIsZeroRestLength = InIsZeroRestLength[SpringIdx];
+			ConstraintsData.SetSingleConstraint(SingleConstraintData, SpringIdx + Offset);
 		}
 	}
 
@@ -250,7 +279,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGaussSeidelSpringConstraints::Init(const FSolverParticles& InParticles, const FSolverReal Dt)
 	{
-		Init(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()), Dt);
+		Init(FSolverParticlesRange(InParticles), Dt);
 	}
 
 	void FGaussSeidelSpringConstraints::CollisionDetectionBVH(const FSolverParticles& Particles, const TArray<TVec3<int32>>& SurfaceElements, const TArray<int32>& ComponentIndex, float DetectRadius, float PositionTargetStiffness, bool UseAnisotropicSpring)
@@ -259,12 +288,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Resize(InitialWCSize);
 
 		TArray<Chaos::TVector<int32, 3>> SurfaceElementsArray;
-		for (int32 i = 0; i < SurfaceElements.Num(); i++)
+		for (int32 ElemIdx = 0; ElemIdx < SurfaceElements.Num(); ElemIdx++)
 		{
 			Chaos::TVector<int32, 3> CurrentSurfaceElements(0);
-			for (int32 j = 0; j < 3; j++)
+			for (int32 TriLocalIdx = 0; TriLocalIdx < 3; TriLocalIdx++)
 			{
-				CurrentSurfaceElements[j] = SurfaceElements[i][j];
+				CurrentSurfaceElements[TriLocalIdx] = SurfaceElements[ElemIdx][TriLocalIdx];
 			}
 			if (CurrentSurfaceElements[0] != INDEX_NONE
 				&& CurrentSurfaceElements[1] != INDEX_NONE
@@ -277,9 +306,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<TArray<int32>>* LocalIndexPtr = &LocalIndex;
 		TArray<TArray<int>> GlobalIndex = Chaos::Utilities::ComputeIncidentElements(SurfaceElementsArray, LocalIndexPtr);
 		int32 ActualParticleCount = 0;
-		for (int32 l = 0; l < GlobalIndex.Num(); l++)
+		for (int32 ParticleIdx = 0; ParticleIdx < GlobalIndex.Num(); ParticleIdx++)
 		{
-			if (GlobalIndex[l].Num() > 0)
+			if (GlobalIndex[ParticleIdx].Num() > 0)
 			{
 				ActualParticleCount += 1;
 			}
@@ -289,12 +318,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<int32> SurfaceElementsMap;
 		SurfaceElementsMap.SetNum(ActualParticleCount);
 		int32 CurrentParticleIndex = 0;
-		for (int32 i = 0; i < GlobalIndex.Num(); i++)
+		for (int32 ParticleIdx = 0; ParticleIdx < GlobalIndex.Num(); ParticleIdx++)
 		{
-			if (GlobalIndex[i].Num() > 0)
+			if (GlobalIndex[ParticleIdx].Num() > 0)
 			{
-				SurfaceElementsPositions[CurrentParticleIndex] = Particles.P(SurfaceElements[GlobalIndex[i][0]][LocalIndex[i][0]]);
-				SurfaceElementsMap[CurrentParticleIndex] = SurfaceElements[GlobalIndex[i][0]][LocalIndex[i][0]];
+				SurfaceElementsPositions[CurrentParticleIndex] = Particles.P(SurfaceElements[GlobalIndex[ParticleIdx][0]][LocalIndex[ParticleIdx][0]]);
+				SurfaceElementsMap[CurrentParticleIndex] = SurfaceElements[GlobalIndex[ParticleIdx][0]][LocalIndex[ParticleIdx][0]];
 				CurrentParticleIndex += 1;
 			}
 		}
@@ -305,12 +334,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		VertexSpheres.Init(Chaos::FSphere(Chaos::TVec3<Chaos::FReal>(0), DetectRadius), SurfaceElementsPositions.Num());
 		VertexSpherePtrs.SetNum(SurfaceElementsPositions.Num());
 
-		for (int32 i = 0; i < SurfaceElementsPositions.Num(); i++)
+		for (int32 SphereIdx = 0; SphereIdx < SurfaceElementsPositions.Num(); SphereIdx++)
 		{
-			Chaos::TVec3<Chaos::FReal> SphereCenter(SurfaceElementsPositions[i]);
+			Chaos::TVec3<Chaos::FReal> SphereCenter(SurfaceElementsPositions[SphereIdx]);
 			Chaos::FSphere VertexSphere(SphereCenter, DetectRadius);
-			VertexSpheres[i] = Chaos::FSphere(SphereCenter, DetectRadius);
-			VertexSpherePtrs[i] = &VertexSpheres[i];
+			VertexSpheres[SphereIdx] = Chaos::FSphere(SphereCenter, DetectRadius);
+			VertexSpherePtrs[SphereIdx] = &VertexSpheres[SphereIdx];
 		}
 		Chaos::TBoundingVolumeHierarchy<
 			TArray<Chaos::FSphere*>,
@@ -318,37 +347,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Chaos::FReal,
 			3> VertexBVH(VertexSpherePtrs);
 
-		for (int32 i = 0; i < SurfaceElements.Num(); i++)
+		for (int32 ElemIdx = 0; ElemIdx < SurfaceElements.Num(); ElemIdx++)
 		{
-			TArray<int32> TriangleIntersections0 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[i][0]));
-			TArray<int32> TriangleIntersections1 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[i][1]));
-			TArray<int32> TriangleIntersections2 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[i][2]));
+			TArray<int32> TriangleIntersections0 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[ElemIdx][0]));
+			TArray<int32> TriangleIntersections1 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[ElemIdx][1]));
+			TArray<int32> TriangleIntersections2 = VertexBVH.FindAllIntersections(Particles.P(SurfaceElements[ElemIdx][2]));
 			TriangleIntersections0.Sort();
 			TriangleIntersections1.Sort();
 			TriangleIntersections2.Sort();
 
 			TArray<int32> TriangleIntersections({});
-			for (int32 k = 0; k < TriangleIntersections0.Num(); k++)
+			for (int32 IntersectionIdx = 0; IntersectionIdx < TriangleIntersections0.Num(); IntersectionIdx++)
 			{
-				if (TriangleIntersections1.Contains(TriangleIntersections0[k])
-					&& TriangleIntersections2.Contains(TriangleIntersections0[k]))
+				if (TriangleIntersections1.Contains(TriangleIntersections0[IntersectionIdx])
+					&& TriangleIntersections2.Contains(TriangleIntersections0[IntersectionIdx]))
 				{
-					TriangleIntersections.Emplace(TriangleIntersections0[k]);
+					TriangleIntersections.Emplace(TriangleIntersections0[IntersectionIdx]);
 				}
 			}
 
-			int32 TriangleIndex = ComponentIndex[SurfaceElements[i][0]];
+			const int32 TriangleIndex = ComponentIndex[SurfaceElements[ElemIdx][0]];
 			int32 MinIndex = INDEX_NONE;
 			float MinDis = DetectRadius;
 			Chaos::TVector<float, 3> ClosestBary(0.f);
 			Chaos::TVector<float, 3> FaceNormal(0.f);
-			for (int32 j = 0; j < TriangleIntersections.Num(); j++)
+			for (int32 IntersectionIdx = 0; IntersectionIdx < TriangleIntersections.Num(); IntersectionIdx++)
 			{
-				if (ComponentIndex[SurfaceElementsMap[TriangleIntersections[j]]] >= 0 && TriangleIndex >= 0 && ComponentIndex[SurfaceElementsMap[TriangleIntersections[j]]] != TriangleIndex)
+				if (ComponentIndex[SurfaceElementsMap[TriangleIntersections[IntersectionIdx]]] >= 0 && TriangleIndex >= 0 && ComponentIndex[SurfaceElementsMap[TriangleIntersections[IntersectionIdx]]] != TriangleIndex)
 				{
-					Chaos::TVector<float, 3> Bary, TriPos0(Particles.P(SurfaceElements[i][0])), TriPos1(Particles.P(SurfaceElements[i][1])), TriPos2(Particles.P(SurfaceElements[i][2])), ParticlePos(Particles.P(SurfaceElementsMap[TriangleIntersections[j]]));
+					Chaos::TVector<float, 3> Bary, TriPos0(Particles.P(SurfaceElements[ElemIdx][0])), TriPos1(Particles.P(SurfaceElements[ElemIdx][1])), TriPos2(Particles.P(SurfaceElements[ElemIdx][2])), ParticlePos(Particles.P(SurfaceElementsMap[TriangleIntersections[IntersectionIdx]]));
 					Chaos::TVector<Chaos::FRealSingle, 3> ClosestPoint = Chaos::FindClosestPointAndBaryOnTriangle(TriPos0, TriPos1, TriPos2, ParticlePos, Bary);
-					Chaos::FRealSingle CurrentDistance = (Particles.P(SurfaceElementsMap[TriangleIntersections[j]]) - ClosestPoint).Size();
+					const Chaos::FRealSingle CurrentDistance = (Particles.P(SurfaceElementsMap[TriangleIntersections[IntersectionIdx]]) - ClosestPoint).Size();
 					if (CurrentDistance < MinDis)
 					{
 						Chaos::TVector<FSolverReal, 3> Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0); //The normal needs to point outwards of the geometry
@@ -356,7 +385,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							Normal.SafeNormalize(1e-8f);
 							MinDis = CurrentDistance;
-							MinIndex = SurfaceElementsMap[TriangleIntersections[j]];
+							MinIndex = SurfaceElementsMap[TriangleIntersections[IntersectionIdx]];
 							ClosestBary = Bary;
 							FaceNormal = Normal;
 						}
@@ -365,12 +394,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 			if (MinIndex != INDEX_NONE
-				&& MinIndex != SurfaceElements[i][0]
-				&& MinIndex != SurfaceElements[i][1]
-				&& MinIndex != SurfaceElements[i][2])
+				&& MinIndex != SurfaceElements[ElemIdx][0]
+				&& MinIndex != SurfaceElements[ElemIdx][1]
+				&& MinIndex != SurfaceElements[ElemIdx][2])
 			{
 				FGaussSeidelSpringConstraintSingleData SingleConstraintData;
-				SingleConstraintData.SingleIndices = {SurfaceElements[i][0], SurfaceElements[i][1], SurfaceElements[i][2]};
+				SingleConstraintData.SingleIndices = {SurfaceElements[ElemIdx][0], SurfaceElements[ElemIdx][1], SurfaceElements[ElemIdx][2]};
 				SingleConstraintData.SingleSecondIndices = {MinIndex};
 				SingleConstraintData.SingleWeights = {ClosestBary[0], ClosestBary[1], ClosestBary[2]};
 				SingleConstraintData.SingleSecondWeights = {FSolverReal(1.f)};
@@ -379,9 +408,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
 
 				float SpringStiffness = 0.f;
-				for (int32 k = 0; k < 3; k++)
+				for (int32 TriLocalIdx = 0; TriLocalIdx < 3; TriLocalIdx++)
 				{
-					SpringStiffness += ClosestBary[k] * PositionTargetStiffness * Particles.M(SurfaceElements[i][k]);
+					SpringStiffness += ClosestBary[TriLocalIdx] * PositionTargetStiffness * Particles.M(SurfaceElements[ElemIdx][TriLocalIdx]);
 				}
 				SpringStiffness += PositionTargetStiffness * Particles.M(MinIndex);
 				SingleConstraintData.SingleStiffness = (FSolverReal)SpringStiffness;
@@ -395,38 +424,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ensureMsgf(ConstraintsData.Size() >= InitialWCSize, TEXT("The size of Indices is smaller than InitialWCSize"));
 
 		ExtraConstraints.Init(TArray<int32>(), ConstraintsData.Size() - InitialWCSize);
-		for (int32 i = InitialWCSize; i < static_cast<int32>(ConstraintsData.Size()); i++)
+		for (int32 ConstraintIdx = InitialWCSize; ConstraintIdx < static_cast<int32>(ConstraintsData.Size()); ConstraintIdx++)
 		{
-			const TArray<int32>& LocalIndices = ConstraintsData.GetIndices(i);
-			const TArray<int32>& LocalSecondIndices = ConstraintsData.GetSecondIndices(i);
+			const TArray<int32>& LocalIndices = ConstraintsData.GetIndices(ConstraintIdx);
+			const TArray<int32>& LocalSecondIndices = ConstraintsData.GetSecondIndices(ConstraintIdx);
 
-			ExtraConstraints[i - InitialWCSize].SetNum(LocalIndices.Num() + LocalSecondIndices.Num());
-			for (int32 j = 0; j < LocalIndices.Num(); j++)
+			ExtraConstraints[ConstraintIdx - InitialWCSize].SetNum(LocalIndices.Num() + LocalSecondIndices.Num());
+			for (int32 LocalIdx = 0; LocalIdx < LocalIndices.Num(); LocalIdx++)
 			{
-				ExtraConstraints[i - InitialWCSize][j] = LocalIndices[j];
+				ExtraConstraints[ConstraintIdx - InitialWCSize][LocalIdx] = LocalIndices[LocalIdx];
 			}
-			for (int32 j = 0; j < LocalSecondIndices.Num(); j++)
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < LocalSecondIndices.Num(); SecondLocalIdx++)
 			{
-				ExtraConstraints[i - InitialWCSize][j + LocalIndices.Num()] = LocalSecondIndices[j];
+				ExtraConstraints[ConstraintIdx - InitialWCSize][SecondLocalIdx + LocalIndices.Num()] = LocalSecondIndices[SecondLocalIdx];
 			}
 		}
 
 		ExtraWCIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &ExtraWCIncidentElementsLocal);
 
 		NodalWeights = NoCollisionNodalWeights;
-		for (int32 i = 0; i < ExtraWCIncidentElements.Num(); i++)
+		for (int32 IncidentIdx = 0; IncidentIdx < ExtraWCIncidentElements.Num(); IncidentIdx++)
 		{
-			if (ExtraWCIncidentElements[i].Num() > 0)
+			if (ExtraWCIncidentElements[IncidentIdx].Num() > 0)
 			{
-				int32 ParticleIdx = ExtraConstraints[ExtraWCIncidentElements[i][0]][ExtraWCIncidentElementsLocal[i][0]];
+				const int32 ParticleIdx = ExtraConstraints[ExtraWCIncidentElements[IncidentIdx][0]][ExtraWCIncidentElementsLocal[IncidentIdx][0]];
 				if (NodalWeights[ParticleIdx].Num() == 0)
 				{
 					NodalWeights[ParticleIdx].Init(FSolverReal(0), 6);
 				}
-				for (int32 j = 0; j < ExtraWCIncidentElements[i].Num(); j++)
+				for (int32 LocalIdx = 0; LocalIdx < ExtraWCIncidentElements[IncidentIdx].Num(); LocalIdx++)
 				{
-					int32 LocalIndex = ExtraWCIncidentElementsLocal[i][j];
-					int32 ConstraintIndex = ExtraWCIncidentElements[i][j] + InitialWCSize;
+					const int32 LocalIndex = ExtraWCIncidentElementsLocal[IncidentIdx][LocalIdx];
+					const int32 ConstraintIndex = ExtraWCIncidentElements[IncidentIdx][LocalIdx] + InitialWCSize;
 
 					const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
 
@@ -464,6 +493,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	const TArray<TArray<int32>>& FGaussSeidelSpringConstraints::GetStaticConstraintArrays(const TArray<TArray<int32>>*& OutIncidentElements, const TArray<TArray<int32>>*& OutIncidentElementsLocal) const
+	{
+		OutIncidentElements = &NoCollisionWCIncidentElements;
+		OutIncidentElementsLocal = &NoCollisionWCIncidentElementsLocal;
+		return NoCollisionConstraints;
+	}
+
 	const TArray<TArray<int32>>& FGaussSeidelSpringConstraints::GetStaticConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const
 	{
 		IncidentElements = NoCollisionWCIncidentElements;
@@ -475,18 +511,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		TArray<TArray<int32>> ExtraConstraints;
 		ExtraConstraints.Init(TArray<int32>(), ConstraintsData.Size());
-		for (int32 i = InitialWCSize; i < ConstraintsData.Size(); i++)
+		for (int32 ConstraintIdx = InitialWCSize; ConstraintIdx < ConstraintsData.Size(); ConstraintIdx++)
 		{
-			const TArray<int32>& LocalIndices = ConstraintsData.GetIndices(i);
-			const TArray<int32>& LocalSecondIndices = ConstraintsData.GetSecondIndices(i);
-			ExtraConstraints[i - InitialWCSize].SetNum(LocalIndices.Num() + LocalSecondIndices.Num());
-			for (int32 j = 0; j < LocalIndices.Num(); j++)
+			const TArray<int32>& LocalIndices = ConstraintsData.GetIndices(ConstraintIdx);
+			const TArray<int32>& LocalSecondIndices = ConstraintsData.GetSecondIndices(ConstraintIdx);
+			ExtraConstraints[ConstraintIdx - InitialWCSize].SetNum(LocalIndices.Num() + LocalSecondIndices.Num());
+			for (int32 LocalIdx = 0; LocalIdx < LocalIndices.Num(); LocalIdx++)
 			{
-				ExtraConstraints[i - InitialWCSize][j] = LocalIndices[j];
+				ExtraConstraints[ConstraintIdx - InitialWCSize][LocalIdx] = LocalIndices[LocalIdx];
 			}
-			for (int32 j = 0; j < LocalSecondIndices.Num(); j++)
+			for (int32 SecondLocalIdx = 0; SecondLocalIdx < LocalSecondIndices.Num(); SecondLocalIdx++)
 			{
-				ExtraConstraints[i - InitialWCSize][j + LocalIndices.Num()] = LocalSecondIndices[j];
+				ExtraConstraints[ConstraintIdx - InitialWCSize][SecondLocalIdx + LocalIndices.Num()] = LocalSecondIndices[SecondLocalIdx];
 			}
 		}
 
@@ -513,8 +549,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 		if (SingleData.bIsAnisotropic)
 		{
-			FSolverReal Comp = TVec3<FSolverReal>::DotProduct(SpringEdge, SingleData.SingleNormal);
-			TVec3<FSolverReal> Proj = SingleData.SingleNormal * Comp;
+			const FSolverReal Comp = TVec3<FSolverReal>::DotProduct(SpringEdge, SingleData.SingleNormal);
+			const TVec3<FSolverReal> Proj = SingleData.SingleNormal * Comp;
 			for (int32 Alpha = 0; Alpha < 3; Alpha++)
 			{
 				ParticleResidual[Alpha] += Dt * Dt * SingleData.SingleStiffness * Proj[Alpha] * Weight;
@@ -548,7 +584,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TVec3<FSolverReal> Projection;
 		if (SingleData.bIsAnisotropic)
 		{
-			FSolverReal LengthDiff = TVec3<FSolverReal>::DotProduct(SpringEdge, SingleData.SingleNormal) - SingleData.RestLength;
+			const FSolverReal LengthDiff = TVec3<FSolverReal>::DotProduct(SpringEdge, SingleData.SingleNormal) - SingleData.RestLength;
 			Projection = SingleData.SingleNormal * LengthDiff;
 		}
 		else
@@ -567,7 +603,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGaussSeidelSpringConstraints::AddWCResidual(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
 	{
-		AddWCResidual(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()), ConstraintIndex, LocalIndex, Dt, ParticleResidual, ParticleHessian);
+		AddWCResidual(FSolverParticlesRange(InParticles), ConstraintIndex, LocalIndex, Dt, ParticleResidual, ParticleHessian);
 	}
 
 	void FGaussSeidelSpringConstraints::SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles)
@@ -631,8 +667,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const TArray<int32>& LocalIndices, const TArray<int32>& LocalSecondIndices,
 		const TArray<FSolverReal>& Weight, const TArray<FSolverReal>& SecondWeight, bool bUseParticleX) const
 	{
-		return ComputeSpringEdge(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()),
-			FSolverParticlesRange(const_cast<FSolverParticles*>(&InSecondParticles), /*InOffset = */ 0, /*InRange = */ InSecondParticles.Size()),
+		return ComputeSpringEdge(FSolverParticlesRange(InParticles),
+			FSolverParticlesRange(InSecondParticles),
 			LocalIndices, LocalSecondIndices, Weight, SecondWeight, bUseParticleX);
 	}
 
@@ -646,7 +682,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TVec3<FSolverReal> FGaussSeidelSpringConstraints::ComputeSpringEdge(const FSolverParticles& InParticles, const TArray<int32>& LocalIndices,
 		const TArray<int32>& LocalSecondIndices, const TArray<FSolverReal>& Weight, const TArray<FSolverReal>& SecondWeight, bool bUseParticleX) const
 	{
-		return ComputeSpringEdge(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()),
+		return ComputeSpringEdge(FSolverParticlesRange(InParticles),
 			LocalIndices, LocalSecondIndices, Weight, SecondWeight, bUseParticleX);
 	}
 
@@ -684,12 +720,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				return bUseParticleX ? InParticles.X(Idx) : InParticles.P(Idx);
 			};
-		for (int32 i = 0; i < ConstraintsData.Size(); i++)
+		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ConstraintIdx++)
 		{
-			if (ConstraintsData.GetIsAnisotropic(i))
+			if (ConstraintsData.GetIsAnisotropic(ConstraintIdx))
 			{
-				const TArray<int32>& IndicesTemp = ConstraintsData.GetIndices(i);
-				const TArray<int32>& SecondIndicesTemp = ConstraintsData.GetSecondIndices(i);
+				const TArray<int32>& IndicesTemp = ConstraintsData.GetIndices(ConstraintIdx);
+				const TArray<int32>& SecondIndicesTemp = ConstraintsData.GetSecondIndices(ConstraintIdx);
 				Chaos::TVector<FSolverReal, 3> Normal((FSolverReal)0.);
 				if (IndicesTemp.Num() == 3)
 				{
@@ -705,7 +741,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						TriPos2(GetPosition(InSecondParticles, SecondIndicesTemp[2]));
 					Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0).GetSafeNormal(); //triangle normal convention (see FTriangleMesh::GetFaceNormals())
 				}
-				ConstraintsData.SetNormal(i, Normal);
+				ConstraintsData.SetNormal(ConstraintIdx, Normal);
 			}
 		}
 	}
@@ -718,10 +754,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (WCIncidentElements[ParticleIdx].Num() > 0)
 			{
 				NodalWeights[ParticleIdx].Init(FSolverReal(0), 6);
-				for (int32 j = 0; j < WCIncidentElements[ParticleIdx].Num(); j++)
+				for (int32 LocalIdx = 0; LocalIdx < WCIncidentElements[ParticleIdx].Num(); LocalIdx++)
 				{
-					int32 ConstraintIndex = WCIncidentElements[ParticleIdx][j];
-					int32 LocalIndex = WCIncidentElementsLocal[ParticleIdx][j];
+					const int32 ConstraintIndex = WCIncidentElements[ParticleIdx][LocalIdx];
+					const int32 LocalIndex = WCIncidentElementsLocal[ParticleIdx][LocalIdx];
 
 					FSolverReal Weight = FSolverReal(0);
 					if (LocalIndex >= ConstraintsData.GetIndices(ConstraintIndex).Num())
@@ -774,48 +810,48 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		ConstraintsData.Resize(InitialWCSize);
 
-		for (int32 i = InitialWCSize; i < OriginalConstraintsData.Size(); i++)
+		for (int32 ConstraintIdx = InitialWCSize; ConstraintIdx < OriginalConstraintsData.Size(); ConstraintIdx++)
 		{
-			const TArray<int32>& IndicesTemp = OriginalConstraintsData.GetIndices(i);
-			const TArray<int32>& SecondIndicesTemp = OriginalConstraintsData.GetSecondIndices(i);
-			ensureMsgf(OriginalConstraintsData.GetIndices(i).Num() == 3, TEXT("Collision format is not point-triangle"));
-			ensureMsgf(OriginalConstraintsData.GetSecondIndices(i).Num() == 1, TEXT("Collision format is not point-triangle"));
+			const TArray<int32>& IndicesTemp = OriginalConstraintsData.GetIndices(ConstraintIdx);
+			const TArray<int32>& SecondIndicesTemp = OriginalConstraintsData.GetSecondIndices(ConstraintIdx);
+			ensureMsgf(OriginalConstraintsData.GetIndices(ConstraintIdx).Num() == 3, TEXT("Collision format is not point-triangle"));
+			ensureMsgf(OriginalConstraintsData.GetSecondIndices(ConstraintIdx).Num() == 1, TEXT("Collision format is not point-triangle"));
 			Chaos::TVector<float, 3> TriPos0(Particles.P(IndicesTemp[0])), TriPos1(Particles.P(IndicesTemp[1])), TriPos2(Particles.P(IndicesTemp[2])), ParticlePos(Particles.P(SecondIndicesTemp[0]));
 			Chaos::TVector<FSolverReal, 3> Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0); //triangle normal convention (see FTriangleMesh::GetFaceNormals())
 			if (FVector3f::DotProduct(ParticlePos - TriPos0, Normal) < 0.f) //not resolved, keep the spring
 			{
-				ConstraintsData.AddSingleConstraint(OriginalConstraintsData.GetSingleConstraintData(i));
+				ConstraintsData.AddSingleConstraint(OriginalConstraintsData.GetSingleConstraintData(ConstraintIdx));
 			}
 		}
 	}
 
 	void FGaussSeidelSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
 	{
-#if WITH_EDITOR
-		auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
-		for (int32 i = 0; i < ConstraintsData.Size(); i++)
+#if CHAOS_DEBUG_DRAW 
+		auto DoubleVert = [](const Chaos::TVec3<FSolverReal>& V) { return FVector3d(V.X, V.Y, V.Z); };
+		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ConstraintIdx++)
 		{
-			const FGaussSeidelSpringConstraintSingleData& SingleConstraintData = ConstraintsData.GetSingleConstraintData(i);
+			const FGaussSeidelSpringConstraintSingleData& SingleConstraintData = ConstraintsData.GetSingleConstraintData(ConstraintIdx);
 			Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
-			for (int32 j = 0; j < SingleConstraintData.SingleIndices.Num(); j++)
+			for (int32 Idx = 0; Idx < SingleConstraintData.SingleIndices.Num(); Idx++)
 			{
-				SourcePos += SingleConstraintData.SingleWeights[j] * InParticles.P(SingleConstraintData.SingleIndices[j]);
+				SourcePos += SingleConstraintData.SingleWeights[Idx] * InParticles.P(SingleConstraintData.SingleIndices[Idx]);
 			}
-			for (int32 j = 0; j < SingleConstraintData.SingleSecondIndices.Num(); j++)
+			for (int32 Idx = 0; Idx < SingleConstraintData.SingleSecondIndices.Num(); Idx++)
 			{
-				TargetPos += SingleConstraintData.SingleSecondWeights[j] * InParticles.P(SingleConstraintData.SingleSecondIndices[j]);
+				TargetPos += SingleConstraintData.SingleSecondWeights[Idx] * InParticles.P(SingleConstraintData.SingleSecondIndices[Idx]);
 			}
 
-			float ParticleThickness = DebugDrawParams.DebugParticleWidth;
-			float LineThickness = DebugDrawParams.DebugLineWidth;
+			const float ParticleThickness = DebugDrawParams.DebugParticleWidth;
+			const float LineThickness = DebugDrawParams.DebugLineWidth;
 
 			if (SingleConstraintData.SingleIndices.Num() == 1)
 			{
 				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(SourcePos), FColor::Red, false, Dt, 0, ParticleThickness);
-				for (int32 j = 0; j < SingleConstraintData.SingleSecondIndices.Num(); j++)
+				for (int32 Idx = 0; Idx < SingleConstraintData.SingleSecondIndices.Num(); Idx++)
 				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[j])), FColor::Green, false, Dt, 0, ParticleThickness);
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[j])), DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[(j + 1) % SingleConstraintData.SingleSecondIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[Idx])), FColor::Green, false, Dt, 0, ParticleThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[Idx])), DoubleVert(InParticles.P(SingleConstraintData.SingleSecondIndices[(Idx + 1) % SingleConstraintData.SingleSecondIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
 				}
 
 			}
@@ -823,10 +859,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SingleConstraintData.SingleSecondIndices.Num() == 1)
 			{
 				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(TargetPos), FColor::Red, false, Dt, 0, ParticleThickness);
-				for (int32 j = 0; j < SingleConstraintData.SingleIndices.Num(); j++)
+				for (int32 Idx = 0; Idx < SingleConstraintData.SingleIndices.Num(); Idx++)
 				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[j])), FColor::Green, false, Dt, 0, ParticleThickness);
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[j])), DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[(j + 1) % SingleConstraintData.SingleIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[Idx])), FColor::Green, false, Dt, 0, ParticleThickness);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[Idx])), DoubleVert(InParticles.P(SingleConstraintData.SingleIndices[(Idx + 1) % SingleConstraintData.SingleIndices.Num()])), FColor::Green, false, Dt, 0, LineThickness);
 				}
 			}
 
@@ -848,9 +884,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const TArray<TVec3<int32>>& Elements = TriangleMesh.GetSurfaceElements();
 		const float HalfRadius = DetectRadius / 2;
 		PhysicsParallelFor(SurfaceVertices.Num(),
-			[this, &Spatial, &Particles, &SurfaceVertices, &ConstraintIndex, &TriangleMesh, &Elements, &HalfRadius, &ComponentIndex, &PositionTargetStiffness, &UseAnisotropicSpring](int32 i)
+			[this, &Spatial, &Particles, &SurfaceVertices, &ConstraintIndex, &TriangleMesh, &Elements, &HalfRadius, &ComponentIndex, &PositionTargetStiffness, &UseAnisotropicSpring](int32 SurfaceVdx)
 			{
-				const int32 Index = SurfaceVertices[i];
+				const int32 Index = SurfaceVertices[SurfaceVdx];
 				TArray< TTriangleCollisionPoint<FSolverReal>> Result;
 				//PointProximityQuery
 				if (TriangleMesh.PointClosestTriangleQuery(Spatial, static_cast<const TArrayView<const FSolverVec3>&>(Particles.XArray()), Index, Particles.GetX(Index), HalfRadius, HalfRadius,
@@ -878,9 +914,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
 
 							float SpringStiffness = 0.f;
-							for (int32 k = 0; k < 3; k++)
+							for (int32 TriLocalIdx = 0; TriLocalIdx < 3; TriLocalIdx++)
 							{
-								SpringStiffness += SingleConstraintData.SingleWeights[k] * PositionTargetStiffness * Particles.M(Elem[k]);
+								SpringStiffness += SingleConstraintData.SingleWeights[TriLocalIdx] * PositionTargetStiffness * Particles.M(Elem[TriLocalIdx]);
 							}
 							SpringStiffness += PositionTargetStiffness * Particles.M(Index);
 							SingleConstraintData.SingleStiffness = (FSolverReal)SpringStiffness;
@@ -905,9 +941,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const TArray<TVec3<int32>>& Elements = TriangleMesh.GetSurfaceElements();
 		const float HalfRadius = DetectRadius/2;
 		PhysicsParallelFor(SurfaceVertices.Num(),
-			[this, &Spatial, &Particles, &SurfaceVertices, &ConstraintIndex, &TriangleMesh, &ExcludeMap, &Elements, &HalfRadius, &PositionTargetStiffness, &UseAnisotropicSpring](int32 i)
+			[this, &Spatial, &Particles, &SurfaceVertices, &ConstraintIndex, &TriangleMesh, &ExcludeMap, &Elements, &HalfRadius, &PositionTargetStiffness, &UseAnisotropicSpring](int32 SurfaceVdx)
 			{
-				const int32 Index = SurfaceVertices[i];
+				const int32 Index = SurfaceVertices[SurfaceVdx];
 				TArray< TTriangleCollisionPoint<FSolverReal>> Result;
 				//PointProximityQuery
 				if (TriangleMesh.PointClosestTriangleQuery(Spatial, static_cast<const TArrayView<const FSolverVec3>&>(Particles.XArray()), Index, Particles.GetX(Index), HalfRadius, HalfRadius,
@@ -934,9 +970,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
 
 							float SpringStiffness = 0.f;
-							for (int32 k = 0; k < 3; k++)
+							for (int32 TriLocalIdx = 0; TriLocalIdx < 3; TriLocalIdx++)
 							{
-								SpringStiffness += SingleConstraintData.SingleWeights[k] * PositionTargetStiffness * Particles.M(Elem[k]);
+								SpringStiffness += SingleConstraintData.SingleWeights[TriLocalIdx] * PositionTargetStiffness * Particles.M(Elem[TriLocalIdx]);
 							}
 							SpringStiffness += PositionTargetStiffness * Particles.M(Index);
 							SingleConstraintData.SingleStiffness = (FSolverReal)SpringStiffness;

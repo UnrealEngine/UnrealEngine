@@ -11,6 +11,7 @@
 #include "Chaos/Deformable/GaussSeidelWeakConstraints.h"
 #include "Chaos/Deformable/GaussSeidelCorotatedConstraints.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/SoftsSolverParticlesRange.h"
 
 
 #define PERF_SCOPE(X) SCOPE_CYCLE_COUNTER(X); TRACE_CPUPROFILER_EVENT_SCOPE(X);
@@ -26,20 +27,29 @@ namespace Chaos::Softs
 {
 	// TFunction type aliases for Gauss-Seidel constraint lambdas
 	// (Particles, ParticleIdx, Dt, OutResidual, OutHessian)
-	using FGSInitialResidualHessianFunc = TFunction<void(const FSolverParticles&, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	using FGSInitialResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (Particles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
-	using FGSConstraintResidualHessianFunc = TFunction<void(const FSolverParticles&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	using FGSConstraintResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (SourceParticles, TargetParticles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
-	using FGSCrossBodyResidualHessianFunc = TFunction<void(const FSolverParticles&, const FSolverParticles&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	using FGSCrossBodyResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (ParticleIdx, Dt, OutHessian)
 	using FGSPerNodeHessianFunc = TFunction<void(const int32, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (Particles, Dx, OutForceDifferential)
-	using FGSForceDifferentialFunc = TFunction<void(const FSolverParticles&, const TArray<TVec3<FSolverReal>>&, TArray<TVec3<FSolverReal>>&)>;
+	using FGSForceDifferentialFunc = TFunction<void(const FSolverParticlesRange&, const TArray<TVec3<FSolverReal>>&, TArray<TVec3<FSolverReal>>&)>;
 
 	class FGaussSeidelMainConstraints
 	{
 
 	public:
+		CHAOS_API FGaussSeidelMainConstraints(
+			const FSolverParticlesRange& InParticles,
+			const bool bDoQuasistaticsIn = false,
+			const bool bDoSORIn = true,
+			const FSolverReal InOmegaSOR = (FSolverReal)1.6,
+			const int32 ParallelMaxIn = 1000,
+			const FSolverReal MaxDxRatioIn = FSolverReal(1),
+			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams());
+
 		CHAOS_API FGaussSeidelMainConstraints(
 			const FSolverParticles& InParticles,
 			const bool bDoQuasistaticsIn = false,
@@ -48,6 +58,8 @@ namespace Chaos::Softs
 			const int32 ParallelMaxIn = 1000,
 			const FSolverReal MaxDxRatioIn = FSolverReal(1),
 			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams());
+
+		CHAOS_API FGaussSeidelMainConstraints(const FSolverParticlesRange& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn);
 
 		CHAOS_API FGaussSeidelMainConstraints(const FSolverParticles& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn);
 
@@ -90,28 +102,35 @@ namespace Chaos::Softs
 
 		CHAOS_API int32 AddAddInternalForceDifferentialsRange(int32 NumConstraints);
 
-		CHAOS_API void AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal);
+		CHAOS_API void AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal);
 
-		CHAOS_API void AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
+		CHAOS_API void AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
 
-		CHAOS_API void AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
+		CHAOS_API void AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
 
 		CHAOS_API void ResetDynamicConstraints();
 		CHAOS_API void ResetTransientConstraints();
 		CHAOS_API void ResetTransientConstraintsAndRules();
 
+		CHAOS_API void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 MaxWriteIters = 10, const bool Write2File = false, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 		CHAOS_API void Apply(FSolverParticles& Particles, const FSolverReal Dt, const int32 MaxWriteIters = 10, const bool Write2File = false, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 
+		CHAOS_API void InitStaticColor(const FSolverParticlesRange& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 		CHAOS_API void InitStaticColor(const FSolverParticles& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 
+		CHAOS_API void InitTransientColor(const FSolverParticlesRange& Particles);
 		CHAOS_API void InitTransientColor(const FSolverParticles& Particles);
 
+		CHAOS_API void InitDynamicColor(const FSolverParticlesRange& Particles);
 		CHAOS_API void InitDynamicColor(const FSolverParticles& Particles);
 
+		CHAOS_API void Init(const FSolverReal Dt, const FSolverParticlesRange& Particles);
 		CHAOS_API void Init(const FSolverReal Dt, const FSolverParticles& Particles);
 
+		CHAOS_API TArray<TVec3<FSolverReal>> ComputeNewtonResiduals(const FSolverParticlesRange& Particles, const FSolverReal Dt, const bool Write2File = false, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian = nullptr);
 		CHAOS_API TArray<TVec3<FSolverReal>> ComputeNewtonResiduals(const FSolverParticles& Particles, const FSolverReal Dt, const bool Write2File = false, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian = nullptr);
 
+		CHAOS_API void ApplyCG(FSolverParticlesRange& Particles, const FSolverReal Dt);
 		CHAOS_API void ApplyCG(FSolverParticles& Particles, const FSolverReal Dt);
 
 		/* Adds external acceleration, e.g. gravity (0,0,-980) cm/s^2 */
@@ -126,7 +145,7 @@ namespace Chaos::Softs
 
 	private:
 
-		bool ApplySingleParticle(const int32 ParticleIdx, const FSolverReal Dt, FSolverParticles& Particles);
+		bool ApplySingleParticle(const int32 ParticleIdx, const FSolverReal Dt, FSolverParticlesRange& Particles);
 
 		void InitializeLambdas();
 
@@ -170,7 +189,7 @@ namespace Chaos::Softs
 		mutable TArray<Chaos::TVector<FSolverReal, 3>> xtilde;
 
 		//SOR variables:
-		TFunction<void(FSolverParticles&, int32)> AccelerationTechniquePerParticle;
+		TFunction<void(FSolverParticlesRange&, int32)> AccelerationTechniquePerParticle;
 		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k_1;
 		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k;
 		int32 CurrentIt = 0;

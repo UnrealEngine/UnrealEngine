@@ -4,6 +4,7 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/PBDStiffness.h"
 #include "Chaos/ParticleRule.h"
 #include "ChaosStats.h"
@@ -109,16 +110,16 @@ public:
 	
 	const TArray<TVec3<int32>>& GetConstraints() const { return Constraints; }
 
-	TArray<TArray<int32>> GetConstraintsArray() const
+	TArray<TArray<int32>> GetConstraintsArray() const //TODO: avoid converting
 	{
 		TArray<TArray<int32>> ConstraintsArray;
 		ConstraintsArray.SetNum(Constraints.Num());
-		for (int32 i = 0; i < Constraints.Num(); i++)
+		for (int32 ConstraintIdx = 0; ConstraintIdx < Constraints.Num(); ConstraintIdx++)
 		{
-			ConstraintsArray[i].SetNum(3);
-			for (int32 j = 0; j < 3; j++)
+			ConstraintsArray[ConstraintIdx].SetNum(3);
+			for (int32 TriLocalIdx = 0; TriLocalIdx < 3; TriLocalIdx++)
 			{
-				ConstraintsArray[i][j] = Constraints[i][j];
+				ConstraintsArray[ConstraintIdx][TriLocalIdx] = Constraints[ConstraintIdx][TriLocalIdx];
 			}
 		}
 		return ConstraintsArray;
@@ -131,11 +132,15 @@ public:
 	}
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 
+	CHAOS_API void AddStretchBiasElementResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
 	CHAOS_API void AddStretchBiasElementResidualAndHessian(const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
+
+	CHAOS_API void InitializeDmInvAndMeasures(const FSolverParticlesRange& Particles);
 
 	CHAOS_API void InitializeDmInvAndMeasures(const FSolverParticles& Particles);
 
-	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& ndf);
+	CHAOS_API void AddInternalForceDifferential(const FSolverParticlesRange& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
+	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
 
 private:
 	template<typename SolverParticlesOrRange>

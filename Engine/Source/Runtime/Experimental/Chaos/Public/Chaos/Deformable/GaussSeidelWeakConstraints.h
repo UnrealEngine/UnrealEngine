@@ -44,8 +44,8 @@ namespace Chaos::Softs
 		void AddConstraints(const int32 Num) { AddElementsHelper(Num); }
 		void RemoveConstraint(const int32 Idx) { RemoveAtSwapHelper(Idx); }
 
-		void SetSingleConstraint(const FGaussSeidelSpringConstraintSingleData& SingleData, const int32 ConstraintIndex);
-		void AddSingleConstraint(const FGaussSeidelSpringConstraintSingleData& SingleData);
+		CHAOS_API void SetSingleConstraint(const FGaussSeidelSpringConstraintSingleData& SingleData, const int32 ConstraintIndex);
+		CHAOS_API void AddSingleConstraint(const FGaussSeidelSpringConstraintSingleData& SingleData);
 
 		int32 Size() const { return static_cast<int32>(MSize); }
 		void Resize(const int32 Num) { ResizeHelper(Num); }
@@ -114,6 +114,18 @@ namespace Chaos::Softs
 			const FDeformableXPBDWeightedSpringConstraintParams& InParams
 		);
 
+		// Scalar-bool overload: applies the same bIsAnisotropic and bIsZeroRestLength to all constraints
+		CHAOS_API FGaussSeidelSpringConstraints(
+			const TArray<TArray<int32>>& InIndices,
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness,
+			const TArray<TArray<int32>>& InSecondIndices,
+			const TArray<TArray<FSolverReal>>& InSecondWeights,
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams,
+			bool bIsAnisotropic,
+			bool bIsZeroRestLength
+		);
+
 		UE_DEPRECATED(5.8, "Replaced with constructor with IsAnisotropic and IsZeroRestLength.")
 		CHAOS_API FGaussSeidelSpringConstraints(
 			const TArray<TArray<int32>>& InIndices,
@@ -156,10 +168,14 @@ namespace Chaos::Softs
 		template<typename SpatialAccelerator>
 		void CollisionDetectionSpatialHashInComponent(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const FTriangleMesh& TriangleMesh, const TMap<int32, TSet<int32>>& ExcludeMap, const SpatialAccelerator& Spatial, float DetectRadius = 0.f, float PositionTargetStiffness = 10000.f, bool UseAnisotropicSpring = true);
 
-		void ComputeCollisionWCDataSimplified(TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraWCIncidentElements, TArray<TArray<int32>>& ExtraWCIncidentElementsLocal);
+		CHAOS_API void ComputeCollisionWCDataSimplified(TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraWCIncidentElements, TArray<TArray<int32>>& ExtraWCIncidentElementsLocal);
 
+		CHAOS_API const TArray<TArray<int32>>& GetStaticConstraintArrays(const TArray<TArray<int32>>*& OutIncidentElements, const TArray<TArray<int32>>*& OutIncidentElementsLocal) const;
+
+		UE_DEPRECATED(5.8, "Use GetStaticConstraintArrays with pointer output parameters instead.")
 		CHAOS_API const TArray<TArray<int32>>& GetStaticConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const;
-		TArray<TArray<int32>> GetDynamicConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const;
+
+		CHAOS_API TArray<TArray<int32>> GetDynamicConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const;
 
 		UE_DEPRECATED(5.8, "Replaced with AddWCResidual for more general cases.")
 		void AddZeroRestLengthWCResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const;
@@ -168,10 +184,7 @@ namespace Chaos::Softs
 
 		CHAOS_API void AddWCResidual(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const;
 
-		int32 GetInitialWCSize() const
-		{
-			return InitialWCSize;
-		}
+		int32 GetInitialWCSize() const { return InitialWCSize; }
 		const FGaussSeidelSpringConstraintData& GetConstraintsData() const { return ConstraintsData; }
 
 	protected:

@@ -13,6 +13,7 @@
 #include "Misc/Paths.h"
 #include "Chaos/GraphColoring.h"
 #include "Chaos/DebugDrawQueue.h"
+#include "Chaos/SoftsSolverParticlesRange.h"
 
 //DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Corotated Constraint"), STAT_ChaosXPBDCorotated, STATGROUP_Chaos);
 //DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Corotated Constraint Polar Compute"), STAT_ChaosXPBDCorotatedPolar, STATGROUP_Chaos);
@@ -37,7 +38,7 @@ namespace Chaos::Softs
 	public:
 		static constexpr FSolverReal SoftMaxStiffness = (FSolverReal)1e14; // Stiffnesses greater than this will be treated as "hard" PBD constraints
 
-		// Used for spring constraints without self targets (against a fixed constraint target instead of deformable vertices)
+		// FSolverParticles constructors (delegate to Range versions)
 		CHAOS_API FXPBDWeightedSpringConstraints(
 			const FSolverParticles& InParticles,
 			const TArray<TArray<int32>>& InIndices,
@@ -58,6 +59,35 @@ namespace Chaos::Softs
 		CHAOS_API FXPBDWeightedSpringConstraints(
 			const FSolverParticles& InParticles,
 			const FSolverParticles& InSecondParticles,
+			const TArray<TArray<int32>>& InIndices,
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness,
+			const TArray<TArray<int32>>& InSecondIndices,
+			const TArray<TArray<FSolverReal>>& InSecondWeights,
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+		);
+
+		// Range-based constructors
+		CHAOS_API FXPBDWeightedSpringConstraints(
+			const FSolverParticlesRange& InParticlesRange,
+			const TArray<TArray<int32>>& InIndices,
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness
+		);
+
+		CHAOS_API FXPBDWeightedSpringConstraints(
+			const FSolverParticlesRange& InParticlesRange,
+			const TArray<TArray<int32>>& InIndices,
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness,
+			const TArray<TArray<int32>>& InSecondIndices,
+			const TArray<TArray<FSolverReal>>& InSecondWeights,
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+		);
+
+		CHAOS_API FXPBDWeightedSpringConstraints(
+			const FSolverParticlesRange& InParticlesRange,
+			const FSolverParticlesRange& InSecondParticlesRange,
 			const TArray<TArray<int32>>& InIndices,
 			const TArray<TArray<FSolverReal>>& InWeights,
 			const TArray<FSolverReal>& InStiffness,
@@ -114,10 +144,8 @@ namespace Chaos::Softs
 		TArray<FSolverReal> Stiffness;
 
 	private:
-
-		void InitColor(const FSolverParticles& Particles);
-
-		void InitColor(const FSolverParticles& Particles, const FSolverParticles& SecondParticles);
+		void InitColor(const FSolverParticlesRange& ParticlesRange);
+		void InitColor(const FSolverParticlesRange& ParticlesRange, const FSolverParticlesRange& SecondParticlesRange);
 
 		void ApplySingleConstraintWithoutSelfTarget(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal Tol = UE_KINDA_SMALL_NUMBER) const;
 

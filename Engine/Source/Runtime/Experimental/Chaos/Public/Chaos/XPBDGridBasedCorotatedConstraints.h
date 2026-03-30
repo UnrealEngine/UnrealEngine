@@ -53,6 +53,8 @@ namespace Chaos::Softs
 			Measure.Init((FSolverReal)0., MeshConstraints.Num());
 			Lambda = EMesh * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
 			Mu = EMesh / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
+			LambdaElementArray.Init(Lambda, MeshConstraints.Num());
+			MuElementArray.Init(Mu, MeshConstraints.Num());
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
 				PMatrix<FSolverReal, 3, 3> Dm = Base::DsInit(e, InParticles);
