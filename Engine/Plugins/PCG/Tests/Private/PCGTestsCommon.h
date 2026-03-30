@@ -171,9 +171,9 @@ public:
 		FPCGSingleElementBaseTest& TestReference;
 	};
 
-	void ExecuteElement()
+	void ExecuteElement(IPCGGraphExecutionSource* ExecutionSource = nullptr, const UPCGNode* Node = nullptr)
 	{
-		Context.Reset(TypedSettings->GetElement()->Initialize(FPCGInitializeElementParams(&InputData, nullptr, nullptr)));
+		Context.Reset(TypedSettings->GetElement()->Initialize(FPCGInitializeElementParams(&InputData, ExecutionSource, Node)));
 		check(Context);
 		Context->InitializeSettings();
 		Context->AsyncState.NumAvailableTasks = 1;

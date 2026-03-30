@@ -13,6 +13,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
+#include "Algo/AnyOf.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAttributeFilter)
 
 #define LOCTEXT_NAMESPACE "PCGPointFilterElement"
@@ -40,30 +42,49 @@ namespace PCGAttributeFilterHelpers
 		TUniquePtr<const IPCGAttributeAccessor> ThresholdAccessor;
 		TUniquePtr<const IPCGAttributeAccessorKeys> ThresholdKeys;
 		bool bUseInputDataForThreshold = false;
+		bool bNeedDifferentAccessorsPerData = true;
+		TArray<FPCGTaggedData> FilterData;
 		bool bUseSpatialQuery = false;
 
 		UPCGBasePointData* ThresholdPointData = nullptr;
 		const UPCGSpatialData* ThresholdSpatialData = nullptr;
 	};
 
-	bool InitialPrepareThresholdInfo(FPCGContext* InContext, TArray<FPCGTaggedData> FilterData, const FPCGAttributeFilterThresholdSettings& ThresholdSettings, ThresholdInfo& OutThresholdInfo)
+	bool InitialPrepareThresholdInfo(FPCGContext* InContext, const TArray<FPCGTaggedData>& DataToFilter, TArray<FPCGTaggedData> FilterData, const FPCGAttributeFilterThresholdSettings& ThresholdSettings, const FName ThresholdPinLabel, ThresholdInfo& OutThresholdInfo)
 	{
 		if (ThresholdSettings.bUseConstantThreshold)
 		{
-			auto ConstantThreshold = [&OutThresholdInfo](auto&& Value)
+			auto ConstantThreshold = [&OutThresholdInfo]<typename T>(const T& Value)
 			{
-				using ConstantType = std::decay_t<decltype(Value)>;
-
-				OutThresholdInfo.ThresholdAccessor = MakeUnique<FPCGConstantValueAccessor<ConstantType>>(std::forward<decltype(Value)>(Value));
+				OutThresholdInfo.ThresholdAccessor = MakeUnique<FPCGConstantValueAccessor<T>>(Value);
 				// Dummy keys
 				OutThresholdInfo.ThresholdKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 			};
 
 			ThresholdSettings.AttributeTypes.Dispatcher(ConstantThreshold);
+			OutThresholdInfo.bNeedDifferentAccessorsPerData = false;
 		}
 		else
 		{
-			if (!FilterData.IsEmpty())
+			// If we have more than 1 filter data, it is a N:N operation, we need to have as many data to filter than filter data.
+			// We won't create thresholds accessors as we'll need one for each data.
+			if (FilterData.Num() > 1 && ThresholdSettings.bFilterEachInputWithEachFilterDataRespectively)
+			{
+				if (DataToFilter.Num() != FilterData.Num())
+				{
+					PCGLog::InputOutput::LogInvalidCardinalityError(PCGPinConstants::DefaultInputLabel, ThresholdPinLabel, InContext);
+					return false;
+				}
+				
+				OutThresholdInfo.FilterData = MoveTemp(FilterData);
+				OutThresholdInfo.bUseSpatialQuery = ThresholdSettings.bUseSpatialQuery;
+			}
+			else if (FilterData.IsEmpty())
+			{
+				// We'll use the input data as filter
+				OutThresholdInfo.bUseInputDataForThreshold = true;
+			}
+			else
 			{
 				const UPCGData* ThresholdData = FilterData[0].Data;
 
@@ -84,54 +105,71 @@ namespace PCGAttributeFilterHelpers
 					FPCGAttributePropertyInputSelector ThresholdSelector = ThresholdSettings.ThresholdAttribute.CopyAndFixLast(ThresholdData);
 					OutThresholdInfo.ThresholdAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(ThresholdData, ThresholdSelector);
 					OutThresholdInfo.ThresholdKeys = PCGAttributeAccessorHelpers::CreateConstKeys(ThresholdData, ThresholdSelector);
+					OutThresholdInfo.bNeedDifferentAccessorsPerData = false;
 				}
-			}
-			else
-			{
-				OutThresholdInfo.bUseInputDataForThreshold = true;
 			}
 		}
 
 		return true;
 	}
 
-	bool PrepareThresholdInfoFromInput(FPCGContext* InContext, const UPCGData* InputData, const int32 NumInput, const FPCGAttributeFilterThresholdSettings& ThresholdSettings, ThresholdInfo& InOutThresholdInfo, int16 TargetType, bool bCheckCompare, bool bCheckStringSearch, bool bWarnOnDataMissingAttribute, const ThresholdInfo* OtherInfo = nullptr)
+	bool PrepareThresholdInfoFromInput(FPCGContext* InContext, const int32 DataIndex, const UPCGData* InputData, const int32 NumInput, const FPCGAttributeFilterThresholdSettings& ThresholdSettings, ThresholdInfo& InOutThresholdInfo, int16 TargetType, bool bCheckCompare, bool bCheckStringSearch, bool bWarnOnDataMissingAttribute, const ThresholdInfo* OtherInfo = nullptr)
 	{
 		check(InContext && InputData);
+
+		auto CreateAccessor = [&ThresholdSettings, &InOutThresholdInfo](const UPCGData* InData)
+		{
+			if (InData)
+			{
+				const FPCGAttributePropertyInputSelector ThresholdSelector = ThresholdSettings.ThresholdAttribute.CopyAndFixLast(InData);
+				InOutThresholdInfo.ThresholdAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InData, ThresholdSelector);
+				InOutThresholdInfo.ThresholdKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, ThresholdSelector);
+			}
+		};
 
 		if (InOutThresholdInfo.bUseInputDataForThreshold)
 		{
 			// If we have no threshold accessor, we use the same data as input
-			FPCGAttributePropertyInputSelector ThresholdSelector = ThresholdSettings.ThresholdAttribute.CopyAndFixLast(InputData);
-			InOutThresholdInfo.ThresholdAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, ThresholdSelector);
-			InOutThresholdInfo.ThresholdKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, ThresholdSelector);
+			CreateAccessor(InputData);
 		}
-		else if (InOutThresholdInfo.ThresholdSpatialData != nullptr && InOutThresholdInfo.bUseSpatialQuery)
+		else if (InOutThresholdInfo.bNeedDifferentAccessorsPerData)
 		{
-			// Don't do 2 spatial query if we are iterating on the same input
-			if (OtherInfo != nullptr && OtherInfo->ThresholdSpatialData == InOutThresholdInfo.ThresholdSpatialData)
+			check(InOutThresholdInfo.ThresholdSpatialData != nullptr || !InOutThresholdInfo.FilterData.IsEmpty());
+			const UPCGData* FilterData = InOutThresholdInfo.FilterData.IsEmpty() ? InOutThresholdInfo.ThresholdSpatialData : InOutThresholdInfo.FilterData[DataIndex].Data;
+			
+			if (const UPCGSpatialData* SpatialData = Cast<const UPCGSpatialData>(FilterData); SpatialData && (!SpatialData->IsA<UPCGBasePointData>() || InOutThresholdInfo.bUseSpatialQuery))
 			{
-				InOutThresholdInfo.ThresholdPointData = OtherInfo->ThresholdPointData;
+				InOutThresholdInfo.ThresholdSpatialData = SpatialData;
+
+				// Don't do 2 spatial query if we are iterating on the same input
+				if (OtherInfo != nullptr && OtherInfo->ThresholdSpatialData == InOutThresholdInfo.ThresholdSpatialData)
+				{
+					InOutThresholdInfo.ThresholdPointData = OtherInfo->ThresholdPointData;
+				}
+				else
+				{
+					// Reset the point data and reserving some points
+					// No need to reserve the full number of points, since we'll go by chunk
+					// Only allocate the chunk size
+					InOutThresholdInfo.ThresholdPointData = FPCGContext::NewPointData_AnyThread(InContext);
+
+					FPCGInitializeFromDataParams InitializeFromDataParams(InOutThresholdInfo.ThresholdSpatialData);
+					InitializeFromDataParams.bInheritSpatialData = false;
+
+					InOutThresholdInfo.ThresholdPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+					InOutThresholdInfo.ThresholdPointData->SetNumPoints(PCGAttributeFilterConstants::ChunkSize);
+					InOutThresholdInfo.ThresholdPointData->AllocateProperties(EPCGPointNativeProperties::All);
+				}
+				
+				// Accessor will be valid, but keys will point to default points. But since it is a view, it will be updated when we sample the points.
+				CreateAccessor(InOutThresholdInfo.ThresholdPointData);
 			}
 			else
 			{
-				// Reset the point data and reserving some points
-				// No need to reserve the full number of points, since we'll go by chunk
-				// Only allocate the chunk size
-				InOutThresholdInfo.ThresholdPointData = FPCGContext::NewPointData_AnyThread(InContext);
-
-				FPCGInitializeFromDataParams InitializeFromDataParams(InOutThresholdInfo.ThresholdSpatialData);
-				InitializeFromDataParams.bInheritSpatialData = false;
-
-				InOutThresholdInfo.ThresholdPointData->InitializeFromDataWithParams(InitializeFromDataParams);
-				InOutThresholdInfo.ThresholdPointData->SetNumPoints(PCGAttributeFilterConstants::ChunkSize);
-				InOutThresholdInfo.ThresholdPointData->AllocateProperties(EPCGPointNativeProperties::All);
+				// At that point, filter data can't be empty, as it would have been caught by earlier ifs
+				check(InOutThresholdInfo.FilterData.IsValidIndex(DataIndex));
+				CreateAccessor(InOutThresholdInfo.FilterData[DataIndex].Data);
 			}
-
-			// Accessor will be valid, but keys will point to default points. But since it is a view, it will be updated when we sample the points.
-			FPCGAttributePropertyInputSelector ThresholdSelector = ThresholdSettings.ThresholdAttribute.CopyAndFixLast(InOutThresholdInfo.ThresholdPointData);
-			InOutThresholdInfo.ThresholdAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InOutThresholdInfo.ThresholdPointData, ThresholdSelector);
-			InOutThresholdInfo.ThresholdKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InOutThresholdInfo.ThresholdPointData, ThresholdSelector);
 		}
 
 		if (!InOutThresholdInfo.ThresholdAccessor.IsValid() || !InOutThresholdInfo.ThresholdKeys.IsValid())
@@ -496,8 +534,12 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 	TArray<FPCGTaggedData> DataToFilter = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
-	TArray<FPCGTaggedData> FirstFilterData = SecondThreshold ? Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterMinLabel) : Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterLabel);
-	TArray<FPCGTaggedData> SecondFilterData = SecondThreshold ? Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterMaxLabel) : TArray<FPCGTaggedData>{};
+
+	const FName FirstThresholdPinLabel = SecondThreshold ? PCGAttributeFilterConstants::FilterMinLabel : PCGAttributeFilterConstants::FilterLabel;
+	const FName SecondThresholdPinLabel = PCGAttributeFilterConstants::FilterMaxLabel;
+
+	TArray<FPCGTaggedData> FirstFilterData = Context->InputData.GetInputsByPin(FirstThresholdPinLabel);
+	TArray<FPCGTaggedData> SecondFilterData = SecondThreshold ? Context->InputData.GetInputsByPin(SecondThresholdPinLabel) : TArray<FPCGTaggedData>{};
 
 	const EPCGAttributeFilterOperator Operator = InOperation;
 
@@ -517,18 +559,19 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 	PCGAttributeFilterHelpers::ThresholdInfo FirstThresholdInfo;
 	PCGAttributeFilterHelpers::ThresholdInfo SecondThresholdInfo;
 
-	if (!PCGAttributeFilterHelpers::InitialPrepareThresholdInfo(Context, FirstFilterData, FirstThreshold, FirstThresholdInfo))
+	if (!PCGAttributeFilterHelpers::InitialPrepareThresholdInfo(Context, DataToFilter, MoveTemp(FirstFilterData), FirstThreshold, FirstThresholdPinLabel, FirstThresholdInfo))
 	{
 		return true;
 	}
 
-	if (SecondThreshold && !PCGAttributeFilterHelpers::InitialPrepareThresholdInfo(Context, SecondFilterData, *SecondThreshold, SecondThresholdInfo))
+	if (SecondThreshold && !PCGAttributeFilterHelpers::InitialPrepareThresholdInfo(Context, DataToFilter, MoveTemp(SecondFilterData), *SecondThreshold, SecondThresholdPinLabel, SecondThresholdInfo))
 	{
 		return true;
 	}
 
-	for (const FPCGTaggedData& Input : DataToFilter)
+	for (int32 i = 0; i < DataToFilter.Num(); ++i)
 	{
+		const FPCGTaggedData& Input = DataToFilter[i];
 		const UPCGData* OriginalData = Input.Data;
 		if (!OriginalData)
 		{
@@ -619,13 +662,13 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 			continue;
 		}
 
-		if (!PCGAttributeFilterHelpers::PrepareThresholdInfoFromInput(Context, OriginalData, NumInput, FirstThreshold, FirstThresholdInfo, TargetType, bCheckCompare, bCheckStringSearch, bWarnOnDataMissingAttribute))
+		if (!PCGAttributeFilterHelpers::PrepareThresholdInfoFromInput(Context, i, OriginalData, NumInput, FirstThreshold, FirstThresholdInfo, TargetType, bCheckCompare, bCheckStringSearch, bWarnOnDataMissingAttribute))
 		{
 			ForwardInputToInFilterPin();
 			continue;
 		}
 
-		if (SecondThreshold && !PCGAttributeFilterHelpers::PrepareThresholdInfoFromInput(Context, OriginalData, NumInput , *SecondThreshold, SecondThresholdInfo, TargetType, bCheckCompare, bCheckStringSearch, bWarnOnDataMissingAttribute, &FirstThresholdInfo))
+		if (SecondThreshold && !PCGAttributeFilterHelpers::PrepareThresholdInfoFromInput(Context, i, OriginalData, NumInput , *SecondThreshold, SecondThresholdInfo, TargetType, bCheckCompare, bCheckStringSearch, bWarnOnDataMissingAttribute, &FirstThresholdInfo))
 		{
 			ForwardInputToInFilterPin();
 			continue;
@@ -928,6 +971,7 @@ bool FPCGAttributeFilterElement::ExecuteInternal(FPCGContext* Context) const
 	ThresholdSettings.bUseSpatialQuery = Settings->bUseSpatialQuery;
 	ThresholdSettings.ThresholdAttribute = Settings->ThresholdAttribute;
 	ThresholdSettings.AttributeTypes = Settings->AttributeTypes;
+	ThresholdSettings.bFilterEachInputWithEachFilterDataRespectively = Settings->bFilterEachInputWithEachFilterDataRespectively;
 
 	return DoFiltering(Context, Settings->Operator, Settings->TargetAttribute, Settings->bHasSpatialToPointDeprecation, Settings->bWarnOnDataMissingAttribute, Settings->bGenerateOutputDataEvenIfEmpty, ThresholdSettings);
 }
