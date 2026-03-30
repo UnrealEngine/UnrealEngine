@@ -1738,7 +1738,7 @@ namespace uba
 		SharedMemoryHandle h = m_session.m_sharedMemory.CreateHandle(m_session.m_logger, hint.data);
 		writer.Write7BitEncoded(h.ToU64());
 		if (initialSize)
-			m_session.m_sharedMemory.ExtendMemory(writer, h, initialSize);
+			m_session.m_sharedMemory.ExtendMemory(writer, h, initialSize, TC("HandleCreate"), false); // memset happens in detoured process
 
 		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
 		m_shared.sharedMemoryHandles.insert(h);
@@ -1749,7 +1749,7 @@ namespace uba
 	{
 		SharedMemoryHandle h = SharedMemoryHandle::FromU64(reader.ReadU64());
 		u64 size = reader.ReadU64();
-		m_session.m_sharedMemory.ExtendMemory(writer, h, size);
+		m_session.m_sharedMemory.ExtendMemory(writer, h, size, TC("HandleCommit"), false); // memset happens in detoured process
 		return true;
 	}
 

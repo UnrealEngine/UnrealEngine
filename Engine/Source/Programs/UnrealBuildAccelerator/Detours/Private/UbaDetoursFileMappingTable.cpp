@@ -296,8 +296,10 @@ namespace uba
 		SharedMemoryHandle handle{ reader.Read7BitEncoded() };
 
 		out.Init(allocatorHandle, capacity);
-		if (initialSize)
-			out.AddRequestedMemory(allocatorHandle, reader);
+		if (!initialSize)
+			return handle;
+		out.AddRequestedMemory(allocatorHandle, reader);
+		memset(out.GetMemory(), 0, out.GetMappedSize());
 		return handle;
 	}
 
@@ -309,7 +311,9 @@ namespace uba
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(size);
 		BinaryReader reader = writer.Flush();
+		u64 start = view.GetMappedSize();
 		view.AddRequestedMemory(allocatorHandle, reader);
+		memset(view.GetMemory() + start, 0, view.GetMappedSize() - start);
 	}
 
 	void Rpc_GetSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, u8* allocatorMem, SharedMemoryHandle handle, u64 offset, u64 size, const tchar* hint, SharedMemoryMapType type)

@@ -664,7 +664,7 @@ namespace uba
 		SCOPED_FUTEX(m_lock, lock);
 		while (left)
 		{
-			Slice slice = AllocateNoLock(left, slices.size());
+			Slice slice = AllocateNoLock(left);
 			slices.push_back(slice);
 			left -= slice.size;
 		}
@@ -691,7 +691,7 @@ namespace uba
 		handle.slices.clear();
 	}
 
-	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 existingSliceCount)
+	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize)
 	{
 		// Find best fit.
 		// Will return first iterator not less than desiredSize

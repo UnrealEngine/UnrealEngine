@@ -553,7 +553,7 @@ namespace uba
 			return fileName.data;
 		}
 		#endif
-
+/*
 		{
 			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
 			auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
@@ -606,7 +606,7 @@ namespace uba
 #endif
 			}
 		}
-
+*/
 		if (!g_allowDirectoryCache || fileName.StartsWith(g_systemTemp.data)) // We need to skip SystemTemp.. lots of stuff going on there.
 		{
 			if (foundMapping)
