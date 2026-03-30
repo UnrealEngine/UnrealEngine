@@ -33,7 +33,7 @@ namespace UE::MovieScene
 {
 	MOVIESCENETRACKS_API extern bool (*ShouldUseLegacyControlRigTemplate)();
 
-	bool GUseLegacyControlRigTemplate = false;
+	bool GUseLegacyControlRigTemplate = true;
 	FAutoConsoleVariableRef CVarUseLegacyControlRigTemplate(
 		TEXT("ControlRig.UseLegacySequencerTemplate"),
 		GUseLegacyControlRigTemplate,
