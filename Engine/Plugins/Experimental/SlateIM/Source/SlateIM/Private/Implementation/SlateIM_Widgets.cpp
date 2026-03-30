@@ -302,6 +302,23 @@ namespace SlateIM
 		return bWasClicked;
 	}
 
+	bool Button(const FStringView& InText, const bool bEnabled, const FButtonStyle* InStyle)
+	{
+		if (!bEnabled)
+		{
+			BeginDisabledState();
+		}
+
+		const bool bResult = Button(InText, InStyle);
+
+		if (!bEnabled)
+		{
+			EndDisabledState();
+		}
+
+		return bResult;
+	}
+
 	bool CheckBox(const FStringView& InText, bool& InOutCurrentState, const FCheckBoxStyle* CheckBoxStyle)
 	{
 		ECheckBoxState CurrentEnumState = InOutCurrentState ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;

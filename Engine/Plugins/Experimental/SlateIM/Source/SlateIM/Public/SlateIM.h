@@ -522,6 +522,18 @@ namespace SlateIM
 	SLATEIM_API bool Button(const FStringView& InText, const FButtonStyle* InStyle = nullptr);
 
 	/**
+	 * Display a button with text
+	 * 
+	 * @param InText The text to display on the button
+	 * @param bEnabled Indicate if the button is enabled or not (grayed)
+	 * @param InStyle (optional) A Button Style to override the default style. Changes to the style after the first invocation are not reflected,
+	 *				  provide a new style object to update the visuals at runtime
+	 *					
+	 * @return Whether the user clicked the button this frame
+	 */
+	SLATEIM_API bool Button(const FStringView& InText, const bool bEnabled, const FButtonStyle* InStyle = nullptr);
+
+	/**
 	 * Display a two-state checkbox
 	 * 
 	 * @param InText The label for the checkbox

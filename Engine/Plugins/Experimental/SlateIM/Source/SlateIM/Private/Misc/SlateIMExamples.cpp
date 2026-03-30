@@ -205,6 +205,13 @@ void FSlateIMTestWidget::DrawBasics()
 			}
 
 			{
+				SlateIM::BeginHorizontalStack();
+				SlateIM::Button(TEXT("Button you can disable"), bIsButtonEnabled);
+				SlateIM::CheckBox(TEXT("Enabled"), bIsButtonEnabled);
+				SlateIM::EndHorizontalStack();
+			}
+
+			{
 				SlateIM::BeginVerticalStack();
 				// EditableText Example
 				{
