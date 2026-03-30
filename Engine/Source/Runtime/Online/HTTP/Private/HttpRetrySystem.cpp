@@ -27,7 +27,7 @@ TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringWillRetryDelegate(
 
 TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled(
 	TEXT("http.CancelSupportDuringBackOffEnabled"),
-	true,
+	false,
 	TEXT("When enabled, http request can be cancelled during back off."),
 	ECVF_SaveForNextBoot
 );
