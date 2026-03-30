@@ -32,7 +32,7 @@ public class NNEOnnxruntime : ModuleRules
 			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Platform.ToString());
 			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
 
-			SharedLibFileName = "libonnxruntime.so.1.24";
+			SharedLibFileName = "libonnxruntime.so.1.20";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.so";
 			
 			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
@@ -46,7 +46,7 @@ public class NNEOnnxruntime : ModuleRules
 			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Platform.ToString());
 			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
 
-			SharedLibFileName = "libonnxruntime.1.24.dylib";
+			SharedLibFileName = "libonnxruntime.1.20.dylib";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.dylib";
 
 			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
@@ -57,7 +57,7 @@ public class NNEOnnxruntime : ModuleRules
 		}
 
 		PublicDefinitions.Add("UE_ORT_USE_INLINE_NAMESPACE = 1");
-		PublicDefinitions.Add("UE_ORT_INLINE_NAMESPACE_NAME = Ort01241");
+		PublicDefinitions.Add("UE_ORT_INLINE_NAMESPACE_NAME = Ort01201");
 
 		if (Target.Type == TargetType.Editor)
 		{
