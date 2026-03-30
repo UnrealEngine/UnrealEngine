@@ -128,37 +128,6 @@ namespace EpicGames.MsBuild
 					try
 					{
 						project = new Project(projectPath, globalProperties, toolsVersion: null, projectCollection: projectCollection);
-
-						string? targetFrameworks = project.GetProperty("TargetFrameworks")?.EvaluatedValue;
-						if (!String.IsNullOrEmpty(targetFrameworks))
-						{
-							Dictionary<string, string> innerProps = project.GlobalProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-#if NET10_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net10.0", StringComparison.OrdinalIgnoreCase))
-							{
-								innerProps["TargetFramework"] = "net10.0";
-							}
-#endif
-#if NET9_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net9.0", StringComparison.OrdinalIgnoreCase))
-							{
-								innerProps["TargetFramework"] = "net9.0";
-							}
-#endif
-#if NET8_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net8.0", StringComparison.OrdinalIgnoreCase))
-							{
-								innerProps["TargetFramework"] = "net8.0";
-							}
-#endif
-							if (!innerProps.ContainsKey("TargetFramework"))
-							{
-								logger.LogInformation("Skipping {Framework} project {ProjectPath}", targetFrameworks, projectPath);
-								return;
-							}
-
-							project = new Project(project.FullPath, innerProps, toolsVersion: null, project.ProjectCollection);
-						}
 					}
 					catch (Microsoft.Build.Exceptions.InvalidProjectFileException iPFEx)
 					{

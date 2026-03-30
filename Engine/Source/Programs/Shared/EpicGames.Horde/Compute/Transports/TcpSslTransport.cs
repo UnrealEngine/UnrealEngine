@@ -28,12 +28,7 @@ public sealed class TcpSslTransport : ComputeTransport
 	/// <param name="socket">Socket to communicate over</param>
 	/// <param name="certData">Certificate used for auth on both server and client</param>
 	/// <param name="isServer">Whether socket is acting as a server or client</param>
-	public TcpSslTransport(Socket socket, byte[] certData, bool isServer)
-#if NET9_0_OR_GREATER
-		: this(socket, X509CertificateLoader.LoadCertificate(certData), isServer)
-#else
-		: this(socket, new X509Certificate2(certData), isServer)
-#endif
+	public TcpSslTransport(Socket socket, byte[] certData, bool isServer) : this(socket, new X509Certificate2(certData), isServer)
 	{
 	}
 
