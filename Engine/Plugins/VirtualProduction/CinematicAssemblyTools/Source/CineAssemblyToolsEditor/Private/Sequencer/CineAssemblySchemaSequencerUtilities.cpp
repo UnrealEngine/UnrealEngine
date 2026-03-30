@@ -4,6 +4,7 @@
 
 #include "CineCameraActor.h"
 #include "ISequencer.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "SequencerUtilities.h"
 
 void FCineAssemblySchemaSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer)
@@ -19,4 +20,15 @@ void FCineAssemblySchemaSequencerUtilities::CreateCamera(TSharedRef<ISequencer> 
 	Params.BindingNameOverride = TEXT("CineCameraActor");
 
 	FSequencerUtilities::CreateBinding(Sequencer, *NewCamera, Params);
+}
+
+void FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(UMovieSceneSubSection* InSubSection, UMovieSceneSequence* InSequence)
+{
+	if (InSubSection)
+	{
+		const bool bIsLocked = InSubSection->IsLocked();
+		InSubSection->SetIsLocked(false);
+		InSubSection->SetSequence(InSequence);
+		InSubSection->SetIsLocked(bIsLocked);
+	}
 }

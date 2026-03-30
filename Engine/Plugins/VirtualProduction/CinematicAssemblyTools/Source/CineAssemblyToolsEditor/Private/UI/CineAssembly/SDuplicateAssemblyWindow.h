@@ -11,6 +11,7 @@
 #include "Widgets/Views/STreeView.h"
 
 class UMovieSceneFolder;
+class UMovieSceneSubSection;
 
 /** List of available duplication modes for a subsequence */
 enum class ECineAssemblyDuplicationMode : uint8
@@ -26,27 +27,36 @@ struct FSubsequenceDuplicationData
 	/** The duplication mode to use */
 	ECineAssemblyDuplicationMode DuplicationMode = ECineAssemblyDuplicationMode::DuplicateOriginal;
 
-	/** The name to use for the duplicated subsequence (if the mode if DuplicateOriginal) */
-	FTemplateString SubsequenceName;
+	/** The folder path relative to the parent sequence */
+	FString RelativePath;
 
-	/** Whether or not the subsequence was defined in the schema of the original subsequence */
-	bool bIsSubAssembly = false;
+	/** The name to use for the duplicated subsequence (if the mode is DuplicateOriginal) */
+	FString SubsequenceName;
 };
 
 /** An item in the subsequence tree view, associating a subsequence with its duplication data and child subsequences */
 struct FSequenceTreeItem
 {
-	/** The subsequence represented by this item in the tree */
-	UMovieSceneSequence* Subsequence;
+	/** The SubSection in the MovieScene of the Duplicate Assembly (or one of its SubAssemblies) */
+	UMovieSceneSubSection* SubSection = nullptr;
 
-	/** The duplication associated with this subsequence */
+	/** The original sequence referenced by this SubSection before any duplication occured */
+	UMovieSceneSequence* OriginalSequence = nullptr;
+
+	/** The duplication data associated with this subsequence */
 	FSubsequenceDuplicationData DuplicationData;
 
 	/** Child subsequence tree items */
 	TArray<TSharedPtr<FSequenceTreeItem>> Children;
 
 	/** Parent sequence tree item */
-	TSharedPtr<FSequenceTreeItem> Parent;
+	TWeakPtr<FSequenceTreeItem> Parent;
+
+	/** Indicates whether this tree item represents a SubAssembly in the managed SubAssemblies list of an Assembly being duplicated */
+	bool bIsManagedSubAssembly = false;
+
+	/** If this tree item is a managed SubAssembly, returns the duplicate SubAssembly in the SubSection. Otherwise, returns nullptr */
+	UCineAssembly* GetDuplicateSubAssembly() const;
 };
 
 /** Widget row for an item in the subsequence tree view */
@@ -129,11 +139,17 @@ private:
 	/** Adds the children of the input tree item to the OutNodes array */
 	void OnGetChildren(TSharedPtr<FSequenceTreeItem> InTreeItem, TArray<TSharedPtr<FSequenceTreeItem>>& OutNodes);
 
-	/** Builds the list of tree items in the subsequence tree by recursively walking the input sequence and finding all subsequences that may need to be duplicated */
-	void PopulateSubsequenceTreeRecurisve(UMovieSceneSequence* InSequence, TSharedPtr<FSequenceTreeItem> InTreeItem);
+	/** 
+	 * Builds the list of tree items in the subsequence tree by recursively walking the input sequence and finding all subsequences that may need to be duplicated.
+	 * SourceBasePath is the asset folder used to compute non-SubAssembly relative paths. 
+	 */
+	void PopulateSubsequenceTreeRecursive(UMovieSceneSequence* InSequence, TSharedPtr<FSequenceTreeItem> InTreeItem, const FString& SourceBasePath);
 
 	/** Recursively duplicates any of the subsequences of the input sequence that are set to the DuplicateOriginal duplication mode */
 	void DuplicateSubsequencesRecursive(UMovieSceneSequence* InSequence);
+
+	/** Recursively restores the original subsequences of the input item that are not set to DuplicateOriginal duplication mode */
+	void RestoreOriginalSubAssembliesRecursive(const TSharedPtr<FSequenceTreeItem>& InItem);
 
 	/** Recursively removes any of the subsequences of the input sequence that are set to the Remove duplication mode */
 	void RemoveSubsequencesRecursive(UMovieSceneSequence* InSequence);
@@ -150,15 +166,15 @@ private:
 	/** Save the duplication mode settings for each subassembly to a config file to re-use the next time an assembly with the same schema is duplicated */
 	void SaveDuplicationPreferences() const;
 
+	/** Recursively saves the duplication mode preference for the input tree item and its children */
+	void SaveDuplicationPreferencesRecursive(const TSharedPtr<FSequenceTreeItem>& InItem, const FString& SectionName) const;
+
 	/** Reads the saved config and returns the most recent duplication mode for the input subassembly */
 	ECineAssemblyDuplicationMode GetDuplicationPreference(const FString& SubAssemblyName) const;
 
 private:
 	/** The original assembly being duplicated */
 	UCineAssembly* OriginalAssembly;
-
-	/** The schema of the assembly being duplicated */
-	const UCineAssemblySchema* Schema;
 
 	/** The duplicated assembly that is being configured */
 	TStrongObjectPtr<UCineAssembly> DuplicateAssembly;
@@ -169,7 +185,7 @@ private:
 	/** Tree view of subsequences, allowing the user to configure the duplication data */
 	TSharedPtr<STreeView<TSharedPtr<FSequenceTreeItem>>> TreeView;
 
-	/** Map of subsequences to the associated duplication data, which mirrors the tree view */
+	/** Subset of the duplication data derived from the tree view for non-managed subsequences */
 	TMap<UMovieSceneSequence*, FSubsequenceDuplicationData> SubsequenceDuplicationData;
 
 	/** The path where the duplicate assembly asset should be created */
@@ -180,12 +196,6 @@ private:
 
 	/** The root folder of the original assembly (i.e. the asset path with the default assembly path from the schema removed) */
 	FString OriginalAssemblyRootFolder;
-
-	/** The path of the duplicate assembly asset (after it has been renamed by the factory) */
-	FString DuplicateAssemblyPath;
-
-	/** The root folder of the duplicate assembly (i.e. the asset path with the default assembly path from the schema removed) */
-	FString DuplicateAssemblyRootFolder;
 
 	/** Config section name for duplication preferences */
 	static const FString DuplicationPreferenceSection;

@@ -14,6 +14,7 @@
 #include "ObjectTools.h"
 #include "SCineAssemblyConfigPanel.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -29,22 +30,27 @@ const FName SDuplicateAssemblyWindow::DuplicateNameColumn = "DuplicateName";
 
 const FString SDuplicateAssemblyWindow::DuplicationPreferenceSection = TEXT("CinematicAssemblyDuplication_");
 
+UCineAssembly* FSequenceTreeItem::GetDuplicateSubAssembly() const
+{
+	if (bIsManagedSubAssembly)
+	{
+		return Cast<UCineAssembly>(SubSection->GetSequence());
+	}
+	return nullptr;
+}
+
 void SDuplicateAssemblyWindow::Construct(const FArguments& InArgs, UCineAssembly* InAssembly)
 {
 	OriginalAssembly = InAssembly;
-	Schema = OriginalAssembly->GetSchema();
 
 	// Duplicate the original assembly into a new transient assembly that can be configured in the UI
 	// Note: all of the subsequence tracks/sections will be duplicated, but will reference the sequences in the original assembly
 	// So if the user chooses MaintainReference as the duplication mode for any subsequence, no further work is needed for that subsequence
 	DuplicateAssembly.Reset(Cast<UCineAssembly>(StaticDuplicateObject(OriginalAssembly, GetTransientPackage(), NAME_None, RF_Transient)));
 
-	// Get the path and root folder of the original assembly) and initialize the duplication path to be the same root folder as the original
+	// Get the path and root folder of the original assembly and initialize the duplication path to be the same root folder as the original
 	OriginalAssembly->GetAssetPathAndRootFolder(OriginalAssemblyPath, OriginalAssemblyRootFolder);
 	DuplicationPath = OriginalAssemblyRootFolder;
-
-	// This path will be used to find the relative paths for some subsequences, but the function that finds the relative path only works if there is a trailing '/'
-	OriginalAssemblyPath = OriginalAssemblyPath.AppendChar('/');
 
 	const FVector2D DefaultWindowSize = FVector2D(1200, 750);
 
@@ -99,8 +105,18 @@ void SDuplicateAssemblyWindow::Construct(const FArguments& InArgs, UCineAssembly
 
 TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 {
-	// Walk the duplicate assembly to recursively find every subsequence and build up the subsequence tree
-	PopulateSubsequenceTreeRecurisve(DuplicateAssembly.Get(), nullptr);
+	UMovieScene* DuplicateAssemblyMovieScene = DuplicateAssembly->GetMovieScene();
+	if (DuplicateAssemblyMovieScene)
+	{
+		// In order to duplicate subsequences, the MovieScene needs to be mutable. The original read-only state will be restored when we are done.
+		const bool bRootIsReadOnly = DuplicateAssemblyMovieScene->IsReadOnly();
+		DuplicateAssemblyMovieScene->SetReadOnly(false);
+
+		// Walk the duplicate assembly to recursively find every subsequence and build up the subsequence tree
+		PopulateSubsequenceTreeRecursive(DuplicateAssembly.Get(), nullptr, OriginalAssemblyPath);
+
+		DuplicateAssemblyMovieScene->SetReadOnly(bRootIsReadOnly);
+	}
 
 	TreeView = SNew(STreeView<TSharedPtr<FSequenceTreeItem>>)
 		.TreeItemsSource(&TreeItems)
@@ -216,7 +232,7 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 								]
 								.ButtonContent()
 								[
-	 								SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"))
+									SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"))
 								]
 						]
 				]
@@ -260,7 +276,13 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeButtonsPanel()
 
 FReply SDuplicateAssemblyWindow::OnDuplicateClicked()
 {
-	UCineAssemblyFactory::CreateConfiguredAssembly(DuplicateAssembly.Get(), DuplicationPath);
+	SaveDuplicationPreferences();
+
+	// Managed SubAssemblies were pre-duplicated during tree construction. Restore the original sequence in any SubSections that are not set to DuplicateOriginal
+	for (TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
+	{
+		RestoreOriginalSubAssembliesRecursive(Item);
+	}
 
 	// Flatten the duplication data from the subsequence tree into a map
 	for (TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
@@ -268,16 +290,14 @@ FReply SDuplicateAssemblyWindow::OnDuplicateClicked()
 		BuildDuplicationMapRecursive(Item);
 	}
 
-	DuplicateAssembly->GetAssetPathAndRootFolder(DuplicateAssemblyPath, DuplicateAssemblyRootFolder);
+	// Create valid packages for the Duplicate Assembly and all of its duplicated SubAssemblies
+	UCineAssemblyFactory::CreateConfiguredAssembly(DuplicateAssembly.Get(), DuplicationPath);
 
-	// Duplicate any subsequences that are set to DuplicateOriginal
+	// Duplicate the remaining subsequences (those that are not Assemblies) that are set to DuplicateOriginal
 	DuplicateSubsequencesRecursive(DuplicateAssembly.Get());
 
-	// Remove any subsequencers that are set to Remove
+	// Remove any subsequences that are set to Remove
 	RemoveSubsequencesRecursive(DuplicateAssembly.Get());
-
-	// Write out the duplication mode values for each subassembly to a config file so those values can be used as the default the next time an assembly with this schema type is duplicated.
-	SaveDuplicationPreferences();
 
 	RequestDestroyWindow();
 	return FReply::Handled();
@@ -299,7 +319,7 @@ void SDuplicateAssemblyWindow::OnGetChildren(TSharedPtr<FSequenceTreeItem> TreeI
 	OutNodes.Append(TreeItem->Children);
 }
 
-void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecurisve(UMovieSceneSequence* InSequence, TSharedPtr<FSequenceTreeItem> InItem)
+void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSequence* InSequence, TSharedPtr<FSequenceTreeItem> InItem, const FString& SourceBasePath)
 {
 	UMovieScene* MovieScene = InSequence->GetMovieScene();
 	if (!MovieScene)
@@ -307,64 +327,70 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecurisve(UMovieSceneSeque
 		return;
 	}
 
-	// Loop through all of the tracks and all of the sections to find every subsequence in the input sequence
-	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	// Loop through all of the sections to find every subsequence in the input sequence
+	for (UMovieSceneSection* Section : MovieScene->GetAllSections())
 	{
-		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
+		if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
 		{
-			for (UMovieSceneSection* Section : SubTrack->GetAllSections())
+			if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
 			{
-				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+				TSharedPtr<FSequenceTreeItem> NewItem = MakeShared<FSequenceTreeItem>();
+				NewItem->SubSection = SubSection;
+				NewItem->OriginalSequence = Subsequence;
+				NewItem->Parent = InItem;
+
+				NewItem->DuplicationData.SubsequenceName = Subsequence->IsA<UCineAssembly>() ? Cast<UCineAssembly>(Subsequence)->AssemblyName.Template : Subsequence->GetDisplayName().ToString();
+
+				InItem ? InItem->Children.Add(NewItem) : TreeItems.Add(NewItem);
+
+				// We handle managed SubAssemblies differently than other Subsequences found in the input Sequence's MovieScene 
+				UCineAssembly* OwningAssembly = Cast<UCineAssembly>(InSequence);
+				if (OwningAssembly && OwningAssembly->SubAssemblies.Contains(SubSection))
 				{
-					if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
-					{
-						TSharedPtr<FSequenceTreeItem> NewItem = MakeShared<FSequenceTreeItem>();
-						NewItem->Subsequence = Subsequence;
+					// Pre-duplicate this SubAssembly such that it can be configured by the user before assets are created
+					// If the user chooses to duplicate this, a valid asset will be created by the asset Factory
+					// Otherwise, the original SubSequence will be restored and this duplicate will be thrown out
+					UCineAssembly* DuplicateSubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(Subsequence, GetTransientPackage(), NAME_None, RF_Transient));
 
-						// Check if this subsequence is one of the subassemblies created from the schema
-						const int32 SubAssemblyIndex = DuplicateAssembly->SubAssemblies.IndexOfByKey(SubSection);
+					DuplicateSubAssembly->ParentAssembly = OwningAssembly;
 
-						if (SubAssemblyIndex != INDEX_NONE)
-						{
-							// If this is a subassembly, use the template name (originally defined by the schema)
-							NewItem->DuplicationData.bIsSubAssembly = true;
-							NewItem->DuplicationData.SubsequenceName.Template = DuplicateAssembly->SubAssemblyNames[SubAssemblyIndex].Template;
-							NewItem->DuplicationData.DuplicationMode = GetDuplicationPreference(NewItem->DuplicationData.SubsequenceName.Template);
-						}
-						else
-						{
-							// If this is not a subassembly, find the relative path to the original assembly so that a duplicate susbequence can be created with the same relative folder structure
-							NewItem->DuplicationData.bIsSubAssembly = false;
+					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubAssembly);
 
-							FString SubsequencePath = FPaths::GetPath(Subsequence->GetPathName());
-							FPaths::MakePathRelativeTo(SubsequencePath, *OriginalAssemblyPath);
+					NewItem->bIsManagedSubAssembly = true;
+					NewItem->DuplicationData.DuplicationMode = GetDuplicationPreference(DuplicateSubAssembly->AssemblyName.Template);
+				}
+				else
+				{
+					// Compute the path relative to the parent Assembly so that a duplicate SubSequence can be created in the correct relative folder structure
+					FString SubsequencePath = FPaths::GetPath(Subsequence->GetPathName());
+					const FString RelativeParentPath = SourceBasePath + TEXT('/');
+					FPaths::MakePathRelativeTo(SubsequencePath, *RelativeParentPath);
+					NewItem->DuplicationData.RelativePath = SubsequencePath;
+				}
 
-							NewItem->DuplicationData.SubsequenceName.Template = SubsequencePath / Subsequence->GetDisplayName().ToString();
-							NewItem->DuplicationData.DuplicationMode = ECineAssemblyDuplicationMode::DuplicateOriginal;
-						}
+				// Query for the current SubSequence again (which could be the new duplicate SubAssembly) to ensure we recurse into the correct sequence
+				UMovieSceneSequence* SequenceToRecurse = SubSection->GetSequence();
+				if (UMovieScene* SubSequenceMovieScene = SequenceToRecurse->GetMovieScene())
+				{
+					// In order to duplicate subsequences, the MovieScene needs to be mutable. The original read-only state will be restored when we are done.
+					const bool bMovieSceneIsReadOnly = SubSequenceMovieScene->IsReadOnly();
+					SubSequenceMovieScene->SetReadOnly(false);
 
-						if (InItem)
-						{
-							InItem->Children.Add(NewItem);
-							NewItem->Parent = InItem;
-						}
-						else
-						{
-							TreeItems.Add(NewItem);
-							NewItem->Parent = nullptr;
-						}
+					// Use the path of the original Subsequence (even if it was duplicated already) because the duplicate does not yet have a valid path
+					const FString ChildSourceBasePath = FPaths::GetPath(Subsequence->GetPathName());
 
-						PopulateSubsequenceTreeRecurisve(Subsequence, NewItem);
-					}
+					PopulateSubsequenceTreeRecursive(SequenceToRecurse, NewItem, ChildSourceBasePath);
+
+					SubSequenceMovieScene->SetReadOnly(bMovieSceneIsReadOnly);
 				}
 			}
 		}
 	}
 }
 
-void SDuplicateAssemblyWindow::DuplicateSubsequencesRecursive(UMovieSceneSequence* Sequence)
+void SDuplicateAssemblyWindow::DuplicateSubsequencesRecursive(UMovieSceneSequence* InSequence)
 {
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = InSequence->GetMovieScene();
 	if (!MovieScene)
 	{
 		return;
@@ -377,68 +403,44 @@ void SDuplicateAssemblyWindow::DuplicateSubsequencesRecursive(UMovieSceneSequenc
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-	// Loop through all of the tracks and all of the sections to find every subsequence in the input sequence
-	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	// Loop through all of the sections to find every subsequence in the input sequence
+	for (UMovieSceneSection* Section : MovieScene->GetAllSections())
 	{
-		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
+		if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
 		{
-			for (UMovieSceneSection* Section : SubTrack->GetAllSections())
+			if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
 			{
-				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+				// Only duplicate subsequences that are in the map and set to DuplicateOriginal.
+				// Note: Managed SubAssemblies that were already duplicated were not added to the map to avoid double duplication
+				if (const FSubsequenceDuplicationData* DuplicationData = SubsequenceDuplicationData.Find(Subsequence))
 				{
-					if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
+					if (DuplicationData->DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
 					{
-						if (!SubsequenceDuplicationData.Contains(Subsequence))
+						const FString ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(DuplicationData->SubsequenceName, DuplicateAssembly.Get()).ToString();
+
+						// Use the current parent sequence's path as the base, so that subsequences inside a renamed SubAssembly are placed relative to the SubAssembly's new folder
+						const FString ParentAssetPath = FPaths::GetPath(InSequence->GetPathName());
+						FString DesiredAssetName = ParentAssetPath / DuplicationData->RelativePath / ResolvedName;
+						FPaths::CollapseRelativeDirectories(DesiredAssetName);
+
+						FString UniquePackageName;
+						FString UniqueAssetName;
+						AssetTools.CreateUniqueAssetName(DesiredAssetName, TEXT(""), UniquePackageName, UniqueAssetName);
+
+						const FString DestinationFolder = FPaths::GetPath(UniquePackageName);
+						UMovieSceneSequence* DuplicateSubsequence = Cast<UMovieSceneSequence>(AssetTools.DuplicateAsset(UniqueAssetName, DestinationFolder, Subsequence));
+
+						if (DuplicateSubsequence)
 						{
-							continue;
+							FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
+
+							SubsequenceDuplicationData.Add(DuplicateSubsequence, *DuplicationData);
+							SubsequenceDuplicationData.Remove(Subsequence);
 						}
-
-						const FSubsequenceDuplicationData& DuplicationData = SubsequenceDuplicationData[Subsequence];
-
-						if (DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
-						{
-							const FString SubsequenceNameAndPath = UCineAssemblyNamingTokens::GetResolvedText(DuplicationData.SubsequenceName.Template, DuplicateAssembly.Get()).ToString();
-
-							FString DesiredAssetName;
-							if (DuplicationData.bIsSubAssembly)
-							{
-								// Update the display name of the subsequence track to match the resolved subassembly name
-								const FString SubAssemblyFilename = FPaths::GetBaseFilename(SubsequenceNameAndPath);
-								SubTrack->SetDisplayName(FText::FromString(SubAssemblyFilename));
-
-								DesiredAssetName = DuplicateAssemblyRootFolder / SubsequenceNameAndPath;
-							}
-							else
-							{
-								DesiredAssetName = DuplicateAssemblyPath / SubsequenceNameAndPath;
-								FPaths::CollapseRelativeDirectories(DesiredAssetName);
-							}
-
-							FString UniquePackageName;
-							FString UniqueAssetName;
-							AssetTools.CreateUniqueAssetName(DesiredAssetName, TEXT(""), UniquePackageName, UniqueAssetName);
-
-							const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
-							UMovieSceneSequence* DuplicateSubsequence = Cast<UMovieSceneSequence>(AssetTools.DuplicateAsset(UniqueAssetName, SubAssemblyPath, Subsequence));
-
-							if (DuplicateSubsequence)
-							{
-								// Update the sequence of the duplicate subsection to be the duplicate subsequence
-								// If the section is locked, unlock it, then update the subsequence, then lock it again
-								const bool bIsLocked = SubSection->IsLocked();
-								SubSection->SetIsLocked(false);
-								SubSection->SetSequence(DuplicateSubsequence);
-								SubSection->SetIsLocked(bIsLocked);
-
-								// Update the data in the duplication data map to correspond to the new duplicate subsequence
-								SubsequenceDuplicationData.Add(DuplicateSubsequence, DuplicationData);
-								SubsequenceDuplicationData.Remove(Subsequence);
-							}
-						}
-
-						DuplicateSubsequencesRecursive(SubSection->GetSequence());
 					}
 				}
+
+				DuplicateSubsequencesRecursive(SubSection->GetSequence());
 			}
 		}
 	}
@@ -455,8 +457,6 @@ void SDuplicateAssemblyWindow::RemoveSubsequencesRecursive(UMovieSceneSequence* 
 		return;
 	}
 
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
 	TArray<UMovieSceneTrack*> TracksToRemove;
 
 	// Loop through all of the tracks and all of the sections to find every subsequence in the input sequence
@@ -472,13 +472,12 @@ void SDuplicateAssemblyWindow::RemoveSubsequencesRecursive(UMovieSceneSequence* 
 				{
 					if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
 					{
-						if (!SubsequenceDuplicationData.Contains(Subsequence))
+						const FSubsequenceDuplicationData* DuplicationData = SubsequenceDuplicationData.Find(Subsequence);
+						if (!DuplicationData)
 						{
 							continue;
 						}
-
-						const FSubsequenceDuplicationData& DuplicationData = SubsequenceDuplicationData[Subsequence];
-						if (DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::Remove)
+						if (DuplicationData->DuplicationMode == ECineAssemblyDuplicationMode::Remove)
 						{
 							SectionsToRemove.Add(SubSection);
 						}
@@ -528,9 +527,27 @@ void SDuplicateAssemblyWindow::RemoveTracksFromFoldersRecursive(TArrayView<UMovi
 	}
 }
 
+void SDuplicateAssemblyWindow::RestoreOriginalSubAssembliesRecursive(const TSharedPtr<FSequenceTreeItem>& InItem)
+{
+	if (InItem->bIsManagedSubAssembly && InItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal)
+	{
+		FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(InItem->SubSection, InItem->OriginalSequence);
+	}
+
+	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
+	{
+		RestoreOriginalSubAssembliesRecursive(Child);
+	}
+}
+
 void SDuplicateAssemblyWindow::BuildDuplicationMapRecursive(const TSharedPtr<FSequenceTreeItem> InItem)
 {
-	SubsequenceDuplicationData.Add(InItem->Subsequence, InItem->DuplicationData);
+	// SubAssemblies have already been duplicated so they should not be added to the map to avoid being duplicated again
+	const bool bIsAlreadyDuplicated = InItem->bIsManagedSubAssembly && (InItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal);
+	if (!bIsAlreadyDuplicated)
+	{
+		SubsequenceDuplicationData.Add(InItem->OriginalSequence, InItem->DuplicationData);
+	}
 
 	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
 	{
@@ -550,28 +567,40 @@ void SDuplicateAssemblyWindow::ExpandTreeItem(TSharedPtr<FSequenceTreeItem> InIt
 
 void SDuplicateAssemblyWindow::SaveDuplicationPreferences() const
 {
+	const UCineAssemblySchema* Schema = DuplicateAssembly->GetSchema();
 	if (Schema && GConfig)
 	{
 		const FString SectionName = DuplicationPreferenceSection + Schema->SchemaName;
 
-		for (const TPair<UMovieSceneSequence*, FSubsequenceDuplicationData>& DuplicationData : SubsequenceDuplicationData)
+		for (const TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
 		{
-			if (DuplicationData.Value.bIsSubAssembly)
-			{
-				// The config strips off these token characters (for some reason), so we save and restore the values without them
-				FString TemplateName = DuplicationData.Value.SubsequenceName.Template;
-				TemplateName = TemplateName.Replace(TEXT("{"), TEXT(""));
-				TemplateName = TemplateName.Replace(TEXT("}"), TEXT(""));
-
-				const int32 Value = static_cast<int32>(DuplicationData.Value.DuplicationMode);
-				GConfig->SetInt(*SectionName, *TemplateName, Value, GEditorPerProjectIni);
-			}
+			SaveDuplicationPreferencesRecursive(Item, SectionName);
 		}
+	}
+}
+
+void SDuplicateAssemblyWindow::SaveDuplicationPreferencesRecursive(const TSharedPtr<FSequenceTreeItem>& InItem, const FString& SectionName) const
+{
+	if (UCineAssembly* DuplicateSubAssembly = InItem->GetDuplicateSubAssembly())
+	{
+		// The config strips off these token characters (for some reason), so we save and restore the values without them
+		FString TemplateName = DuplicateSubAssembly->AssemblyName.Template;
+		TemplateName = TemplateName.Replace(TEXT("{"), TEXT(""));
+		TemplateName = TemplateName.Replace(TEXT("}"), TEXT(""));
+
+		const int32 Value = static_cast<int32>(InItem->DuplicationData.DuplicationMode);
+		GConfig->SetInt(*SectionName, *TemplateName, Value, GEditorPerProjectIni);
+	}
+
+	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
+	{
+		SaveDuplicationPreferencesRecursive(Child, SectionName);
 	}
 }
 
 ECineAssemblyDuplicationMode SDuplicateAssemblyWindow::GetDuplicationPreference(const FString& SubAssemblyName) const
 {
+	const UCineAssemblySchema* Schema = DuplicateAssembly->GetSchema();
 	if (Schema && GConfig)
 	{
 		const FString SectionName = DuplicationPreferenceSection + Schema->SchemaName;
@@ -595,13 +624,21 @@ void SSubsequenceDuplicationRow::Construct(const FArguments& Args, const TShared
 	TreeItem = InTreeItem;
 
 	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
-	NamingTokenContext->Assembly = DuplicateAssembly;
+
+	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
+	{
+		NamingTokenContext->Assembly = DuplicateSubAssembly;
+	}
+	else
+	{
+		NamingTokenContext->Assembly = DuplicateAssembly;
+	}
 
 	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
 	FSuperRowType::FArguments StyleArguments = FSuperRowType::FArguments()
 		.Padding(FMargin(4.0f, 8.0f))
-		.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"));
+		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"));
 
 	SMultiColumnTableRow<TSharedPtr<FSequenceTreeItem>>::Construct(StyleArguments, OwnerTableView);
 }
@@ -647,7 +684,7 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeOriginalNameWidget()
 		.VAlign(VAlign_Center)
 		.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SNew(STextBlock).Text(TreeItem->Subsequence->GetDisplayName())
+			SNew(STextBlock).Text(TreeItem->OriginalSequence->GetDisplayName())
 		];
 }
 
@@ -690,9 +727,9 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicationModeWidget()
 				.IsEnabled_Lambda([this]()
 					{
 						// Disable the duplication mode widget if the parent is MaintainReference or Remove (since the value should be locked to match the parent)
-						if (TreeItem->Parent && TreeItem->Parent->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal)
+						if (TSharedPtr<FSequenceTreeItem> ParentPinned = TreeItem->Parent.Pin())
 						{
-							return false;
+							return ParentPinned->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal;
 						}
 						return true;
 					})
@@ -723,10 +760,9 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicateNameWidget()
 					{
 						if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
 						{
-							const FString SubsequenceName = FPaths::GetBaseFilename(TreeItem->DuplicationData.SubsequenceName.Template);
-							return FText::FromString(SubsequenceName);
+							return FText::FromString(TreeItem->DuplicationData.SubsequenceName);
 						}
-						return TreeItem->Subsequence->GetDisplayName();
+						return TreeItem->OriginalSequence->GetDisplayName();
 					})
 				.OnTextCommitted(this, &SSubsequenceDuplicationRow::OnSubsequenceNameCommitted)
 				.OnTokenizedTextEvaluated(this, &SSubsequenceDuplicationRow::OnSubsequenceTokenTextEvaluated)
@@ -765,21 +801,19 @@ void SSubsequenceDuplicationRow::SetDuplicationModeRecursive(TSharedPtr<FSequenc
 
 void SSubsequenceDuplicationRow::OnSubsequenceNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
-	if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
+	TreeItem->DuplicationData.SubsequenceName = InText.ToString();
+
+	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
 	{
-		const FString OldPath = TreeItem->DuplicationData.SubsequenceName.Template;
-		const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
-		TreeItem->DuplicationData.SubsequenceName.Template = NewPath;
+		DuplicateSubAssembly->AssemblyName.Template = InText.ToString();
 	}
 }
 
 void SSubsequenceDuplicationRow::OnSubsequenceTokenTextEvaluated(const FText& InText)
 {
-	if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
+	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
 	{
-		const FString OldPath = TreeItem->DuplicationData.SubsequenceName.Template;
-		const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
-		TreeItem->DuplicationData.SubsequenceName.Resolved = FText::FromString(NewPath);
+		DuplicateSubAssembly->AssemblyName.Resolved = InText;
 	}
 }
 
