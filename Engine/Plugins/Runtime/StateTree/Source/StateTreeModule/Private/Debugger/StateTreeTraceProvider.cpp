@@ -5,6 +5,11 @@
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeDebugger.h"
 
+namespace TraceServices
+{
+	thread_local FProviderLock::FThreadLocalState GStateTreeProviderLockState;
+}
+
 FName FStateTreeTraceProvider::ProviderName("StateTreeDebuggerProvider");
 
 #define LOCTEXT_NAMESPACE "StateTreeDebuggerProvider"
@@ -16,7 +21,7 @@ FStateTreeTraceProvider::FStateTreeTraceProvider(TraceServices::IAnalysisSession
 
 bool FStateTreeTraceProvider::ReadTimelines(const FStateTreeInstanceDebugId InstanceId, const TFunctionRef<void(const FStateTreeInstanceDebugId ProcessedInstanceId, const FEventsTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	// Read specific timeline if specified
 	if (InstanceId.IsValid())
@@ -46,7 +51,7 @@ bool FStateTreeTraceProvider::ReadTimelines(const FStateTreeInstanceDebugId Inst
 
 bool FStateTreeTraceProvider::ReadTimelines(const UStateTree& StateTree, TFunctionRef<void(const FStateTreeInstanceDebugId ProcessedInstanceId, const FEventsTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	for (auto It = InstanceIdToDebuggerEntryTimelines.CreateConstIterator(); It; ++It)
 	{
@@ -64,7 +69,7 @@ bool FStateTreeTraceProvider::ReadTimelines(const UStateTree& StateTree, TFuncti
 
 void FStateTreeTraceProvider::AppendEvent(const FStateTreeInstanceDebugId InInstanceId, const double InTime, const FStateTreeTraceEventVariantType& InEvent)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	// It is currently possible to receive events from an instance without receiving event `EStateTreeTraceEventType::Push` first
 	// (i.e. traces were activated after the statetree instance execution was started).    
@@ -73,8 +78,11 @@ void FStateTreeTraceProvider::AppendEvent(const FStateTreeInstanceDebugId InInst
 	{
 		EventsTimelines[*IndexPtr]->AppendEvent(InTime, InEvent);
 	}
-	
-	Session.UpdateDurationSeconds(InTime);
+
+	{
+		TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+		Session.UpdateDurationSeconds(InTime);
+	}
 }
 
 void FStateTreeTraceProvider::AppendInstanceEvent(
@@ -85,6 +93,7 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 	const double InWorldRecordingTime,
 	const EStateTreeTraceEventType InEventType)
 {
+	EditAccessCheck();
 	using namespace UE::StateTreeDebugger;
 
 	if (InEventType == EStateTreeTraceEventType::Push)
@@ -151,11 +160,15 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 		}
 	}
 
-	Session.UpdateDurationSeconds(InTime);
+	{
+		TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+		Session.UpdateDurationSeconds(InTime);
+	}
 }
 
 void FStateTreeTraceProvider::AppendAssetDebugId(const UStateTree* InStateTree, const FStateTreeIndex16 AssetDebugId)
 {
+	EditAccessCheck();
 	TWeakObjectPtr<const UStateTree> WeakStateTree;
 	if (ensureMsgf(AssetDebugId.IsValid(), TEXT("Expecting valid asset debug Id."))
 		&& !GetAssetFromDebugId(AssetDebugId, WeakStateTree))
@@ -166,6 +179,7 @@ void FStateTreeTraceProvider::AppendAssetDebugId(const UStateTree* InStateTree, 
 
 bool FStateTreeTraceProvider::GetAssetFromDebugId(const FStateTreeIndex16 AssetDebugId, TWeakObjectPtr<const UStateTree>& WeakStateTree) const
 {
+	ReadAccessCheck();
 	verifyf(AssetDebugId.IsValid(), TEXT("Expecting valid asset debug Id."));
 	const FStateTreeDebugIdPair* ExistingPair = StateTreeAssets.FindByPredicate([AssetDebugId](const FStateTreeDebugIdPair& Pair)
 	{
@@ -179,6 +193,7 @@ bool FStateTreeTraceProvider::GetAssetFromDebugId(const FStateTreeIndex16 AssetD
 
 bool FStateTreeTraceProvider::GetAssetFromInstanceId(const FStateTreeInstanceDebugId InstanceId, TWeakObjectPtr<const UStateTree>& WeakStateTree) const
 {
+	ReadAccessCheck();
 	if (const uint32* IndexPtr = InstanceIdToDebuggerEntryTimelines.Find(InstanceId))
 	{
 		check(Descriptors.Num() == EventsTimelines.Num());
@@ -191,6 +206,7 @@ bool FStateTreeTraceProvider::GetAssetFromInstanceId(const FStateTreeInstanceDeb
 
 TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FStateTreeTraceProvider::GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
 {
+	ReadAccessCheck();
 	const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate([InstanceId](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
 	{
 		return Descriptor.Get().Id == InstanceId;
@@ -201,6 +217,7 @@ TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FStateTreeTraceProv
 
 void FStateTreeTraceProvider::GetInstances(TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>>& OutInstances) const
 {
+	ReadAccessCheck();
 	OutInstances.Reserve(Descriptors.Num());
 	Algo::Transform(Descriptors, OutInstances, [](const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
 	{

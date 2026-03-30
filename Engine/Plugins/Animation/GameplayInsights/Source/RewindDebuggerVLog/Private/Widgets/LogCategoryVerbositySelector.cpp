@@ -2,6 +2,7 @@
 
 #include "LogCategoryVerbositySelector.h"
 
+#include "Common/ProviderLock.h"
 #include "Components/VerticalBox.h"
 #include "IRewindDebugger.h"
 #include "IVisualLoggerProvider.h"
@@ -343,9 +344,9 @@ void SLogCategoryFilter::RefreshCategoryList()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
 			VisualLoggerProvider->EnumerateCategories([InsertFunc](const FName& Category)
 				{
 					InsertFunc(Category);

@@ -8,8 +8,13 @@
 #include "Templates/SharedPointer.h"
 #include "Model/IntervalTimeline.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Common/ProviderLock.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+	extern thread_local FProviderLock::FThreadLocalState GUAFAnimNodeProviderLockState;
+}
 
 
 struct FSmallPageSettings
@@ -77,12 +82,44 @@ struct FAnimNodeValueTimelineData
 	TraceServices::TPointTimeline<FAnimNodeValueData,FSmallPageSettings> NodeValueTimeline;
 };
 
-class FUAFAnimNodeProvider : public TraceServices::IProvider
+class FUAFAnimNodeProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider
 {
 public:
 	static FName ProviderName;
 
 	FUAFAnimNodeProvider(TraceServices::IAnalysisSession& InSession);
+
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GUAFAnimNodeProviderLockState);
+	}
+
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GUAFAnimNodeProviderLockState);
+	}
+
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GUAFAnimNodeProviderLockState);
+	}
+
+	//~ IEditableProvider (edit lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GUAFAnimNodeProviderLockState);
+	}
+
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GUAFAnimNodeProviderLockState);
+	}
+
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GUAFAnimNodeProviderLockState);
+	}
 
 	const FAnimOpData* GetAnimOpData(uint64 GraphInstanceId) const;
 	const FAnimNodeUpdateTimelineData* GetAnimNodeTimelineData(uint64 GraphInstanceId) const;
@@ -96,6 +133,7 @@ public:
 	
 private:
 	TraceServices::IAnalysisSession& Session;
+	mutable TraceServices::FProviderLock Lock;
 
 	TMap<uint64, TSharedRef<FAnimOpData>> AnimOpData;
 	TMap<uint64, TSharedRef<FAnimNodeUpdateTimelineData>> AnimNodeUpdateTimelineData;

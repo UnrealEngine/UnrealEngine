@@ -5,6 +5,11 @@
 #include "Insights/ViewModels/TimingEventsTrack.h"
 #include "AnimationAnalyzer.h"
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GAnimationProviderLockState;
+}
+
 #define LOCTEXT_NAMESPACE "AnimationProvider"
 
 FName FAnimationProvider::ProviderName("AnimationProvider");
@@ -22,9 +27,15 @@ FAnimationProvider::FAnimationProvider(TraceServices::IAnalysisSession& InSessio
 	GameplayProvider.OnObjectEndPlay().AddRaw(this, &FAnimationProvider::HandleObjectEndPlay);
 }
 
+void FAnimationProvider::UpdateSessionDurationSeconds(const double InTime) const
+{
+	TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+	Session.UpdateDurationSeconds(InTime);
+}
+
 void FAnimationProvider::EnumerateSkeletalMeshPoseTimelines(TFunctionRef<void(uint64 ObjectId, const SkeletalMeshPoseTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	for(auto& IndexMapping : ObjectIdToSkeletalMeshPoseTimelines)
 	{
@@ -38,7 +49,7 @@ void FAnimationProvider::EnumerateSkeletalMeshPoseTimelines(TFunctionRef<void(ui
 
 bool FAnimationProvider::ReadSkeletalMeshPoseTimeline(uint64 InObjectId, TFunctionRef<void(const SkeletalMeshPoseTimeline&, bool)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToSkeletalMeshPoseTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -56,7 +67,7 @@ bool FAnimationProvider::ReadSkeletalMeshPoseTimeline(uint64 InObjectId, TFuncti
 
 void FAnimationProvider::GetSkeletalMeshComponentSpacePose(const FSkeletalMeshPoseMessage& InMessage, const FSkeletalMeshInfo& InMeshInfo, FTransform& OutComponentToWorld, TArray<FTransform>& OutTransforms) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if(InMeshInfo.BoneCount == InMessage.NumTransforms)
 	{
@@ -78,7 +89,7 @@ void FAnimationProvider::GetSkeletalMeshComponentSpacePose(const FSkeletalMeshPo
 
 void FAnimationProvider::GetPoseWatchData(const FPoseWatchMessage& InMessage, TArray<FTransform>& BoneTransforms, TArray<uint16>& RequiredBones) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	// Pre-alloc arrays
 	BoneTransforms.Empty();
@@ -112,7 +123,7 @@ void FAnimationProvider::GetPoseWatchData(const FPoseWatchMessage& InMessage, TA
 
 void FAnimationProvider::EnumerateSkeletalMeshCurveIds(uint64 InObjectId, TFunctionRef<void(uint32)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToSkeletalMeshPoseTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -130,7 +141,7 @@ void FAnimationProvider::EnumerateSkeletalMeshCurveIds(uint64 InObjectId, TFunct
 
 void FAnimationProvider::EnumerateSkeletalMeshCurves(const FSkeletalMeshPoseMessage& InMessage, TFunctionRef<void(const FSkeletalMeshNamedCurve&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	uint64 StartCurveIndex = InMessage.CurveStartIndex;
 	uint64 EndCurveIndex = InMessage.CurveStartIndex + InMessage.NumCurves;
@@ -143,7 +154,7 @@ void FAnimationProvider::EnumerateSkeletalMeshCurves(const FSkeletalMeshPoseMess
 
 void FAnimationProvider::EnumeratePoseWatchCurves(const FPoseWatchMessage& InMessage, TFunctionRef<void(const FSkeletalMeshNamedCurve&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	uint64 StartCurveIndex = InMessage.CurveStartIndex;
 	uint64 EndCurveIndex = InMessage.CurveStartIndex + InMessage.NumCurves;
@@ -156,7 +167,7 @@ void FAnimationProvider::EnumeratePoseWatchCurves(const FPoseWatchMessage& InMes
 
 void FAnimationProvider::EnumerateExternalMorphSets(const FSkeletalMeshPoseMessage& InMessage, TFunctionRef<void(const FExternalMorphWeightMessage&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint64 StartIndex = InMessage.ExternalMorphStartIndex;
 	const uint64 EndIndex = StartIndex + InMessage.NumExternalMorphSets;
@@ -168,7 +179,7 @@ void FAnimationProvider::EnumerateExternalMorphSets(const FSkeletalMeshPoseMessa
 
 void FAnimationProvider::EnumerateTickRecordIds(uint64 InObjectId, TFunctionRef<void(uint64, int32)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToTickRecordTimelineStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -186,7 +197,7 @@ void FAnimationProvider::EnumerateTickRecordIds(uint64 InObjectId, TFunctionRef<
 
 bool FAnimationProvider::ReadTickRecordTimeline(uint64 InObjectId, TFunctionRef<void(const TickRecordTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToTickRecordTimelineStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -203,7 +214,7 @@ bool FAnimationProvider::ReadTickRecordTimeline(uint64 InObjectId, TFunctionRef<
 
 bool FAnimationProvider::ReadInertializationTimeline(uint64 InObjectId, TFunctionRef<void(const InertializationTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToInertializationTimelines.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -220,7 +231,7 @@ bool FAnimationProvider::ReadInertializationTimeline(uint64 InObjectId, TFunctio
 
 void FAnimationProvider::EnumerateInertializationNodes(uint64 InObjectId, TFunctionRef<void(int32 NodeId, EInertializationType Type)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToInertializationTimelines.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -237,7 +248,7 @@ void FAnimationProvider::EnumerateInertializationNodes(uint64 InObjectId, TFunct
 
 void FAnimationProvider::EnumerateAnimGraphTimelines(TFunctionRef<void(uint64 ObjectId, const AnimGraphTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	for(auto& IndexMapping : ObjectIdToAnimGraphTimelines)
 	{
@@ -247,7 +258,7 @@ void FAnimationProvider::EnumerateAnimGraphTimelines(TFunctionRef<void(uint64 Ob
 
 bool FAnimationProvider::ReadAnimGraphTimeline(uint64 InObjectId, TFunctionRef<void(const AnimGraphTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimGraphTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -264,7 +275,7 @@ bool FAnimationProvider::ReadAnimGraphTimeline(uint64 InObjectId, TFunctionRef<v
 
 bool FAnimationProvider::ReadAnimNodesTimeline(uint64 InObjectId, TFunctionRef<void(const AnimNodesTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimNodeTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -281,7 +292,7 @@ bool FAnimationProvider::ReadAnimNodesTimeline(uint64 InObjectId, TFunctionRef<v
 
 bool FAnimationProvider::ReadAnimNodeValuesTimeline(uint64 InObjectId, TFunctionRef<void(const AnimNodeValuesTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimNodeValueTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -298,7 +309,7 @@ bool FAnimationProvider::ReadAnimNodeValuesTimeline(uint64 InObjectId, TFunction
 
 bool FAnimationProvider::ReadAnimAttributesTimeline(uint64 InObjectId, TFunctionRef<void(const AnimAttributeTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimAttributeTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -315,7 +326,7 @@ bool FAnimationProvider::ReadAnimAttributesTimeline(uint64 InObjectId, TFunction
 
 bool FAnimationProvider::ReadAnimSequencePlayersTimeline(uint64 InObjectId, TFunctionRef<void(const AnimSequencePlayersTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimSequencePlayerTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -332,7 +343,7 @@ bool FAnimationProvider::ReadAnimSequencePlayersTimeline(uint64 InObjectId, TFun
 
 bool FAnimationProvider::ReadAnimBlendSpacePlayersTimeline(uint64 InObjectId, TFunctionRef<void(const BlendSpacePlayersTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToBlendSpacePlayerTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -349,7 +360,7 @@ bool FAnimationProvider::ReadAnimBlendSpacePlayersTimeline(uint64 InObjectId, TF
 
 bool FAnimationProvider::ReadStateMachinesTimeline(uint64 InObjectId, TFunctionRef<void(const StateMachinesTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToStateMachineTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -366,7 +377,7 @@ bool FAnimationProvider::ReadStateMachinesTimeline(uint64 InObjectId, TFunctionR
 
 bool FAnimationProvider::ReadNotifyTimeline(uint64 InObjectId, TFunctionRef<void(const AnimNotifyTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimNotifyTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -383,6 +394,8 @@ bool FAnimationProvider::ReadNotifyTimeline(uint64 InObjectId, TFunctionRef<void
 
 void FAnimationProvider::EnumerateNotifyStateTimelines(uint64 InObjectId, TFunctionRef<void(uint64, const AnimNotifyTimeline&)> Callback) const
 {
+	ReadAccessCheck();
+
 	const uint32* IndexPtr = ObjectIdToAnimNotifyStateTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
 	{
@@ -399,7 +412,7 @@ void FAnimationProvider::EnumerateNotifyStateTimelines(uint64 InObjectId, TFunct
 
 bool FAnimationProvider::ReadMontageTimeline(uint64 InObjectId, TFunctionRef<void(const AnimMontageTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimMontageTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -416,7 +429,7 @@ bool FAnimationProvider::ReadMontageTimeline(uint64 InObjectId, TFunctionRef<voi
 
 void FAnimationProvider::EnumerateMontageIds(uint64 InObjectId, TFunctionRef<void(uint64)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimMontageTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -434,7 +447,7 @@ void FAnimationProvider::EnumerateMontageIds(uint64 InObjectId, TFunctionRef<voi
 
 bool FAnimationProvider::ReadAnimSyncTimeline(uint64 InObjectId, TFunctionRef<void(const AnimSyncTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToAnimSyncTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -451,7 +464,7 @@ bool FAnimationProvider::ReadAnimSyncTimeline(uint64 InObjectId, TFunctionRef<vo
 
 bool FAnimationProvider::ReadPoseWatchTimeline(uint64 InObjectId, TFunctionRef<void(const PoseWatchTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToPoseWatchTimelines.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -468,7 +481,7 @@ bool FAnimationProvider::ReadPoseWatchTimeline(uint64 InObjectId, TFunctionRef<v
 
 const FSkeletalMeshInfo* FAnimationProvider::FindSkeletalMeshInfo(uint64 InObjectId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = SkeletalMeshIdToIndexMap.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -484,7 +497,7 @@ const FSkeletalMeshInfo* FAnimationProvider::FindSkeletalMeshInfo(uint64 InObjec
 
 const FAnimNodeInfo* FAnimationProvider::FindAnimNodeInfo(int32 InAnimNodeId, uint64 InAnimInstanceId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = AnimNodeIdToIndexMap.Find({ InAnimNodeId, InAnimInstanceId });
 	if (IndexPtr != nullptr)
@@ -500,6 +513,8 @@ const FAnimNodeInfo* FAnimationProvider::FindAnimNodeInfo(int32 InAnimNodeId, ui
 
 const TCHAR* FAnimationProvider::GetName(uint32 InId) const
 {
+	ReadAccessCheck();
+
 	const TCHAR* const* FoundName = NameMap.Find(InId);
 	if(FoundName != nullptr)
 	{
@@ -512,11 +527,15 @@ const TCHAR* FAnimationProvider::GetName(uint32 InId) const
 
 FText FAnimationProvider::FormatNodeKeyValue(const FAnimNodeValueMessage& InMessage) const
 {
+	ReadAccessCheck();
+
 	return FText::Format(LOCTEXT("KeyValueFormat", "{0} = {1}"), FText::FromString(InMessage.Key), FormatNodeValue(InMessage));
 }
 
 FText FAnimationProvider::FormatNodeValue(const FAnimNodeValueMessage& InMessage) const
 {
+	ReadAccessCheck();
+
 	FText Text;
 
 	switch(InMessage.Value.Type)
@@ -541,12 +560,14 @@ FText FAnimationProvider::FormatNodeValue(const FAnimNodeValueMessage& InMessage
 		break;
 	case EAnimNodeValueType::Object:
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
 		const FObjectInfo& ObjectInfo = GameplayProvider.GetObjectInfo(InMessage.Value.Object.Value);
 		Text = FText::FromString(ObjectInfo.Name);
 		break;
 	}
 	case EAnimNodeValueType::Class:
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
 		const FClassInfo& ClassInfo = GameplayProvider.GetClassInfo(InMessage.Value.Class.Value);
 		Text = FText::FromString(ClassInfo.PathName);
 		break;
@@ -565,7 +586,7 @@ FText FAnimationProvider::FormatNodeValue(const FAnimNodeValueMessage& InMessage
 bool FAnimationProvider::HasExternalMorphSets(uint64 InObjectId) const
 {
 	//ObjectIdToSkeletalMeshPoseTimelines
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToSkeletalMeshPoseTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -582,14 +603,14 @@ bool FAnimationProvider::HasExternalMorphSets(uint64 InObjectId) const
 
 bool FAnimationProvider::HasAnyData() const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	return bHasAnyData;
 }
 
 void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, uint64 InAssetId, int32 InNodeId, float InBlendWeight, float InPlaybackTime, float InRootMotionWeight, float InPlayRate, float InBlendSpacePositionX, float InBlendSpacePositionY, float InBlendSpaceFilteredPositionX, float InBlendSpaceFilteredPositionY, uint16 InFrameCounter, bool bInLooping, bool bInIsBlendSpace)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -630,12 +651,12 @@ void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProf
 
 	TimelineStorage->Timeline->AppendEvent(InProfileTime, Message);
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 
 void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, uint64 InAssetId, int32 InNodeId, float InBlendWeight, float InPlaybackTime, float InRootMotionWeight, float InPlayRate, float InBlendSpacePositionX, float InBlendSpacePositionY, float InBlendSpaceFilteredPositionX, float InBlendSpaceFilteredPositionY, uint16 InFrameCounter, bool bInLooping, bool bInIsBlendSpace, uint32 InSyncGroupName, bool bInIsSyncGroupLeader, float InSyncLeaderScore, float TimeToPrevMarker, float TimeToNextMarker, int32 PrevMarkerIndex, int32 NextMarkerIndex)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -683,12 +704,12 @@ void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProf
 	
 	TimelineStorage->Timeline->AppendEvent(InProfileTime, Message);
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 
 void FAnimationProvider::AppendSkeletalMesh(uint64 InObjectId, uint64 SkeletonId, const TArrayView<const int32>& InParentIndices)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	if(SkeletalMeshIdToIndexMap.Find(InObjectId) == nullptr)
 	{
@@ -712,7 +733,7 @@ void FAnimationProvider::AppendSkeletalMesh(uint64 InObjectId, uint64 SkeletonId
 
 void FAnimationProvider::AppendSkeletalMeshComponent(uint64 InObjectId, uint64 InMeshId, double InProfileTime, double InRecordingTime, uint16 InLodIndex, uint16 InFrameCounter, const TArrayView<const FTransform>& InPose, const TArrayView<const FSkeletalMeshNamedCurve>& InCurves)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -745,7 +766,10 @@ void FAnimationProvider::AppendSkeletalMeshComponent(uint64 InObjectId, uint64 I
 	Message.CurveStartIndex = SkeletalMeshCurves.Num();
 	Message.ComponentId = InObjectId;
 	Message.MeshId = InMeshId;
-	Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
+		Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	}
 	Message.NumTransforms = (uint16)InPose.Num() - 1;
 	Message.NumCurves = (uint16)InCurves.Num();
 	Message.LodIndex = InLodIndex;
@@ -764,7 +788,7 @@ void FAnimationProvider::AppendSkeletalMeshComponent(uint64 InObjectId, uint64 I
 		TimelineStorage->AllCurveIds.Add(Curve.Id);
 	}
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 
 // support for deserializing LWC/non LWC Transforms from builds with non-matching LWC setting
@@ -825,7 +849,7 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 	const TArrayView<const float>& InCurveValues)
 
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -879,7 +903,10 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 	Message.CurveStartIndex = SkeletalMeshCurves.Num();
 	Message.ComponentId = InObjectId;
 	Message.MeshId = InMeshId;
-	Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
+		Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	}
 	Message.NumTransforms = (uint16)PoseTransformCount;
 	Message.NumCurves = (uint16)NumCurves;
 	Message.LodIndex = InLodIndex;
@@ -908,7 +935,7 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 		TimelineStorage->AllCurveIds.Add(InCurveIds[CurveIndex]);
 	}
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 
 void FAnimationProvider::AppendSkeletalMeshComponent(
@@ -926,7 +953,7 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 	const TArrayView<const float>& InExternalMorphWeights,
 	const TArrayView<const int32>& InExternalMorphCounts)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -981,7 +1008,10 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 	Message.CurveStartIndex = SkeletalMeshCurves.Num();
 	Message.ComponentId = InObjectId;
 	Message.MeshId = InMeshId;
-	Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
+		Message.MeshName = GameplayProvider.GetObjectInfo(Message.MeshId).Name;
+	}
 	Message.NumTransforms = (uint16)PoseTransformCount;
 	Message.NumCurves = (uint16)NumCurves;
 	Message.LodIndex = InLodIndex;
@@ -1031,12 +1061,12 @@ void FAnimationProvider::AppendSkeletalMeshComponent(
 
 	TimelineStorage->NumExternalMorphSets = InExternalMorphCounts.Num();
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 	
 void FAnimationProvider::AppendName(uint32 InId, const TCHAR* InName)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1060,7 +1090,7 @@ void FAnimationProvider::HandleObjectEndPlay(uint64 InObjectId, double InTime, c
 
 void FAnimationProvider::AppendSkeletalMeshFrame(uint64 InObjectId, double InTime, uint16 InFrameCounter)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1092,12 +1122,12 @@ void FAnimationProvider::AppendSkeletalMeshFrame(uint64 InObjectId, double InTim
 
 	Timeline->AppendBeginEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendAnimGraph(uint64 InAnimInstanceId, double InStartTime, double InEndTime, int32 InNodeCount, uint16 InFrameCounter, uint8 InPhase)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1124,12 +1154,12 @@ void FAnimationProvider::AppendAnimGraph(uint64 InAnimInstanceId, double InStart
 	uint64 EventIndex = Timeline->AppendBeginEvent(InStartTime, Message);
 	Timeline->EndEvent(EventIndex, InEndTime);
 
-	Session.UpdateDurationSeconds(InStartTime);
+	UpdateSessionDurationSeconds(InStartTime);
 }
 
 void FAnimationProvider::AppendAnimNodeStart(uint64 InAnimInstanceId, double InStartTime, uint16 InFrameCounter, int32 InNodeId, int32 PreviousNodeId, const TCHAR* InTargetNodeName, float InWeight, float InRootMotionWeight, const TCHAR* InTargetNodeDisplayName, uint8 InPhase)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1174,12 +1204,12 @@ void FAnimationProvider::AppendAnimNodeStart(uint64 InAnimInstanceId, double InS
 		AnimNodeIdToIndexMap.Add({ InNodeId, InAnimInstanceId }, NewAnimNodeInfoIndex);
 	}
 
-	Session.UpdateDurationSeconds(InStartTime);
+	UpdateSessionDurationSeconds(InStartTime);
 }
 
 void FAnimationProvider::AppendAnimSequencePlayer(uint64 InAnimInstanceId, double InTime, int32 InNodeId, float InPosition, float InLength, uint16 InFrameCounter)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1206,12 +1236,12 @@ void FAnimationProvider::AppendAnimSequencePlayer(uint64 InAnimInstanceId, doubl
 
 	Timeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendBlendSpacePlayer(uint64 InAnimInstanceId, double InTime, int32 InNodeId, uint64 InBlendSpaceId, const FVector& InBlendPosition, const FVector& InFilteredBlendPosition)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1242,7 +1272,7 @@ void FAnimationProvider::AppendBlendSpacePlayer(uint64 InAnimInstanceId, double 
 
 	Timeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendAnimNodeValue(uint64 InAnimInstanceId, double InTime, double InRecordingTime, uint16 InFrameCounter, int32 InNodeId, const TCHAR* InKey, bool bInValue)
@@ -1329,7 +1359,7 @@ void FAnimationProvider::AppendAnimNodeValueAnimNode(uint64 InAnimInstanceId, do
 
 void FAnimationProvider::AppendAnimNodeValue(uint64 InAnimInstanceId, double InTime, double InRecordingTime, uint16 InFrameCounter, int32 InNodeId, const TCHAR* InKey, FAnimNodeValueMessage& InMessage)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1354,12 +1384,12 @@ void FAnimationProvider::AppendAnimNodeValue(uint64 InAnimInstanceId, double InT
 
 	Timeline->AppendEvent(InTime, InMessage);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendAnimGraphAttribute(uint64 InSourceAnimInstanceId, uint64 InTargetAnimInstanceId, double InTime, int32 InSourceNodeId, int32 InTargetNodeId, uint32 InAttributeNameId)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1429,12 +1459,12 @@ void FAnimationProvider::AppendAnimGraphAttribute(uint64 InSourceAnimInstanceId,
 		SourceTimeline->AppendEvent(InTime, SourceMessage);
 	}
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendStateMachineState(uint64 InAnimInstanceId, double InTime, int32 InNodeId, int32 InStateMachineIndex, int32 InStateIndex, float InStateWeight, float InElapsedTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1461,12 +1491,12 @@ void FAnimationProvider::AppendStateMachineState(uint64 InAnimInstanceId, double
 
 	Timeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendNotify(uint64 InAnimInstanceId, double InTime, double InRecordingTime, uint64 InAssetId, uint64 InNotifyId, uint32 InNameId, float InNotifyTime, float InNotifyDuration, EAnimNotifyMessageType InNotifyEventType)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1549,12 +1579,12 @@ void FAnimationProvider::AppendNotify(uint64 InAnimInstanceId, double InTime, do
 		Timeline->AppendEvent(InTime, Message);
 	}
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendMontage(uint64 InAnimInstanceId, double InProfileTime, double InRecoringTime, uint64 InMontageId, uint32 InCurrentSectionNameId, uint32 InNextSectionNameId, float InWeight, float InDesiredWeight, float InPosition, uint16 InFrameCounter)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1588,12 +1618,12 @@ void FAnimationProvider::AppendMontage(uint64 InAnimInstanceId, double InProfile
 
 	TimelineStorage->Timeline->AppendEvent(InProfileTime, Message);
 
-	Session.UpdateDurationSeconds(InProfileTime);
+	UpdateSessionDurationSeconds(InProfileTime);
 }
 
 void FAnimationProvider::AppendSync(uint64 InAnimInstanceId, double InTime, int32 InSourceNodeId, uint32 InGroupNameId)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1617,12 +1647,12 @@ void FAnimationProvider::AppendSync(uint64 InAnimInstanceId, double InTime, int3
 
 	Timeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendPoseWatch(uint64 InAnimInstanceId, double InTime, double InRecordingTime, uint64 PoseWatchId, const TArrayView<const float>& BoneTransformsRaw, const TArrayView<const uint16>& RequiredBones, const TArrayView<const float>& WorldTransformRaw, const bool bIsEnabled)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1685,12 +1715,12 @@ void FAnimationProvider::AppendPoseWatch(uint64 InAnimInstanceId, double InTime,
 		PoseWatchRequiredBones.PushBack() = RequiredBone;
 	}
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendPoseWatch(uint64 InComponentId, uint64 InAnimInstanceId, double InTime, double InRecordingTime, uint64 PoseWatchId, uint32 NameId, FColor Color, const TArrayView<const float>& BoneTransformsRaw, const TArrayView<const uint32>& CurveIds, const TArrayView<const float>& CurveValues, const TArrayView<const uint16>& RequiredBones, const TArrayView<const float>& WorldTransformRaw, const bool bIsEnabled)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -1777,12 +1807,12 @@ void FAnimationProvider::AppendPoseWatch(uint64 InComponentId, uint64 InAnimInst
 		PoseWatchRequiredBones.PushBack() = RequiredBone;
 	}
 
-	Session.UpdateDurationSeconds(InTime);
+	UpdateSessionDurationSeconds(InTime);
 }
 
 void FAnimationProvider::AppendInertialization(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, int32 InNodeId, float InWeight, EInertializationType InType)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	
 	TSharedPtr<FInertializationTimelineStorage> TimelineStorage;
 	uint32* IndexPtr = ObjectIdToInertializationTimelines.Find(InAnimInstanceId);

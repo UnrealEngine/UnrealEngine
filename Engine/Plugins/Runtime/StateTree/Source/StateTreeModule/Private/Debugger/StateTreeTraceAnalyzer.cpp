@@ -3,6 +3,7 @@
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #include "Debugger/StateTreeTraceAnalyzer.h"
+#include "Common/ProviderLock.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceTypes.h"
@@ -37,7 +38,7 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FStateTreeAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

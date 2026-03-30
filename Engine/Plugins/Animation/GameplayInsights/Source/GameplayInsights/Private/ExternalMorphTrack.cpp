@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExternalMorphTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
@@ -30,22 +31,21 @@ namespace RewindDebugger
 	{
 		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+		if (AnimationProvider == nullptr)
+		{
+			return false;
+		}
 
 		// Convert time range to from rewind debugger times to profiler times.
 		TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
 		double EndTime = TraceTimeRange.GetUpperBoundValue();
-	
-		const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
 		TArray<int32> MorphSetIndexValues;
-
 		bool bChanged = false;
-		if (GameplayProvider && AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 			AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [this, AnimationProvider, StartTime, EndTime, &MorphSetIndexValues](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
 			{
 				InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, AnimationProvider, &MorphSetIndexValues](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InMessage)
@@ -60,26 +60,25 @@ namespace RewindDebugger
 					return TraceServices::EEventEnumerate::Continue;
 				});
 			});
-
-			bChanged = false;
-			if (MorphSetIndexValues.Num() != Children.Num() || PrevMorphSetIndexValues != MorphSetIndexValues)
-			{
-				bChanged = true;
-				Children.SetNum(MorphSetIndexValues.Num());
-				for (int32 Index = 0; Index < MorphSetIndexValues.Num(); ++Index)
-				{
-					TSharedPtr<FExternalMorphSetTrack> NewTrack = MakeShared<FExternalMorphSetTrack>(ObjectId, MorphSetIndexValues[Index]);
-					Children[Index] = NewTrack;
-				}
-			}
-
-			for (int32 Index = 0; Index < Children.Num(); ++Index)
-			{
-				bChanged |= Children[Index]->Update();
-			}
-
-			PrevMorphSetIndexValues = MorphSetIndexValues;
 		}
+
+		if (MorphSetIndexValues.Num() != Children.Num() || PrevMorphSetIndexValues != MorphSetIndexValues)
+		{
+			bChanged = true;
+			Children.SetNum(MorphSetIndexValues.Num());
+			for (int32 Index = 0; Index < MorphSetIndexValues.Num(); ++Index)
+			{
+				TSharedPtr<FExternalMorphSetTrack> NewTrack = MakeShared<FExternalMorphSetTrack>(ObjectId, MorphSetIndexValues[Index]);
+				Children[Index] = NewTrack;
+			}
+		}
+
+		for (int32 Index = 0; Index < Children.Num(); ++Index)
+		{
+			bChanged |= Children[Index]->Update();
+		}
+
+		PrevMorphSetIndexValues = MorphSetIndexValues;
 
 		return bChanged;
 	}
@@ -111,21 +110,21 @@ namespace RewindDebugger
 	{
 		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+		if (AnimationProvider == nullptr)
+		{
+			return false;
+		}
 
 		// Convert time range to from rewind debugger times to profiler times.
 		TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
 		double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
-		const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-
 		int32 NumMorphTracks = 0;
 		bool bChanged = false;
-		if (GameplayProvider && AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 			AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [this, AnimationProvider, StartTime, EndTime, &NumMorphTracks](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
 			{
 				InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, AnimationProvider, &NumMorphTracks](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InMessage)
@@ -143,24 +142,23 @@ namespace RewindDebugger
 					return TraceServices::EEventEnumerate::Continue;
 				});
 			});
+		}
 
-			bChanged = false;
-			if (NumMorphTracks != Children.Num())
-			{
-				bChanged = true;
-				Children.SetNum(NumMorphTracks);
-				for (int32 Index = 0; Index < NumMorphTracks; ++Index)
-				{
-					TSharedPtr<FExternalMorphTrack> NewTrack = MakeShared<FExternalMorphTrack>(ObjectId, Index, MorphSetIndex);
-					Children[Index] = NewTrack;
-				}
-			}
-
-			check(Children.Num() == NumMorphTracks);
+		if (NumMorphTracks != Children.Num())
+		{
+			bChanged = true;
+			Children.SetNum(NumMorphTracks);
 			for (int32 Index = 0; Index < NumMorphTracks; ++Index)
 			{
-				bChanged |= Children[Index]->Update();
+				TSharedPtr<FExternalMorphTrack> NewTrack = MakeShared<FExternalMorphTrack>(ObjectId, Index, MorphSetIndex);
+				Children[Index] = NewTrack;
 			}
+		}
+
+		check(Children.Num() == NumMorphTracks);
+		for (int32 Index = 0; Index < NumMorphTracks; ++Index)
+		{
+			bChanged |= Children[Index]->Update();
 		}
 
 		return bChanged;
@@ -224,7 +222,7 @@ namespace RewindDebugger
 		CurvePoints.Reset();
 		CurvePoints.Reserve(256);
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [this, AnimationProvider, StartTime, EndTime, AnalysisSession, &CurvePoints](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
 		{
 			InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, AnimationProvider, AnalysisSession, &CurvePoints](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InMessage)
@@ -291,9 +289,9 @@ namespace RewindDebugger
 	bool FExternalMorphSetGroupTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 	{
 		const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 			return AnimationProvider->HasExternalMorphSets(InObjectId.GetMainId());
 		}
 		return false;

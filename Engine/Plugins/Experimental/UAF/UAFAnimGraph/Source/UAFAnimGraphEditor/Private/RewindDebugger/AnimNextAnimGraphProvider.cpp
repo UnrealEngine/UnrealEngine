@@ -3,6 +3,11 @@
 #include "AnimNextAnimGraphProvider.h"
 #include "ObjectTrace.h"
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GAnimNextAnimGraphProviderLockState;
+}
+
 FName FAnimNextAnimGraphProvider::ProviderName("AnimNextAnimGraphProvider");
 
 #define LOCTEXT_NAMESPACE "AnimNextAnimGraphProvider"
@@ -14,7 +19,7 @@ FAnimNextAnimGraphProvider::FAnimNextAnimGraphProvider(TraceServices::IAnalysisS
 
 void FAnimNextAnimGraphProvider::AppendEvaluationProgram(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint8>& ProgramData)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
 	
@@ -35,7 +40,7 @@ void FAnimNextAnimGraphProvider::AppendEvaluationProgram(double ProfileTime, dou
 
 const FEvaluationProgramData* FAnimNextAnimGraphProvider::GetEvaluationProgramData(uint64 GraphInstanceId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	const TSharedRef<FEvaluationProgramData>* Data = EvaluationProgramData.Find(GraphInstanceId);
 	if (Data)
@@ -48,7 +53,7 @@ const FEvaluationProgramData* FAnimNextAnimGraphProvider::GetEvaluationProgramDa
 
 void FAnimNextAnimGraphProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	TArray<uint64> GraphIds;
 	EvaluationGraphs.MultiFind(OuterObjectId, GraphIds);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalMeshCurvesTrack.h"
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
@@ -31,7 +32,7 @@ void FSkeletalMeshCurvesTrack::AddAllSeries()
 	bool bFirstSeries = AllSeries.Num() == 0;
 	if(AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 		AnimationProvider->EnumerateSkeletalMeshCurveIds(GetGameplayTrack().GetObjectId(), [this, &bFirstSeries, &AnimationProvider](uint32 InCurveId)
 		{
@@ -77,13 +78,12 @@ bool FSkeletalMeshCurvesTrack::UpdateSeriesBounds(FGameplayGraphSeries& InSeries
 
 	if(AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 		FSkeletalMeshCurveSeries& CurveSeries = *static_cast<FSkeletalMeshCurveSeries*>(&InSeries);
 
 		CurveSeries.CurrentMin = 0.0f;
 		CurveSeries.CurrentMax = 0.0f;
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [&bFoundEvents, &InViewport, &CurveSeries, &AnimationProvider](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 		{
 			InTimeline.EnumerateEvents(InViewport.GetStartTime(), InViewport.GetEndTime(), [&bFoundEvents, &CurveSeries, &AnimationProvider](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InMessage)
@@ -111,12 +111,11 @@ void FSkeletalMeshCurvesTrack::UpdateSeries(FGameplayGraphSeries& InSeries, cons
 
 	if(AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 		FSkeletalMeshCurveSeries& CurveSeries = *static_cast<FSkeletalMeshCurveSeries*>(&InSeries);
 
 		FGraphTrackBuilder Builder(*this, CurveSeries, InViewport);
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [this, &Builder, &InViewport, &CurveSeries, &AnimationProvider](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 		{
 			int32 FrameCounter = 0;
@@ -153,16 +152,13 @@ void FSkeletalMeshCurvesTrack::InitTooltip(FTooltipDrawState& Tooltip, const ITi
 
 		Tooltip.AddTitle(GetName());
 
+		const FAnimationProvider* AnimationProvider = SharedData.GetAnalysisSession().ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+		if(AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
+			const TCHAR* CurveName = AnimationProvider->GetName(StaticCastSharedRef<const FSkeletalMeshCurveSeries>(GraphTrackEvent.GetSeries())->CurveId);
 
-			const FAnimationProvider* AnimationProvider = SharedData.GetAnalysisSession().ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-			if(AnimationProvider)
-			{
-				const TCHAR* CurveName = AnimationProvider->GetName(StaticCastSharedRef<const FSkeletalMeshCurveSeries>(GraphTrackEvent.GetSeries())->CurveId);
-
-				Tooltip.AddNameValueTextLine(LOCTEXT("CurveName", "Curve").ToString(), CurveName);
-			}
+			Tooltip.AddNameValueTextLine(LOCTEXT("CurveName", "Curve").ToString(), CurveName);
 		}
 
 		Tooltip.AddNameValueTextLine(LOCTEXT("EventTime", "Time").ToString(), FText::AsNumber(InFoundStartTime).ToString());
@@ -195,7 +191,7 @@ void FSkeletalMeshCurvesTrack::FindSkeletalMeshPoseMessage(const FTimingEventSea
 
 			if(AnimationProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 				AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [&InContext](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 				{
@@ -216,11 +212,10 @@ void FSkeletalMeshCurvesTrack::FindSkeletalMeshPoseMessage(const FTimingEventSea
 
 void FSkeletalMeshCurvesTrack::GetVariantsAtFrame(const TraceServices::FFrame& InFrame, TArray<TSharedRef<FVariantTreeNode>>& OutVariants) const
 {
-	const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = SharedData.GetAnalysisSession().ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-	if(GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 		TSharedRef<FVariantTreeNode> Header = OutVariants.Add_GetRef(FVariantTreeNode::MakeHeader(FText::FromString(GetName()), 0));
 

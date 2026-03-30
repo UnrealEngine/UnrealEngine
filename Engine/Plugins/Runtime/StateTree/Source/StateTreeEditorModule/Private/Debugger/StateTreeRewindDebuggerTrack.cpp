@@ -39,6 +39,7 @@ bool FRewindDebuggerTrackCreator::HasDebugInfoInternal(const RewindDebugger::FOb
 		{
 			if (const IStateTreeTraceProvider* StateTreeTraceProvider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*StateTreeTraceProvider);
 				if (StateTreeTraceProvider->GetInstanceDescriptor(FStateTreeInstanceDebugId(InObjectId.GetMainId())).IsValid())
 				{
 					return true;
@@ -74,6 +75,7 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 		{
 			if (const IStateTreeTraceProvider* StateTreeTraceProvider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*StateTreeTraceProvider);
 				Descriptor = StateTreeTraceProvider->GetInstanceDescriptor(EventCollection.InstanceId);
 			}
 		}

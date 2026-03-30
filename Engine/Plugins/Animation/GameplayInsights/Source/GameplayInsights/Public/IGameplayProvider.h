@@ -183,7 +183,7 @@ struct FSlateIcon;
 // Delegate fired when an object receives an end play event
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnObjectEndPlay, uint64 /*ObjectId*/, double /*Time*/, const FObjectInfo& /*ObjectInfo*/);
 
-class IGameplayProvider : public TraceServices::IProvider
+class IGameplayProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider
 {
 public:
 	typedef TraceServices::ITimeline<FObjectEventMessage> ObjectEventsTimeline;

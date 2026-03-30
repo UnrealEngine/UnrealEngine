@@ -3,6 +3,11 @@
 #include "UAFAnimNodeProvider.h"
 #include "ObjectTrace.h"
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GUAFAnimNodeProviderLockState;
+}
+
 FName FUAFAnimNodeProvider::ProviderName("UAFAnimNodeProvider");
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeProvider"
@@ -14,7 +19,7 @@ FUAFAnimNodeProvider::FUAFAnimNodeProvider(TraceServices::IAnalysisSession& InSe
 
 void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint8>& ListData)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
 
@@ -35,7 +40,7 @@ void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double Recording
 
 void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId, float TotalWeight)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
     
 	const TSharedRef<FAnimNodeUpdateTimelineData>* Data = AnimNodeUpdateTimelineData.Find(RootGraphId);
 	if (Data == nullptr)
@@ -52,7 +57,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double Recor
 
 void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 Type, uint32 NameId, TConstArrayView<uint8> Value)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
     
 	const TSharedRef<FAnimNodeValueTimelineData>* Data = AnimNodeValueTimelineData.Find(RootGraphId);
 	if (Data == nullptr)
@@ -77,7 +82,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 
 const FAnimOpData* FUAFAnimNodeProvider::GetAnimOpData(uint64 GraphInstanceId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const TSharedRef<FAnimOpData>* Data = AnimOpData.Find(GraphInstanceId);
 	if (Data)
@@ -89,7 +94,7 @@ const FAnimOpData* FUAFAnimNodeProvider::GetAnimOpData(uint64 GraphInstanceId) c
 
 const FAnimNodeUpdateTimelineData* FUAFAnimNodeProvider::GetAnimNodeTimelineData(uint64 GraphInstanceId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	const TSharedRef<FAnimNodeUpdateTimelineData>* Data = AnimNodeUpdateTimelineData.Find(GraphInstanceId);
 	if (Data)
@@ -102,7 +107,7 @@ const FAnimNodeUpdateTimelineData* FUAFAnimNodeProvider::GetAnimNodeTimelineData
 
 const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimelineData(uint64 GraphInstanceId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	const TSharedRef<FAnimNodeValueTimelineData>* Data = AnimNodeValueTimelineData.Find(GraphInstanceId);
 	if (Data)
@@ -115,7 +120,7 @@ const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimeline
 
 void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	TArray<uint64> GraphIds;
 	EvaluationGraphs.MultiFind(OuterObjectId, GraphIds);

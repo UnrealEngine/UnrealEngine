@@ -3,6 +3,7 @@
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #include "Debugger/StateTreeDebugger.h"
+#include "Common/ProviderLock.h"
 #include "Debugger/IStateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceTypes.h"
@@ -207,10 +208,9 @@ TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FStateTreeDebugger:
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
 			return Provider->GetInstanceDescriptor(InstanceId);
 		}
 	}
@@ -259,10 +259,9 @@ void FStateTreeDebugger::GetSessionInstances(TArray<UE::StateTreeDebugger::FInst
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
 			Provider->GetInstances(OutInstances);
 		}
 	}
@@ -273,10 +272,9 @@ void FStateTreeDebugger::GetSessionInstanceDescriptors(TArray<const TSharedRef<c
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
 			Provider->GetInstances(OutInstances);
 		}
 	}
@@ -562,10 +560,9 @@ bool FStateTreeDebugger::IsActiveInstance(const double Time, const FStateTreeIns
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
 			const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> Descriptor = Provider->GetInstanceDescriptor(InstanceId);
 			return Descriptor.IsValid() && Descriptor->Lifetime.Contains(Time);
 		}
@@ -801,6 +798,7 @@ void FStateTreeDebugger::ReadTrace(const uint64 FrameIndex)
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
+		// UE::StateTreeDebugger::ReadTrace also uses the FrameProvider so we scope the lock for the whole operation
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
 		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
@@ -1059,6 +1057,7 @@ bool ProcessEvent(
 void AddEvents(
 	const double InStartTime,
 	const double InEndTime,
+	const TraceServices::IAnalysisSession& Session,
 	const TraceServices::IFrameProvider& InFrameProvider,
 	const FStateTreeInstanceDebugId InInstanceId,
 	const IStateTreeTraceProvider::FEventsTimeline& TimelineData,
@@ -1075,7 +1074,7 @@ void AddEvents(
 	Frame.Index = INDEX_NONE;
 
 	TimelineData.EnumerateEvents(InStartTime, InEndTime,
-		[&InFrameProvider, &Frame, EventCollection, TraceReader](const double EventStartTime, const double EventEndTime, uint32 InDepth, const FStateTreeTraceEventVariantType& Event)
+		[&InFrameProvider, &Frame, EventCollection, TraceReader, &Session](const double EventStartTime, const double EventEndTime, uint32 InDepth, const FStateTreeTraceEventVariantType& Event)
 		{
 			bool bValidFrame = true;
 
@@ -1083,6 +1082,7 @@ void AddEvents(
 			if (Frame.Index == INDEX_NONE ||
 				(EventEndTime < Frame.StartTime || Frame.EndTime < EventStartTime))
 			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 				bValidFrame = InFrameProvider.GetFrameFromTime(TraceFrameType_Game, EventStartTime, Frame);
 
 				if (bValidFrame == false)
@@ -1118,31 +1118,33 @@ void ReadTrace(
 	const FTraceFilter& Filter,
 	double& OutLastTraceReadTime)
 {
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-
+	TraceServices::FFrame TargetFrame;
+	bool bValidFrame = true;
 	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(Session);
 
-	TraceServices::FFrame TargetFrame;
-	if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, ScrubTime, TargetFrame))
 	{
-		// Process only completed frames
-		bool bValidFrame = true;
-		if (TargetFrame.EndTime == std::numeric_limits<double>::infinity())
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, ScrubTime, TargetFrame))
 		{
-			if (const TraceServices::FFrame* PreviousCompleteFrame = FrameProvider.GetFrame(TraceFrameType_Game, TargetFrame.Index - 1))
-			{
-				TargetFrame = *PreviousCompleteFrame;
-			}
-			else
-			{
-				bValidFrame = false;
-			}
-		}
+			// Process only completed frames
 
-		if (bValidFrame)
-		{
-			ReadTrace(Session, FrameProvider, TargetFrame, TraceReader, Filter, OutLastTraceReadTime);
+			if (TargetFrame.EndTime == std::numeric_limits<double>::infinity())
+			{
+				if (const TraceServices::FFrame* PreviousCompleteFrame = FrameProvider.GetFrame(TraceFrameType_Game, TargetFrame.Index - 1))
+				{
+					TargetFrame = *PreviousCompleteFrame;
+				}
+				else
+				{
+					bValidFrame = false;
+				}
+			}
 		}
+	}
+
+	if (bValidFrame)
+	{
+		ReadTrace(Session, FrameProvider, TargetFrame, TraceReader, Filter, OutLastTraceReadTime);
 	}
 }
 
@@ -1154,26 +1156,31 @@ void ReadTrace(
 	const FTraceFilter& Filter,
 	double& OutLastTraceReadTime)
 {
+	bool bValidLastReadFrame;
 	TraceServices::FFrame LastReadFrame;
-	const bool bValidLastReadFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, OutLastTraceReadTime, LastReadFrame);
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		bValidLastReadFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, OutLastTraceReadTime, LastReadFrame);
+	}
 	if (OutLastTraceReadTime == 0 || (bValidLastReadFrame && Frame.Index > LastReadFrame.Index))
 	{
 		if (const IStateTreeTraceProvider* Provider = Session.ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
 			if (Filter.Instance.IsValid())
 			{
 				Provider->ReadTimelines(Filter.Instance,
-					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
+					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader, &Session](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
 					{
-						AddEvents(StartTime, EndTime, FrameProvider, InstanceId, TimelineData, TraceReader);
+						AddEvents(StartTime, EndTime, Session, FrameProvider, InstanceId, TimelineData, TraceReader);
 					});
 			}
 			else if (Filter.Asset)
 			{
 				Provider->ReadTimelines(*Filter.Asset,
-					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
+					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader, &Session](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
 					{
-						AddEvents(StartTime, EndTime, FrameProvider, InstanceId, TimelineData, TraceReader);
+						AddEvents(StartTime, EndTime, Session, FrameProvider, InstanceId, TimelineData, TraceReader);
 					});
 			}
 

@@ -3,6 +3,7 @@
 #include "UAFSequenceInfoTrack.h"
 
 #include "UAFAnimNodeProvider.h"
+#include "Common/ProviderLock.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IGameplayProvider.h"
@@ -313,13 +314,19 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 				{
 					PreviousScrubTime = CurrentScrubTime;
 
-					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+					bool bFrameFound;
 					TraceServices::FFrame MarkerFrame;
-					if (FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
+						TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+						bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+					}
+		
+					if (bFrameFound)
+					{
+						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+
 						Data->AnimOpTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
 						[DetailsObject, GameplayProvider, this] ( double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{
@@ -349,10 +356,9 @@ bool FUAFSequenceInfoTrackCreator::HasDebugInfoInternal(const RewindDebugger::FO
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*UAFAnimNodeProvider);
 			uint64 InstanceId = 0;
 			UAFAnimNodeProvider->EnumerateEvaluationGraphs(InObjectId.GetMainId(), [&InstanceId](uint64 GraphId)
 				{

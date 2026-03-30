@@ -2,6 +2,7 @@
 
 #include "VisualLogTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
 #include "Modules/ModuleManager.h"
@@ -102,7 +103,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			EventData->Points.SetNum(0, EAllowShrinking::No);
 			EventData->Windows.SetNum(0);
 
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 
 			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 				{
@@ -135,12 +136,17 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			PreviousScrubTime = CurrentScrubTime;
 			LogEntries.Reset();
 
-			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+			bool bFrameFound;
 			TraceServices::FFrame MarkerFrame;
-			if (FramesProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+				bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+			}
+
+			if (bFrameFound)
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 				VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
 					[this, &Entries = LogEntries, &MarkerFrame, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 					{
@@ -237,7 +243,7 @@ TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepM
 	}
 
 	const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+	TraceServices::FProviderReadScopeLock GameProviderReadScope(*GameplayProvider);
 
 	// Legacy Index that is always 0 now
 	constexpr int32 RecordingIndex = 0;
@@ -247,9 +253,12 @@ TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepM
 		return {};
 	}
 
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	TraceServices::FFrame Frame;
 	if (FramesProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime.ProfileTime, Frame))
 	{
+		TraceServices::FProviderReadScopeLock VisLogProviderReadScope(*VisLogProvider);
+
 		bool bEventFound = false;
 
 		// Set the frame index increment based on the step mode
@@ -291,7 +300,7 @@ TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepM
 			if (bEventFound)
 			{
 				const FRecordingInfoMessage* MatchingRecordingInfo = nullptr;
-				Recording->EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime, 
+				Recording->EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime,
 					[&MatchingRecordingInfo](double InStartTime, double InEndTime, uint32 InDepth, const FRecordingInfoMessage& InMessage)
 					{
 						MatchingRecordingInfo = &InMessage;
@@ -344,26 +353,28 @@ bool FVisualLogTrack::UpdateInternal()
 	{
 		TArray<FName> UniqueTrackIds;
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 
-		VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
-			{
-				InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
-					{
-						if (InMessage.LogLines.Num() > 0)
+			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+				{
+					InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, VisLogProvider, AnalysisSession, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
 						{
-							for (const FVisualLogLine& Line : InMessage.LogLines)
+							if (InMessage.LogLines.Num() > 0)
 							{
-								UniqueTrackIds.AddUnique(Line.Category);
+								for (const FVisualLogLine& Line : InMessage.LogLines)
+								{
+									UniqueTrackIds.AddUnique(Line.Category);
+								}
 							}
-						}
-						for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
-						{
-							UniqueTrackIds.AddUnique(Element.Category);
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					});
-			});
+							for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
+							{
+								UniqueTrackIds.AddUnique(Element.Category);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				});
+		}
 
 		UniqueTrackIds.StableSort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
 		const int32 TrackCount = UniqueTrackIds.Num();
@@ -431,10 +442,10 @@ bool FVisualLogTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) c
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FVisualLoggerProvider* VLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*VLogProvider);
 		VLogProvider->ReadVisualLogEntryTimeline(InObjectId.GetMainId(), [&bHasData](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 			{
 				bHasData = true;

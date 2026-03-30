@@ -119,8 +119,6 @@ void SCostTimelineView::UpdateInternal(uint64 ObjectId)
 	check(AnalysisSession);
 	if (const FTraceProvider* PoseSearchProvider = AnalysisSession->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName))
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		BestCostView->CurveData->Points.Reset();
 		BruteForceCostView->CurveData->Points.Reset();
 		BestPosePosView->CurveData->Points.Reset();
@@ -130,6 +128,7 @@ void SCostTimelineView::UpdateInternal(uint64 ObjectId)
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
 		double EndTime = TraceTimeRange.GetUpperBoundValue();
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*PoseSearchProvider);
 		PoseSearchProvider->EnumerateMotionMatchingStateTimelines(ObjectId, [StartTime, EndTime, this](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 		{
 			// this isn't very efficient, and it gets called every frame.  will need optimizing
@@ -479,8 +478,6 @@ bool FDebuggerTrack::UpdateInternal()
 	check(AnalysisSession);
 	if (const FTraceProvider* PoseSearchProvider = AnalysisSession->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName))
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		// convert time range to from rewind debugger times to profiler times
 		TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
@@ -495,6 +492,8 @@ bool FDebuggerTrack::UpdateInternal()
 		TMap<int32, FText, TInlineSetAllocator<64>> SearchIdNames;
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+		TraceServices::FProviderReadScopeLock PoseSearchProviderReadScope(*PoseSearchProvider);
 		PoseSearchProvider->EnumerateMotionMatchingStateTimelines(ObjectId, [StartTime, EndTime, &SearchIdNames, GameplayProvider](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 			{
 				// this isn't very efficient, and it gets called every frame.  will need optimizing

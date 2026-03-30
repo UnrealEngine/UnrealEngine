@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "PoseWatchTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
@@ -41,7 +42,7 @@ void FPoseWatchCurveTrack::UpdateCurvePointsInternal()
 	auto& CurvePoints = CurveData->Points;
 	CurvePoints.SetNum(0,EAllowShrinking::No);
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+	TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 	AnimationProvider->ReadPoseWatchTimeline(ObjectId, [this, StartTime, EndTime, AnimationProvider, &CurvePoints](const FAnimationProvider::PoseWatchTimeline& InPoseWatchTimeline)
 	{
@@ -107,12 +108,11 @@ bool FPoseWatchTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
 	bool bChanged = false;
 
-	if(GameplayProvider && AnimationProvider && EnabledSegments.IsValid())
+	if (AnimationProvider && EnabledSegments.IsValid())
 	{
 		EnabledSegments->Segments.SetNum(0, EAllowShrinking::No);
 
@@ -129,33 +129,41 @@ bool FPoseWatchTrack::UpdateInternal()
 
 		TArray<FPoseWatchEnabledTime> RecordingTimes;
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		TArray<uint64> UniqueCurveIds;
 
-		AnimationProvider->ReadPoseWatchTimeline(ObjectId, [this, StartTime, EndTime, &RecordingTimes, &UniqueCurveIds, AnimationProvider](const FAnimationProvider::PoseWatchTimeline& InPoseWatchTimeline)
 		{
-			InPoseWatchTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, &RecordingTimes, &UniqueCurveIds, AnimationProvider](double InStartTime, double InEndTime, uint32 InDepth, const FPoseWatchMessage& InMessage)
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
+	
+			AnimationProvider->ReadPoseWatchTimeline(ObjectId, [this, StartTime, EndTime, &RecordingTimes, &UniqueCurveIds, AnimationProvider](const FAnimationProvider::PoseWatchTimeline& InPoseWatchTimeline)
 			{
-				if (InMessage.PoseWatchId == PoseWatchTrackId)
+				InPoseWatchTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, &RecordingTimes, &UniqueCurveIds, AnimationProvider](double InStartTime, double InEndTime, uint32 InDepth, const FPoseWatchMessage& InMessage)
 				{
-					Color = InMessage.Color;
-					NameId = InMessage.NameId;
-
-					FPoseWatchEnabledTime EnabledTime;
-					EnabledTime.RecordingTime = InMessage.RecordingTime;
-					EnabledTime.bIsEnabled = InMessage.bIsEnabled;
-
-					RecordingTimes.Add(EnabledTime);
-
-					AnimationProvider->EnumeratePoseWatchCurves(InMessage, [this, &UniqueCurveIds](const FSkeletalMeshNamedCurve& InCurve)
+					if (InMessage.PoseWatchId == PoseWatchTrackId)
 					{
-						UniqueCurveIds.AddUnique(InCurve.Id);
-					});
-				}
-				return TraceServices::EEventEnumerate::Continue;
+						Color = InMessage.Color;
+						NameId = InMessage.NameId;
+	
+						FPoseWatchEnabledTime EnabledTime;
+						EnabledTime.RecordingTime = InMessage.RecordingTime;
+						EnabledTime.bIsEnabled = InMessage.bIsEnabled;
+	
+						RecordingTimes.Add(EnabledTime);
+	
+						AnimationProvider->EnumeratePoseWatchCurves(InMessage, [this, &UniqueCurveIds](const FSkeletalMeshNamedCurve& InCurve)
+						{
+							UniqueCurveIds.AddUnique(InCurve.Id);
+						});
+					}
+					return TraceServices::EEventEnumerate::Continue;
+				});
 			});
-		});
+
+			if(const TCHAR* FoundName = AnimationProvider->GetName(NameId))
+			{
+				bChanged = bChanged || TrackName.ToString().Compare(FoundName) != 0;
+				TrackName = FText::FromString(FoundName);
+			}
+		}
 
 		if (!RecordingTimes.IsEmpty())
 		{
@@ -209,12 +217,6 @@ bool FPoseWatchTrack::UpdateInternal()
 			{
 				bChanged = true;
 			}
-		}
-
-		if(const TCHAR* FoundName = AnimationProvider->GetName(NameId))
-		{
-			bChanged = bChanged || TrackName.ToString().Compare(FoundName) != 0;
-			TrackName = FText::FromString(FoundName);
 		}
 	}
 
@@ -275,12 +277,11 @@ bool FPoseWatchesTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 	
 	bool bChanged = false;
 	
-	if(GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
 		struct FUniquePoseWatch
 		{
@@ -301,17 +302,18 @@ bool FPoseWatchesTrack::UpdateInternal()
 		
 		TArray<FUniquePoseWatch> UniquePoseWatches;
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
-		AnimationProvider->ReadPoseWatchTimeline(ObjectId, [this, StartTime, EndTime, &UniquePoseWatches](const FAnimationProvider::PoseWatchTimeline& InPoseWatchTimeline)
 		{
-			InPoseWatchTimeline.EnumerateEvents(StartTime, EndTime, [this, &UniquePoseWatches](double InStartTime, double InEndTime, uint32 InDepth, const FPoseWatchMessage& InMessage)
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
+			AnimationProvider->ReadPoseWatchTimeline(ObjectId, [this, StartTime, EndTime, &UniquePoseWatches](const FAnimationProvider::PoseWatchTimeline& InPoseWatchTimeline)
 			{
-				UniquePoseWatches.AddUnique({ InMessage.PoseWatchId, FColor(InMessage.Color), InMessage.NameId });
-				return TraceServices::EEventEnumerate::Continue;
+				InPoseWatchTimeline.EnumerateEvents(StartTime, EndTime, [this, &UniquePoseWatches](double InStartTime, double InEndTime, uint32 InDepth, const FPoseWatchMessage& InMessage)
+				{
+					UniquePoseWatches.AddUnique({ InMessage.PoseWatchId, FColor(InMessage.Color), InMessage.NameId });
+					return TraceServices::EEventEnumerate::Continue;
+				});
 			});
-		});
-		
+		}
+
 		UniquePoseWatches.StableSort();
 		const int32 TrackCount = UniquePoseWatches.Num();
 
@@ -347,10 +349,10 @@ bool FPoseWatchesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPoseWatchesTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadPoseWatchTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::PoseWatchTimeline& InTimeline)
 		{
 			bHasData = true;

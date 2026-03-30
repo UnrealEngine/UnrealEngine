@@ -2,6 +2,7 @@
 
 #include "UAFAnimNodeTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "UAFAnimNodeProvider.h"
 #include "DetailWidgetRow.h"
 #include "IGameplayProvider.h"
@@ -144,7 +145,9 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 
 	if (GameplayProvider && AnimationProvider && UAFAnimNodeProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock UAFAnimNodeProviderReadScope(*UAFAnimNodeProvider);
 		double CurrentScrubTime = RewindDebugger->CurrentTraceTime();
 
 		if (GraphId == 0)

@@ -187,28 +187,27 @@ namespace UE::UAF::Editor
 		{
 			return;
 		}
-		
+
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 		const double CurrentScrubTime = RewindDebugger->GetScrubTime();
-		const double CurrentTraceTime  = RewindDebugger->CurrentTraceTime();
+		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
 
 		RootDebugInstances.Empty();
 		DebugInstances.Empty();
 
-		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
-
 		TraceServices::FFrame Frame;
-		if (!FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
 		{
-			return;
+			const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+			if (!FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
+			{
+				return;
+			}
 		}
 
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
-		
-		if (!GameplayProvider || !UAFProvider)
+		if (!UAFProvider)
 		{
 			return;
 		}
@@ -226,61 +225,64 @@ namespace UE::UAF::Editor
 			WorkspaceDebugObject = EditorMode->GetDebugObjectSelector()->GetDebugObject().Get();
 		}
 
-		UAFProvider->EnumerateDataInterfaces(CurrentScrubTime, [this, FocusedAssetPath, UAFProvider, WorkspaceDebugObject](const TSharedRef<const FDataInterfaceData> DataInterfaceData)
 		{
-			UObject* Asset = FObjectTrace::GetObjectFromId(DataInterfaceData->AssetId);
-			if (FSoftObjectPath(Asset) != FocusedAssetPath)
-			{
-				return;
-			}
-			
-			const UObject* OwnerObject = FObjectTrace::GetObjectFromId(DataInterfaceData->OuterObjectId);
-			if (!WorkspaceDebugObject || (WorkspaceDebugObject != OwnerObject && !OwnerObject->IsInOuter(WorkspaceDebugObject)))
-			{
-				return;
-			}
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*UAFProvider);
+			UAFProvider->EnumerateDataInterfaces(CurrentScrubTime, [this, FocusedAssetPath, UAFProvider, WorkspaceDebugObject](const TSharedRef<const FDataInterfaceData> DataInterfaceData)
+				{
+					UObject* Asset = FObjectTrace::GetObjectFromId(DataInterfaceData->AssetId);
+					if (FSoftObjectPath(Asset) != FocusedAssetPath)
+					{
+						return;
+					}
 
-			TSharedPtr<FDebugInstance> NewDebugInstance = MakeShared<FDebugInstance>();
-			NewDebugInstance->InstanceId = DataInterfaceData->InstanceId;
-			NewDebugInstance->HostInstanceId = DataInterfaceData->HostInstanceId;
-			NewDebugInstance->Asset = FObjectTrace::GetObjectFromId(DataInterfaceData->AssetId);
-			
-			DebugInstances.Add(NewDebugInstance->InstanceId, NewDebugInstance);
-			
-			uint64 HostInstanceId = NewDebugInstance->HostInstanceId;
-			const FDataInterfaceData* HostInstanceData = UAFProvider->GetDataInterfaceData(HostInstanceId);
-			while (HostInstanceData)
-			{
-				if (!DebugInstances.Contains(HostInstanceId))
-				{
-					TSharedPtr<FDebugInstance> NewHostDebugInstance = MakeShared<FDebugInstance>();
-					NewHostDebugInstance->InstanceId = HostInstanceData->InstanceId;
-					NewHostDebugInstance->HostInstanceId = HostInstanceData->HostInstanceId;
-					NewHostDebugInstance->Asset = FObjectTrace::GetObjectFromId(HostInstanceData->AssetId);
-					
-					DebugInstances.Add(NewHostDebugInstance->InstanceId, NewHostDebugInstance);
-					
-					HostInstanceId = NewHostDebugInstance->HostInstanceId;
-                    HostInstanceData = UAFProvider->GetDataInterfaceData(HostInstanceId);
-				}
-				else
-				{
-					break;
-				}
-			}
-			
-			if (!DebugInstances.Contains(HostInstanceId))
-			{
-				TSharedPtr<FDebugInstance> NewHostDebugInstance = MakeShared<FDebugInstance>();
-				NewHostDebugInstance->InstanceId = HostInstanceId;
-				NewHostDebugInstance->HostInstanceId = 0;
-				NewHostDebugInstance->Asset = FObjectTrace::GetObjectFromId(HostInstanceId);
-			
-				DebugInstances.Add(NewHostDebugInstance->InstanceId, NewHostDebugInstance);
-				RootDebugInstances.Add(NewHostDebugInstance);
-			}
-		});
-				
+					const UObject* OwnerObject = FObjectTrace::GetObjectFromId(DataInterfaceData->OuterObjectId);
+					if (!WorkspaceDebugObject || (WorkspaceDebugObject != OwnerObject && !OwnerObject->IsInOuter(WorkspaceDebugObject)))
+					{
+						return;
+					}
+
+					TSharedPtr<FDebugInstance> NewDebugInstance = MakeShared<FDebugInstance>();
+					NewDebugInstance->InstanceId = DataInterfaceData->InstanceId;
+					NewDebugInstance->HostInstanceId = DataInterfaceData->HostInstanceId;
+					NewDebugInstance->Asset = FObjectTrace::GetObjectFromId(DataInterfaceData->AssetId);
+
+					DebugInstances.Add(NewDebugInstance->InstanceId, NewDebugInstance);
+
+					uint64 HostInstanceId = NewDebugInstance->HostInstanceId;
+					const FDataInterfaceData* HostInstanceData = UAFProvider->GetDataInterfaceData(HostInstanceId);
+					while (HostInstanceData)
+					{
+						if (!DebugInstances.Contains(HostInstanceId))
+						{
+							TSharedPtr<FDebugInstance> NewHostDebugInstance = MakeShared<FDebugInstance>();
+							NewHostDebugInstance->InstanceId = HostInstanceData->InstanceId;
+							NewHostDebugInstance->HostInstanceId = HostInstanceData->HostInstanceId;
+							NewHostDebugInstance->Asset = FObjectTrace::GetObjectFromId(HostInstanceData->AssetId);
+
+							DebugInstances.Add(NewHostDebugInstance->InstanceId, NewHostDebugInstance);
+
+							HostInstanceId = NewHostDebugInstance->HostInstanceId;
+							HostInstanceData = UAFProvider->GetDataInterfaceData(HostInstanceId);
+						}
+						else
+						{
+							break;
+						}
+					}
+
+					if (!DebugInstances.Contains(HostInstanceId))
+					{
+						TSharedPtr<FDebugInstance> NewHostDebugInstance = MakeShared<FDebugInstance>();
+						NewHostDebugInstance->InstanceId = HostInstanceId;
+						NewHostDebugInstance->HostInstanceId = 0;
+						NewHostDebugInstance->Asset = FObjectTrace::GetObjectFromId(HostInstanceId);
+
+						DebugInstances.Add(NewHostDebugInstance->InstanceId, NewHostDebugInstance);
+						RootDebugInstances.Add(NewHostDebugInstance);
+					}
+				});
+		}
+
 		for (const auto& [InstanceId, DebugTreeItem] : DebugInstances)
 		{
 			DebugInstanceTreeView->SetItemExpansion(DebugTreeItem, true);
@@ -325,78 +327,80 @@ namespace UE::UAF::Editor
 	{
 #if UAF_TRACE_ENABLED
 		VariablesBoxSource.Empty();
-	
-		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		const double CurrentScrubTime = RewindDebugger->GetScrubTime();
-		const double CurrentTraceTime  = RewindDebugger->CurrentTraceTime();
-				
+		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
+
+		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
-        if (!GameplayProvider || !UAFProvider)
-        {
-	        return;
-        }  	
-        
+		if (!GameplayProvider || !UAFProvider)
+		{
+			return;
+		}
+
 		const FDataInterfaceData* DataInterfaceData = UAFProvider->GetDataInterfaceData(SelectedDebugInstanceId);
 		if (!DataInterfaceData)
 		{
 			return;
 		}
-		
-		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
 
 		TraceServices::FFrame Frame;
-		if (!FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
 		{
-			return;
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+			if (!TraceServices::ReadFrameProvider(*AnalysisSession).GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
+			{
+				return;
+			}
 		}
-			
-		DataInterfaceData->VariablesTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [UAFProvider, GameplayProvider, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
+
 		{
-			// Most of this reading code is ripped from FAnimNextModuleTrack
-			if (VariableListData.ValueType == EPropertyVariableDataType::PropertyBag)
-			{
-				// First look up property description
-				const FPropertyDescriptionData* DescriptionData = UAFProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
-				if (DescriptionData == nullptr)
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+			TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFProvider);
+			DataInterfaceData->VariablesTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [UAFProvider, GameplayProvider, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 				{
-					// Can't do anything without a description
+					// Most of this reading code is ripped from FAnimNextModuleTrack
+					if (VariableListData.ValueType == EPropertyVariableDataType::PropertyBag)
+					{
+						// First look up property description
+						const FPropertyDescriptionData* DescriptionData = UAFProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
+						if (DescriptionData == nullptr)
+						{
+							// Can't do anything without a description
+							return TraceServices::EEventEnumerate::Continue;
+						}
+
+						// Load the property descriptions
+						TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
+						FMemoryReader DescriptionReader(DescriptionData->PropertyBagData);
+						FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
+						DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
+						DescriptionReaderProxy << PropertyDescriptions;
+
+						//Properties->Properties.SetNum(Properties->Properties.Num() + 1);
+						Properties.AddProperties(PropertyDescriptions);
+
+						// Load the property values
+						FMemoryReader Reader(VariableListData.ValueData);
+						FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
+
+						UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(Properties.GetPropertyBagStruct());
+						if (PropertyBagStruct != nullptr)
+						{
+							PropertyBagStruct->SerializeItem(ReaderProxy, Properties.GetMutableValue().GetMemory(), nullptr);
+						}
+					}
+					else
+					{
+						FMemoryReader Reader(VariableListData.ValueData);
+						FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
+
+						FInstancedStruct::StaticStruct()->SerializeItem(ReaderProxy, &NativeProperties, nullptr);
+					}
+
 					return TraceServices::EEventEnumerate::Continue;
-				}
+				});
+		}
 
-				// Load the property descriptions
-				TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
-				FMemoryReader DescriptionReader(DescriptionData->PropertyBagData);
-				FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
-				DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
-				DescriptionReaderProxy << PropertyDescriptions;
-				
-				//Properties->Properties.SetNum(Properties->Properties.Num() + 1);
-				Properties.AddProperties(PropertyDescriptions);
-
-				// Load the property values
-				FMemoryReader Reader(VariableListData.ValueData);
-				FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
-
-				UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(Properties.GetPropertyBagStruct());
-				if (PropertyBagStruct != nullptr)
-				{
-					PropertyBagStruct->SerializeItem(ReaderProxy, Properties.GetMutableValue().GetMemory(), nullptr);
-				}
-			}
-			else
-			{
-				FMemoryReader Reader(VariableListData.ValueData);
-				FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
-
-				FInstancedStruct::StaticStruct()->SerializeItem(ReaderProxy, &NativeProperties, nullptr);
-			}
-
-			return TraceServices::EEventEnumerate::Continue;
-		});
-		        		
 		// This gives you the schema (like a struct definition)
 		const UPropertyBag* BagStruct = Properties.GetPropertyBagStruct();
 		if (!BagStruct)

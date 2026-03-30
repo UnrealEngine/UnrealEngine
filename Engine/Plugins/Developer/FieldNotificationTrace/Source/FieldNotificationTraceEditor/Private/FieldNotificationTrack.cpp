@@ -2,6 +2,7 @@
 
 #include "FieldNotificationTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "FieldNotificationTraceProvider.h"
 #include "IGameplayProvider.h"
@@ -110,9 +111,9 @@ bool FFieldNotifyTrack::HandleDoubleClickInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+
 		//const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetId());
 
 		// attach the viewmodel to the UMG Preview Window for debugging

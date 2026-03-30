@@ -4,6 +4,7 @@
 
 #include "Chooser.h"
 #include "ChooserProvider.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "IGameplayProvider.h"
@@ -23,9 +24,17 @@ FChooserTrack::FChooserTrack(uint64 InObjectId, uint64 InChooserId) :
 	Icon = FSlateIcon("EditorStyle", "Sequencer.Tracks.Event", "Sequencer.Tracks.Event");
 	
 	const IGameplayProvider* GameplayProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<IGameplayProvider>("GameplayProvider");
-	const FObjectInfo& ChooserInfo = GameplayProvider->GetObjectInfo(InChooserId);
-	TrackName = FText::FromString(ChooserInfo.Name);
-	ChooserTable = FindObject<UChooserTable>(nullptr, ChooserInfo.PathName);
+	FString ChooserName;
+	FString ChooserPathName;
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+		const FObjectInfo& ChooserInfo = GameplayProvider->GetObjectInfo(InChooserId);
+		ChooserName = ChooserInfo.Name;
+		ChooserPathName = ChooserInfo.PathName;
+	}
+	TrackName = FText::FromString(ChooserName);
+	ChooserTable = FindObject<UChooserTable>(nullptr, *ChooserPathName);
+
 }
 
 FChooserTrack::~FChooserTrack()
@@ -76,8 +85,7 @@ bool FChooserTrack::UpdateInternal()
 		EventData->Points.SetNum(0,EAllowShrinking::No);
 		EventData->Windows.SetNum(0);
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*ChooserProvider);
 		ChooserProvider->ReadChooserEvaluationTimeline(ObjectId, [this, StartTime, EndTime](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
 		{
 			InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime](double InStartTime, double InEndTime, uint32 InDepth, const FChooserEvaluationData& ChooserEvaluationData)
@@ -103,45 +111,56 @@ bool FChooserTrack::HandleDoubleClickInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetChooserId());
+		if (!GameplayProvider)
+		{
+			return false;
+		}
 
-		// attach chooser table editor debugging
+		FString AssetPathName;
+		FString DebugName;
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetChooserId());
+			AssetPathName = AssetInfo.PathName;
+
+			// attach chooser table editor debugging
+			if (ChooserTable)
+			{
+				const FObjectInfo& OwnerObjectInfo  = GameplayProvider->GetObjectInfo(ObjectId);
+				DebugName = FString(OwnerObjectInfo.Name);
+				if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, ObjectId))
+				{
+					DebugName += " in " + FString(ActorInfo->Name);
+				}
+
+				if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
+				{
+					const FObjectInfo& WorldObjectInfo = GameplayProvider->GetObjectInfo(WorldInfo->Id);
+
+					if (WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer)
+					{
+						DebugName += " (Server)";
+					}
+					else if (WorldInfo->NetMode == FWorldInfo::ENetMode::Client)
+					{
+						DebugName += FString(" (Client ") + FString::FromInt(WorldInfo->PIEInstanceId) + ")";
+					}
+				}
+			}
+		}
+
 		if (ChooserTable)
 		{
 			UChooserTable* RootChooser = ChooserTable->GetRootChooser();
-			
-			const FObjectInfo& OwnerObjectInfo  = GameplayProvider->GetObjectInfo(ObjectId);
-			FString DebugName(OwnerObjectInfo.Name);
-			if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, ObjectId))
-			{
-				DebugName += " in " + FString(ActorInfo->Name);
-			}
-			
-			if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
-			{
-				const FObjectInfo& WorldObjectInfo = GameplayProvider->GetObjectInfo(WorldInfo->Id);
-
-				if (WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer)
-				{
-					DebugName += " (Server)";
-				}
-				else if (WorldInfo->NetMode == FWorldInfo::ENetMode::Client)
-				{
-					DebugName += FString(" (Client ") + FString::FromInt(WorldInfo->PIEInstanceId) + ")";
-				}
-			}
-			
 			RootChooser->SetDebugTarget(DebugName);
 			RootChooser->SetEnableDebugTesting(true);
-			
+
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ChooserTable);
 		}
 		else
 		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetInfo.PathName);
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetPathName);
 		}
 
 		return true;
@@ -208,24 +227,25 @@ bool FChoosersTrack::UpdateInternal()
 	if(ChooserProvider)
 	{
 		TArray<uint64> UniqueTrackIds;
-		
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
-		ChooserProvider->ReadChooserEvaluationTimeline(ObjectId, [this, StartTime, EndTime, &UniqueTrackIds](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
 		{
-			InTimeline.EnumerateEvents(StartTime, EndTime, [this, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FChooserEvaluationData& ChooserEvaluationData)
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*ChooserProvider);
+
+			ChooserProvider->ReadChooserEvaluationTimeline(ObjectId, [this, StartTime, EndTime, &UniqueTrackIds](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
 			{
-				UniqueTrackIds.AddUnique(ChooserEvaluationData.ChooserId);
-		 		return TraceServices::EEventEnumerate::Continue;
-		 	});
-		});
-		
+				InTimeline.EnumerateEvents(StartTime, EndTime, [this, &UniqueTrackIds](double InStartTime, double InEndTime, uint32 InDepth, const FChooserEvaluationData& ChooserEvaluationData)
+				{
+					UniqueTrackIds.AddUnique(ChooserEvaluationData.ChooserId);
+					return TraceServices::EEventEnumerate::Continue;
+				});
+			});
+		}
+
 		UniqueTrackIds.StableSort();
 		const int32 TrackCount = UniqueTrackIds.Num();
-		
+
 		if (Children.Num() != TrackCount)
 			bChanged = true;
-		
+
 		Children.SetNum(UniqueTrackIds.Num());
 		for(int i = 0; i < TrackCount; i++)
 		{
@@ -234,7 +254,7 @@ bool FChoosersTrack::UpdateInternal()
 				Children[i] = MakeShared<FChooserTrack>(ObjectId, UniqueTrackIds[i]);
 				bChanged = true;
 			}
-		
+
 			if (Children[i]->Update())
 			{
 				bChanged = true;
@@ -255,10 +275,10 @@ bool FChoosersTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChoosersTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FChooserProvider* ChooserProvider = AnalysisSession->ReadProvider<FChooserProvider>(FChooserProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*ChooserProvider);
 		ChooserProvider->ReadChooserEvaluationTimeline(InObjectId.GetMainId(), [&bHasData](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
 	 	{
 	 		bHasData = true;

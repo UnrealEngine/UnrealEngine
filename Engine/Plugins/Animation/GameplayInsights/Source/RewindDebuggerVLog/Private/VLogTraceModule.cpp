@@ -15,7 +15,7 @@ void FVLogTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
 void FVLogTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 {
 	TSharedPtr<FVisualLoggerProvider> VisualLoggerProvider = MakeShared<FVisualLoggerProvider>(InSession);
-	InSession.AddProvider(FVisualLoggerProvider::ProviderName, VisualLoggerProvider);
+	InSession.AddProvider(FVisualLoggerProvider::ProviderName, VisualLoggerProvider, VisualLoggerProvider);
 
 	InSession.AddAnalyzer(new FVisualLoggerAnalyzer(InSession, *VisualLoggerProvider));
 }

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InertializationsTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
@@ -47,15 +48,13 @@ bool FInertializationsTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	// count number of unique inertialization nodes in the current time range
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
-	if (GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		TArray<TPair<int32,EInertializationType>, TInlineAllocator<8>> Nodes;
 		{
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 			AnimationProvider->EnumerateInertializationNodes(ObjectId,  [&Nodes] (uint32 NodeId, EInertializationType Type)
 			{
 				Nodes.Add({ NodeId, Type });
@@ -126,16 +125,14 @@ bool FInertializationTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
-	if (CurvesUpdateRequested > 10 && GameplayProvider && AnimationProvider)
+	if (CurvesUpdateRequested > 10 && AnimationProvider)
 	{
 		auto& CurvePoints = CurveData->Points;
 		CurvePoints.SetNum(0,EAllowShrinking::No);
 		
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadInertializationTimeline(ObjectId, [AnalysisSession, StartTime, EndTime, &CurvePoints, this](const IAnimationProvider::InertializationTimeline& InTimeline)
 		{
 			InTimeline.EnumerateEvents(StartTime, EndTime, [&CurvePoints, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FInertializationMessage& InMessage)
@@ -202,40 +199,47 @@ bool FInertializationTrack::HandleDoubleClickInternal()
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 		{
-			if (const FObjectInfo* AnimInstanceInfo = GameplayProvider->FindObjectInfo(ObjectId))
+			FString AnimInstanceClassPathName;
 			{
-				if (const FClassInfo* AnimInstanceClassInfo = GameplayProvider->FindClassInfo(AnimInstanceInfo->ClassId))
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				if (const FObjectInfo* AnimInstanceInfo = GameplayProvider->FindObjectInfo(ObjectId))
 				{
-					TSoftObjectPtr<UAnimBlueprintGeneratedClass> InstanceClass;
-					InstanceClass = FSoftObjectPath(AnimInstanceClassInfo->PathName);
-
-					if (InstanceClass.LoadSynchronous())
+					if (const FClassInfo* AnimInstanceClassInfo = GameplayProvider->FindClassInfo(AnimInstanceInfo->ClassId))
 					{
-						if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
+						AnimInstanceClassPathName = AnimInstanceClassInfo->PathName;
+					}
+				}
+			}
+
+			if (!AnimInstanceClassPathName.IsEmpty())
+			{
+				TSoftObjectPtr<UAnimBlueprintGeneratedClass> InstanceClass;
+				InstanceClass = FSoftObjectPath(AnimInstanceClassPathName);
+
+				if (InstanceClass.LoadSynchronous())
+				{
+					if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
+					{
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
+
+						if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId))
 						{
-							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
-
-							if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId))
-							{
-								AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
-							}
-
-							if (IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
-							{
-								int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - NodeId - 1;
-								TWeakObjectPtr<const UEdGraphNode>* GraphNode = InstanceClass.Get()->AnimBlueprintDebugData.NodePropertyIndexToNodeMap.Find(AnimNodeIndex);
-								if (GraphNode != nullptr && GraphNode->Get())
-								{
-									AnimBlueprintEditor->JumpToHyperlink(GraphNode->Get());
-								}
-							}
-
-							return true;
+							AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
 						}
+
+						if (IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
+						{
+							int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - NodeId - 1;
+							TWeakObjectPtr<const UEdGraphNode>* GraphNode = InstanceClass.Get()->AnimBlueprintDebugData.NodePropertyIndexToNodeMap.Find(AnimNodeIndex);
+							if (GraphNode != nullptr && GraphNode->Get())
+							{
+								AnimBlueprintEditor->JumpToHyperlink(GraphNode->Get());
+							}
+						}
+
+						return true;
 					}
 				}
 			}
@@ -272,10 +276,9 @@ bool FInertializationsTrackCreator::HasDebugInfoInternal(const FObjectId& InObje
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInertializationsTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-	
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		if (AnimationProvider->ReadInertializationTimeline(InObjectId.GetMainId(), [](const IAnimationProvider::InertializationTimeline& InTimeline){}))
 		{
 			return true;

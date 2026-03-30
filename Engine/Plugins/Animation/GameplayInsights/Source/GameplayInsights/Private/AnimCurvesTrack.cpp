@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimCurvesTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
@@ -52,6 +53,11 @@ bool FAnimCurvesTrack::UpdateInternal()
 
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+	if (AnimationProvider == nullptr)
+	{
+		return false;
+	}
 
 	bool bChanged = false;
 	
@@ -61,12 +67,8 @@ bool FAnimCurvesTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	// count number of unique animations in the current time range
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-
-	if(GameplayProvider && AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 		UniqueTrackIds.SetNum(0, EAllowShrinking::No);
 
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [&UniqueTrackIds,AnimationProvider, StartTime, EndTime](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
@@ -84,27 +86,27 @@ bool FAnimCurvesTrack::UpdateInternal()
 				return TraceServices::EEventEnumerate::Continue;
 			});
 		});
+	}
 
-		UniqueTrackIds.StableSort();
-		
-		const int32 CurveCount = UniqueTrackIds.Num();
+	UniqueTrackIds.StableSort();
 
-		if (Children.Num() != UniqueTrackIds.Num())
-			bChanged = true;
-		
-		Children.SetNum(CurveCount);
-		for(int i = 0; i < CurveCount; i++)
+	const int32 CurveCount = UniqueTrackIds.Num();
+
+	if (Children.Num() != UniqueTrackIds.Num())
+		bChanged = true;
+	
+	Children.SetNum(CurveCount);
+	for (int i = 0; i < CurveCount; i++)
+	{
+		if (!Children[i].IsValid() || Children[i].Get()->GetCurveId() != UniqueTrackIds[i])
 		{
-			if (!Children[i].IsValid() || Children[i].Get()->GetCurveId() != UniqueTrackIds[i])
-			{
-				Children[i] = MakeShared<FAnimCurveTrack>(ObjectId, UniqueTrackIds[i]);
-				bChanged = true;
-			}
+			Children[i] = MakeShared<FAnimCurveTrack>(ObjectId, UniqueTrackIds[i]);
+			bChanged = true;
+		}
 
-			if (Children[i]->Update())
-			{
-				bChanged = true;
-			}
+		if (Children[i]->Update())
+		{
+			bChanged = true;
 		}
 	}
 
@@ -137,7 +139,7 @@ bool FAnimCurveTrack::UpdateInternal()
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
-	if(CurvesUpdateRequested > 10 && AnimationProvider)
+	if (CurvesUpdateRequested > 10 && AnimationProvider)
 	{
 		CurvesUpdateRequested = 0;
 		UpdateCurvePointsInternal();
@@ -146,6 +148,7 @@ bool FAnimCurveTrack::UpdateInternal()
 	bool bChanged = false;
 	if (CurveName.IsEmpty() && AnimationProvider)
 	{
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 		CurveName = FText::FromString(AnimationProvider->GetName(CurveId));
 		bChanged = true;
 	}
@@ -156,21 +159,24 @@ bool FAnimCurveTrack::UpdateInternal()
 void FAnimCurveTrack::UpdateCurvePointsInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimCurveTrack::UpdateCurvePointsInternal);
-	
-	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+
+	auto& CurvePoints = CurveData->Points;
+	CurvePoints.SetNum(0, EAllowShrinking::No);
+
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+	if (AnimationProvider == nullptr)
+	{
+		return;
+	}
 
 	// convert time range to from rewind debugger times to profiler times
-	TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
+	const TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
 	double StartTime = TraceTimeRange.GetLowerBoundValue();
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
-	
-	auto& CurvePoints = CurveData->Points;
-	CurvePoints.SetNum(0,EAllowShrinking::No);
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-	
+	TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 	AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [this, AnimationProvider, StartTime, EndTime, AnalysisSession, &CurvePoints](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
 	{
 		// this isn't very efficient, and it gets called every frame.  will need optimizing
@@ -179,7 +185,6 @@ void FAnimCurveTrack::UpdateCurvePointsInternal()
 			if (InEndTime > StartTime && InStartTime < EndTime)
 			{
 				double Time = InMessage.RecordingTime;
-			
 				AnimationProvider->EnumerateSkeletalMeshCurves(InMessage, [this, Time, &CurvePoints](const FSkeletalMeshNamedCurve& InCurve)
 				{
 					if (InCurve.Id == CurveId)
@@ -240,10 +245,10 @@ bool FAnimationCurvesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjec
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 		{
 			bHasData = bInHasCurves;

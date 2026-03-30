@@ -15,6 +15,7 @@
 #include "Misc/PackageName.h"
 #include "ObjectTrace.h"
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "UObject/ConstructorHelpers.h"
 
 
@@ -41,33 +42,46 @@ FArchive& FObjectAsTraceIdProxyArchiveReader::operator<<(UObject*& Obj)
 		uint64 Id = 0;
 		InnerArchive << Id;
 
-		
-		if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(Id))
+		const TCHAR* ClassPathName = nullptr;
+		const TCHAR* ObjectPathName = nullptr;
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(Id))
+			{
+				ClassPathName = ClassInfo->PathName;
+			}
+			else if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(Id))
+			{
+				ObjectPathName = ObjectInfo->PathName;
+			}
+		}
+
+		if (ClassPathName != nullptr)
 		{
 			TSoftObjectPtr<UClass> Class;
-			Class = FSoftObjectPath(ClassInfo->PathName);
+			Class = FSoftObjectPath(ClassPathName);
 
 			if (Class.LoadSynchronous())
 			{
 				Obj = Class.Get();
 			}
 		}
-		else if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(Id))
+		else if (ObjectPathName != nullptr)
 		{
 			// look up the object by fully qualified pathname
-			Obj = FindObject<UObject>(nullptr, ObjectInfo->PathName);
+			Obj = FindObject<UObject>(nullptr, ObjectPathName);
 			// If we couldn't find it, and we want to load it, do that
-			if(!Obj)
+			if (!Obj)
 			{
-				Obj = LoadObject<UObject>(nullptr, ObjectInfo->PathName);
-			}			
+				Obj = LoadObject<UObject>(nullptr, ObjectPathName);
+			}
 		}
 		else
 		{
 			Obj = nullptr;
 		}
 	}
-	else 
+	else
 	{
 		Write(Obj);
 	}

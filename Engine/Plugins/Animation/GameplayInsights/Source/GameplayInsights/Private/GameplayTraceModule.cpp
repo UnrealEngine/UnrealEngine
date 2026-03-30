@@ -17,7 +17,7 @@ void FGameplayTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleIn
 void FGameplayTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 {
 	TSharedPtr<FGameplayProvider> GameplayProvider = MakeShared<FGameplayProvider>(InSession);
-	InSession.AddProvider(FGameplayProvider::ProviderName, GameplayProvider);
+	InSession.AddProvider(FGameplayProvider::ProviderName, GameplayProvider, GameplayProvider);
 	TSharedPtr<FAnimationProvider> AnimationProvider = MakeShared<FAnimationProvider>(InSession, *GameplayProvider);
 	InSession.AddProvider(FAnimationProvider::ProviderName, AnimationProvider);
 

@@ -63,7 +63,7 @@ bool FAnimationAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 
 	LLM_SCOPE_BYNAME(TEXT("Insights/FAnimationAnalyzer"));
 
-	FAnalysisSessionEditScope _(Session);
+	FProviderEditScopeLock ProviderEditScope(AnimationProvider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

@@ -2,6 +2,7 @@
 
 #include "UAFAnimOpTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "UAFAnimNodeProvider.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
@@ -100,7 +101,7 @@ bool FUAFAnimOpTrack::UpdateInternal()
 
  	bool bChanged = false;
 	
-	if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
+	if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 	{
 		double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
 
@@ -126,14 +127,20 @@ bool FUAFAnimOpTrack::UpdateInternal()
 				if (PreviousScrubTime != CurrentScrubTime)
 				{
 					PreviousScrubTime = CurrentScrubTime;
-					
-					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
+					bool bFrameFound;
 					TraceServices::FFrame MarkerFrame;
-					if(FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
+						TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+						bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime, MarkerFrame);
+					}
+		
+					if (bFrameFound)
+					{
+						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+						TraceServices::FProviderReadScopeLock UAFAnimNodeProviderReadScope(*UAFAnimNodeProvider);
 						Data->AnimOpTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [DetailsObject, GameplayProvider](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{				
 							FMemoryReader Reader(VariableData);
@@ -187,10 +194,9 @@ bool FUAFAnimOpTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectI
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
-		if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
+		if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*UAFAnimNodeProvider);
 			uint64 InstanceId = 0;
 			UAFAnimNodeProvider->EnumerateEvaluationGraphs(InObjectId.GetMainId(), [&InstanceId](uint64 GraphId)
 				{

@@ -2,6 +2,7 @@
 
 #include "PoseSearchTraceAnalyzer.h"
 
+#include "Common/ProviderLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "PoseSearchTraceProvider.h"
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
@@ -29,7 +30,7 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/PoseSearch::FTraceAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope Scope(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(TraceProvider);
 
 	FPoseSearchCustomVersion::Type CustomVersionType = FPoseSearchCustomVersion::BeforeCustomVersionWasAdded;
 

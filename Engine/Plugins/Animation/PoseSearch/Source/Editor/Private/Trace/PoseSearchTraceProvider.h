@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Common/ProviderLock.h"
 #include "Model/PointTimeline.h"
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -10,13 +10,43 @@
 namespace UE::PoseSearch
 {
 
+extern thread_local TraceServices::FProviderLock::FThreadLocalState GPoseSearchProviderLockState;
+
 /**
  * Provider to the widgets for pose search functionality, largely mimicking FAnimationProvider
  */
-class FTraceProvider : public TraceServices::IProvider
+class FTraceProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider
 {
 public:
 	explicit FTraceProvider(TraceServices::IAnalysisSession& InSession);
+
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(GPoseSearchProviderLockState);
+	}
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(GPoseSearchProviderLockState);
+	}
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(GPoseSearchProviderLockState);
+	}
+
+	//~ IEditableProvider (edit lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(GPoseSearchProviderLockState);
+	}
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(GPoseSearchProviderLockState);
+	}
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(GPoseSearchProviderLockState);
+	}
 
 	using FMotionMatchingStateTimeline = TraceServices::ITimeline<FTraceMotionMatchingStateMessage>;
 	
@@ -151,5 +181,6 @@ private:
 
 
 	TraceServices::IAnalysisSession& Session;
+	mutable TraceServices::FProviderLock Lock;
 };
 } // namespace UE::PoseSearch

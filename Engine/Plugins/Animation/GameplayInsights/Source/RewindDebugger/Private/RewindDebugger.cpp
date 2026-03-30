@@ -2,6 +2,7 @@
 
 #include "RewindDebugger.h"
 
+#include "Common/ProviderLock.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
@@ -310,10 +311,9 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
 				{
 					if (RootObjectName.Get() == InObjectInfo.Name)
@@ -813,21 +813,30 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 			if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 			{
-				if (const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(RecordingIndex))
+				bool bEventFound = false;
+				double ElapsedTime = 0;
 				{
-					const uint64 EventCount = Recording->GetEventCount();
-
-					if (EventCount > 0)
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+					if (const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(RecordingIndex))
 					{
-						ScrubTimeInformation.FrameIndex = FMath::Clamp<int64>(ScrubTimeInformation.FrameIndex + InNumberOfFrames, 0, (int64)EventCount - 1);
-						const FRecordingInfoMessage& Event = Recording->GetEvent(ScrubTimeInformation.FrameIndex);
+						const uint64 EventCount = Recording->GetEventCount();
 
-						SetCurrentScrubTime(Event.ElapsedTime, EAutoScrollChange::Disable);
-						TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
+						if (EventCount > 0)
+						{
+							ScrubTimeInformation.FrameIndex = FMath::Clamp<int64>(ScrubTimeInformation.FrameIndex + InNumberOfFrames, 0, (int64)EventCount - 1);
+							const FRecordingInfoMessage& Event = Recording->GetEvent(ScrubTimeInformation.FrameIndex);
+							bEventFound = true;
+							ElapsedTime = Event.ElapsedTime;
+						}
 					}
+				}
+
+				if (bEventFound)
+				{
+					SetCurrentScrubTime(ElapsedTime, EAutoScrollChange::Disable);
+					TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 				}
 			}
 		}
@@ -933,12 +942,10 @@ void FRewindDebugger::SetCurrentScrubTime(const double Time, const EAutoScrollCh
 void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInformation& InOutTimeInformation, uint16 InRecordingIndex, const TraceServices::IAnalysisSession* AnalysisSession)
 {
 	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-	const IAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<IAnimationProvider>("AnimationProvider");
 
-	if (GameplayProvider && AnimationProvider)
+	if (GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		if (const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(InRecordingIndex))
 		{
 			const uint64 EventCount = Recording->GetEventCount();
@@ -1309,7 +1316,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 
 		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 			RecordingDurationValue = GameplayProvider->GetRecordingDuration();
 
@@ -1521,9 +1528,9 @@ void FRewindDebugger::MakeOtherWorldsMenu(UToolMenu* Menu)
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		GameplayProvider->EnumerateWorlds([GameplayProvider, &Section](const FWorldInfo& WorldInfo)
 			{
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
@@ -1609,9 +1616,8 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		GameplayProvider->EnumerateWorlds([GameplayProvider, &GameWorldsSection, &OtherWorldsSection, &ServerWorldsSection](const FWorldInfo& WorldInfo)
 			{
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
@@ -1947,9 +1953,9 @@ TSharedPtr<SWidget> FRewindDebugger::BuildTrackContextMenu() const
 		// build a list of class hierarchy names to make it easier for extensions to enable menu entries by type
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+
 			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(SelectedTrack->GetAssociatedObjectId());
 			uint64 ClassId = ObjectInfo.ClassId;
 			while (ClassId != 0)

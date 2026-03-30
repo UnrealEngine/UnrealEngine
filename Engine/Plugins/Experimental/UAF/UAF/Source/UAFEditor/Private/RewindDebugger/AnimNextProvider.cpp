@@ -4,6 +4,11 @@
 #if UAF_TRACE_ENABLED
 #include "ObjectTrace.h"
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GUAFProviderLockState;
+}
+
 FName FUAFProvider::ProviderName("UAFProvider");
 
 #define LOCTEXT_NAMESPACE "UAFProvider"
@@ -15,7 +20,7 @@ FUAFProvider::FUAFProvider(TraceServices::IAnalysisSession& InSession)
 
 void FUAFProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId, uint64 AssetId, uint64 OuterObjectId)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	if (HostInstanceId == OuterObjectId)
 	{
@@ -36,7 +41,7 @@ void FUAFProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId, uint
 
 void FUAFProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	
 	if (const TSharedRef<FDataInterfaceData>* Data = DataInterfaceData.Find(DataInterfaceId))
 	{
@@ -54,7 +59,7 @@ void FUAFProvider::AppendVariables(double ProfileTime, double RecordingTime, uin
 
 void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData, const FString& Name)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	
 	if (HashToPropertyDescriptionDataMap.Contains(PropertyDescriptionHash) == false)
 	{
@@ -68,7 +73,7 @@ void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, co
 
 bool FUAFProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 	
 	if (const uint64* Id = ComponentIdToSystemId.Find(ComponentId))
 	{
@@ -80,6 +85,8 @@ bool FUAFProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) const
 
 const FDataInterfaceData* FUAFProvider::GetDataInterfaceData(uint64 DataInterfaceId) const
 {
+	ReadAccessCheck();
+
 	const TSharedRef<FDataInterfaceData>* Data = DataInterfaceData.Find(DataInterfaceId);
 	if (Data)
 	{
@@ -90,7 +97,7 @@ const FDataInterfaceData* FUAFProvider::GetDataInterfaceData(uint64 DataInterfac
 
 void FUAFProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (const TArray<TSharedRef<FDataInterfaceData>>* Children = HostToChildDataMap.Find(InstanceId))
 	{
@@ -105,7 +112,7 @@ void FUAFProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(
 
 void FUAFProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	for (const auto& [InstanceId, InterfaceData] : DataInterfaceData)
 	{

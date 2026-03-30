@@ -5,6 +5,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Common/ProviderLock.h"
 #include "UAFAnimNodeProvider.h"
 #include "TraceServices/Utils.h"
 #include "StructUtils/PropertyBag.h"
@@ -29,7 +30,7 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FUAFAnimNodeAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

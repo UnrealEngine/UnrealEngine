@@ -3,6 +3,7 @@
 #include "PropertiesTrack.h"
 
 #include "AnimationProvider.h"
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
@@ -319,10 +320,9 @@ namespace RewindDebugger
 
 		if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
 			if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 				GameplayProvider->ReadObjectPropertiesTimeline(InObjectId.GetMainId(), [&bHasData](const IGameplayProvider::ObjectPropertiesTimeline & ObjPropsTimeline)
 				{
 					bHasData = true;

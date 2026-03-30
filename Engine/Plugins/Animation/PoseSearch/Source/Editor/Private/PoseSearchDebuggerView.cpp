@@ -2,6 +2,7 @@
 
 #include "PoseSearchDebuggerView.h"
 #include "Animation/TrajectoryTypes.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
 #include "Modules/ModuleManager.h"
@@ -523,23 +524,39 @@ bool SDebuggerView::UpdateNodeSelection()
 		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 		check(AnalysisSession);
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
+		// Cache display text under a tight lock scope
+		struct FCachedSearchEntry
 		{
-			Model->OnUpdateSearchSelection(MotionMatchingState.GetSearchId());
+			FText DisplayText;
+			int32 SearchId;
+		};
+
+		TArray<FCachedSearchEntry> CachedEntries;
+		{
+			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
+			{
+				CachedEntries.Add({ GenerateSearchNameWithBestScore(MotionMatchingState, GameplayProvider), MotionMatchingState.GetSearchId() });
+			}
+		}
+
+		// Build widgets outside the lock
+		for (const FCachedSearchEntry& Entry : CachedEntries)
+		{
+			Model->OnUpdateSearchSelection(Entry.SearchId);
 			SelectionView->AddSlot()
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Center)
 				.Padding(10.0f)
 				[
 					SNew(SButton)
-						.Text(GenerateSearchNameWithBestScore(MotionMatchingState, GameplayProvider))
+						.Text(Entry.DisplayText)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
 						.ContentPadding(10.0f)
-						.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, MotionMatchingState.GetSearchId())
+						.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, Entry.SearchId)
 				];
 		}
 	}

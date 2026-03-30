@@ -6,6 +6,7 @@
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Common/ProviderLock.h"
 #include "IGameplayProvider.h"
 #include "Internationalization/Regex.h"
 #include "IRewindDebugger.h"
@@ -35,12 +36,20 @@ UPoseSearchDatabase* ResolveDatabaseFromId(uint64 DatabaseId)
 	UPoseSearchDatabase* Database = nullptr;
 	if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
-			if (const FObjectInfo* DatabaseInfo = GameplayProvider->FindObjectInfo(DatabaseId))
+			FString PathName;
 			{
-				Database = TSoftObjectPtr<UPoseSearchDatabase>(FSoftObjectPath(DatabaseInfo->PathName)).LoadSynchronous();
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				if (const FObjectInfo* DatabaseInfo = GameplayProvider->FindObjectInfo(DatabaseId))
+				{
+					PathName = DatabaseInfo->PathName;
+				}
+			}
+
+			if (!PathName.IsEmpty())
+			{
+				Database = TSoftObjectPtr<UPoseSearchDatabase>(FSoftObjectPath(PathName)).LoadSynchronous();
 			}
 		}
 	}

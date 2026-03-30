@@ -5,22 +5,59 @@
 #include "CoreMinimal.h"
 #include "IAnimationProvider.h"
 #include "Common/PagedArray.h"
+#include "Common/ProviderLock.h"
 #include "Model/IntervalTimeline.h"
 #include "Model/PointTimeline.h"
 #include "Containers/ArrayView.h"
 #include "Model/IntervalTimeline.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+	extern thread_local FProviderLock::FThreadLocalState GAnimationProviderLockState;
+}
 class FGameplayProvider;
 struct FObjectInfo;
 class USkeletalMesh;
 
-class FAnimationProvider : public IAnimationProvider
+class FAnimationProvider : public IAnimationProvider, public TraceServices::IEditableProvider
 {
 public:
 	static FName ProviderName;
 
 	FAnimationProvider(TraceServices::IAnalysisSession& InSession, FGameplayProvider& InGameplayProvider);
+
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GAnimationProviderLockState);
+	}
+
+	//~ IEditableProvider (edit lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GAnimationProviderLockState);
+	}
 
 	/** IAnimationProvider interface */
 	virtual void EnumerateSkeletalMeshPoseTimelines(TFunctionRef<void(uint64 ObjectId, const SkeletalMeshPoseTimeline&)> Callback) const override;
@@ -134,8 +171,11 @@ private:
 	/** Handle an object ending play - terminate existing scopes */
 	void HandleObjectEndPlay(uint64 InObjectId, double InTime, const FObjectInfo& InObjectInfo);
 
+	void UpdateSessionDurationSeconds(double InTime) const;
+
 private:
 	TraceServices::IAnalysisSession& Session;
+	mutable TraceServices::FProviderLock Lock;
 	FGameplayProvider& GameplayProvider;
 
 	/** Maps into timeline arrays per-object */

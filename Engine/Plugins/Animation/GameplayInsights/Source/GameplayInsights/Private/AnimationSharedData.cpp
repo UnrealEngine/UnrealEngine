@@ -6,6 +6,7 @@
 #include "AnimationTickRecordsTrack.h"
 #include "AnimNodesTrack.h"
 #include "AnimNotifiesTrack.h"
+#include "Common/ProviderLock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameplayInsightsModule.h"
 #include "GameplayProvider.h"
@@ -76,12 +77,13 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 
 	if(AnimationProvider && GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 		if(AnimationProvider->HasAnyData() && AreAnyAnimationTracksEnabled())
 		{
 			// Add tracks for each tracked object's animation data
-			GameplayProvider->EnumerateObjects([this, &InTimingViewSession, &InAnalysisSession, &AnimationProvider, &GameplayProvider](const FObjectInfo& InObjectInfo)
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			GameplayProvider->EnumerateObjects([this, &InTimingViewSession, &InAnalysisSession, &AnimationProvider](const FObjectInfo& InObjectInfo)
 			{
 				TSharedPtr<FObjectEventsTrack> ObjectEventsTrack;
 				const uint64 ObjectId = InObjectInfo.GetUObjectId();
@@ -136,7 +138,7 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 					}
 				});
 
-				AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &GameplayProvider, &InAnalysisSession](const IAnimationProvider::TickRecordTimeline& InTimeline)
+				AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::TickRecordTimeline& InTimeline)
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -702,10 +704,12 @@ void FAnimationSharedData::OpenAnimGraphTab(uint64 InAnimInstanceId) const
 		const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 		if(GameplayProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
-			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InAnimInstanceId);
-			Tab->SetLabel(FText::FromString(ObjectInfo.Name));
+			FString ObjectName;
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				ObjectName = GameplayProvider->GetObjectInfo(InAnimInstanceId).Name;
+			}
+			Tab->SetLabel(FText::FromString(ObjectName));
 		}
 	}
 }

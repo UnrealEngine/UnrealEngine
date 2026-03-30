@@ -42,7 +42,7 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FGameplayAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(GameplayProvider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

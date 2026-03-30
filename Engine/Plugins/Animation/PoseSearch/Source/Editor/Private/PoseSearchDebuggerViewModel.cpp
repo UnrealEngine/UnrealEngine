@@ -4,6 +4,7 @@
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/MirrorDataTable.h"
+#include "Common/ProviderLock.h"
 #include "Engine/SkeletalMesh.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
@@ -55,7 +56,6 @@ void FDebuggerViewModel::OnUpdate()
 
 	// Get provider and validate
 	const TraceServices::IAnalysisSession* Session = RewindDebugger.Get()->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
 	const FTraceProvider* PoseSearchProvider = Session->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName);
 	const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
@@ -65,25 +65,37 @@ void FDebuggerViewModel::OnUpdate()
 		return;
 	}
 	const double TraceTime = RewindDebugger.Get()->CurrentTraceTime();
-	TraceServices::FFrame Frame;
-	ReadFrameProvider(*Session).GetFrameFromTime(TraceFrameType_Game, TraceTime, Frame);
-	PoseSearchProvider->EnumerateMotionMatchingStateTimelines(AnimInstanceId, [&Frame, this](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
-	{
-		const FTraceMotionMatchingStateMessage* Message = nullptr;
 
-		InTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [&Message](double InStartTime, double InEndTime, const FTraceMotionMatchingStateMessage& InMessage)
+	bool bFrameFound;
+	TraceServices::FFrame Frame;
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+		bFrameFound = ReadFrameProvider(*Session).GetFrameFromTime(TraceFrameType_Game, TraceTime, Frame);
+	}
+
+	// Phase 1: Read motion matching states under lock
+	if (bFrameFound)
+	{
+		TraceServices::FProviderReadScopeLock PoseSearchProviderReadScope(*PoseSearchProvider);
+		PoseSearchProvider->EnumerateMotionMatchingStateTimelines(AnimInstanceId, [&Frame, this](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 		{
-			Message = &InMessage;
-			return TraceServices::EEventEnumerate::Stop;
+			const FTraceMotionMatchingStateMessage* Message = nullptr;
+
+			InTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [&Message](double InStartTime, double InEndTime, const FTraceMotionMatchingStateMessage& InMessage)
+			{
+				Message = &InMessage;
+				return TraceServices::EEventEnumerate::Stop;
+			});
+			if (Message)
+			{
+				check(Message->Roles.Num() == Message->SkeletalMeshComponentIds.Num());
+				MotionMatchingStates.Add(*Message);
+			}
 		});
-		if (Message)
-		{
-			check(Message->Roles.Num() == Message->SkeletalMeshComponentIds.Num());
-			MotionMatchingStates.Add(*Message);
-		}
-	});
-	
-	// adding all the missing DebugDrawActors, and tracking them via UsedDebugDrawActorIds
+	}
+
+	// Phase 2: Actor spawning/cleanup outside any lock
 	TSet<uint64> UsedDebugDrawActorIds;
 	for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
 	{
@@ -136,47 +148,68 @@ void FDebuggerViewModel::OnUpdate()
 		return;
 	}
 
-	for (TPair<uint64, TWeakObjectPtr<AActor>>& DebugDrawActorPair : DebugDrawActors)
+	// Phase 3: Read pose data under lock, cache mesh path names, then apply outside lock
+	struct FCachedPoseData
 	{
-		const uint64 SkeletalMeshComponentId = DebugDrawActorPair.Key;
-		if (AActor* DebugDrawActor = DebugDrawActorPair.Value.Get())
+		UPoseSearchMeshComponent* MeshComponent;
+		FString MeshPathName;
+		FTransform ComponentWorldTransform;
+		TArray<FTransform> ComponentSpaceTransforms;
+	};
+	TArray<FCachedPoseData> CachedPoseEntries;
+
+	{
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+
+		for (TPair<uint64, TWeakObjectPtr<AActor>>& DebugDrawActorPair : DebugDrawActors)
 		{
-			for (UActorComponent* ActorComponent : DebugDrawActor->GetInstanceComponents())
+			const uint64 SkeletalMeshComponentId = DebugDrawActorPair.Key;
+			if (AActor* DebugDrawActor = DebugDrawActorPair.Value.Get())
 			{
-				if (UPoseSearchMeshComponent* PoseSearchMeshComponent = Cast<UPoseSearchMeshComponent>(ActorComponent))
+				for (UActorComponent* ActorComponent : DebugDrawActor->GetInstanceComponents())
 				{
-					AnimationProvider->ReadSkeletalMeshPoseTimeline(SkeletalMeshComponentId, [&Frame, AnimationProvider, GameplayProvider, PoseSearchMeshComponent](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
-						{
-							TimelineData.EnumerateEvents(Frame.StartTime, Frame.EndTime, [AnimationProvider, GameplayProvider, PoseSearchMeshComponent](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& PoseMessage) -> TraceServices::EEventEnumerate
-								{
-									const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(PoseMessage.MeshId);
-									const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(PoseMessage.MeshId);
-									if (!SkeletalMeshInfo || !SkeletalMeshObjectInfo)
+					if (UPoseSearchMeshComponent* PoseSearchMeshComponent = Cast<UPoseSearchMeshComponent>(ActorComponent))
+					{
+						AnimationProvider->ReadSkeletalMeshPoseTimeline(SkeletalMeshComponentId, [&Frame, AnimationProvider, GameplayProvider, PoseSearchMeshComponent, &CachedPoseEntries](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
+							{
+								TimelineData.EnumerateEvents(Frame.StartTime, Frame.EndTime, [AnimationProvider, GameplayProvider, PoseSearchMeshComponent, &CachedPoseEntries](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& PoseMessage) -> TraceServices::EEventEnumerate
 									{
+										const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(PoseMessage.MeshId);
+										const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(PoseMessage.MeshId);
+										if (!SkeletalMeshInfo || !SkeletalMeshObjectInfo)
+										{
+											return TraceServices::EEventEnumerate::Stop;
+										}
+
+										FCachedPoseData& CachedEntry = CachedPoseEntries.AddDefaulted_GetRef();
+										CachedEntry.MeshComponent = PoseSearchMeshComponent;
+										CachedEntry.MeshPathName = SkeletalMeshObjectInfo->PathName;
+										AnimationProvider->GetSkeletalMeshComponentSpacePose(PoseMessage, *SkeletalMeshInfo, CachedEntry.ComponentWorldTransform, CachedEntry.ComponentSpaceTransforms);
+
+										check(CachedEntry.ComponentWorldTransform.Equals(PoseMessage.ComponentToWorld));
+
 										return TraceServices::EEventEnumerate::Stop;
-									}
-
-									USkeletalMesh* SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(SkeletalMeshObjectInfo->PathName)).LoadSynchronous();
-									if (SkeletalMesh)
-									{
-										PoseSearchMeshComponent->SetSkinnedAssetAndUpdate(SkeletalMesh, true);
-									}
-									FTransform ComponentWorldTransform;
-									// Active skeleton is simply the traced bone transforms
-									TArray<FTransform>& ComponentSpaceTransforms = PoseSearchMeshComponent->GetEditableComponentSpaceTransforms();
-									AnimationProvider->GetSkeletalMeshComponentSpacePose(PoseMessage, *SkeletalMeshInfo, ComponentWorldTransform, ComponentSpaceTransforms);
-
-									check(ComponentWorldTransform.Equals(PoseMessage.ComponentToWorld));
-
-									PoseSearchMeshComponent->Initialize(ComponentWorldTransform);
-
-									return TraceServices::EEventEnumerate::Stop;
-								});
-						});
-					break;
+									});
+							});
+						break;
+					}
 				}
 			}
 		}
+	}
+
+	// Apply cached pose data outside the lock (includes LoadSynchronous)
+	for (FCachedPoseData& CachedEntry : CachedPoseEntries)
+	{
+		USkeletalMesh* SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(CachedEntry.MeshPathName)).LoadSynchronous();
+		if (SkeletalMesh)
+		{
+			CachedEntry.MeshComponent->SetSkinnedAssetAndUpdate(SkeletalMesh, true);
+		}
+		TArray<FTransform>& ComponentSpaceTransforms = CachedEntry.MeshComponent->GetEditableComponentSpaceTransforms();
+		ComponentSpaceTransforms = MoveTemp(CachedEntry.ComponentSpaceTransforms);
+		CachedEntry.MeshComponent->Initialize(CachedEntry.ComponentWorldTransform);
 	}
 }
 

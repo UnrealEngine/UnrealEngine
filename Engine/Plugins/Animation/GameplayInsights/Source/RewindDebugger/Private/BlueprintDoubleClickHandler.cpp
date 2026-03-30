@@ -3,6 +3,7 @@
 #include "BlueprintDoubleClickHandler.h"
 
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "ObjectTrace.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -14,27 +15,36 @@
 /** Open blueprint editor given an object id. If no editor found, it will use the properties editor. */
 static bool OpenBlueprintAndAttachDebugger(const TraceServices::IAnalysisSession* Session, uint64 ObjectId)
 {
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 	if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 	{
-		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
+		// Cache the class path name under a tight lock scope
+		FString ClassPathName;
 		{
-			if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(ObjectInfo->ClassId))
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
 			{
-				if (const UBlueprintGeneratedClass* InstanceClass = TSoftObjectPtr<UBlueprintGeneratedClass>(FSoftObjectPath(ClassInfo->PathName)).LoadSynchronous())
+				if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(ObjectInfo->ClassId))
 				{
-					if (UBlueprint* Blueprint = Cast<UBlueprint>(InstanceClass->ClassGeneratedBy))
-					{
-						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
-						
-						if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId))
-						{
-							Blueprint->SetObjectBeingDebugged(SelectedInstance);
-						}
+					ClassPathName = ClassInfo->PathName;
+				}
+			}
+		}
 
-						return true;
+		// Perform asset loading and editor operations outside the lock
+		if (!ClassPathName.IsEmpty())
+		{
+			if (const UBlueprintGeneratedClass* InstanceClass = TSoftObjectPtr<UBlueprintGeneratedClass>(FSoftObjectPath(ClassPathName)).LoadSynchronous())
+			{
+				if (UBlueprint* Blueprint = Cast<UBlueprint>(InstanceClass->ClassGeneratedBy))
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+
+					if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(ObjectId))
+					{
+						Blueprint->SetObjectBeingDebugged(SelectedInstance);
 					}
+
+					return true;
 				}
 			}
 		}

@@ -3,6 +3,11 @@
 #include "VisualLoggerProvider.h"
 #include "Serialization/MemoryReader.h"
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GVisualLoggerProviderLockState;
+}
+
 FName FVisualLoggerProvider::ProviderName("VisualLoggerProvider");
 
 #define LOCTEXT_NAMESPACE "VisualLoggerProvider"
@@ -14,7 +19,7 @@ FVisualLoggerProvider::FVisualLoggerProvider(TraceServices::IAnalysisSession& In
 
 bool FVisualLoggerProvider::ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToLogEntryTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
@@ -31,7 +36,7 @@ bool FVisualLoggerProvider::ReadVisualLogEntryTimeline(uint64 InObjectId, TFunct
 
 void FVisualLoggerProvider::EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	for(const FName& Category : Categories)
 	{
@@ -41,7 +46,7 @@ void FVisualLoggerProvider::EnumerateCategories(TFunctionRef<void(const FName&)>
 
 void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, const FVisualLogEntry& Entry)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	TSharedPtr<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>> Timeline;
 	uint32* IndexPtr = ObjectIdToLogEntryTimelines.Find(InObjectId);
@@ -71,11 +76,15 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 
 FVLogEntry& FVisualLoggerProvider::AddLogEntry()
 {
+	EditAccessCheck();
+
 	return LogEntries.AddDefaulted_GetRef();
 }
 
 void FVisualLoggerProvider::AddLogEntryChunk(const uint32 ID, const uint32 ChunkNum, const uint16 Size, const TArrayView<const uint8>& ChunkData)
 {
+	EditAccessCheck();
+
 	const int32 Index = LogEntries.IndexOfByPredicate([ID](const FVLogEntry& Entry) { return Entry.EntryID == ID; });
 	if (Index == INDEX_NONE)
 	{

@@ -5,6 +5,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Common/ProviderLock.h"
 #include "ChooserProvider.h"
 #include "TraceServices/Utils.h"
 
@@ -27,7 +28,7 @@ bool FChooserAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FChooserAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

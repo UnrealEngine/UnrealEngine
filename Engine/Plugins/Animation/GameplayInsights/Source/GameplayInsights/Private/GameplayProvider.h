@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Math/TransformVectorized.h"
@@ -18,6 +19,7 @@ struct FObjectId;
 namespace TraceServices
 {
 class IAnalysisSession;
+extern thread_local FProviderLock::FThreadLocalState GGameplayProviderLockState;
 }
 
 class FGameplayProvider : public IGameplayProvider
@@ -25,9 +27,41 @@ class FGameplayProvider : public IGameplayProvider
 public:
 	static FName ProviderName;
 
-	FGameplayProvider(TraceServices::IAnalysisSession& InSession);
+	explicit FGameplayProvider(TraceServices::IAnalysisSession& InSession);
 
-	/** IGameplayProvider interface */
+	//~ IProvider
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GGameplayProviderLockState);
+	}
+
+	//~ IEditableProvider
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GGameplayProviderLockState);
+	}
+
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GGameplayProviderLockState);
+	}
+
+	//~ IGameplayProvider
 	virtual bool ReadObjectEventsTimeline(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const override;
 	virtual bool ReadObjectEvent(const RewindDebugger::FObjectId& InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const override;
 	virtual bool ReadObjectPropertiesTimeline(uint64 InObjectId, TFunctionRef<void(const ObjectPropertiesTimeline&)> Callback) const override;
@@ -122,6 +156,7 @@ public:
 	virtual TRange<double> GetObjectRecordingLifetime(const RewindDebugger::FObjectId& InObjectId) const override;
 
 private:
+	mutable TraceServices::FProviderLock Lock;
 	TraceServices::IAnalysisSession& Session;
 
 	/** All class info, grow only for stable indices */

@@ -106,6 +106,10 @@ static UClass* FindClassByPathName(const FString& RawTargetPathName, const bool 
 }
 #endif
 
+namespace TraceServices
+{
+thread_local FProviderLock::FThreadLocalState GGameplayProviderLockState;
+}
 
 FGameplayProvider::FGameplayProvider(TraceServices::IAnalysisSession& InSession)
 	: Session(InSession)
@@ -119,7 +123,7 @@ FGameplayProvider::FGameplayProvider(TraceServices::IAnalysisSession& InSession)
 
 bool FGameplayProvider::ReadObjectEventsTimeline(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToEventTimelines.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -136,7 +140,7 @@ bool FGameplayProvider::ReadObjectEventsTimeline(const RewindDebugger::FObjectId
 
 bool FGameplayProvider::ReadObjectEvent(const RewindDebugger::FObjectId& InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	return ReadObjectEventsTimeline(InObjectId, [&Callback, &InMessageId](const ObjectEventsTimeline& InTimeline)
 		{
@@ -149,7 +153,7 @@ bool FGameplayProvider::ReadObjectEvent(const RewindDebugger::FObjectId& InObjec
 
 bool FGameplayProvider::ReadObjectPropertiesTimeline(const uint64 InObjectId, TFunctionRef<void(const ObjectPropertiesTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToPropertiesStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -166,7 +170,7 @@ bool FGameplayProvider::ReadObjectPropertiesTimeline(const uint64 InObjectId, TF
 
 bool FGameplayProvider::ReadObjectPropertiesStorage(const uint64 InObjectId, const FObjectPropertiesMessage& InMessage, TFunctionRef<void(const TConstArrayView<FObjectPropertyValue>&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToPropertiesStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -184,7 +188,7 @@ bool FGameplayProvider::ReadObjectPropertiesStorage(const uint64 InObjectId, con
 
 void FGameplayProvider::EnumerateObjectPropertyValues(const uint64 InObjectId, const FObjectPropertiesMessage& InMessage, TFunctionRef<void(const FObjectPropertyValue&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToPropertiesStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -202,7 +206,7 @@ void FGameplayProvider::EnumerateObjectPropertyValues(const uint64 InObjectId, c
 
 void FGameplayProvider::EnumerateObjects(TFunctionRef<void(const FObjectInfo&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	for (const FObjectInfo& ObjectInfo : ObjectInfos)
 	{
@@ -212,7 +216,7 @@ void FGameplayProvider::EnumerateObjects(TFunctionRef<void(const FObjectInfo&)> 
 
 void FGameplayProvider::EnumerateObjects(double StartTime, double EndTime, TFunctionRef<void(const FObjectInfo&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	ObjectLifetimes.EnumerateEvents(StartTime, EndTime,
 		[this, Callback](double InStartTime, double InEndTime, uint32 InDepth, const FObjectExistsMessage& ExistsMessage)
@@ -228,7 +232,7 @@ void FGameplayProvider::EnumerateObjects(double StartTime, double EndTime, TFunc
 
 void FGameplayProvider::EnumerateWorlds(TFunctionRef<void(const FWorldInfo&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	for (const FWorldInfo& WorldInfo : WorldInfos)
 	{
@@ -238,7 +242,7 @@ void FGameplayProvider::EnumerateWorlds(TFunctionRef<void(const FWorldInfo&)> Ca
 
 const FObjectPropertyValue* FGameplayProvider::FindPropertyValueFromStorageIndex(const uint64 InObjectId, int64 InStorageIndex) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToPropertiesStorage.Find(InObjectId);
 	if (IndexPtr != nullptr)
@@ -259,6 +263,7 @@ const FObjectPropertyValue* FGameplayProvider::FindPropertyValueFromStorageIndex
 
 void FGameplayProvider::EnumerateSubobjects(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const RewindDebugger::FObjectId& SubObjectId)> Callback) const
 {
+	ReadAccessCheck();
 	TArray<RewindDebugger::FObjectId, TInlineAllocator<32>> SubObjectIds;
 	ObjectHierarchy.MultiFind(InObjectId, SubObjectIds);
 
@@ -271,7 +276,7 @@ void FGameplayProvider::EnumerateSubobjects(const RewindDebugger::FObjectId& InO
 
 const FClassInfo* FGameplayProvider::FindClassInfo(uint64 InClassId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const int32* ClassIndex = ClassIdToIndexMap.Find(InClassId);
 	if (ClassIndex != nullptr)
@@ -297,7 +302,7 @@ const UClass* FGameplayProvider::FindClass(uint64 InClassId, bool bSearchBluepri
 
 const FClassInfo* FGameplayProvider::FindClassInfo(const TCHAR* InClassPath) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const int32* ClassIndex = ClassPathNameToIndexMap.Find(InClassPath);
 	if (ClassIndex != nullptr)
@@ -310,7 +315,7 @@ const FClassInfo* FGameplayProvider::FindClassInfo(const TCHAR* InClassPath) con
 
 bool FGameplayProvider::IsSubClassOf(uint64 InSubClassId, uint64 InParentClassId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	uint64 ClassId = InSubClassId;
 	while (true)
@@ -341,7 +346,7 @@ const FObjectInfo* FGameplayProvider::FindObjectInfo(uint64 InObjectId) const
 
 const FObjectInfo* FGameplayProvider::FindObjectInfo(const RewindDebugger::FObjectId& InObjectId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const int32* ObjectIndex = ObjectIdToIndexMap.Find(InObjectId);
 	if (ObjectIndex != nullptr)
@@ -354,7 +359,7 @@ const FObjectInfo* FGameplayProvider::FindObjectInfo(const RewindDebugger::FObje
 
 const FWorldInfo* FGameplayProvider::FindWorldInfo(const uint64 InObjectId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const int32* WorldIndex = WorldIdToIndexMap.Find(InObjectId);
 	if (WorldIndex != nullptr)
@@ -451,6 +456,7 @@ const FObjectInfo& FGameplayProvider::GetObjectInfo(const RewindDebugger::FObjec
 
 const TCHAR* FGameplayProvider::GetPropertyName(uint32 InPropertyStringId) const
 {
+	ReadAccessCheck();
 	if (const TCHAR* const* FoundString = PropertyStrings.Find(InPropertyStringId))
 	{
 		return *FoundString;
@@ -462,7 +468,7 @@ const TCHAR* FGameplayProvider::GetPropertyName(uint32 InPropertyStringId) const
 
 void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -485,7 +491,7 @@ void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TC
 
 void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName, EObjectInfoFlags Flags)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -502,7 +508,7 @@ void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId
 
 void FGameplayProvider::AppendObjectTransform(uint64 InObjectId, double InProfileTime, double InRecordingTime, const FTransform& Transform)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -516,7 +522,7 @@ void FGameplayProvider::AppendObjectTransform(uint64 InObjectId, double InProfil
 
 void FGameplayProvider::AppendObjectLifetimeBegin(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	bHasAnyData = true;
 
 	if (InObjectId.IsSet())
@@ -530,7 +536,7 @@ void FGameplayProvider::AppendObjectLifetimeBegin(const RewindDebugger::FObjectI
 
 void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	bHasAnyData = true;
 
 	if (const uint64* FoundIndex = ActiveObjectLifetimes.Find(InObjectId))
@@ -556,7 +562,7 @@ void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId&
 
 void FGameplayProvider::AppendObjectEvent(const RewindDebugger::FObjectId& InObjectId, double InTime, const TCHAR* InEventName)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -594,12 +600,15 @@ void FGameplayProvider::AppendObjectEvent(const RewindDebugger::FObjectId& InObj
 
 	Timeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	{
+		TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+		Session.UpdateDurationSeconds(InTime);
+	}
 }
 
 void FGameplayProvider::AppendPawnPossess(uint64 InControllerId, uint64 InPawnId, double InTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 	bHasAnyData = true;
 
 	// End any active controller attachment interval for this controller
@@ -620,6 +629,7 @@ void FGameplayProvider::AppendPawnPossess(uint64 InControllerId, uint64 InPawnId
 
 uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) const
 {
+	ReadAccessCheck();
 	uint64 ControllerId = 0;
 	PawnPossession.EnumerateEvents(Time, Time, [&ControllerId, PawnId](double StartTime, double EndTime, const FPawnPossessMessage Message)
 		{
@@ -635,6 +645,7 @@ uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) c
 
 bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const
 {
+	ReadAccessCheck();
 	bool bSuccess = false;
 	TransformTimeline.EnumerateEvents(InStartTime, InEndTime, [&OutTransform, InObjectId, &bSuccess](bool bStart, double Time, const FObjectTransformMessage& TransformMessage)
 		{
@@ -651,7 +662,7 @@ bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime
 
 TRange<double> FGameplayProvider::GetObjectTraceLifetime(const RewindDebugger::FObjectId& InObjectId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (const uint64* FoundIndex = ActiveObjectLifetimes.Find(InObjectId))
 	{
@@ -666,7 +677,7 @@ TRange<double> FGameplayProvider::GetObjectTraceLifetime(const RewindDebugger::F
 TRange<double> FGameplayProvider::GetObjectRecordingLifetime(const RewindDebugger::FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGameplayProvider::GetObjectRecordingLifetime);
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (const uint64 *FoundIndex = ActiveObjectRecordingLifetimes.Find(InObjectId))
 	{
@@ -680,7 +691,7 @@ TRange<double> FGameplayProvider::GetObjectRecordingLifetime(const RewindDebugge
 
 void FGameplayProvider::ReadViewTimeline(TFunctionRef<void(const IGameplayProvider::ViewTimeline&)> Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (ViewTimeline.IsValid())
 	{
@@ -690,6 +701,7 @@ void FGameplayProvider::ReadViewTimeline(TFunctionRef<void(const IGameplayProvid
 
 double FGameplayProvider::GetRecordingDuration() const
 {
+	ReadAccessCheck();
 	return RecordingDuration;
 }
 
@@ -723,7 +735,7 @@ FSlateIcon FGameplayProvider::FindIconForClass(uint64 ClassId) const
 
 void FGameplayProvider::AppendView(uint64 InPlayerId, double InTime, const FVector& InPosition, const FRotator& InRotation, float InFov, float InAspectRatio)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	if (!ViewTimeline.IsValid())
 	{
@@ -741,12 +753,15 @@ void FGameplayProvider::AppendView(uint64 InPlayerId, double InTime, const FVect
 
 	ViewTimeline->AppendEvent(InTime, Message);
 
-	Session.UpdateDurationSeconds(InTime);
+	{
+		TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+		Session.UpdateDurationSeconds(InTime);
+	}
 }
 
 void FGameplayProvider::AppendWorld(uint64 InWorldId, int32 InPIEInstanceId, uint8 InType, uint8 InNetMode, bool bInIsSimulating)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -766,11 +781,13 @@ void FGameplayProvider::AppendWorld(uint64 InWorldId, int32 InPIEInstanceId, uin
 
 void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTime, uint32 InRecordingIndex, uint32 InFrameIndex, double InElapsedTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	if (!TargetType.IsSet())
 	{
 		TargetType = EBuildTargetType::Unknown;
+
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 		Session.EnumerateMetadata(
 			[&TargetType = TargetType](const TraceServices::FTraceSessionMetadata& Metadata)
 			{
@@ -817,7 +834,7 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 
 const FGameplayProvider::RecordingInfoTimeline* FGameplayProvider::GetRecordingInfo(uint32 RecordingId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (const TSharedRef<TraceServices::TPointTimeline<FRecordingInfoMessage>>* Recording = Recordings.Find(RecordingId))
 	{
@@ -829,7 +846,7 @@ const FGameplayProvider::RecordingInfoTimeline* FGameplayProvider::GetRecordingI
 
 void FGameplayProvider::AppendClassPropertyStringId(uint32 InStringId, const FStringView& InString)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 
@@ -840,7 +857,7 @@ void FGameplayProvider::AppendClassPropertyStringId(uint32 InStringId, const FSt
 
 void FGameplayProvider::AppendPropertiesStart(const uint64 InObjectId, double InTime, uint64 InEventId, double InRecordingTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 	bHasObjectProperties = true;
@@ -871,7 +888,7 @@ void FGameplayProvider::AppendPropertiesStart(const uint64 InObjectId, double In
 
 void FGameplayProvider::AppendPropertiesEnd(const uint64 InObjectId, double InTime)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 	bHasObjectProperties = true;
@@ -901,7 +918,7 @@ void FGameplayProvider::AppendPropertiesEnd(const uint64 InObjectId, double InTi
 
 void FGameplayProvider::AppendPropertyValue(const uint64 InObjectId, double InTime, uint64 InEventId, int32 InParentId, uint32 InTypeStringId, uint32 InNameId, uint32 InParentNameId, const FStringView& InValue)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	bHasAnyData = true;
 	bHasObjectProperties = true;
@@ -936,14 +953,14 @@ void FGameplayProvider::AppendPropertyValue(const uint64 InObjectId, double InTi
 
 bool FGameplayProvider::HasAnyData() const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	return bHasAnyData;
 }
 
 bool FGameplayProvider::HasObjectProperties() const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	return bHasObjectProperties;
 }

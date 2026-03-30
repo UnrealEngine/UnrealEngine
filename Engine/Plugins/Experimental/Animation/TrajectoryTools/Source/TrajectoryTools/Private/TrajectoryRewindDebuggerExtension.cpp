@@ -2,6 +2,7 @@
 
 #include "TrajectoryRewindDebuggerExtension.h"
 
+#include "Common/ProviderLock.h"
 #include "ToolMenus.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
@@ -126,8 +127,8 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 
 		if (GameplayProvider && AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope AnalysisSessionReadScope(*Session);
-			
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+
 			// Note that recording index is always zero since RewindDebugger starts a new trace for every recording.
 			if (const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(0))
 			{
@@ -149,8 +150,11 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 			}
 			
 			BuildTrajectoryOwnersList(RewindDebugger, GameplayProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos);
-			BuildTrajectorySkeletalMeshInfoList(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.SkelMeshInfos);
-			BuildTrajectories(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.Trajectories);
+			{
+				TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+				BuildTrajectorySkeletalMeshInfoList(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.SkelMeshInfos);
+				BuildTrajectories(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.Trajectories);
+			}
 			UpdateDebugInfos(GameplayProvider, State.ObjectInfos, State.DebugInfos);
 		}
 	}

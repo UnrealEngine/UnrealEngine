@@ -8,6 +8,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "IRewindDebuggerModule.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
@@ -598,7 +599,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 							if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 							{
 								const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 								const FClassInfo* LevelClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.Level"));
 								const FClassInfo* WorldClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.World"));
 								const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(RewindDebugger::FObjectId{InstanceId.ToUint64()});

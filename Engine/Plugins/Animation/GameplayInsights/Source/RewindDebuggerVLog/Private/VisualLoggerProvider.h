@@ -3,12 +3,17 @@
 #pragma once
 
 #include "IVisualLoggerProvider.h"
+#include "Common/ProviderLock.h"
 #include "Model/PointTimeline.h"
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+class IAnalysisSession;
+extern thread_local FProviderLock::FThreadLocalState GVisualLoggerProviderLockState;
+}
 
 struct FVLogTimelineSettings
 {
@@ -36,6 +41,34 @@ public:
 
 	explicit FVisualLoggerProvider(TraceServices::IAnalysisSession& InSession);
 
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GVisualLoggerProviderLockState);
+	}
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GVisualLoggerProviderLockState);
+	}
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GVisualLoggerProviderLockState);
+	}
+
+	//~ IEditableProvider (write lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GVisualLoggerProviderLockState);
+	}
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GVisualLoggerProviderLockState);
+	}
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GVisualLoggerProviderLockState);
+	}
+
 	//~ IVisualLoggerProvider interface
 	virtual bool ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const override;
 	virtual void EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const override;
@@ -47,6 +80,7 @@ public:
 	void AddLogEntryChunk(uint32 ID, uint32 ChunkNum, uint16 Size, const TArrayView<const uint8>& ChunkData);
 
 private:
+	mutable TraceServices::FProviderLock Lock;
 	TraceServices::IAnalysisSession& Session;
 
 	TArray<FVLogEntry> LogEntries;

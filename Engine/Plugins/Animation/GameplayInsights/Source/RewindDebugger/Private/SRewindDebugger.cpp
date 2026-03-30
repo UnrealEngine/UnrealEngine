@@ -2,6 +2,7 @@
 
 #include "SRewindDebugger.h"
 #include "ActorPickerMode.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
@@ -232,66 +233,82 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 	{
 		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-
-			TArray<FString> AllowedTypeNames;
-
-			// Gather types allowed by the project
-			const URewindDebuggerProjectSettings* ProjectSettings = GetDefault<URewindDebuggerProjectSettings>();
-			Algo::Transform(ProjectSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
-			Algo::Transform(ProjectSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
-
-			// Gather types allowed by the user
-			const URewindDebuggerSettings* UserSettings = GetDefault<URewindDebuggerSettings>();
-			Algo::Transform(UserSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
-			Algo::Transform(UserSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
-
-			TArray<const uint64> AllowedTypeIds;
-			AllowedTypeIds.Reserve(AllowedTypeNames.Num());
-			for (const FString& AllowedTypeName : AllowedTypeNames)
+			if (GameplayProvider)
 			{
-				if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(*AllowedTypeName))
+				// Gather allowed type names from settings outside the provider lock
+				TArray<FString> AllowedTypeNames;
+	
+				const URewindDebuggerProjectSettings* ProjectSettings = GetDefault<URewindDebuggerProjectSettings>();
+				Algo::Transform(ProjectSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+				Algo::Transform(ProjectSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+	
+				const URewindDebuggerSettings* UserSettings = GetDefault<URewindDebuggerSettings>();
+				Algo::Transform(UserSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+				Algo::Transform(UserSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+	
+				// Cache object data from provider under a tight lock scope
+				struct FCachedObjectEntry
 				{
-					AllowedTypeIds.AddUnique(ClassInfo->Id);
-				}
-			}
-
-			auto IsClassOrChildOfAllowed = [&AllowedTypeIds, GameplayProvider](const uint64 ClassId)
-				{
-					if (AllowedTypeIds.Num() > 0)
-					{
-						for (const uint64 AllowedTypeId : AllowedTypeIds)
-						{
-							if (GameplayProvider->IsSubClassOf(ClassId, AllowedTypeId))
-							{
-								return true;
-							}
-						}
-						return false;
-					}
-
-					// Allow everything if allowed class list is not used
-					return true;
+					FString Name;
+					FSlateIcon Icon;
 				};
-
-			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, &IsClassOrChildOfAllowed](const FObjectInfo& ObjectInfo)
+				TArray<FCachedObjectEntry> CachedObjects;
+	
 				{
-					if (!IsClassOrChildOfAllowed(ObjectInfo.ClassId))
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+	
+					TArray<const uint64> AllowedTypeIds;
+					AllowedTypeIds.Reserve(AllowedTypeNames.Num());
+					for (const FString& AllowedTypeName : AllowedTypeNames)
 					{
-						return;
+						if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(*AllowedTypeName))
+						{
+							AllowedTypeIds.AddUnique(ClassInfo->Id);
+						}
 					}
-
-					const FString Name = ObjectInfo.Name;
-					const FText SelectedLabel = FText::FromString(Name);
-					const FSlateIcon Icon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
-
-					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Icon, FExecuteAction::CreateLambda([this, Name]()
+	
+					auto IsClassOrChildOfAllowed = [&AllowedTypeIds, GameplayProvider](const uint64 ClassId)
+						{
+							if (AllowedTypeIds.Num() > 0)
+							{
+								for (const uint64 AllowedTypeId : AllowedTypeIds)
+								{
+									if (GameplayProvider->IsSubClassOf(ClassId, AllowedTypeId))
+									{
+										return true;
+									}
+								}
+								return false;
+							}
+	
+							// Allow everything if allowed class list is not used
+							return true;
+						};
+	
+					GameplayProvider->EnumerateObjects([&CachedObjects, GameplayProvider, &IsClassOrChildOfAllowed](const FObjectInfo& ObjectInfo)
+						{
+							if (!IsClassOrChildOfAllowed(ObjectInfo.ClassId))
+							{
+								return;
+							}
+	
+							CachedObjects.Add({ ObjectInfo.Name, GameplayProvider->FindIconForClass(ObjectInfo.ClassId) });
+						});
+				}
+	
+				// Build menu entries outside the lock
+				for (const FCachedObjectEntry& Entry : CachedObjects)
+				{
+					const FText SelectedLabel = FText::FromString(Entry.Name);
+	
+					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Entry.Icon, FExecuteAction::CreateLambda([this, Name = Entry.Name]()
 						{
 							FSlateApplication::Get().DismissAllMenus();
 							DebuggedObjectName.Set(Name);
 						}));
-				});
+				}
+			}
 		}
 		else
 		{

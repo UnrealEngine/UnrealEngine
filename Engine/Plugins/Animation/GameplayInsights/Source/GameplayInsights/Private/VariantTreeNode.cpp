@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VariantTreeNode.h"
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
@@ -28,7 +29,7 @@ FString FVariantTreeNode::GetValueAsString(const TraceServices::IAnalysisSession
 			const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 			if(GameplayProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 				const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(Value.Object.Value);
 				return ObjectInfo.PathName;
@@ -41,7 +42,7 @@ FString FVariantTreeNode::GetValueAsString(const TraceServices::IAnalysisSession
 			const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 			if(GameplayProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 				const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(Value.Class.Value);
 				return ClassInfo.PathName;
@@ -54,7 +55,7 @@ FString FVariantTreeNode::GetValueAsString(const TraceServices::IAnalysisSession
 			const FAnimationProvider* AnimationProvider = InAnalysisSession.ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 			if (AnimationProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 				const FAnimNodeInfo* AnimNodeInfo = AnimationProvider->FindAnimNodeInfo(Value.AnimNode.Value, Value.AnimNode.AnimInstanceId);
 				return AnimNodeInfo ? AnimNodeInfo->Name : TEXT("");

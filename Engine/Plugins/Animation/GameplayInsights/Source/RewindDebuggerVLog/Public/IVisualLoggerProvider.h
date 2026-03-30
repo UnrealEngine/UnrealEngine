@@ -15,7 +15,9 @@
 
 struct FVisualLogEntry;
 
-class IVisualLoggerProvider : public TraceServices::IProvider
+class IVisualLoggerProvider
+	: public TraceServices::IProvider
+	, public TraceServices::IEditableProvider
 {
 public:
 	typedef TraceServices::ITimeline<FVisualLogEntry> VisualLogEntryTimeline;

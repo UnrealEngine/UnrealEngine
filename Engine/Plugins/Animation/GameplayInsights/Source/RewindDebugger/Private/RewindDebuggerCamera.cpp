@@ -3,6 +3,7 @@
 #include "RewindDebuggerCamera.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
 #include "Insights/IUnrealInsightsModule.h"
@@ -106,14 +107,13 @@ void FRewindDebuggerCamera::Update(float DeltaTime, IRewindDebugger* RewindDebug
 	
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
-		
+
 		static double LastCameraScrubTime = 0.0f;
 		if (CurrentTraceTime != LastCameraScrubTime)
 		{
 			bool bCameraTraceDataFound = false;
-			
+
 			FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 			if (SLevelViewport* LevelViewport = LevelEditor.GetFirstActiveLevelViewport().Get())
 			{
@@ -137,11 +137,18 @@ void FRewindDebuggerCamera::Update(float DeltaTime, IRewindDebugger* RewindDebug
 				// always update the camera actor to the replay values even if it isn't locked
 				if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 				{
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 					GameplayProvider->ReadViewTimeline([&bCameraTraceDataFound, this, RewindDebugger, CurrentTraceTime, Session](const IGameplayProvider::ViewTimeline& TimelineData)
 					{
-						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+						bool bFrameFound;
 						TraceServices::FFrame Frame;
-						if(FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
+						{
+							TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+							const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+							bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame);
+						}
+
+						if (bFrameFound)
 						{
 							TimelineData.EnumerateEvents(Frame.StartTime, Frame.EndTime,
 								[&bCameraTraceDataFound, this, RewindDebugger](double InStartTime, double InEndTime, uint32 InDepth, const FViewMessage& ViewMessage)

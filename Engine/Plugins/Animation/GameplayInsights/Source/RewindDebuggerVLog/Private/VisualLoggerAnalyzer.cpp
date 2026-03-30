@@ -2,9 +2,9 @@
 
 #include "VisualLoggerAnalyzer.h"
 
+#include "Common/ProviderLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
-#include "TraceServices/Model/AnalysisSession.h"
 #include "VisualLoggerProvider.h"
 
 FVisualLoggerAnalyzer::FVisualLoggerAnalyzer(TraceServices::IAnalysisSession& InSession, FVisualLoggerProvider& InProvider)
@@ -29,7 +29,7 @@ bool FVisualLoggerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FVisualLoggerAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

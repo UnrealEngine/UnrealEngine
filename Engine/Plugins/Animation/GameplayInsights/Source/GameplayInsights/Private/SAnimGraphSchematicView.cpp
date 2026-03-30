@@ -2,6 +2,7 @@
 
 #include "SAnimGraphSchematicView.h"
 #include "AnimationProvider.h"
+#include "Common/ProviderLock.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplayProvider.h"
@@ -237,125 +238,134 @@ class SAnimGraphSchematicNode : public SMultiColumnTableRow<TSharedRef<FAnimGrap
 		{
 			IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 
+			bool bHasValidInfo = false;
+			FString AnimInstanceClassPathName;
+			const int32 AnimNodeId = Node->NodeId;
+			const uint64 AnimInstanceId = Node->AnimInstanceId;
+
 			if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 			{
 				if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 				{
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 					const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(Node->AnimInstanceId);
 					const FClassInfo* AnimInstanceClassInfo = ObjectInfo ? GameplayProvider->FindClassInfo(ObjectInfo->ClassId) : nullptr;
-					const int32 AnimNodeId = Node->NodeId;
-					const uint64 AnimInstanceId = Node->AnimInstanceId;
 
 					if (ObjectInfo && AnimInstanceClassInfo)
 					{
-#if WITH_EDITOR
-						return
-							SNew(SBorder)
-							.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
-							[
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(6, 0, 0, 0)
-								[
-									SNew(SExpanderArrow, SharedThis(this))
-									.IndentAmount(12)
-								]
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									SNew(SHyperlink)
-									.Text(Node->Type)
-									.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-									.ToolTipText(FText::Format(LOCTEXT("AssetHyperlinkTooltipFormat", "Open node '{0}'"), Node->Type))
-									.HighlightText(FilterText)
-									.OnNavigate_Lambda([AnimNodeId, AnimInstanceClassInfo, AnimInstanceId]()
-									{
-										TSoftObjectPtr<UAnimBlueprintGeneratedClass> InstanceClass;
-										InstanceClass = FSoftObjectPath(AnimInstanceClassInfo->PathName);
-
-										if (InstanceClass.LoadSynchronous())
-										{
-											if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
-											{
-												GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
-												
-												if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(AnimInstanceId))
-												{
-													AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
-												}
-
-												if (IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
-												{
-													int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - AnimNodeId - 1;
-													TWeakObjectPtr<const UEdGraphNode>* GraphNode = InstanceClass.Get()->AnimBlueprintDebugData.NodePropertyIndexToNodeMap.Find(AnimNodeIndex);
-													if (GraphNode != nullptr && GraphNode->Get())
-													{
-														AnimBlueprintEditor->JumpToHyperlink(GraphNode->Get());
-													}
-												}
-											}
-										}
-									})
-								]
-							];
-#else
-						return 
-							SNew(SBorder)
-							.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
-							[
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(6, 0, 0, 0)
-								[
-									SNew(SExpanderArrow, SharedThis(this))
-									.IndentAmount(12)
-								]
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									SNew(SHyperlink)
-									.Text(Node->Type)
-									.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-									.HighlightText(FilterText)
-								]
-							];
-#endif
-					}
-					else
-					{
-						return 
-							SNew(SBorder)
-							.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
-							[
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(6, 0, 0, 0)
-								[
-									SNew(SExpanderArrow, SharedThis(this))
-									.IndentAmount(12)
-								]
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									SNew(SHyperlink)
-									.Text(Node->Type)
-									.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-									.HighlightText(FilterText)
-								]
-							];
+						bHasValidInfo = true;
+						AnimInstanceClassPathName = AnimInstanceClassInfo->PathName;
 					}
 				}
+			}
+
+			if (bHasValidInfo)
+			{
+#if WITH_EDITOR
+				return
+					SNew(SBorder)
+					.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
+					[
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(6, 0, 0, 0)
+						[
+							SNew(SExpanderArrow, SharedThis(this))
+							.IndentAmount(12)
+						]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SHyperlink)
+							.Text(Node->Type)
+							.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+							.ToolTipText(FText::Format(LOCTEXT("AssetHyperlinkTooltipFormat", "Open node '{0}'"), Node->Type))
+							.HighlightText(FilterText)
+							.OnNavigate_Lambda([AnimNodeId, AnimInstanceClassPathName, AnimInstanceId]()
+							{
+								TSoftObjectPtr<UAnimBlueprintGeneratedClass> InstanceClass;
+								InstanceClass = FSoftObjectPath(AnimInstanceClassPathName);
+
+								if (InstanceClass.LoadSynchronous())
+								{
+									if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InstanceClass.Get()->ClassGeneratedBy))
+									{
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AnimBlueprint);
+
+										if (UObject* SelectedInstance = FObjectTrace::GetObjectFromId(AnimInstanceId))
+										{
+											AnimBlueprint->SetObjectBeingDebugged(SelectedInstance);
+										}
+
+										if (IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
+										{
+											int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - AnimNodeId - 1;
+											TWeakObjectPtr<const UEdGraphNode>* GraphNode = InstanceClass.Get()->AnimBlueprintDebugData.NodePropertyIndexToNodeMap.Find(AnimNodeIndex);
+											if (GraphNode != nullptr && GraphNode->Get())
+											{
+												AnimBlueprintEditor->JumpToHyperlink(GraphNode->Get());
+											}
+										}
+									}
+								}
+							})
+						]
+					];
+#else
+				return
+					SNew(SBorder)
+					.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
+					[
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(6, 0, 0, 0)
+						[
+							SNew(SExpanderArrow, SharedThis(this))
+							.IndentAmount(12)
+						]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SHyperlink)
+							.Text(Node->Type)
+							.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+							.HighlightText(FilterText)
+						]
+					];
+#endif
+			}
+			else
+			{
+				return
+					SNew(SBorder)
+					.BorderImage(bIsRoot ? FGameplayInsightsStyle::Get().GetBrush("SchematicViewRootLeft") : FCoreStyle::Get().GetBrush("NoBorder"))
+					[
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(6, 0, 0, 0)
+						[
+							SNew(SExpanderArrow, SharedThis(this))
+							.IndentAmount(12)
+						]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SHyperlink)
+							.Text(Node->Type)
+							.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+							.HighlightText(FilterText)
+						]
+					];
 			}
 		}
 		else
@@ -540,7 +550,8 @@ void SAnimGraphSchematicView::RefreshNodes()
 
 	if(AnimationProvider && GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
 		AnimationProvider->ReadAnimGraphTimeline(AnimInstanceId, [this, &NodeMap, AnimationProvider, GameplayProvider](const FAnimationProvider::AnimGraphTimeline& InGraphTimeline)
 		{
@@ -1023,10 +1034,10 @@ bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(const RewindDebugger:
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadAnimGraphTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::AnimGraphTimeline& InGraphTimeline)
 		{
 			bHasData = true;

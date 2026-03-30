@@ -3,6 +3,7 @@
 #include "GameplaySharedData.h"
 
 #include "Algo/Sort.h"
+#include "Common/ProviderLock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -152,7 +153,7 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 
 	if(GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 		if(GameplayProvider->HasAnyData())
 		{
@@ -163,7 +164,7 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 				{
 					TSharedPtr<FObjectEventsTrack> ObjectEventsTrack;
 
-					GameplayProvider->ReadObjectEventsTimeline(InObjectInfo.GetId(), [this, &InTimingViewSession, &InAnalysisSession, &InObjectInfo, &GameplayProvider, &ObjectEventsTrack](const IGameplayProvider::ObjectEventsTimeline& InTimeline)
+					GameplayProvider->ReadObjectEventsTimeline(InObjectInfo.GetId(), [this, &InTimingViewSession, &InAnalysisSession, &InObjectInfo, &ObjectEventsTrack](const IGameplayProvider::ObjectEventsTimeline& InTimeline)
 					{
 						if(bObjectTracksEnabled)
 						{
@@ -171,7 +172,7 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 						}
 					});
 
-					GameplayProvider->ReadObjectPropertiesTimeline(InObjectInfo.GetUObjectId(), [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession, &GameplayProvider](const IGameplayProvider::ObjectPropertiesTimeline& InTimeline)
+					GameplayProvider->ReadObjectPropertiesTimeline(InObjectInfo.GetUObjectId(), [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IGameplayProvider::ObjectPropertiesTimeline& InTimeline)
 					{
 						if(!ObjectEventsTrack.IsValid())
 						{

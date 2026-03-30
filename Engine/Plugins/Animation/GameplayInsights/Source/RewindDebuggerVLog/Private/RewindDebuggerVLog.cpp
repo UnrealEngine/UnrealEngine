@@ -2,6 +2,7 @@
 
 #include "RewindDebuggerVLog.h"
 
+#include "Common/ProviderLock.h"
 #include "FindInBlueprintManager.h"
 #include "IRewindDebugger.h"
 #include "IRewindDebuggerModule.h"
@@ -54,16 +55,21 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 			ObjectsVisited.Empty();
 			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-				double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
+				const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
 
-				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+				bool bFrameFound;
 				TraceServices::FFrame CurrentFrame;
+				{
+					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+					const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+					bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, CurrentFrame);
+				}
 
-				if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, CurrentFrame))
+				if (bFrameFound)
 				{
 					if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 					{
+						TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
 						AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas);
 					}
 				}
@@ -228,24 +234,34 @@ void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu) const
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 		{
-			VisualLoggerProvider->EnumerateCategories([&Section, this](const FName& Category)
-				{
-					const FText CategoryAsText = FText::FromName(Category);
-					Section.AddMenuEntry(Category,
-						CategoryAsText,
-						FText::Format(LOCTEXT("CategoryDesc", "Enable/Disable {0} category"), CategoryAsText),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
-							FCanExecuteAction(),
-							FGetActionCheckState::CreateLambda([Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-						),
-						EUserInterfaceActionType::ToggleButton
-					);
-				});
+			// Cache category names under a tight lock scope
+			TArray<FName> Categories;
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
+				VisualLoggerProvider->EnumerateCategories([&Categories](const FName& Category)
+					{
+						Categories.Add(Category);
+					});
+			}
+
+			// Build menu entries outside the lock
+			for (const FName& Category : Categories)
+			{
+				const FText CategoryAsText = FText::FromName(Category);
+				Section.AddMenuEntry(Category,
+					CategoryAsText,
+					FText::Format(LOCTEXT("CategoryDesc", "Enable/Disable {0} category"), CategoryAsText),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					),
+					EUserInterfaceActionType::ToggleButton
+				);
+			}
 		}
 	}
 }
