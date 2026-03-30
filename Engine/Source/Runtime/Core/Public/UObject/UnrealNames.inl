@@ -53,6 +53,9 @@ REGISTER_NAME(34,EnumProperty)
 REGISTER_NAME(35,OptionalProperty)
 REGISTER_NAME(36,Utf8StrProperty)
 REGISTER_NAME(37,AnsiStrProperty)
+REGISTER_NAME(38,WeakObjectProperty)
+REGISTER_NAME(39,MulticastSparseDelegateProperty)
+REGISTER_NAME(40,FieldPathProperty)
 
 
 // Special types.
