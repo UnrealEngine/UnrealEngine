@@ -67,6 +67,26 @@ void SObjectProfilerWindow::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectProfilerWindow::SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
+{
+	AssetInfoProvider = InAssetInfoProvider;
+
+	if (AssetInfoProvider)
+	{
+		if (ObjectTableTreeView)
+		{
+			ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
+		}
+
+		if (ObjectDetailsView)
+		{
+			ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_ObjectTableTreeView(const FSpawnTabArgs& Args)
 {
@@ -82,6 +102,11 @@ TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_ObjectTableTreeView(const F
 	check(ObjectTableTreeView != nullptr);
 
 	ObjectTableTreeView->SetLogListingName(FObjectProfilerManager::Get()->GetLogListingName());
+
+	if (AssetInfoProvider)
+	{
+		ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
+	}
 
 	if (ObjectDetailsView)
 	{
@@ -127,7 +152,10 @@ TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_ObjectDetailsView(const FSp
 		];
 	check(ObjectDetailsView != nullptr);
 
-	ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+	if (AssetInfoProvider)
+	{
+		ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+	}
 
 	if (ObjectTableTreeView)
 	{
@@ -301,26 +329,6 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 				]
 			]
 		];
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SObjectProfilerWindow::SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
-{
-	AssetInfoProvider = InAssetInfoProvider;
-
-	if (AssetInfoProvider)
-	{
-		if (ObjectTableTreeView)
-		{
-			ObjectTableTreeView->SetAssetInfoProvider(AssetInfoProvider);
-		}
-
-		if (ObjectDetailsView)
-		{
-			ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
-		}
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
