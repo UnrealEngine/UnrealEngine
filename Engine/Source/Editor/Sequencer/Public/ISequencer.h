@@ -85,7 +85,6 @@ namespace UE
 {
 namespace Sequencer
 {
-class ISequencerWidget;
 
 enum class ETimeDomain : uint8;
 class FSequencerEditorViewModel;
@@ -261,9 +260,6 @@ public:
 
 	/** @return Widget used to display the sequencer */
 	virtual TSharedRef<SWidget> GetSequencerWidget() const = 0;
-	
-	/** @return Gets the interface with which you can interact with the widget used to display Sequencer. */
-	virtual UE::Sequencer::ISequencerWidget& GetSequencerWidgetInterface() const = 0;
 
 	/** @return The root movie scene being used */
 	virtual UMovieSceneSequence* GetRootMovieSceneSequence() const = 0;
