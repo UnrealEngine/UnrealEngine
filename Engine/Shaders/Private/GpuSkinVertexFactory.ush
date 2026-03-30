@@ -16,9 +16,6 @@
 #ifndef GPUSKIN_APEX_CLOTH
 #define GPUSKIN_APEX_CLOTH 0
 #endif
-#ifndef GPUSKIN_APEX_CLOTH_PREVIOUS
-#define GPUSKIN_APEX_CLOTH_PREVIOUS 0
-#endif
 
 #ifndef GPUSKIN_LIMIT_2BONE_INFLUENCES
 #define GPUSKIN_LIMIT_2BONE_INFLUENCES	0 // default is 4 bones 
@@ -368,13 +365,11 @@ float GetClothSimulWeight(uint StaticAlpha)
 float3 GetClothSimulPosition(int Index, bool bPrevious)
 {
 	float3 Position;
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if(bPrevious)
 	{
 		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].x);
 	}
 	else
-#endif
 	{
 		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].x);
 	}
@@ -383,13 +378,11 @@ float3 GetClothSimulPosition(int Index, bool bPrevious)
 float3 GetClothSimulNormal(int Index, bool bPrevious)
 {
 	float3 Normal;
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if(bPrevious)
 	{
 		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 2]);
 	}
 	else
-#endif
 	{
 		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 2]);
 	}
@@ -489,7 +482,6 @@ float3 MorphPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Int
 
 float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
-#if GPUSKIN_MORPH_USE_PREVIOUS
 	if (ResolvedView.FrameCounter == GPUSkinVF.MorphUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
 	{
 		// 3 + 3 floats because of the format defined in FMorphGPUSkinVertex
@@ -502,7 +494,6 @@ float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedi
 
 		return Intermediates.UnpackedPosition + PreviousDeltaPosition;
 	}
-#endif
 	return Intermediates.UnpackedPosition + Input.DeltaPosition;
 }
 #endif // GPUSKIN_MORPH_BLEND
@@ -766,11 +757,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		if( IsSimulatedVertex(Intermediates.ClothVertexInfluences[0]) )
 		{
 			Intermediates.SimulatedPosition = ClothingPosition(Intermediates.ClothVertexInfluences, false);
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 			Intermediates.PreviousSimulatedPosition = ClothingPosition(Intermediates.ClothVertexInfluences, true);
-#else
-			Intermediates.PreviousSimulatedPosition = Intermediates.SimulatedPosition;
-#endif
 		}
 		else
 		{
@@ -898,14 +885,12 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 {
 	float3 PrevSkinnedPosition = SkinPreviousPosition(Input, Intermediates);
 #if GPUSKIN_APEX_CLOTH
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if (GPUSkinAPEXClothVF.bEnabled && IsSimulatedVertex(Intermediates.ClothVertexInfluences[0]))
 	{
 		// Transform simulated position from cloth space into local space and blend with skinned position
 		float4 PrevTransformedSimulatedPos = mul(float4(Intermediates.PreviousSimulatedPosition.xyz, 1), GPUSkinAPEXClothVF.PreviousClothToLocal);
 		PrevSkinnedPosition = lerp(PrevSkinnedPosition, PrevTransformedSimulatedPos.xyz, GPUSkinAPEXClothVF.ClothBlendWeight * Intermediates.PreviousSimulatedPosition.w);
 	}
-#endif // GPUSKIN_APEX_CLOTH_PREVIOUS
 #endif // GPUSKIN_APEX_CLOTH
 	return PrevSkinnedPosition;
 }
