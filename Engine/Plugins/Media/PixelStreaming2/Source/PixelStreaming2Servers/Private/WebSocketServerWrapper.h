@@ -37,6 +37,7 @@ namespace UE::PixelStreaming2Servers
 		FWebSocketServerWrapper();
 		virtual ~FWebSocketServerWrapper();
 		void EnableWebServer(TArray<FWebSocketHttpMount> InDirectoriesToServe, bool bServeHttps, const FWebSocketServerCertificates& Certificates);
+		void SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback);
 		bool Launch(uint16 Port);
 		void Stop();
 		bool IsLaunched() const;
@@ -92,6 +93,7 @@ namespace UE::PixelStreaming2Servers
 		bool										   bServeHttps = false;
 		FWebSocketServerCertificates				   Certificates;
 		TArray<FWebSocketHttpMount>					   DirectoriesToServe;
+		FWebSocketFilterConnectionCallback			   FilterConnectionCallback;
 	};
 
 } // namespace UE::PixelStreaming2Servers

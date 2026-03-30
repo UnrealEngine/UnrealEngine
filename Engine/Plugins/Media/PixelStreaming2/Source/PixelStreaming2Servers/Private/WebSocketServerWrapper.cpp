@@ -82,6 +82,15 @@ namespace UE::PixelStreaming2Servers
 		Certificates = InCertificates;
 	}
 
+	void FWebSocketServerWrapper::SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback)
+	{
+		FilterConnectionCallback = MoveTemp(InFilterConnectionCallback);
+		if (WSServer)
+		{
+			WSServer->SetFilterConnectionCallback(FilterConnectionCallback);
+		}
+	}
+
 	bool FWebSocketServerWrapper::Launch(uint16 Port)
 	{
 		SetTickableTickType(ETickableTickType::Always);
@@ -91,6 +100,11 @@ namespace UE::PixelStreaming2Servers
 		if (bEnableWebServer)
 		{
 			WSServer->EnableHTTPServer(DirectoriesToServe, bServeHttps, Certificates);
+		}
+
+		if (FilterConnectionCallback.IsBound())
+		{
+			WSServer->SetFilterConnectionCallback(FilterConnectionCallback);
 		}
 
 		OnClientConnectedCallback.BindRaw(this, &FWebSocketServerWrapper::OnConnectionOpened);

@@ -611,6 +611,15 @@ public:
 
 	// End Input CVars
 
+	// Begin Signalling Server CVars
+	static UE_API TAutoConsoleVariable<FString> CVarAllowedOrigins;
+	UPROPERTY(config, EditAnywhere, Category = "SignallingServer", meta = (
+		DisplayName = "Allowed Origins",
+		ToolTip = "Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins. Leave empty to disable filtering. Examples: \"*\"  or \"https://example.com,http://192.168.0.*:8080\". Default: \"http://127.0.0.1,https://127.0.0.1\""
+		))
+	FString AllowedOrigins = TEXT("http://127.0.0.1,https://127.0.0.1");
+	// End Signalling Server CVars
+
 	// clang-format on
 
 	// Begin UDeveloperSettings Interface

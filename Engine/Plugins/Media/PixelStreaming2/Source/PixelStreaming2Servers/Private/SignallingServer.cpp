@@ -61,16 +61,100 @@ namespace UE::PixelStreaming2Servers
 		}
 	}
 
+	// Returns true if the origin string contains a port (e.g. "http://localhost:8080", "http://[::1]:8080")
+	// by checking for a colon after the host portion of the URL.
+	// Handles IPv6 addresses in brackets (e.g. "http://[::1]") where colons inside brackets are not ports.
+	static bool OriginHasPort(const FString& InOrigin)
+	{
+		int32 SchemeEnd;
+		if (InOrigin.FindChar(TEXT('/'), SchemeEnd) && InOrigin.Mid(SchemeEnd).StartsWith(TEXT("//")))
+		{
+			FString AfterScheme = InOrigin.Mid(SchemeEnd + 3);
+
+			// IPv6: skip past the bracketed address before looking for a port colon
+			if (AfterScheme.StartsWith(TEXT("[")))
+			{
+				int32 BracketEnd;
+				if (AfterScheme.FindChar(TEXT(']'), BracketEnd))
+				{
+					return AfterScheme.Mid(BracketEnd + 1).StartsWith(TEXT(":"));
+				}
+				return false;
+			}
+
+			// IPv4 / hostname: a colon after the scheme means a port
+			return AfterScheme.Contains(TEXT(":"));
+		}
+		return false;
+	}
+
+	EWebsocketConnectionFilterResult FSignallingServer::FilterConnection(FString Origin, FString ClientIP)
+	{
+		// If no allowed origins configured, accept all connections
+		if (AllowedOrigins.Num() == 0)
+		{
+			return EWebsocketConnectionFilterResult::ConnectionAccepted;
+		}
+
+		// Wildcard allows all origins we normalize to by adding":*" even if the user passes *
+		if (AllowedOrigins.Contains(TEXT("*:*")))
+		{
+			return EWebsocketConnectionFilterResult::ConnectionAccepted;
+		}
+
+		// Normalize: if the origin has no port, append ":*" so it can match patterns with ports
+		FString NormalizedOrigin = Origin;
+		if (!OriginHasPort(NormalizedOrigin))
+		{
+			NormalizedOrigin += TEXT(":*");
+		}
+
+		// Check if the origin matches any allowed pattern (supports wildcards e.g. http://192.168.0.*:8080)
+		for (const FString& AllowedOrigin : AllowedOrigins)
+		{
+			if (NormalizedOrigin.MatchesWildcard(AllowedOrigin, ESearchCase::IgnoreCase))
+			{
+				return EWebsocketConnectionFilterResult::ConnectionAccepted;
+			}
+		}
+
+		UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Rejected WebSocket connection from origin '{0}' (client IP: {1}). Allowed origins: [{2}]", Origin, ClientIP, FString::Join(AllowedOrigins, TEXT(", ")));
+		return EWebsocketConnectionFilterResult::ConnectionRefused;
+	}
+
 	bool FSignallingServer::LaunchImpl(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndpoints)
 	{
 		Utils::PopulateCirrusEndPoints(InLaunchArgs, OutEndpoints);
 		FURL PlayersURL = OutEndpoints[EEndpoint::Signalling_Players];
 		FURL StreamerURL = OutEndpoints[EEndpoint::Signalling_Streamer];
 
+		// Parse allowed origins for CORS filtering
+		FString AllowedOriginsArg = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--AllowedOrigins="), TEXT(""));
+		if (!AllowedOriginsArg.IsEmpty())
+		{
+			AllowedOriginsArg.ParseIntoArray(AllowedOrigins, TEXT(","), true);
+			for (FString& AllowedOrigin : AllowedOrigins)
+			{
+				AllowedOrigin.TrimStartAndEndInline();
+				// Normalize: if no port specified, append ":*" so it matches origins with any port
+				if (!OriginHasPort(AllowedOrigin))
+				{
+					AllowedOrigin += TEXT(":*");
+				}
+			}
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "CORS filtering enabled. Allowed origins: {0}", AllowedOriginsArg);
+		}
+
 		/*
 		 * --------------- Streamers websocket server ---------------
 		 */
 		StreamersWS = MakeUnique<FWebSocketServerWrapper>();
+		if (AllowedOrigins.Num() > 0)
+		{
+			FWebSocketFilterConnectionCallback FilterCallback;
+			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection);
+			StreamersWS->SetFilterConnectionCallback(MoveTemp(FilterCallback));
+		}
 		StreamersWS->OnMessage.AddRaw(this, &FSignallingServer::OnStreamerMessage);
 		StreamersWS->OnOpenConnection.AddRaw(this, &FSignallingServer::OnStreamerConnected);
 		StreamersWS->OnClosedConnection.AddRaw(this, &FSignallingServer::OnStreamerDisconnected);
@@ -104,6 +188,12 @@ namespace UE::PixelStreaming2Servers
 		 * --------------- Players websocket server ---------------
 		 */
 		PlayersWS = MakeUnique<FWebSocketServerWrapper>();
+		if (AllowedOrigins.Num() > 0)
+		{
+			FWebSocketFilterConnectionCallback FilterCallback;
+			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection);
+			PlayersWS->SetFilterConnectionCallback(MoveTemp(FilterCallback));
+		}
 		PlayersWS->EnableWebServer(GenerateDirectoriesToServe(), bServeHttps, Certificates);
 		PlayersWS->OnMessage.AddRaw(this, &FSignallingServer::OnPlayerMessage);
 		PlayersWS->OnOpenConnection.AddRaw(this, &FSignallingServer::OnPlayerConnected);

@@ -222,7 +222,8 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.HMD.ProjectionOffsetY", "HMDProjectionOffsetY" },
 	{ "PixelStreaming2.AllowPixelStreamingCommands", "InputAllowConsoleCommands" },
 	{ "PixelStreaming2.KeyFilter", "InputKeyFilter" },
-	{ "PixelStreaming2.WebRTC.CodecPreferences", "WebRTCCodecPreferences" }
+	{ "PixelStreaming2.WebRTC.CodecPreferences", "WebRTCCodecPreferences" },
+	{ "PixelStreaming2.InternalSignallingServer.AllowedOrigins", "AllowedOrigins" }
 };
 
 static const TSet<TPair<FString, FString>> GetMappedCmdArg = {
@@ -724,6 +725,14 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarInputKeyFilter
 		}),
 	ECVF_Default);
 // End Input CVars
+
+// Begin Signalling Server CVars
+TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarAllowedOrigins(
+	TEXT("PixelStreaming2.InternalSignallingServer.AllowedOrigins"),
+	TEXT("http://127.0.0.1,https://127.0.0.1"),
+	TEXT("Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins. Leave empty to disable filtering."),
+	ECVF_Default);
+// End Signalling Server CVars
 
 TArray<EVideoCodec> UPixelStreaming2PluginSettings::GetCodecPreferences()
 {

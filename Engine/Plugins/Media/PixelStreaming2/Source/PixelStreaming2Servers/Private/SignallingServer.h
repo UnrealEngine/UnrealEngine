@@ -57,12 +57,15 @@ namespace UE::PixelStreaming2Servers
 		void OnPlayerUnsubscribeMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj);
 		void OnPlayerStatsMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj);
 		
+		EWebsocketConnectionFilterResult FilterConnection(FString Origin, FString ClientIP);
+
 	protected:
 		TUniquePtr<FWebSocketProbe> Probe;
 		TUniquePtr<FWebSocketServerWrapper> StreamersWS;
 		TUniquePtr<FWebSocketServerWrapper> PlayersWS;
 
 		TMap<uint16, uint16> PlayerSubscriptions;
+		TArray<FString> AllowedOrigins;
 
 		DECLARE_DELEGATE_TwoParams(FMessageHandler, uint16, TSharedPtr<FJsonObject>);
 		TMap<FString, FMessageHandler> StreamerMessageHandlers;

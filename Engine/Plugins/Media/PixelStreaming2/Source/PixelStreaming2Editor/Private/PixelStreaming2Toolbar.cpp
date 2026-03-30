@@ -465,6 +465,47 @@ namespace UE::EditorPixelStreaming2
 			];
 		MenuBuilder.AddWidget(ViewerPortInputBlock, FText(), true);
 
+		TSharedRef<SWidget> AllowedOriginsInputBlock = SNew(SHorizontalBox)
+			.Visibility_Lambda([]() {
+				return !GetUseRemoteSignallingServer() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(36.0f, 3.0f, 8.0f, 3.0f))
+			[
+				SNew(STextBlock)
+					.Text(FText::FromString(TEXT("Allowed Origins: ")))
+					.ToolTipText(LOCTEXT("PixelStreaming2AllowedOriginsTooltip", "Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins."))
+					.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f)))
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.MaxWidth(200.0f)
+			[
+				SNew(SEditableTextBox)
+					.Text_Lambda([]() {
+						return FText::FromString(UPixelStreaming2PluginSettings::CVarAllowedOrigins.GetValueOnAnyThread());
+					})
+					.OnTextChanged_Lambda([](const FText& InText) {
+						UPixelStreaming2PluginSettings::CVarAllowedOrigins.AsVariable()->SetWithCurrentPriority(*InText.ToString());
+					})
+					.OnTextCommitted_Lambda([](const FText& InText, ETextCommit::Type InCommitType) {
+						UPixelStreaming2PluginSettings::CVarAllowedOrigins.AsVariable()->SetWithCurrentPriority(*InText.ToString());
+						// Save to ini so it persists across sessions
+						if (UPixelStreaming2PluginSettings* Settings = GetMutableDefault<UPixelStreaming2PluginSettings>())
+						{
+							Settings->AllowedOrigins = InText.ToString();
+							Settings->SaveConfig();
+						}
+					})
+					.IsEnabled_Lambda([]() {
+						TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = IPixelStreaming2EditorModule::Get().GetSignallingServer();
+						return !(SignallingServer.IsValid() && SignallingServer->HasLaunched());
+					})
+			];
+		MenuBuilder.AddWidget(AllowedOriginsInputBlock, FText(), true);
+
 		MenuBuilder.AddMenuEntry(
     		FPixelStreaming2Commands::Get().StartSignalling,       // Command
     		NAME_None,                                              // InExtensionHook
