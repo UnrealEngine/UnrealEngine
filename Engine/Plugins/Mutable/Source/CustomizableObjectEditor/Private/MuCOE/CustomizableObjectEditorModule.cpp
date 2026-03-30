@@ -1113,6 +1113,11 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 				}
 			}
 		}
+		
+		else if (UCustomizableObjectNodeMacroInstance* MacroInstanceNode = Cast<UCustomizableObjectNodeMacroInstance>(&Node))
+		{
+			AddObject(MacroInstanceNode->ParentMacroLibrary);
+		}
 	};
 
 	TArray<const UCustomizableObject*> VisitedObjects;
