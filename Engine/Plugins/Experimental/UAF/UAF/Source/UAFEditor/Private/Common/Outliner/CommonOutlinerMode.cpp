@@ -74,9 +74,9 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 					OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
 					return FReply::Handled();
 				}
-				else if (ThisAsset != OtherAsset)
+				else if (ThisAsset && ThisAsset != OtherAsset)
 				{
-					const FText ThisAssetText = FText::FromString(DragOverItem->WeakOwner.Pin()->GetName());
+					const FText ThisAssetText = FText::FromString(ThisAsset->GetName());
 					const FText FormattedMessage = FText::Format(LOCTEXT("MoveAndSubCategory", "Move {0} to {1} and make a sub-category of {2}"), DragCategoryText, ThisAssetText, EntryCategoryText);
 					OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, FormattedMessage);
 
@@ -112,9 +112,9 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 
 					return true;
 				}
-				else if (OtherAsset  && ThisAsset != OtherAsset)
+				else if (ThisAsset && OtherAsset && ThisAsset != OtherAsset)
 				{
-					const FText ThisAssetText = FText::FromString(DroppedOnItem->WeakOwner.Pin()->GetName());
+					const FText ThisAssetText = FText::FromString(ThisAsset->GetName());
 					const FText FormattedMessage = FText::Format(LOCTEXT("MoveAndSubCategory", "Move {0} to {1} and make a sub-category of {2}"), DropCategoryText, ThisAssetText, EntryCategoryText);
 
 					FScopedTransaction Transaction(FormattedMessage);
@@ -285,7 +285,7 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 			}
 			else if (ThisAsset && OtherAsset)
 			{
-				const FText ThisAssetText = FText::FromString(DroppedOnItem->WeakOwner.Pin()->GetName());
+				const FText ThisAssetText = FText::FromString(ThisAsset->GetName());
 				const FText FormattedMessage = FText::Format(LOCTEXT("MoveReorderCategory", "Move {0} to {1} and reorder before of {2}"), OtherCategoryText, ThisAssetText, ThisCategoryText);
 
 				FScopedTransaction Transaction(FormattedMessage);

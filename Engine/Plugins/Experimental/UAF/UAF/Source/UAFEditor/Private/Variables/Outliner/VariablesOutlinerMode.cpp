@@ -289,29 +289,32 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 				UUAFRigVMAsset* VariableAsset = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
 				UUAFRigVMAsset* CategoryAsset = DroppedOnCategory->WeakOwner.Get();
 
-				const FText OtherVariableNameText = FText::FromName(VariableEntry->GetVariableName());
-				const FText ThisVariableCategoryText = FText::FromString(DroppedOnCategory->GetDisplayString());
-				const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToCategoryFormat", "Moving {0} to Category {1}"), OtherVariableNameText, ThisVariableCategoryText);	
-				FScopedTransaction Transaction(FormattedMessage);
+				if (CategoryAsset)
+				{
+					const FText OtherVariableNameText = FText::FromName(VariableEntry->GetVariableName());
+					const FText ThisVariableCategoryText = FText::FromString(DroppedOnCategory->GetDisplayString());
+					const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToCategoryFormat", "Moving {0} to Category {1}"), OtherVariableNameText, ThisVariableCategoryText);	
+					FScopedTransaction Transaction(FormattedMessage);
 
-				UAnimNextVariableEntry* NewVariableEntry = VariableEntry;
+					UAnimNextVariableEntry* NewVariableEntry = VariableEntry;
+						
+					if (VariableAsset != CategoryAsset)
+					{
+						const FName VariableEntryName = VariableEntry->GetVariableName();
+						UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, CategoryAsset, true, true);
+						NewVariableEntry = Cast<UAnimNextVariableEntry>(UncookedOnly::FUtils::GetEditorData(CategoryAsset)->FindEntry(VariableEntryName));
+					}
+						
+					check(NewVariableEntry);
+						
+					// Only add if not already part of category
+					if (NewVariableEntry->GetVariableCategory() != DroppedOnCategory->CategoryPath)
+					{
+						NewVariableEntry->SetVariableCategory(DroppedOnCategory->CategoryPath);
+					}
 					
-				if (VariableAsset != CategoryAsset)
-				{
-					const FName VariableEntryName = VariableEntry->GetVariableName();
-					UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, CategoryAsset, true, true);
-					NewVariableEntry = Cast<UAnimNextVariableEntry>(UncookedOnly::FUtils::GetEditorData(CategoryAsset)->FindEntry(VariableEntryName));
+					return true;
 				}
-					
-				check(NewVariableEntry);
-					
-				// Only add if not already part of category
-				if (NewVariableEntry->GetVariableCategory() != DroppedOnCategory->CategoryPath)
-				{
-					NewVariableEntry->SetVariableCategory(DroppedOnCategory->CategoryPath);
-				}
-				
-				return true;
 			}
 		}
 		

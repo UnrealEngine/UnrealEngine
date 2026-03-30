@@ -107,7 +107,7 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 				const UUAFRigVMAssetEditorData* VariableEditorData = CollapseNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
 				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
-				if (VariableEditorData == CategoryEditorData)
+				if (VariableEditorData && VariableEditorData == CategoryEditorData)
 				{
 					const FText FormattedMessage = FText::Format(LOCTEXT("MoveFuncToCategoryFormat", "Moving {0} to Category {1}"), OtherFuncName, ThisFuncCategoryText);	
 					FScopedTransaction Transaction(FormattedMessage);
