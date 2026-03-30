@@ -27,6 +27,8 @@ public:
 	virtual TMap<UObject*, FTransform> GetViewportObjects() const override;
 #endif
 
+	virtual bool CanCullTaskIfUnwired() const override { return false; }
+	
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;

@@ -66,7 +66,6 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, GetInputPinTypeIdentifier());
 	Pin.SetAllowMultipleConnections(false);
 	Pin.SetNormalPin();
-	Pin.SetOverrideOrUserParamPin();
 	Pin.bAllowMultipleData = false;
 
 	FPCGPinProperties& PhyllotaxyPin = Properties.Emplace_GetRef(PV::Pins::GrowerPhyllotaxyInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhyllotaxy::AsId()});
