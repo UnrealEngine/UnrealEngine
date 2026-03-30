@@ -49,17 +49,17 @@ struct FRetargetStretchChainSettings
 	FName TargetChainName;
 
 	/** Enable/disable stretching. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings")
 	bool bEnabled = false;
 
 	/** Range 0 to 1. Default 0. Matches the total length of this chain with the mapped source chain.
 	*  At 0, the chain's length will be left alone
 	*  At 1, the chain will be stretched to match the length of the source.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	double MatchSourceLength = 0.0f;
 
 	/** Range 0 to inf. Default 1. A multiplier on the length of the chain, applied after matching the source length. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
 	double ScaleChainLength = 1.0f;
 	
 	bool operator==(const FRetargetStretchChainSettings& Other) const;

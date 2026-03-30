@@ -156,15 +156,19 @@ struct FIKRetargetFloorConstraintOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
 	TArray<FFloorConstraintChainSettings> ChainsToAffect;
 
+	/** Range 0 to 1. Default is 1. Blend the effect of the entire op on/off. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double Alpha = 1.0f;
+
 	/** Range 0 to inf. Default is 8. The height in cm from the floor below which the goal is snapped directly to the source bone height.
      * NOTE: if the source bone height is greater than this value, but lower than FloorHeightFalloffEnd, then the height will smoothly blend from the source
      * bone height, to the height of the goal in its normal retargeted position. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint Op Settings", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "100.0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "100.0"))
     double HeightFalloffOffset = 8.0f;
     
     /** Range 0 to inf. Default is 20. The height in cm from the floor below which the goal is gradually blended towards the source bone height.
      * NOTE: if the source bone is higher than this value, the height of the goal is left at its normal retargeted height. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint Op Settings", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "100.0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "100.0"))
     double HeightFalloffDistance = 20.0f;
 
 	UE_API virtual const UClass* GetControllerType() const override;
@@ -206,6 +210,7 @@ struct FToeConstraint
 		const FTargetSkeleton& InTargetSkeleton,
 		TArray<FTransform>& OutGlobalPose,
 		const FFloorConstraintChainSettings* InChainSettings,
+		FIKRetargetFloorConstraintOpSettings& InOpSettings,
 		const double InDeltaTime);
 
 	void UpdateFramePoints(
@@ -243,7 +248,8 @@ struct FFootConstraint
 	void Run(
 		FIKRigGoal& InOutGoal,
 		const TArray<FTransform>& OutTargetGlobalPose,
-		const FFloorConstraintChainSettings& InSettings);
+		const FFloorConstraintChainSettings& InChainSettings,
+		const FIKRetargetFloorConstraintOpSettings& InOpSettings);
 	
 	void UpdateBasePoints(const TArray<FTransform>& InGlobalPose, const FIKRigGoal* InGoal);
 	

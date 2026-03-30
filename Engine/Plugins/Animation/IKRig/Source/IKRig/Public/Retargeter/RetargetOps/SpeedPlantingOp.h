@@ -25,11 +25,15 @@ struct FRetargetSpeedPlantingSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
+	/** Range 0 to 1. Default 1. Blends the effect of the speed planting on this chain only. At 0, there is no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0;
+
 	/** The name of the curve on the source animation that contains the speed of the end effector bone.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintReadWrite, Category = "Plant IK by Speed", meta = (ClampMin = "0.0", ClampMax = "100.0", UIMin = "0.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintReadWrite, Category = "Chain Settings", meta = (ClampMin = "0.0", ClampMax = "100.0", UIMin = "0.0", UIMax = "100.0"))
 	FName SpeedCurveName;
 
-	bool operator==(const FRetargetSpeedPlantingSettings& Other) const { return SpeedCurveName == Other.SpeedCurveName; };
+	bool operator==(const FRetargetSpeedPlantingSettings& Other) const;
 	FName GetName() const { return TargetChainName; };
 	void SetName(const FName InName) { TargetChainName = InName; };
 };
@@ -49,25 +53,29 @@ struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
 	TArray<FRetargetSpeedPlantingSettings> ChainsToSpeedPlant;
 
+	/** Range 0 to 1. Default 1. Blends the effect of the speed planting. At 0, there is no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0;
+	
 	/** Range 0 to 100. Default 15. The maximum speed a source bone can be moving while being considered 'planted'.
 	*  The target IK goal will not be allowed to move whenever the source bone speed drops below this threshold speed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
 	double SpeedThreshold = 15.0f;
 
 	/** The method to use when blending the IK goal in/out of a planted position.
 	 * The Spring method uses a critically damped spring equation to blend into and out of the planted states.
 	 * The Move Towards method can more accurately track fast motion without looking mushy. It only blends out of planted states. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	ESpeedPlantBlendMethod BlendMethod = ESpeedPlantBlendMethod::Spring;
 
 	/** The maximum speed in cm/s that the goal will move to catch up to the animation after unplanting. This blended towards the animated velocity
 	 * as the goal catches up to animated location after unplanting. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "2000.0", 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "2000.0", 
 		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
 	double MaxBlendSpeed = 900.0;
 
 	/** Seconds to reach MaxBlendSpeed. Determines how rapidly the goal accelerates after unplanting. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "1.0", 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "1.0", 
 		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
 	double TimeToMaxSpeed = 0.2;
 
@@ -75,14 +83,14 @@ struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 	 * This allows the goal speed to gradually blend towards the target speed as the goal location approaches the animated location.
 	 * Reduce this to remove velocity discontinuities when catching up to the animation.
 	 * 1.0 is very soft, 20.0 is very sharp. Default is 10.0. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "20.0", 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "20.0", 
 		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
 	double ArrivalSpeedGain = 10.0f;
 	
 	/**
 	* The spring strength determines how hard it will pull towards the target when planting and unplanting.
 	* The value is the frequency (hz) at which it will oscillate when there is no damping. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(Input, ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0",
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta=(Input, ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0",
 		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::Spring", EditConditionHides))
 	double SpringStrength = 3.0f;
 	// Deprecated in 5.8, replaced with higher-level "Strength" param

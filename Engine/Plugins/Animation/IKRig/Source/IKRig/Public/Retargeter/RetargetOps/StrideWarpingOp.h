@@ -32,8 +32,12 @@ struct FRetargetStrideWarpChainSettings
 	FName TargetChainName;
 	
 	/** Whether to warp the location of the IK goal on this chain. Default is true. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta=(ReinitializeOnEdit))
 	bool EnableStrideWarping = true;
+
+	/** Range 0 to 1. Default 1. Blends the effect of the stride warping on this chain only. At 0, there is no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (EditCondition = "EnableStrideWarping", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0;
 
 	UE_API bool operator==(const FRetargetStrideWarpChainSettings& Other) const;
 	FName GetName() const { return TargetChainName; };
@@ -49,6 +53,10 @@ struct FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Setup, meta=(ReinitializeOnEdit))
 	TArray<FRetargetStrideWarpChainSettings> ChainSettings;
 
+	/** Range 0 to 1. Default 1. Blends the effect of all stride warping on/off. At 0, there is no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0;
+
 	/** Defines the source used to determine the forward direction as the character animates in world space. Default is "Goals".
 	 * This method uses various positions on the character to create a "best fit" global rotation that approximates the facing direction of the character over time.
 	 * This global rotation is used to define the forward and sideways directions used when warping goals along those axes.
@@ -57,40 +65,40 @@ struct FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 	 * Chain: uses the positions of the bones in a retarget chain to approximate the facing direction. This is best when used with the spine chain for characters with a horizontal spine, like quadrupeds.
 	 * Root Bone: uses the rotation of the root bone of the skeleton. This is most robust, but character must have correct root motion with yaw rotation in movement direction.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	EWarpingDirectionSource DirectionSource = EWarpingDirectionSource::Goals;
 	
 	/** The world space axis that represents the forward facing direction for your character. By default, in Unreal, this is +Y.  */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	EBasicAxis ForwardDirection = EBasicAxis::Y;
 
 	/** When using the "Chain" option as a Direction Source, this defines the chain to use to determine the facing direction of the character.
 	 * Typically this would be the chain that contains the Spine bones. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta=(EditCondition="DirectionSource == EWarpingDirectionSource::Chain"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta=(EditCondition="DirectionSource == EWarpingDirectionSource::Chain"))
 	FName DirectionChain;
 
 	/** Range 0 to Inf. Default 1. Warps IK goal positions in the forward direction. Useful for stride warping.
 	 * Values below 1 will create smaller, squashed strides. Values greater than 1 will create stretched, longer strides.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
 	double WarpForwards = 1.0f;
 
 	/** Range -+Inf. Default is 0. A static offset in world units to move the IK goals perpendicular to the forward direction.
 	 * Values less than zero will move the goals towards the center-line of the character. Values greater than zero push the goals outwards.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "-10.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "-10.0", UIMax = "100.0"))
 	double SidewaysOffset = 0.0f;
 
 	/** Range 0 to +Inf. Default is 1.0f.
 	 * Values below 1 pull all the goals towards the average of all the goals (towards each other).
 	 * Values greater than 1 push the goals apart.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "0.0", UIMax = "2.0", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "0.0", UIMax = "2.0", ClampMin = "0.0"))
 	double WarpSplay = 1.0f;
 
 	/** Adjust the size of the debug drawing */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	double DebugDrawSize = 5.0;
 	
 	/** Adjust the thickness of the debug drawing */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	double DebugDrawThickness = 5.0;
 
 	UE_API virtual const UClass* GetControllerType() const override;
@@ -116,12 +124,17 @@ struct TStructOpsTypeTraits<FIKRetargetStrideWarpingOpSettings> : public TStruct
 
 struct FStrideWarpGoalData
 {
-	FStrideWarpGoalData(const FName InGoalName, const FTransform& InGlobalRefPoseOfGoalBone) :
+	FStrideWarpGoalData(
+		const FName InGoalName,
+		const FTransform& InGlobalRefPoseOfGoalBone,
+		const FRetargetStrideWarpChainSettings& InChainSettings) :
 		IKRigGoalName(InGoalName),
-		GlobalRefPoseOfGoalBone(InGlobalRefPoseOfGoalBone) {};
+		GlobalRefPoseOfGoalBone(InGlobalRefPoseOfGoalBone),
+		Settings(&InChainSettings) {};
 	
 	FName IKRigGoalName;
 	FTransform GlobalRefPoseOfGoalBone;
+	const FRetargetStrideWarpChainSettings* Settings;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp IK Goals"))

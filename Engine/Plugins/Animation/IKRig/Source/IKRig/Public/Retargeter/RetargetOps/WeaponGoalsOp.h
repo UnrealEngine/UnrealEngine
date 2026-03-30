@@ -62,6 +62,10 @@ struct FIKRetargetWeaponGoalsOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category = "Bones", meta=(NotOverrideable))
 	FBoneReference IKHandGun;
 
+	/** Range 0 to 1. Default 1. Blends the effect of the op off. At 0, there is no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0;
+	
 	/* When false, all weapon scaling is skipped and WeaponScale has no effect. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	bool bEnableWeaponScale = true;

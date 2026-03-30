@@ -37,12 +37,16 @@ struct FIKRetargetFilterBoneOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup, meta=(ReinitializeOnEdit))
 	TArray<FFilterBoneData> BonesToFilter;
 
+	/** Range 0 to 1. Default 1. Blends the effect of the entire op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double Alpha = 1.0f;
+
 	/** The settings to control the One-Euro filter behavior */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Op Settings")
 	FOneEuroFilterSettings FilterSettings;
 
 	/* If true, filter is reset when playback loops. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Op Settings")
 	bool bResetPlayback = true;
 
 	UE_API virtual const UClass* GetControllerType() const override;

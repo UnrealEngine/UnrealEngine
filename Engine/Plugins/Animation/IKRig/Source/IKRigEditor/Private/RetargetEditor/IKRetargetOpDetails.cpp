@@ -198,6 +198,13 @@ void FIKRetargetOpBaseSettingsCustomization::AddBaseOpProperties(
 	for (TFieldIterator<FProperty> It(OpBaseStructType); It; ++It)
 	{
 		FProperty* BaseProp = *It;
+
+		// the enabled property is displayed as a checkbox on the op itself
+		if (BaseProp->GetFName() == GET_MEMBER_NAME_CHECKED(FIKRetargetOpSettingsBase, bEnabled))
+		{
+			continue;
+		}
+		
 		TSharedPtr<IPropertyHandle> BasePropHandle = StructPropertyHandle->GetChildHandle(BaseProp->GetFName());
 		if (BasePropHandle.IsValid())
 		{
@@ -370,11 +377,8 @@ void FStrideWarpOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the warping properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Warping"));
-	// add the debug properties
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
-	// add the properties from the base op
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -412,10 +416,8 @@ void FSpeedPlantOpCustomization::CustomizeChildren(
 	[
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
-
-	// add speed planting properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Speed Planting"));
-	// add the properties from the base op
+	
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -439,7 +441,7 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 	ChainListConfig.OpWithChainMapping = OpName;
 	ChainListConfig.Controller = AssetController;
 	ChainListConfig.bEnableGoalColumn = true;
-	ChainListConfig.bEnableChainMapping = true;
+	ChainListConfig.bEnableChainMapping = false;
 	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UPoleVectorSettingsWrapper, Settings);
 	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetPoleVectorSettings, TargetChainName)};
 	ChainListConfig.ChainSettingsGetterFunc =
@@ -453,7 +455,7 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -579,7 +581,7 @@ void FStretchChainOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -618,10 +620,7 @@ void FFloorConstraintOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add op properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Floor Constraint Op Settings"));
-	
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -703,10 +702,7 @@ void FOffsetGoalsOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add op properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
-	
-	// add the properties from the base op
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -745,10 +741,7 @@ void FScaleGoalsOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add op properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Alpha"));
-	
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 

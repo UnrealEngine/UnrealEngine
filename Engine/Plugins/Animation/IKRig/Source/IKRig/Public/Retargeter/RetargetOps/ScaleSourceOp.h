@@ -23,16 +23,16 @@ struct FIKRetargetScaleSourceOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 	
 	/** Range 0.01 to +inf. Default 1. Scales the incoming source pose. Affects entire skeleton and all IK goals.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Scale, meta = (ReinitializeOnEdit, ClampMin = "0.01", UIMin = "0.01", UIMax = "10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ReinitializeOnEdit, ClampMin = "0.01", UIMin = "0.01", UIMax = "10.0"))
 	double SourceScaleFactor = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ScalePivot)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	EScaleSourcePivot ScalePivot = EScaleSourcePivot::ComponentOrigin;
 
-	UPROPERTY(EditAnywhere, Category = ScalePivot, meta=(NotOverrideable))
+	UPROPERTY(EditAnywhere, Category = "Op Settings", meta=(NotOverrideable))
 	FBoneReference ScalePivotBone;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ScalePivot)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	bool bProjectScalePivotToFloor = false;
 
 	UE_API virtual const UClass* GetControllerType() const override;

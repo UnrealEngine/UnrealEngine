@@ -168,7 +168,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		}
 		
 		// store goal to warp
-		GoalsToWarp.Emplace(Goal->Name, TargetGlobalRetargetPose[GoalBoneIndex]);
+		GoalsToWarp.Emplace(Goal->Name, TargetGlobalRetargetPose[GoalBoneIndex], ChainSettings);
 	}
 
 	bIsInitialized = !GoalsToWarp.IsEmpty();
@@ -334,24 +334,30 @@ void FIKRetargetStrideWarpingOp::Run(
 
 		// get initial goal position
 		const FVector& InitialPosition = GoalToWarp.GlobalRefPoseOfGoalBone.GetLocation();
+		// accumulate a warped position to apply to the goal
+		FVector WarpedPosition = Goal->Position;
 		
 		// forward warping
 		const FVector InitialGoalInOrigSpace = InitialBodyTransform.InverseTransformPosition(InitialPosition);
 		const FVector IntialGoalInCurrentSpace = CurrentBodyTransform.TransformPosition(InitialGoalInOrigSpace);
 		const FPlane FwdPlane(IntialGoalInCurrentSpace, Fwd);
 		const FVector GoalProjOnFwdPlane = FwdPlane.PointPlaneProject(Goal->Position, FwdPlane);
-		Goal->Position = GoalProjOnFwdPlane + ((Goal->Position - GoalProjOnFwdPlane) * Settings.WarpForwards);
+		WarpedPosition = GoalProjOnFwdPlane + ((WarpedPosition - GoalProjOnFwdPlane) * Settings.WarpForwards);
 
 		// sideways offset
 		// first determine which side the goal is on originally
 		float GoalSideMultiplier = static_cast<float>(FVector::DotProduct(InitialPosition.GetSafeNormal(), SideOrig));
 		// push goal by offset in the newly calculated sideways direction
-		Goal->Position += Side * Settings.SidewaysOffset * GoalSideMultiplier;
+		WarpedPosition += Side * Settings.SidewaysOffset * GoalSideMultiplier;
 
 		// splay warping
 		FVector SplayOrigin = CurrentBodyPosition;
-		SplayOrigin.Z = Goal->Position.Z;
-		Goal->Position = SplayOrigin + (Goal->Position - SplayOrigin) * Settings.WarpSplay;
+		SplayOrigin.Z = WarpedPosition.Z;
+		WarpedPosition = SplayOrigin + (WarpedPosition - SplayOrigin) * Settings.WarpSplay;
+
+		// alpha blend the goal location towards the warped position
+		const float Alpha = GoalToWarp.Settings->Alpha * Settings.Alpha;
+		Goal->Position = FMath::Lerp(Goal->Position, WarpedPosition, Alpha);
 
 		// goals are additive by default, this one is now in component space
 		Goal->PositionSpace = EIKRigGoalSpace::Component;

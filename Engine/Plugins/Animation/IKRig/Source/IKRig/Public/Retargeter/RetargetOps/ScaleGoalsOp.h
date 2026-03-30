@@ -52,7 +52,7 @@ struct FIKRetargetScaleGoalsOpSettings : public FIKRetargetOpSettingsBase
 	TArray<FIKRetargetScaleGoalsChainSettings> Chains;
 
 	/** Range 0 to 1. Default 1. Blend the effect on all chains on/off. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Alpha", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double Alpha = 1.0f;
 
 	virtual const UClass* GetControllerType() const override;

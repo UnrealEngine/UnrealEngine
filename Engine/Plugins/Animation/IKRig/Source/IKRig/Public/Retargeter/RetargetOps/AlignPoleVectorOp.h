@@ -103,6 +103,10 @@ struct FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chains")
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
 
+	/** Range 0 to 1. Default 1. Blends the effect of the entire op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double Alpha = 1.0f;
+
 	UE_API void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
 
 	UE_API virtual const UClass* GetControllerType() const override;

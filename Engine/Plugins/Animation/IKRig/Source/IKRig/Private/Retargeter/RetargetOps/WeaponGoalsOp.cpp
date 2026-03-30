@@ -140,6 +140,7 @@ void FIKRetargetWeaponGoalOp::Run(
 			(int32)ERetargetWeaponBone::LeftHandAttach,
 			(int32)ERetargetWeaponBone::RightHandAttach,
 			(int32)ERetargetWeaponBone::HandGun };
+		const FVector FinalScale = FMath::Lerp(FVector::OneVector, Scale, Settings.Alpha);
 		for (int32 Index : BonesToScale)
 		{
 			const int32 BoneIndex = BoneIndices[Index];
@@ -147,7 +148,7 @@ void FIKRetargetWeaponGoalOp::Run(
 			{
 				// scale the bone and propagate to children
 				FTransform BoneTransform = OutTargetGlobalPose[BoneIndex];
-				BoneTransform.SetScale3D(Scale);
+				BoneTransform.SetScale3D(FinalScale);
 				TargetSkeleton.SetGlobalTransformAndUpdateChildren(BoneIndex, BoneTransform, OutTargetGlobalPose);
 			}
 		}
@@ -164,7 +165,8 @@ void FIKRetargetWeaponGoalOp::Run(
 		{
 			const FTransform& LeftHand = OutTargetGlobalPose[LeftHandBoneIndex];
 			const FTransform& RightHand = OutTargetGlobalPose[RightHandBoneIndex];
-			const FVector BlendedPosition = FMath::Lerp(LeftHand.GetLocation(), RightHand.GetLocation(), Settings.LeftRightHandIKAlpha);
+			const float Alpha = Settings.LeftRightHandIKAlpha * Settings.Alpha;
+			const FVector BlendedPosition = FMath::Lerp(LeftHand.GetLocation(), RightHand.GetLocation(), Alpha);
 			FTransform HandGunTransform = OutTargetGlobalPose[HandGunBoneIndex];
 			HandGunTransform.SetTranslation(BlendedPosition);
 			TargetSkeleton.SetGlobalTransformAndUpdateChildren(HandGunBoneIndex, HandGunTransform, OutTargetGlobalPose);
@@ -182,11 +184,13 @@ void FIKRetargetWeaponGoalOp::Run(
 		};
 	if (FIKRigGoal* LeftHandGoal = GoalContainer.FindGoalByName(LeftHandGoalName))
 	{
-		BlendGoalToIKHandBone(LeftHandGoal, BoneIndices[(int32)ERetargetWeaponBone::IKHandLeft], Settings.LeftHandIKAlpha);
+		const float Alpha = Settings.LeftHandIKAlpha * Settings.Alpha;
+		BlendGoalToIKHandBone(LeftHandGoal, BoneIndices[(int32)ERetargetWeaponBone::IKHandLeft], Alpha);
 	}
 	if (FIKRigGoal* RightHandGoal = GoalContainer.FindGoalByName(RightHandGoalName))
 	{
-		BlendGoalToIKHandBone(RightHandGoal, BoneIndices[(int32)ERetargetWeaponBone::IKHandRight], Settings.RightHandIKAlpha);
+		const float Alpha = Settings.RightHandIKAlpha * Settings.Alpha;
+		BlendGoalToIKHandBone(RightHandGoal, BoneIndices[(int32)ERetargetWeaponBone::IKHandRight], Alpha);
 	}
 }
 

@@ -18,6 +18,11 @@
 
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
 
+bool FRetargetSpeedPlantingSettings::operator==(const FRetargetSpeedPlantingSettings& Other) const
+{
+	return SpeedCurveName == Other.SpeedCurveName && FMath::IsNearlyEqualByULP(Alpha,Other.Alpha);
+}
+
 const UClass* FIKRetargetSpeedPlantingOpSettings::GetControllerType() const
 {
 	return UIKRetargetSpeedPlantingController::StaticClass();
@@ -150,7 +155,8 @@ void FSpeedPlantingGoalState::Update(
 		}
 	}
 
-	IKRigGoal->Position = CurrentPosition;
+	const float Alpha = Settings->Alpha * InSettings.Alpha;
+	IKRigGoal->Position = FMath::Lerp(IKRigGoal->Position, CurrentPosition, Alpha);
 }
 
 void FSpeedPlantingGoalState::Reset()

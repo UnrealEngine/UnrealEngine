@@ -226,6 +226,7 @@ void FToeConstraint::RunAfterParent(
 	const FTargetSkeleton& InTargetSkeleton,
 	TArray<FTransform>& OutGlobalPose,
 	const FFloorConstraintChainSettings* InChainSettings,
+	FIKRetargetFloorConstraintOpSettings& InOpSettings,
 	const double InDeltaTime)
 {
 	if (!bToeReady)
@@ -248,7 +249,8 @@ void FToeConstraint::RunAfterParent(
 	ThetaRadians = AngleFilter.Update(ThetaRadians, InDeltaTime, OneEuroFilterSettings);
 
 	// alpha the whole effect
-	ThetaRadians = FMath::Lerp(0, ThetaRadians, AllToeSettings->Alpha * InChainSettings->Alpha);
+	const float Alpha = AllToeSettings->Alpha * InChainSettings->Alpha * InOpSettings.Alpha;
+	ThetaRadians = FMath::Lerp(0, ThetaRadians, Alpha);
 
 	// convert to a quaternion that rotates around the pitch axis by theta
 	const FQuat DeltaRotation = FQuat(PitchAxis, ThetaRadians);
@@ -424,7 +426,8 @@ double FToeConstraint::CalcToeCorrectionAngle()
 void FFootConstraint::Run(
 	FIKRigGoal& InOutGoal,
 	const TArray<FTransform>& OutTargetGlobalPose,
-	const FFloorConstraintChainSettings& InSettings)
+	const FFloorConstraintChainSettings& InChainSettings,
+	const FIKRetargetFloorConstraintOpSettings& InOpSettings)
 {
 	if (!bReadyToRun)
 	{
@@ -435,10 +438,11 @@ void FFootConstraint::Run(
 	UpdateBasePoints(OutTargetGlobalPose, &InOutGoal);
 	const int32 LowestBasePointIndex = GetIndexOfLowestPoint();
 	const double BaseHeight = Points[LowestBasePointIndex].Z;
-	const double BaseDelta = (BaseHeight < 0.0f ? FMath::Abs(BaseHeight) : 0.0) * InSettings.Alpha;
+	const double BaseDelta = BaseHeight < 0.0f ? FMath::Abs(BaseHeight) : 0.0;
 	
 	// move the goal up
-	InOutGoal.Position.Z += BaseDelta;
+	const double Alpha = InChainSettings.Alpha * InOpSettings.Alpha;
+	InOutGoal.Position.Z += BaseDelta * Alpha;
 }
 
 void FFloorConstraint::Initialize(
@@ -498,7 +502,7 @@ void FFloorConstraint::Run(
 		// calculate the target height of the goal by blending towards the source height when close to floor
 		const double FalloffRange = FMath::Max(1.0,FalloffEndHeight - FalloffStartHeight);
 		const double Falloff = SourceHeight < FalloffStartHeight ? 1.0f : 1.0f - (SourceHeight - FalloffStartHeight) / FalloffRange;
-		const double Weight = Falloff * Settings->Alpha;
+		const double Weight = Falloff * Settings->Alpha * InOpSettings.Alpha;
 		const double HeightOffset = FMath::Lerp(0.0f, HeightOffsetInRefPose, Settings->MaintainHeightOffset);
 		const double TargetHeight = SourceHeight + HeightOffset;
 		
@@ -507,7 +511,7 @@ void FFloorConstraint::Run(
 	}
 
 	// run the foot/floor constraint based on new goal location
-	FootConstraint.Run(Goal, OutTargetGlobalPose, *Settings);
+	FootConstraint.Run(Goal, OutTargetGlobalPose, *Settings, InOpSettings);
 }
 
 bool FIKRetargetFloorConstraintOp::Initialize(
@@ -628,7 +632,7 @@ void FIKRetargetFloorConstraintOp::RunAfterParent(
 		
 		for (FToeConstraint& Toe : FloorConstraint.ToeConstraints)
 		{
-			Toe.RunAfterParent(TargetSkeleton, OutTargetGlobalPose, FloorConstraint.Settings, InDeltaTime);
+			Toe.RunAfterParent(TargetSkeleton, OutTargetGlobalPose, FloorConstraint.Settings, Settings, InDeltaTime);
 		}
 	}
 }
