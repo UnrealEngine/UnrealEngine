@@ -510,7 +510,7 @@ bool FDeferredLightVS::ShouldCompilePermutation(const FGlobalShaderPermutationPa
 	FPermutationDomain PermutationVector(Parameters.PermutationId);
 	if (PermutationVector.Get<FRadialLight>())
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) || IsMobileDeferredShadingEnabled(Parameters.Platform) || MobileLocalLightsBufferEnabled(Parameters.Platform);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) || IsMobileDeferredShadingEnabled(Parameters.Platform);
 	}
 	// used with FPrefilterPlanarReflectionPS on mobile
 	return true;

@@ -1723,12 +1723,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			}
 		}
 
-		// Local Light prepass
-		if (bRendererOutputFinalSceneColor)
-		{
-			RenderMobileLocalLightsBuffer(GraphBuilder, SceneTextures, SortedLightSet);
-		}
-
 		if (bRendererOutputFinalSceneColor)
 		{
 			if (bRequiresDBufferDecals)

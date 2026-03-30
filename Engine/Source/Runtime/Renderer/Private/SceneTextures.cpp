@@ -823,16 +823,6 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 	}
 #endif
 
-	extern bool MobileMergeLocalLightsInPrepassEnabled(const FStaticShaderPlatform Platform);
-	if(MobileMergeLocalLightsInPrepassEnabled(Config.ShaderPlatform))
-	{
-		FRDGTextureDesc MobileLocalLightTextureADesc = FRDGTextureDesc::Create2D(Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Transparent, TexCreate_RenderTargetable | TexCreate_ShaderResource);
-		SceneTextures.MobileLocalLightTextureA = GraphBuilder.CreateTexture(MobileLocalLightTextureADesc, TEXT("MobileLocalLightTextureA"));
-
-		FRDGTextureDesc MobileLocalLightTextureBDesc = FRDGTextureDesc::Create2D(Config.Extent, PF_B8G8R8A8, FClearValueBinding({ 0.5f, 0.5f, 0.5f, 0.f }), TexCreate_RenderTargetable | TexCreate_ShaderResource);
-		SceneTextures.MobileLocalLightTextureB = GraphBuilder.CreateTexture(MobileLocalLightTextureBDesc, TEXT("MobileLocalLightTextureB"));
-	}
-
 	SceneTextures.DBufferTextures = MakePimpl<FDBufferTextures, EPimplPtrMode::DeepCopy>();
 	SceneTextures.SubstrateSceneData = MakePimpl<FSubstrateSceneData, EPimplPtrMode::DeepCopy>();
 
@@ -988,8 +978,6 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(GBufferSGGX, Results);
 	AddTextureIfNonNull(DepthAux, Results);
 	AddTextureIfNonNull(Velocity, Results);
-	AddTextureIfNonNull(MobileLocalLightTextureA, Results);
-	AddTextureIfNonNull(MobileLocalLightTextureB, Results);
 	AddTextureIfNonNull(ScreenSpaceAO, Results);
 	AddTextureIfNonNull(DebugAux, Results);
 #if WITH_EDITOR
@@ -1333,16 +1321,6 @@ void SetupMobileSceneTextureUniformParameters(
 				SceneTextureParameters.SceneDepthAuxTexture = SceneTextures->DepthAux.Resolve;
 				SceneTextureParameters.SceneDepthAuxTextureArray = SceneTextures->DepthAux.Resolve;
 			}
-		}
-
-		if (HasBeenProduced(SceneTextures->MobileLocalLightTextureA))
-		{
-			SceneTextureParameters.LocalLightTextureA = SceneTextures->MobileLocalLightTextureA;
-		}
-
-		if (HasBeenProduced(SceneTextures->MobileLocalLightTextureB))
-		{
-			SceneTextureParameters.LocalLightTextureB = SceneTextures->MobileLocalLightTextureB;
 		}
 
 		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::CustomDepth))

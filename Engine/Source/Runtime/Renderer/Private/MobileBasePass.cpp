@@ -20,21 +20,6 @@
 #include "VariableRateShadingImageManager.h"
 #include "SceneCore.h"
 
-bool MobileLocalLightsBufferEnabled(const FStaticShaderPlatform Platform)
-{
-	return FReadOnlyCVARCache::MobileForwardLocalLights(Platform) == 2;
-}
-
-bool MobileMergeLocalLightsInPrepassEnabled(const FStaticShaderPlatform Platform)
-{
-	return MobileLocalLightsBufferEnabled(Platform) && MobileUsesFullDepthPrepass(Platform);
-}
-
-bool MobileMergeLocalLightsInBasepassEnabled(const FStaticShaderPlatform Platform)
-{
-	return MobileLocalLightsBufferEnabled(Platform) && !MobileUsesFullDepthPrepass(Platform);
-}
-
 int32 GMobileForwardLocalLightsSinglePermutation = 0;
 FAutoConsoleVariableRef CVarMobileForwardLocalLightsSinglePermutation(
 	TEXT("r.Mobile.Forward.LocalLightsSinglePermutation"),
@@ -51,20 +36,7 @@ bool MobileLocalLightsUseSinglePermutation(EShaderPlatform ShaderPlatform)
 EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform ShaderPlatform)
 {
 	const int32 MobileForwardLocalLightsIniValue = FReadOnlyCVARCache::MobileForwardLocalLights(ShaderPlatform);
-
-	if (MobileForwardLocalLightsIniValue > 0)
-	{
-		if (MobileForwardLocalLightsIniValue == 1)
-		{
-			return EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED;
-		}
-		else if (MobileForwardLocalLightsIniValue == 2)
-		{
-			return EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER;
-		}
-	}
-
-	return EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
+	return MobileForwardLocalLightsIniValue > 0 ? EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED: EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 }
 
 uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
@@ -245,17 +217,6 @@ bool MobileBasePass::GetShaders(
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED:
 		{
 			return GetMobileBasePassShaders<EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED>(
-				LightMapPolicy,
-				MaterialResource,
-				VertexFactoryType,
-				ColoredTransmittanceFallback,
-				VertexShader,
-				PixelShader
-				);
-		}
-		case EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER:
-		{
-			return GetMobileBasePassShaders<EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER>(
 				LightMapPolicy,
 				MaterialResource,
 				VertexFactoryType,

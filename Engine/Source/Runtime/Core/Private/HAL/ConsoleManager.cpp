@@ -4029,8 +4029,7 @@ static TAutoConsoleVariable<int32> CVarMobileForwardEnableLocalLights(
 	TEXT("r.Mobile.Forward.EnableLocalLights"),
 	1,
 	TEXT("0: Local Lights Disabled (default)\n"
-		"1: Local Lights Enabled\n"
-		"2: Local Lights Buffer Enabled\n"),
+		"1: Local Lights Enabled\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarMobileRenderRectLightsAsSpotLights(

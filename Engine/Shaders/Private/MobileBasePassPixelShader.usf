@@ -1092,73 +1092,7 @@ void Main(
 #endif
 
 	// Local lights
-#if  MERGED_LOCAL_LIGHTS_MOBILE == 1
-	{
-		FDeferredLightData MergedLightData = (FDeferredLightData)0;
-		half3 LocalLightA = MobileSceneTextures.LocalLightTextureA.Load(int3(SvPosition.xy, 0)).xyz; 
-		half4 LocalLightB = MobileSceneTextures.LocalLightTextureB.Load(int3(SvPosition.xy, 0));
-
-		MergedLightData.SourceRadius	= 0;
-		MergedLightData.SourceLength	= 0;
-		MergedLightData.Tangent			= 0;
-		MergedLightData.SoftSourceRadius= 0;
-		MergedLightData.SpecularScale	= LocalLightB.a;
-		MergedLightData.DiffuseScale	= 1.f; // Diffuse scale is not handled with merged light
-		MergedLightData.bSpotLight		= false;
-		MergedLightData.bRectLight		= false;
-		MergedLightData.Color = LocalLightA.rgb;
-		MergedLightData.bRadialLight = false;
-
-		half4 LightAttenuation = half4(1, 1, 1, 1); 
-		float SurfaceShadow = 0;
-
-		MergedLightData.Direction = OctahedronToUnitVector(Pack888To1212(LocalLightB.rgb) * 2 - 1);
-
-		FLightAccumulator NewLighting = AccumulateDynamicLighting(MaterialParameters.WorldPosition_CamRelative, CameraVector, GBuffer, 1, MergedLightData, LightAttenuation, 0, uint2(0, 0), SurfaceShadow);
-		DirectLighting = LightAccumulator_Add(DirectLighting, NewLighting);
-	}
-#elif  MERGED_LOCAL_LIGHTS_MOBILE == 2
-	{
-		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
-
-		uint LightingChannelMask = 0;
-#if !MOBILE_DEFERRED_LIGHTING
-		LightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
-#endif
-
-		float3 MergedLightColor = uint3(0.f, 0.f , 0.f);
-		float3 MergedLightL = float3(0,0,0);
-		float MergedSpecularScale = 0.f;
-		float MergedTotalWeight = 0;
-		MergeLocalLights(CulledLightGridHeader, MaterialParameters.WorldPosition_CamRelative, EyeIndex, false, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight, GBuffer.WorldNormal, LightingChannelMask);
-		
-		if(MergedTotalWeight > 0.f)
-		{
-			MergedLightL = MergedLightL / MergedTotalWeight;
-			MergedSpecularScale = MergedSpecularScale / MergedTotalWeight;
-
-			FDeferredLightData MergedLightData = (FDeferredLightData)0;
-			MergedLightData.SourceRadius	= 0;
-			MergedLightData.SourceLength	= 0;
-			MergedLightData.Tangent			= 0;
-			MergedLightData.SoftSourceRadius= 0;
-			MergedLightData.SpecularScale	= MergedSpecularScale;
-			MergedLightData.DiffuseScale	= 1.f; // Diffuse scale is not handled with merged light
-			MergedLightData.bSpotLight		= false;
-			MergedLightData.bRectLight		= false;
-			MergedLightData.Color = MergedLightColor;
-			MergedLightData.bRadialLight = false;
-
-			half4 LightAttenuation = half4(1, 1, 1, 1); 
-			float SurfaceShadow = 0;
-
-			MergedLightData.Direction = MergedLightL;
-
-			FLightAccumulator NewLighting = AccumulateDynamicLighting(MaterialParameters.WorldPosition_CamRelative, CameraVector, GBuffer, 1, MergedLightData, LightAttenuation, 0, uint2(0, 0), SurfaceShadow);
-			DirectLighting = LightAccumulator_Add(DirectLighting, NewLighting);
-		}
-	}
-#elif  (!MATERIAL_SHADINGMODEL_SINGLELAYERWATER && ENABLE_CLUSTERED_LIGHTS)
+#if (!MATERIAL_SHADINGMODEL_SINGLELAYERWATER && ENABLE_CLUSTERED_LIGHTS)
 	{
 		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 

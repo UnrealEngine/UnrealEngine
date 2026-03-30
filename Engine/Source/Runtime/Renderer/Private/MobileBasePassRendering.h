@@ -30,10 +30,6 @@
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "MobileSSR.h"
 
-bool MobileLocalLightsBufferEnabled(const FStaticShaderPlatform Platform);
-bool MobileMergeLocalLightsInPrepassEnabled(const FStaticShaderPlatform Platform);
-bool MobileMergeLocalLightsInBasepassEnabled(const FStaticShaderPlatform Platform);
-
 struct FMobileBasePassTextures
 {
 	FDBufferTextures DBufferTextures = {};
@@ -412,21 +408,6 @@ public:
 		
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("ENABLE_CLUSTERED_LIGHTS"), (LocalLightSetting == EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED) ? 1u : 0u);
-
-		// Translucent materials don't write to depth so cannot use prepass
-		uint32 MergedLocalLights = 0u;
-		if (LocalLightSetting == EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER)
-		{
-			if (MobileMergeLocalLightsInPrepassEnabled(Parameters.Platform) && !bTranslucentOrSLWMaterial)
-			{
-				MergedLocalLights = 1u;
-			}
-			else if (MobileMergeLocalLightsInBasepassEnabled(Parameters.Platform) || bTranslucentOrSLWMaterial)
-			{
-				MergedLocalLights = 2u;
-			}
-		}
-		OutEnvironment.SetDefine(TEXT("MERGED_LOCAL_LIGHTS_MOBILE"), MergedLocalLights);
 		OutEnvironment.SetDefine(TEXT("ENABLE_CLUSTERED_REFLECTION"), bEnableClusteredReflections ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_SHADOWMASKTEXTURE"), bMobileUsesShadowMaskTexture && !bTranslucentOrSLWMaterial ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_DBUFFER_TEXTURES"), Parameters.MaterialParameters.MaterialDomain == MD_Surface ? 1u : 0u);

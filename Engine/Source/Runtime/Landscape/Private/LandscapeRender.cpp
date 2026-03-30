@@ -4049,9 +4049,9 @@ public:
 			FName("TLightMapDensityPSFNoLightMapPolicy"),
 
 			// Mobile
-			FName("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicy"),
 			FName("TMobileBasePassVSFMobileDirectionalLightAndSHIndirectPolicy"),
-			FName("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFNoLightMapPolicy"),
 			FName("TMobileBasePassVSFNoLightMapPolicy"),
 
 			// Runtime virtual texture
@@ -4099,17 +4099,17 @@ public:
 			FName("FDebugViewModePS"),
 
 			// Mobile
-			FName("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicy"),
 			FName("TMobileBasePassVSFMobileMovableDirectionalLightCSMWithLightmapPolicy"),
-			FName("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicy"),
 			FName("TMobileBasePassVSFMobileMovableDirectionalLightWithLightmapPolicy"),
-			FName("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy"),
 			FName("TMobileBasePassVSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy"),
-			FName("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicy"),
 			FName("TMobileBasePassVSFMobileDistanceFieldShadowsAndLQLightMapPolicy"),
-			FName("TMobileBasePassPSTLightMapPolicyLQLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSTLightMapPolicyLQ"),
 			FName("TMobileBasePassVSTLightMapPolicyLQ"),
-			FName("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicy"),
 			FName("TMobileBasePassVSFMobileDirectionalLightAndCSMPolicy"),
 
 			FName("TBasePassVSFCachedVolumeIndirectLightingPolicy"),

@@ -676,7 +676,7 @@ enum EMobileLocalLightSetting : int
 {
 	LOCAL_LIGHTS_DISABLED UMETA(DisplayName = "Local Lights Disabled"),
 	LOCAL_LIGHTS_ENABLED UMETA(DisplayName = "Local Lights Enabled"),
-	LOCAL_LIGHTS_BUFFER UMETA(DisplayName = "Local Lights Buffer Enabled")
+	LOCAL_LIGHTS_BUFFER UE_DEPRECATED(5.8, "Local Lights Buffer has been deprecated. For local lights heavy games, please use mobile deferred r.Mobile.ShadingPath=1") UMETA(hidden)
 };
 
 /** Controls the way that the width scale property affects animation trails. */
