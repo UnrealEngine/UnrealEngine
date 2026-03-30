@@ -12,7 +12,10 @@ class FMaterialInstanceProcessor : public FThumbnailBaseAssetProcessor
 public:
 	FMaterialInstanceProcessor();
 
-	constexpr virtual FStringView GetProcessSubBucketName() const override;
+	constexpr virtual FStringView GetProcessSubBucketName() const override
+	{
+		return TEXTVIEW("FMaterialInstanceProcessor");
+	}
 
 	// Thread safe
 	virtual UClass& GetSupportedClass() const override;

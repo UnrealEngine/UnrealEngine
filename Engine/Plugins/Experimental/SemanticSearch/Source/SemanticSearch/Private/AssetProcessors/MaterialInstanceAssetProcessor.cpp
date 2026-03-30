@@ -12,11 +12,6 @@ namespace UE::SemanticSearch::Private
 
 FMaterialInstanceProcessor::FMaterialInstanceProcessor() = default;
 
-constexpr FStringView FMaterialInstanceProcessor::GetProcessSubBucketName() const
-{
-	return TEXTVIEW("FMaterialInstanceProcessor");
-}
-
 UClass& FMaterialInstanceProcessor::GetSupportedClass() const
 {
 	return *UMaterialInstance::StaticClass();

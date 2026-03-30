@@ -12,11 +12,6 @@
 namespace UE::SemanticSearch::Private
 {
 
-constexpr FStringView FMaterialProcessor::GetProcessSubBucketName() const
-{
-	return TEXTVIEW("FMaterialProcessor");
-}
-
 UClass& FMaterialProcessor::GetSupportedClass() const
 {
 	return *UMaterial::StaticClass();

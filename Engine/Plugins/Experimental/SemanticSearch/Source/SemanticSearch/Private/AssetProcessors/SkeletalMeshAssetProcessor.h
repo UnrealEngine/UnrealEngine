@@ -12,7 +12,10 @@ class FSkeletalMeshProcessor : public FThumbnailBaseAssetProcessor
 public:
 	FSkeletalMeshProcessor();
 
-	constexpr virtual FStringView GetProcessSubBucketName() const override;
+	constexpr virtual FStringView GetProcessSubBucketName() const override
+	{
+		return TEXTVIEW("FSkeletalMeshProcessor");
+	}
 
 	// Thread safe
 	virtual UClass& GetSupportedClass() const override;

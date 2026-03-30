@@ -12,11 +12,6 @@
 namespace UE::SemanticSearch::Private
 {
 
-constexpr FStringView FStaticMeshProcessor::GetProcessSubBucketName() const
-{
-	return TEXTVIEW("FStaticMeshProcessor");
-}
-
 UClass& FStaticMeshProcessor::GetSupportedClass() const
 {
 	return *UStaticMesh::StaticClass();

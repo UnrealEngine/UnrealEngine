@@ -12,11 +12,6 @@ namespace UE::SemanticSearch::Private
 
 FSkeletalMeshProcessor::FSkeletalMeshProcessor() = default;
 
-constexpr FStringView FSkeletalMeshProcessor::GetProcessSubBucketName() const
-{
-	return TEXTVIEW("FSkeletalMeshProcessor");
-}
-
 UClass& FSkeletalMeshProcessor::GetSupportedClass() const
 {
 	return *USkeletalMesh::StaticClass();

@@ -13,7 +13,10 @@ public:
 	// Must be created on the game thread
 	FMaterialProcessor();
 
-	constexpr virtual FStringView GetProcessSubBucketName() const override;
+	constexpr virtual FStringView GetProcessSubBucketName() const override
+	{
+		return TEXTVIEW("FMaterialProcessor");
+	}
 
 	// Thread safe
 	virtual UClass& GetSupportedClass() const override;

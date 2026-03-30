@@ -12,11 +12,6 @@
 namespace UE::SemanticSearch::Private
 {
 
-constexpr FStringView FTextureProcessor::GetProcessSubBucketName() const
-{
-	return TEXTVIEW("FTextureProcessor");
-}
-
 UClass& FTextureProcessor::GetSupportedClass() const
 {
 	return *UTexture::StaticClass();

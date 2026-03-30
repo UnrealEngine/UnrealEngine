@@ -13,7 +13,10 @@ public:
 	// Must be created on the game thread
 	FStaticMeshProcessor();
 
-	constexpr virtual FStringView GetProcessSubBucketName() const override;
+	constexpr virtual FStringView GetProcessSubBucketName() const override
+	{
+		return TEXTVIEW("FStaticMeshProcessor");
+	}
 
 	// Thread safe
 	virtual UClass& GetSupportedClass() const override;
