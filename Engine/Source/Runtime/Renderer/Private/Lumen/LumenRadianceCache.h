@@ -34,6 +34,9 @@ namespace LumenRadianceCache
 	// Maximum number of adaptive probes per uniform probe cell. Must match usf
 	const uint32 MaxAdaptiveProbes = 2;
 
+	// Maximum number of mip maps supported by FFixupBordersAndGenerateMipsCS
+	const uint32 MaxMipmaps = 3;
+
 	template<typename T, uint32 NumInlineElements = 4>
 	class TInlineArray : public TArray<T, TInlineAllocator<NumInlineElements>>
 	{

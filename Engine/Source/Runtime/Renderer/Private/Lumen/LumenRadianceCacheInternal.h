@@ -11,6 +11,13 @@ namespace LumenRadianceCache
 	const int32 TRACE_TILE_SIZE_2D = 8;
 	const int32 TRACE_TILE_ATLAS_STRITE_IN_TILES = 512;
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FRadianceCacheUpdateParameters, )
+		SHADER_PARAMETER(FIntPoint, TempProbeAtlasSizeInProbes)
+		SHADER_PARAMETER(uint32, TempProbeAtlasResolutionModuloMask)
+		SHADER_PARAMETER(uint32, TempProbeAtlasResolutionDivideShift)
+		SHADER_PARAMETER(uint32, FinalRadianceProbeBorder)
+	END_SHADER_PARAMETER_STRUCT()
+
 	class FRadianceCacheSetup
 	{
 	public:
@@ -22,6 +29,12 @@ namespace LumenRadianceCache
 		FRDGTextureRef FinalSkyVisibilityAtlas;
 		FRDGTextureRef RadianceProbeAtlasTextureSource;
 		FRDGTextureRef SkyVisibilityProbeAtlasTextureSource;
+
+		FRDGTextureRef TempRadianceAtlas = nullptr;
+		FRDGTextureRef TempSkyVisibilityAtlas = nullptr;
+
+		FRadianceCacheUpdateParameters UpdateParameters;
+
 		bool bPersistentCache;
 		bool bAdaptiveProbes;
 	};
@@ -40,4 +53,6 @@ namespace LumenRadianceCache
 		const TInlineArray<FRDGBufferRef>& HardwareRayTracingRayAllocatorBufferArray,
 		const TInlineArray<FRDGBufferRef>& TraceProbesIndirectArgsArray,
 		ERDGPassFlags ComputePassFlags);
+
+	bool ShouldFilterProbes();
 };

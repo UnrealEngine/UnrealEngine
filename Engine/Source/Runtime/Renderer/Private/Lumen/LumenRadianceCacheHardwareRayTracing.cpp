@@ -25,13 +25,6 @@ static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracing(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRadianceCacheTemporaryBufferAllocationDownsampleFactor(
-	TEXT("r.Lumen.RadianceCache.HardwareRayTracing.TemporaryBufferAllocationDownsampleFactor"),
-	32,
-	TEXT("Downsample factor on the temporary buffer used by Hardware Ray Tracing Radiance Cache.  Higher downsample factors save more transient allocator memory, but may cause overflow and artifacts."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracingFarField(
 	TEXT("r.Lumen.RadianceCache.HardwareRayTracing.FarField"),
 	1,
@@ -143,7 +136,6 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 		{
 			PermutationVector.Set<FUseShaderExecutionReordering>(false);
 		}
-
 
 		return PermutationVector;
 	}
@@ -503,18 +495,17 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		const EDiffuseIndirectMethod DiffuseIndirectMethod = EDiffuseIndirectMethod::Lumen;
 
 		// Compute temporary atlas size
-		// Overflow is possible however unlikely - only nearby probes trace at max resolution
 		int32 TempAtlasNumTraceTiles = 0;
-		const int32 TemporaryBufferAllocationDownsampleFactor = GRadianceCacheForceFullUpdate ? 4 : CVarLumenRadianceCacheTemporaryBufferAllocationDownsampleFactor.GetValueOnRenderThread();
 		for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
 		{
 			const FUpdateInputs& Inputs = InputArray[BaseRadianceCacheIndex + IndexInBatch];
+			const FRadianceCacheSetup& Setup = SetupOutputArray[BaseRadianceCacheIndex + IndexInBatch];
 			const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
 
-			const int32 MaxProbeTraceTileResolution = RadianceCacheInputs.RadianceProbeResolution / LumenRadianceCache::TRACE_TILE_SIZE_2D * 2;
-			const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
-			const int32 TempAtlasNumTraceTilesPerProbe = FMath::DivideAndRoundUp(MaxProbeTraceTileResolution * MaxProbeTraceTileResolution, TemporaryBufferAllocationDownsampleFactor);
-			TempAtlasNumTraceTiles += MaxNumProbes * TempAtlasNumTraceTilesPerProbe;
+			// Full update budget is only going to be used with probe downsampling so divide resolution by 2
+			const int32 MinProbeTraceTileResolution = FMath::DivideAndRoundUp<uint32>(RadianceCacheInputs.RadianceProbeResolution, 2 * LumenRadianceCache::TRACE_TILE_SIZE_2D);
+			const int32 TempAtlasNumTraceTilesPerProbe = MinProbeTraceTileResolution * MinProbeTraceTileResolution;
+			TempAtlasNumTraceTiles += Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y * TempAtlasNumTraceTilesPerProbe;
 		}
 
 		FLumenCardTracingParameters TracingParameters;

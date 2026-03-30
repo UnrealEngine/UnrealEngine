@@ -646,10 +646,9 @@ FAutoConsoleVariableRef CVarRadianceCacheProbeResolution(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GRadianceCacheNumMipmaps = 1;
-FAutoConsoleVariableRef CVarRadianceCacheNumMipmaps(
+static TAutoConsoleVariable<int32> CVarRadianceCacheNumMipmaps(
 	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumMipmaps"),
-	GRadianceCacheNumMipmaps,
+	1,
 	TEXT("Number of radiance cache mipmaps."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -712,9 +711,14 @@ namespace LumenScreenProbeGatherRadianceCache
 		return GRadianceCacheProbeResolution / (GLumenFastCameraMode ? 2 : 1);
 	}
 
+	int32 GetNumMipmaps()
+	{
+		return FMath::Clamp(CVarRadianceCacheNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
+	}
+
 	int32 GetFinalProbeResolution()
 	{
-		return GetProbeResolution() + 2 * (1 << (GRadianceCacheNumMipmaps - 1));
+		return GetProbeResolution() + 2 * (1 << (GetNumMipmaps() - 1));
 	}
 
 	FIntVector GetProbeIndirectionTextureSize()
@@ -733,7 +737,7 @@ namespace LumenScreenProbeGatherRadianceCache
 		Parameters.NumRadianceProbeClipmaps = GetNumClipmaps();
 		Parameters.RadianceProbeResolution = FMath::Max(GetProbeResolution(), LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GetFinalProbeResolution();
-		Parameters.FinalRadianceAtlasMaxMip = GRadianceCacheNumMipmaps - 1;
+		Parameters.FinalRadianceAtlasMaxMip = GetNumMipmaps() - 1;
 		const float LightingUpdateSpeed = FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 4.0f);
 		const float EditingBudgetScale = View.Family->bCurrentlyBeingEdited ? 10.0f : 1.0f;
 		Parameters.NumProbesToTraceBudget = FMath::RoundToInt(CVarRadianceCacheNumProbesToTraceBudget.GetValueOnRenderThread() * LightingUpdateSpeed * EditingBudgetScale);

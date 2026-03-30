@@ -80,6 +80,7 @@ uint ClearProbePDFGroupSize;
 uint TraceFromProbesGroupSizeXY;
 uint FilterProbesGroupSizeXY;
 uint GenerateUniformProbeTraceTilesGroupSize;
+uint MaxProbesToTrace;
 
 #ifdef SetupProbeIndirectArgsCS
 
@@ -102,7 +103,7 @@ void SetupProbeIndirectArgsCS()
 		RWProbeAllocator[0] = MaxNumProbes;
 	}
 
-	uint NumProbesToTrace = ProbeTraceAllocator[0];
+	uint NumProbesToTrace = min(ProbeTraceAllocator[0], MaxProbesToTrace);
 
 	WriteDispatchIndirectArgs(RWClearProbePDFsIndirectArgs, 0,
 		(NumProbesToTrace * NUM_RADIANCE_PROBE_PDF_COEFFICIENTS + ClearProbePDFGroupSize - 1) / ClearProbePDFGroupSize,
@@ -996,6 +997,9 @@ RWTexture2D<float3> RWRadianceProbeAtlasTexture;
 Buffer<float4> ProbeTraceData;
 float SpatialFilterMaxRadianceHitAngle;
 
+uint TempProbeAtlasResolutionModuloMask;
+uint TempProbeAtlasResolutionDivideShift;
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void FilterProbeRadianceWithGatherCS(
 	uint3 GroupId : SV_GroupID,
@@ -1009,7 +1013,9 @@ void FilterProbeRadianceWithGatherCS(
 	{
 		FProbeTraceData TraceData = GetProbeTraceDataNoOffset(ProbeTraceData[ProbeTraceIndex]);
 
-		uint2 ProbeAtlasBaseCoord = RadianceProbeResolution * uint2(TraceData.ProbeIndex & ProbeAtlasResolutionModuloMask, TraceData.ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		uint2 ProbeCoordInAtlas = uint2(TraceData.ProbeIndex & ProbeAtlasResolutionModuloMask, TraceData.ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		uint2 ProbeAtlasBaseCoord = RadianceProbeResolution * ProbeCoordInAtlas;
+
 		float3 Lighting = RadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord].xyz;
 #if RADIANCE_CACHE_SKY_VISIBILITY
 		float SkyVisibility = SkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord].x;
@@ -1043,7 +1049,9 @@ void FilterProbeRadianceWithGatherCS(
 
 				if (NeighborProbeIndirection.bValid)
 				{
-					uint2 NeighborProbeAtlasBaseCoord = RadianceProbeResolution * uint2(NeighborProbeIndirection.ProbeIndex & ProbeAtlasResolutionModuloMask, NeighborProbeIndirection.ProbeIndex >> ProbeAtlasResolutionDivideShift);
+					uint2 NeighborProbeCoordInAtlas = uint2(NeighborProbeIndirection.ProbeIndex & ProbeAtlasResolutionModuloMask, NeighborProbeIndirection.ProbeIndex >> ProbeAtlasResolutionDivideShift);
+					uint2 NeighborProbeAtlasBaseCoord = RadianceProbeResolution * NeighborProbeCoordInAtlas;
+
 					FProbeDepth NeighborProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord]);
 					float3 NeighborTranslatedWorldPosition = GetProbeTranslatedWorldPosition(NeighborCoord, TraceData.ClipmapIndex, NeighborProbeIndirection.ProbeIndex);
 
@@ -1103,9 +1111,13 @@ void FilterProbeRadianceWithGatherCS(
 		}
 
 		float RandomScalar = BlueNoiseScalar(ProbeTexelCoord + ProbeAtlasBaseCoord, View.StateFrameIndexMod8);
-		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting / TotalWeight, RandomScalar);
+
+		uint2 TempProbeCoord = uint2(ProbeTraceIndex & TempProbeAtlasResolutionModuloMask, ProbeTraceIndex >> TempProbeAtlasResolutionDivideShift);
+		uint2 TempProbeAtlasBaseCoord = RadianceProbeResolution * TempProbeCoord;
+
+		RWRadianceProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting / TotalWeight, RandomScalar);
 #if RADIANCE_CACHE_SKY_VISIBILITY
-		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = SkyVisibility / TotalWeight;
+		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = SkyVisibility / TotalWeight;
 #endif
 	}
 }
@@ -1116,6 +1128,10 @@ void FilterProbeRadianceWithGatherCS(
 
 RWTexture2D<float3> RWFinalIrradianceAtlas;
 Buffer<float4> ProbeTraceData;
+
+uint bUseTempProbeAtlas;
+uint TempProbeAtlasResolutionModuloMask;
+uint TempProbeAtlasResolutionDivideShift;
 
 #define DOWNSAMPLED_RADIANCE_SIZE 8
 groupshared float3 SharedDownsampledProbeRadiance[DOWNSAMPLED_RADIANCE_SIZE][DOWNSAMPLED_RADIANCE_SIZE];
@@ -1131,6 +1147,13 @@ void CalculateProbeIrradianceCS(
 
 	uint DownsampleFactor = RadianceProbeResolution / DOWNSAMPLED_RADIANCE_SIZE;
 	uint2 AtlasBaseCoord = RadianceProbeResolution * uint2(TraceData.ProbeIndex & ProbeAtlasResolutionModuloMask, TraceData.ProbeIndex >> ProbeAtlasResolutionDivideShift);
+
+	if (bUseTempProbeAtlas)
+	{
+		uint2 TempProbeCoord = uint2(ProbeTraceIndex & TempProbeAtlasResolutionModuloMask, ProbeTraceIndex >> TempProbeAtlasResolutionDivideShift);
+		AtlasBaseCoord = RadianceProbeResolution * TempProbeCoord;
+	}
+
 	float InvDownsampleFactorSqr = 1.0f / (DownsampleFactor * DownsampleFactor);
 
 #define DOWNSAMPLE_TO_SHARED_MEMORY 1
@@ -1385,6 +1408,10 @@ Buffer<float4> ProbeTraceData;
 	#error THREADGROUP_SIZE wrong size
 #endif
 
+uint TempProbeAtlasResolutionModuloMask;
+uint TempProbeAtlasResolutionDivideShift;
+uint bUseTempProbeAtlas;
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void FixupBordersAndGenerateMipsCS(
 	uint3 GroupId : SV_GroupID,
@@ -1400,15 +1427,21 @@ void FixupBordersAndGenerateMipsCS(
 	if (all(FinalProbeTexelCoord < FinalProbeResolution))
 	{
 		uint2 ProbeTexelCoord = OctahedralMapWrapBorder(FinalProbeTexelCoord, FinalProbeResolution, 1u << FinalRadianceAtlasMaxMip);
-		uint2 AtlasCoord = ProbeTexelCoord + RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		uint2 InputAtlasCoord = ProbeTexelCoord + RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
+
+		if (bUseTempProbeAtlas)
+		{
+			uint2 TempProbeCoord = uint2(ProbeTraceIndex & TempProbeAtlasResolutionModuloMask, ProbeTraceIndex >> TempProbeAtlasResolutionDivideShift);
+			InputAtlasCoord = ProbeTexelCoord + RadianceProbeResolution * TempProbeCoord;
+		}
 
 		uint2 FinalAtlasCoord = FinalProbeTexelCoord + FinalProbeResolution * ProbeCoord;
 
-		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).xyz;
-		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting, int3(AtlasCoord, View.StateFrameIndexMod8));
+		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(InputAtlasCoord, 0)).xyz;
+		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting, int3(InputAtlasCoord, View.StateFrameIndexMod8));
 
 #if RADIANCE_CACHE_SKY_VISIBILITY
-		float SkyVisibility = SkyVisibilityProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).x;
+		float SkyVisibility = SkyVisibilityProbeAtlasTexture.Load(uint3(InputAtlasCoord, 0)).x;
 		RWFinalSkyVisibilityAtlasMip0[FinalAtlasCoord] = SkyVisibility;
 #endif
 

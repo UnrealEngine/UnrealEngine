@@ -287,7 +287,7 @@ namespace LumenTranslucencyVolumeRadianceCache
 
 	int32 GetNumMipmaps()
 	{
-		return CVarTranslucencyVolumeRadianceCacheNumMipmaps.GetValueOnRenderThread();
+		return FMath::Clamp(CVarTranslucencyVolumeRadianceCacheNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
 	}
 
 	int32 GetFinalProbeResolution()

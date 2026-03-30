@@ -78,10 +78,9 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeOcclusionResolution(
 	ECVF_RenderThreadSafe
 );
 
-int32 GLumenIrradianceFieldNumMipmaps = 3;
-FAutoConsoleVariableRef CVarLumenIrradianceFieldNumMipmaps(
+static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumMipmaps(
 	TEXT("r.Lumen.IrradianceFieldGather.NumMipmaps"),
-	GLumenIrradianceFieldNumMipmaps,
+	3,
 	TEXT("Number of radiance cache mipmaps."),
 	ECVF_RenderThreadSafe
 );
@@ -160,6 +159,11 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldMarkProbesDownsampleFactor(
 
 namespace LumenIrradianceFieldGather
 {
+	int32 GetNumMipmaps()
+	{
+		return FMath::Clamp(CVarLumenIrradianceFieldNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
+	}
+
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs()
 	{
 		LumenRadianceCache::FRadianceCacheInputs Parameters = LumenRadianceCache::GetDefaultRadianceCacheInputs();
@@ -170,8 +174,8 @@ namespace LumenIrradianceFieldGather
 		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(GLumenIrradianceFieldProbeAtlasResolutionInProbes);
 		Parameters.NumRadianceProbeClipmaps = FMath::Clamp(GLumenIrradianceFieldNumClipmaps, 1, LumenRadianceCache::MaxClipmaps);
 		Parameters.RadianceProbeResolution = FMath::Max(GLumenIrradianceFieldProbeResolution, LumenRadianceCache::MinRadianceProbeResolution);
-		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GLumenIrradianceFieldNumMipmaps - 1));
-		Parameters.FinalRadianceAtlasMaxMip = GLumenIrradianceFieldNumMipmaps - 1;
+		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GetNumMipmaps() - 1));
+		Parameters.FinalRadianceAtlasMaxMip = GetNumMipmaps() - 1;
 		Parameters.CalculateIrradiance = 1;
 		Parameters.UseAdaptiveProbes = GLumenIrradianceFieldAdaptivePlacement != 0 ? 1 : 0;
 		Parameters.IrradianceProbeResolution = GLumenIrradianceFieldProbeIrradianceResolution;

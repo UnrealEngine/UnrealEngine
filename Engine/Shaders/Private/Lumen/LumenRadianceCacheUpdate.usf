@@ -184,7 +184,6 @@ RWBuffer<uint> RWProbeAllocator;
 Buffer<uint> ProbeFreeList;
 
 RWBuffer<uint> RWProbeTraceAllocator;
-Buffer<uint> ProbeTraceAllocator;
 RWBuffer<float4> RWProbeTraceData;
 
 #ifdef ClearRadianceCacheUpdateResourcesCS
@@ -433,6 +432,8 @@ void SelectMaxPriorityBucketCS(
 
 Buffer<uint> ProbeAdaptiveIndices;
 
+uint MaxProbesToTrace;
+
 void AllocateProbeTraces(uint ProbeTraceCost, uint ProbeIndex, uint ClipmapIndex, uint3 ProbeCoord)
 {
 	if (ProbeIndex < MaxNumProbes)
@@ -484,9 +485,13 @@ void AllocateProbeTraces(uint ProbeTraceCost, uint ProbeIndex, uint ClipmapIndex
 
 			uint TraceIndex;
 			InterlockedAdd(RWProbeTraceAllocator[0], 1, TraceIndex); 
-			float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
-			RWProbeTraceData[TraceIndex] = PackProbeTraceData(ProbeTranslatedWorldPosition, ClipmapIndex, ProbeIndex, bForceDownsampleProbe);
-			RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
+
+			if (TraceIndex < MaxProbesToTrace)
+			{
+				float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
+				RWProbeTraceData[TraceIndex] = PackProbeTraceData(ProbeTranslatedWorldPosition, ClipmapIndex, ProbeIndex, bForceDownsampleProbe);
+				RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
+			}
 		}
 	}
 }
