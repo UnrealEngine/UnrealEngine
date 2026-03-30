@@ -116,7 +116,7 @@ public:
 	virtual bool GetCustomDrawingCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 
-	void SetSequencer(const TSharedPtr<ISequencer>& InSequencer) { WeakSequencer = InSequencer; }
+	void SetSequencer(const TSharedPtr<ISequencer>& InSequencer);
 	void SetTrailHierarchy(const TSharedPtr<UE::Sequencer::FAnimMixerTrailHierarchy>& InHierarchy) { WeakTrailHierarchy = InHierarchy; }
 	void InvalidateAllCachedPoses();
 
@@ -135,6 +135,13 @@ private:
 	bool BeginDragInternal();
 	bool EndDragInternal();
 	void InvalidateOffsetCacheForSelection();
+
+	// Respond to sequencer section selection changes by auto-selecting roots
+	// for sections that have a root motion settings decoration
+	void OnSequencerSectionSelectionChanged(TArray<UMovieSceneSection*> SelectedSections);
+
+	// Find the skeletal mesh component bound to a section's track in the sequencer
+	USkeletalMeshComponent* FindSkelMeshForSection(UMovieSceneSection* Section) const;
 
 	// Cached skeleton pose for a single section, invalidated when scrub time or data changes
 	struct FCachedSectionPose
@@ -169,4 +176,6 @@ private:
 
 	bool bIsTransacting = false;
 	bool bManipulatorMadeChange = false;
+
+	FDelegateHandle SectionSelectionChangedHandle;
 };
