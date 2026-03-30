@@ -520,7 +520,7 @@ void FWorkspaceEditor::RefreshDetails()
 {
 	if (DetailsView.IsValid())
 	{
-		DetailsView->ForceRefresh();
+		DetailsView->RequestForceRefresh();
 	}
 }
 
