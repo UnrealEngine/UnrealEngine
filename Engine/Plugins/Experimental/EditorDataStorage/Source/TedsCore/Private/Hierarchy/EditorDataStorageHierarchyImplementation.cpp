@@ -335,6 +335,10 @@ namespace UE::Editor::DataStorage
 					
 					Context.RemoveColumns(ChildRow, {Hierarchy->ChildTag});
 					
+					if (Hierarchy->ParentChangedColumn)
+					{
+						Context.AddColumns(ChildRow, {Hierarchy->ParentChangedColumn});
+					}
 				}
 
 				ParentHierarchyDataComponent->Children.Reset();
