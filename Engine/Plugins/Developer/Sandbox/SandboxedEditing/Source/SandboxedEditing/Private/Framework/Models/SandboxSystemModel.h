@@ -132,6 +132,12 @@ public:
 private:
 	/** @return true if a leave lock is currently registered. */
 	bool HasLeaveLock(FText* OutReason = nullptr) const;
+
+	/** @return true if using the default repository (not a custom directory). */
+	bool IsUsingDefaultRepository() const;
+
+	/** Fires OnKnownSandboxesChanged event if using a custom directory (bypassing repository's directory watching). */
+	void NotifyIfBypassingRepository() const;
 		
 	/** Invoked when the result of GetKnownSandboxes may have changed. */
 	FSimpleMulticastDelegate OnKnownSandboxesChangedDelegate;

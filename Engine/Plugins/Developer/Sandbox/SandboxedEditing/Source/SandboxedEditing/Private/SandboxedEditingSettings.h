@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "UObject/UObjectGlobals.h"
 #include "SandboxedEditingSettings.generated.h"
 
 /**
@@ -57,6 +56,10 @@ public:
 	/** Automatically delete sandboxes with no file changes when the editor shuts down */
 	UPROPERTY(config, EditAnywhere, Category = "Cleanup", meta = (DisplayName = "Delete Empty Sandboxes on Exit", ToolTip = "Automatically delete sandboxes with no file changes when the editor shuts down"))
 	bool bDeleteEmptySandboxesOnExit = false;
+
+	/** Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Requires editor restart to take effect. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument. */
+	UPROPERTY(config, EditAnywhere, Category = "Storage", meta = (DisplayName = "Custom Sandbox Storage Directory", ToolTip = "Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Requires editor restart to take effect. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument."))
+	FDirectoryPath CustomSandboxStorageDirectory;
 };
 
 
