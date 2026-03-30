@@ -16,6 +16,7 @@ public class MassEntity : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"DeveloperSettings",
+				"MassCore",
 				"TraceLog",
 			}
 		);

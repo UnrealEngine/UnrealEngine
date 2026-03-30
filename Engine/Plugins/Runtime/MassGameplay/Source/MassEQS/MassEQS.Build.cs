@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"AIModule",
 					"MassCommon",
+					"MassCore",
 					"MassEntity",
 					"MassSignals",
 				}

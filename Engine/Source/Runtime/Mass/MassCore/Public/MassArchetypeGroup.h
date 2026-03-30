@@ -162,27 +162,27 @@ namespace UE::Mass
 		FArchetypeGroups(const FArchetypeGroups& InGroups) = default;
 		FArchetypeGroups(FArchetypeGroups&& InGroups) = default;
 
-		bool operator==(const FArchetypeGroups& OtherGroups) const;
-		FArchetypeGroups& operator=(FArchetypeGroups&& InGroups);
-		FArchetypeGroups& operator=(const FArchetypeGroups& InGroups);
+		MASSCORE_API bool operator==(const FArchetypeGroups& OtherGroups) const;
+		MASSCORE_API FArchetypeGroups& operator=(FArchetypeGroups&& InGroups);
+		MASSCORE_API FArchetypeGroups& operator=(const FArchetypeGroups& InGroups);
 
 		/**
 		 * Adds or updates the given (GroupType, GroupID) combination to IDContainer
 		 */
-		void Add(FArchetypeGroupHandle GroupHandle);
+		MASSCORE_API void Add(FArchetypeGroupHandle GroupHandle);
 
 		/**
 		 * Adds or updates the given (GroupType, GroupID) combination to IDContainer
 		 * @return a copy of this FArchetypeGroups container with GroupHandle added to the ID container
 		 * @note using [[nodiscard]] to avoid accidental calls on const instances that would not produce any effects
 		 */
-		[[nodiscard]] FArchetypeGroups Add(FArchetypeGroupHandle GroupHandle) const;
+		[[nodiscard]] MASSCORE_API FArchetypeGroups Add(FArchetypeGroupHandle GroupHandle) const;
 
 		/**
 		 * Removes the stored GroupID associated with the given GroupType.
 		 * If the given group type is not stored in IDContainer the request is ignored.
 		 */
-		void Remove(FArchetypeGroupType GroupType);
+		MASSCORE_API void Remove(FArchetypeGroupType GroupType);
 
 		/**
 		 * Removes the stored GroupID associated with the given GroupType.
@@ -190,10 +190,10 @@ namespace UE::Mass
 		 * @return a copy of this FArchetypeGroups container with GroupType removed.
 		 * @note using [[nodiscard]] to avoid accidental calls on const instances that would not produce any effects
 		 */
-		[[nodiscard]] FArchetypeGroups Remove(FArchetypeGroupType GroupType) const;
+		[[nodiscard]] MASSCORE_API FArchetypeGroups Remove(FArchetypeGroupType GroupType) const;
 
-		void Shrink();
-		bool IsShrunk() const;
+		MASSCORE_API void Shrink();
+		MASSCORE_API bool IsShrunk() const;
 
 		FArchetypeGroupID GetID(const FArchetypeGroupType GroupType) const
 		{
@@ -205,7 +205,7 @@ namespace UE::Mass
 			return IDContainer.IsValidIndex(static_cast<int32>(GroupType));
 		}
 
-		friend uint32 GetTypeHash(const FArchetypeGroups& Instance);
+		friend MASSCORE_API uint32 GetTypeHash(const FArchetypeGroups& Instance);
 
 	protected:
 		TSparseArray<FArchetypeGroupID> IDContainer;

@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
+					"MassCore",
 					"MassEntity",
 					"Core",
 					"CoreUObject",

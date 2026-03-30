@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 				
 				"PropertyEditor",
 				"DetailCustomizations",
+				"MassCore",
 				"MassEntity",
 				"MassCommon",
 				"MassMovement",

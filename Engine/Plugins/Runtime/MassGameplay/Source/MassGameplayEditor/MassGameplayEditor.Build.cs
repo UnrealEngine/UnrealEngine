@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				
 				"PropertyEditor",
 				"MassSpawner",
+				"MassCore",
 				"MassEntity",
 				"MassEntityEditor",
 				"MassActors",

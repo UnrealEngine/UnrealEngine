@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"InputCore",
+					"MassCore",
 					"MassEntity",
 					"SlateCore",
 					"Slate",

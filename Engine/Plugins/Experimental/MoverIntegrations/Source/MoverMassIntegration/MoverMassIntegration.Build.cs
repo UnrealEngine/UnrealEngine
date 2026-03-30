@@ -22,6 +22,7 @@ public class MoverMassIntegration : ModuleRules
                 "Engine",
                 "Mover",
                 "MassActors",
+                "MassCore",
                 "MassEntity",
                 "MassSpawner",
                 "MassCommon",

@@ -398,6 +398,7 @@ public class Engine : ModuleRules
 
 		}
 
+		DynamicallyLoadedModuleNames.Add("MassCore");
 		DynamicallyLoadedModuleNames.Add("MassEntity");
 		DynamicallyLoadedModuleNames.Add("MassSignals");
 

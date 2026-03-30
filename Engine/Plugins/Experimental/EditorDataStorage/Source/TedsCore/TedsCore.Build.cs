@@ -23,6 +23,7 @@ public class TedsCore : ModuleRules
 					"CoreUObject",
 					"Engine",
 					"EditorSubsystem",
+					"MassCore",
 					"MassEntity",
 					"MassEntityEditor",
 					"TypedElementFramework",

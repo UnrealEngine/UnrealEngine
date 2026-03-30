@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"AITestSuite",
+					"MassCore",
 					"MassEntity",
 					"MassEntityTestSuite",
 					"MassSpawner",

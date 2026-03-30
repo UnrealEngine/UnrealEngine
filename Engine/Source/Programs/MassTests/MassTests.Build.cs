@@ -23,6 +23,7 @@ public class MassTests : TestModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"MassCore",
 				"MassEntity",
 				"StructUtils",
 			}

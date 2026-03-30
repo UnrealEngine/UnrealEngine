@@ -14,7 +14,7 @@
  * template<>
  * struct TMassExternalSubsystemTraits<UMyCustomManager>
  * {
- *		enum { GameThreadOnly = false; }
+ *		enum { GameThreadOnly = false }
  * }
  *
  * this will let Mass know it can access UMyCustomManager on any thread.

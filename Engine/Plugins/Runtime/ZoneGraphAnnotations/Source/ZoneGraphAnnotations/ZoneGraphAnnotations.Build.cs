@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"ZoneGraph",
 					"ZoneGraphDebug",
+					"MassCore",
 					"MassEntity",
 				}
 			);

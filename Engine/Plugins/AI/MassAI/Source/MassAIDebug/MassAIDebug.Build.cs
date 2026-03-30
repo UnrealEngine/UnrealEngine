@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"InputCore",
+					"MassCore",
 					"MassEntity",
 					"NavigationSystem",
 					"StateTreeModule",

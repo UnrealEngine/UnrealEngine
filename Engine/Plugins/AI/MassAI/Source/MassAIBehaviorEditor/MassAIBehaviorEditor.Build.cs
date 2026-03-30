@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 				"InputCore",
 				"PropertyEditor",
 				"MassAIBehavior",
+				"MassCore",
 				"MassEntity",
 				"Slate",
 				"SlateCore",

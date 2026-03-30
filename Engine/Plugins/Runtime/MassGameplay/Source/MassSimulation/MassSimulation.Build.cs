@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"MassCommon",
 					"NavigationSystem",
+					"MassCore",
 					"MassEntity",
 				}
 			);

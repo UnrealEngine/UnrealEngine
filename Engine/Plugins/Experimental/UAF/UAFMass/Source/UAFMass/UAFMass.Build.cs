@@ -25,6 +25,7 @@ public class UAFMass : ModuleRules
 				"MassCommon",
 				"MassSpawner",
 				"MassSimulation",
+				"MassCore",
 				"MassEntity"
 			}
 			);
