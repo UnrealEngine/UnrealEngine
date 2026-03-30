@@ -24,10 +24,6 @@
 #include "Misc/EngineVersion.h"
 #include "Windows/WindowsD3D.h"
 
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include <delayimp.h>
-#include "Windows/HideWindowsPlatformTypes.h"
-
 IMPLEMENT_MODULE(FD3D12DynamicRHIModule, D3D12RHI);
 
 extern bool D3D12RHI_ShouldCreateWithWarp();
@@ -129,41 +125,6 @@ static FAutoConsoleVariableRef CVarAutoAttachPIX(
 using namespace D3D12RHI;
 
 static bool bIsQuadBufferStereoEnabled = false;
-
-/** This function is used as a SEH filter to catch only delay load exceptions. */
-static bool IsDelayLoadException(PEXCEPTION_POINTERS ExceptionPointers)
-{
-	switch (ExceptionPointers->ExceptionRecord->ExceptionCode)
-	{
-	case VcppException(ERROR_SEVERITY_ERROR, ERROR_MOD_NOT_FOUND):
-	case VcppException(ERROR_SEVERITY_ERROR, ERROR_PROC_NOT_FOUND):
-		return EXCEPTION_EXECUTE_HANDLER;
-	default:
-		return EXCEPTION_CONTINUE_SEARCH;
-	}
-}
-
-/**
- * Since CreateDXGIFactory is a delay loaded import from the DXGI DLL, if the user
- * doesn't have Vista/DX10, calling CreateDXGIFactory will throw an exception.
- * We use SEH to detect that case and fail gracefully.
- */
-static void SafeCreateDXGIFactory(IDXGIFactory4** DXGIFactory)
-{
-#if !defined(D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR) || !D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR
-	__try
-	{
-		bIsQuadBufferStereoEnabled = FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo"));
-
-		verify(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory))));
-	}
-	__except (IsDelayLoadException(GetExceptionInformation()))
-	{
-		// We suppress warning C6322: Empty _except block. Appropriate checks are made upon returning. 
-		CA_SUPPRESS(6322);
-	}
-#endif	//!D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR
-}
 
 static D3D_FEATURE_LEVEL FindHighestFeatureLevel(ID3D12Device* Device, D3D_FEATURE_LEVEL MinFeatureLevel)
 {
@@ -531,18 +492,20 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, F
 {
 	constexpr D3D_FEATURE_LEVEL MinFeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
-	uint64 Luid = BitCast<uint64>(AdapterLuid);
-	TRefCountPtr<ID3D12Device> Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
-	if (!Device.IsValid())
+	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	if (!Device)
 	{
-		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(Device.GetInitReference()));
-		if (!SUCCEEDED(D3D12CreateDeviceResult))
+		TRefCountPtr<ID3D12Device> DevicePtr;
+		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
+		if (FAILED(D3D12CreateDeviceResult))
 		{
 			UE_LOG(LogD3D12RHI, Log, TEXT("D3D12CreateDevice failed with code 0x%08X"), static_cast<int32>(D3D12CreateDeviceResult));
 			return false;
 		}
 
-		FWindowsD3D::CacheD3D12AdapterDevice(Luid, Device);
+		Device = DevicePtr.GetReference();
+		FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
 	}
 
 	OutInfo.MaxFeatureLevel = FindHighestFeatureLevel(Device, MinFeatureLevel);
@@ -865,9 +828,12 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 #endif
 
-	// Try to create the DXGIFactory.  This will fail if we're not running Vista.
+	// Try to create the DXGIFactory.
 	TRefCountPtr<IDXGIFactory4> DXGIFactory4;
-	SafeCreateDXGIFactory(DXGIFactory4.GetInitReference());
+#if !defined(D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR) || !D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR
+	bIsQuadBufferStereoEnabled = FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo"));
+	verify(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory4.GetInitReference()))));
+#endif
 	if (!DXGIFactory4)
 	{
 		return;

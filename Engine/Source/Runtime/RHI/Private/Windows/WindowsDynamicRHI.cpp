@@ -1392,7 +1392,7 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 	const TCHAR* LoadedRHIModuleName;
 	IDynamicRHIModule* DynamicRHIModule = LoadDynamicRHIModule(RequestedFeatureLevel, LoadedRHIModuleName);
 
-	FWindowsD3D::ReleaseCachedD3D12AdapterDevices();
+	FWindowsD3D::ReleaseCachedAdapterDevices();
 
 	if (DynamicRHIModule)
 	{

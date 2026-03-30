@@ -21,7 +21,6 @@
 #include "Windows/WindowsD3D.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
-#include <delayimp.h>
 	#if WITH_NVAPI
 		#include "nvapi.h"
 		#include "nvShaderExtnEnums.h"
@@ -231,19 +230,6 @@ static LONG __stdcall D3D11VectoredExceptionHandler(EXCEPTION_POINTERS* InInfo)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-/** This function is used as a SEH filter to catch only delay load exceptions. */
-static bool IsDelayLoadException(PEXCEPTION_POINTERS ExceptionPointers)
-{
-	switch(ExceptionPointers->ExceptionRecord->ExceptionCode)
-	{
-	case VcppException(ERROR_SEVERITY_ERROR, ERROR_MOD_NOT_FOUND):
-	case VcppException(ERROR_SEVERITY_ERROR, ERROR_PROC_NOT_FOUND):
-		return EXCEPTION_EXECUTE_HANDLER;
-	default:
-		return EXCEPTION_CONTINUE_SEARCH;
-	}
-}
-
 static bool bIsQuadBufferStereoEnabled = false;
 
 static void SafeCreateDXGIFactory(IDXGIFactory1** DXGIFactory1, bool bWithDebug)
@@ -289,64 +275,70 @@ inline bool IsDeviceUMA(ID3D11Device* device)
 }
 
 /**
- * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel.
+ * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
+static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
 {
-	ID3D11Device* D3DDevice = nullptr;
-	ID3D11DeviceContext* D3DDeviceContext = nullptr;
-	uint32 DeviceFlags = D3D11_CREATE_DEVICE_SINGLETHREADED;
-	// Use a debug device if specified on the command line.
-	if(GRHIGlobals.IsDebugLayerEnabled)
+	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	int32 CachedFeatureLevel;
+	ID3D11Device* D3DDevice = FWindowsD3D::FindCachedD3D11AdapterDevice(Luid, CachedFeatureLevel);
+	if (D3DDevice)
 	{
-		DeviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
+		OutInfo.MaxFeatureLevel = static_cast<D3D_FEATURE_LEVEL>(CachedFeatureLevel);
 	}
-
-	// @MIXEDREALITY_CHANGE : BEGIN - Add BGRA flag for Windows Mixed Reality HMD's
-	DeviceFlags |= D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-	// @MIXEDREALITY_CHANGE : END
-
-	D3D_FEATURE_LEVEL RequestedFeatureLevels[] =
+	else
 	{
-		D3D_FEATURE_LEVEL_11_1,
-		D3D_FEATURE_LEVEL_11_0,
-	};
-	
-	// Trim to allowed feature levels
-	int32 FirstAllowedFeatureLevel = 0;
-	int32 NumAllowedFeatureLevels = UE_ARRAY_COUNT(RequestedFeatureLevels);
-	int32 LastAllowedFeatureLevel = NumAllowedFeatureLevels - 1;
-	
-	while (FirstAllowedFeatureLevel < NumAllowedFeatureLevels)
-	{
-		if (RequestedFeatureLevels[FirstAllowedFeatureLevel] == MaxFeatureLevel)
+		uint32 DeviceFlags = D3D11_CREATE_DEVICE_SINGLETHREADED;
+		// Use a debug device if specified on the command line.
+		if(GRHIGlobals.IsDebugLayerEnabled)
 		{
-			break;
+			DeviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
 		}
-		FirstAllowedFeatureLevel++;
-	}
 
-	while (LastAllowedFeatureLevel > 0)
-	{
-		if (RequestedFeatureLevels[LastAllowedFeatureLevel] >= MinFeatureLevel)
+		// @MIXEDREALITY_CHANGE : BEGIN - Add BGRA flag for Windows Mixed Reality HMD's
+		DeviceFlags |= D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+		// @MIXEDREALITY_CHANGE : END
+
+		D3D_FEATURE_LEVEL RequestedFeatureLevels[] =
 		{
-			break;
-		}
-		LastAllowedFeatureLevel--;
-	}
+			D3D_FEATURE_LEVEL_11_1,
+			D3D_FEATURE_LEVEL_11_0,
+		};
 	
-	NumAllowedFeatureLevels = LastAllowedFeatureLevel - FirstAllowedFeatureLevel + 1;
-	if (MaxFeatureLevel < MinFeatureLevel || NumAllowedFeatureLevels <= 0)
-	{
-		return false;
-	}
+		// Trim to allowed feature levels
+		int32 FirstAllowedFeatureLevel = 0;
+		int32 NumAllowedFeatureLevels = UE_ARRAY_COUNT(RequestedFeatureLevels);
+		int32 LastAllowedFeatureLevel = NumAllowedFeatureLevels - 1;
+	
+		while (FirstAllowedFeatureLevel < NumAllowedFeatureLevels)
+		{
+			if (RequestedFeatureLevels[FirstAllowedFeatureLevel] == MaxFeatureLevel)
+			{
+				break;
+			}
+			FirstAllowedFeatureLevel++;
+		}
 
-	__try
-	{
+		while (LastAllowedFeatureLevel > 0)
+		{
+			if (RequestedFeatureLevels[LastAllowedFeatureLevel] >= MinFeatureLevel)
+			{
+				break;
+			}
+			LastAllowedFeatureLevel--;
+		}
+	
+		NumAllowedFeatureLevels = LastAllowedFeatureLevel - FirstAllowedFeatureLevel + 1;
+		if (MaxFeatureLevel < MinFeatureLevel || NumAllowedFeatureLevels <= 0)
+		{
+			return false;
+		}
+
 		// We don't want software renderer. Ideally we specify D3D_DRIVER_TYPE_HARDWARE on creation but
 		// when we specify an adapter we need to specify D3D_DRIVER_TYPE_UNKNOWN (otherwise the call fails).
 		// We cannot check the device type later (seems this is missing functionality in D3D).
+		TRefCountPtr<ID3D11Device> DevicePtr;
 		D3D_FEATURE_LEVEL DeviceFeatureLevel = (D3D_FEATURE_LEVEL)0;
 		HRESULT Result = D3D11CreateDevice(
 			Adapter,
@@ -356,36 +348,31 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL M
 			&RequestedFeatureLevels[FirstAllowedFeatureLevel],
 			NumAllowedFeatureLevels,
 			D3D11_SDK_VERSION,
-			&D3DDevice,
+			DevicePtr.GetInitReference(),
 			&DeviceFeatureLevel,
-			&D3DDeviceContext);
+			nullptr);
 
-		if (SUCCEEDED(Result))
+		if (FAILED(Result))
 		{
-			OutInfo.MaxFeatureLevel = DeviceFeatureLevel;
-			OutInfo.bUMA = IsDeviceUMA(D3DDevice);
+			// Log any reason for failure to create test device. Extra debug help.
+			VERIFYD3D11RESULT_NOEXIT(Result);
 
-			D3DDevice->Release();
-			D3DDeviceContext->Release();
-			return true;
+			// Fatal error on 0x887A002D
+			if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result)
+			{
+				UE_LOG(LogD3D11RHI, Fatal, TEXT("-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"));
+			}
+
+			return false;
 		}
 
-		// Log any reason for failure to create test device. Extra debug help.
-		VERIFYD3D11RESULT_NOEXIT(Result);
-
-		// Fatal error on 0x887A002D
-		if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result)
-		{
-			UE_LOG(LogD3D11RHI, Fatal, TEXT("-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"));
-		}
-	}
-	__except(IsDelayLoadException(GetExceptionInformation()))
-	{
-		// We suppress warning C6322: Empty _except block. Appropriate checks are made upon returning. 
-		CA_SUPPRESS(6322);
+		D3DDevice = DevicePtr.GetReference();
+		FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
+		OutInfo.MaxFeatureLevel = DeviceFeatureLevel;
 	}
 
-	return false;
+	OutInfo.bUMA = IsDeviceUMA(D3DDevice);
+	return true;
 }
 
 struct DisplayChromacities
@@ -736,7 +723,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 				LogDXGIAdapterDesc(AdapterDesc);
 
 				FD3D11DeviceBasicInfo DeviceInfo;
-				if(SafeTestD3D11CreateDevice(TempAdapter, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
+				if(SafeTestD3D11CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
 				{
 					// Log some information about the available D3D11 adapters.
 
@@ -1375,7 +1362,6 @@ void FD3D11DynamicRHI::InitD3DDevice()
 			}
 		}
 #endif //AMD_AGS_API
-
 
 		if (!bDeviceCreated)
 		{

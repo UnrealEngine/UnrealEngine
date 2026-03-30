@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Templates/RefCounting.h"
 
+struct ID3D11Device;
 struct ID3D12Device;
 
 struct FWindowsGPUInfo
@@ -24,7 +25,9 @@ public:
 	static WINDOWSD3D_API uint64 ChooseD3D11Adapter(uint64 DesiredAdapterLuid);
 	static WINDOWSD3D_API uint64 ChooseD3D12Adapter(uint64 DesiredAdapterLuid);
 
-	static WINDOWSD3D_API TRefCountPtr<ID3D12Device> FindCachedD3D12AdapterDevice(uint64 AdapterLuid);
-	static WINDOWSD3D_API void CacheD3D12AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D12Device> Device);
-	static WINDOWSD3D_API void ReleaseCachedD3D12AdapterDevices();
+	static WINDOWSD3D_API ID3D11Device* FindCachedD3D11AdapterDevice(uint64 AdapterLuid, int32& FeatureLevel);
+	static WINDOWSD3D_API void CacheD3D11AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D11Device>&& Device, int32 FeatureLevel);
+	static WINDOWSD3D_API ID3D12Device* FindCachedD3D12AdapterDevice(uint64 AdapterLuid);
+	static WINDOWSD3D_API void CacheD3D12AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D12Device>&& Device);
+	static WINDOWSD3D_API void ReleaseCachedAdapterDevices();
 };
