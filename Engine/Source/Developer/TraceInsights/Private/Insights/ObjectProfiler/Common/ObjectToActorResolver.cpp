@@ -349,7 +349,7 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 	}
 
 	// Complete any remaining progress
-	const float RemainingWork = ChainProcessingTask.TotalAmountOfWork - ChainProcessingTask.CompletedWork;
+	const float RemainingWork = ChainProcessingTask.TotalAmountOfWork - ChainProcessingTask.CompletedWork - ChainProcessingTask.CurrentFrameScope;
 	if (RemainingWork > 0.0f)
 	{
 		ChainProcessingTask.EnterProgressFrame(RemainingWork);
