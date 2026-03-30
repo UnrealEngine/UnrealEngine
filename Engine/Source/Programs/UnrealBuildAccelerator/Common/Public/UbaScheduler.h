@@ -141,15 +141,26 @@ namespace uba
 		UBA_NOINLINE void ThreadLoop();
 
 		struct ProcessEntry;
+		struct ProcessLink;
+		struct ProcessQueue;
+
 		ProcessEntry CreateProcessEntry(const EnqueueProcessInfo& info);
+		ProcessQueue& GetReadyToRunQueue(ProcessEntry& entry);
+		void AddToQueueBackNoLock(ProcessQueue& queue, u32 entryIndex);
+		void AddToQueueFrontNoLock(ProcessQueue& queue, u32 entryIndex);
+		u32 PopFromQueue(ProcessQueue& queue);
+		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
+		u32 GetQueueCount(ProcessQueue& queue);
+		void ClearQueue(ProcessQueue& queue);
+		void SetupDependents(ProcessEntry& entry, u32 entryIndex, const EnqueueProcessInfo& info);
+		void UpdateDependentsNoLock(RunStatus newRunStatus, ProcessLink* firstDependent);
 		void SkipAllQueued();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
 		void RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
-		u32 PopCache();
-		u32 PopProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep);
+		u32 PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep);
 		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
 		bool RaceRemoteProcess();
@@ -157,9 +168,10 @@ namespace uba
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
 		void SkipProcess(ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
-		void UpdateQueueCounter(int offset);
+		void UpdateQueueCounter(int offset, bool canRunRemotely);
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
+		void UpdateRunStatus(ProcessEntry& entry, u32 entryIndex, RunStatus newStatus);
 
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
@@ -170,16 +182,10 @@ namespace uba
 		void SaveMemTrackTable();
 		UBA_NOINLINE void ThreadMemoryCheckLoop();
 
-
-		SessionServer& m_session;
-		u32 m_maxLocalProcessors;
-		float m_maxRacingWeight;
-		u32 m_maxParallelCacheQueries;
-		
 		struct ProcessEntry
 		{
 			ProcessStartInfo2* info;
-			u32* dependencies;
+			ProcessLink* firstDependent;
 			u32 dependencyCount;
 			CacheStatus cacheStatus;
 			RunStatus runStatus;
@@ -189,16 +195,28 @@ namespace uba
 			bool canCrossPlatform;
 		};
 
+		struct ProcessQueue : Set<u32> {};
+
+		SessionServer& m_session;
+		u32 m_maxLocalProcessors;
+		float m_maxRacingWeight;
+		u32 m_maxParallelCacheQueries;
+
 		Futex m_processEntriesLock;
 		Vector<ProcessEntry> m_processEntries;
+
+		ProcessQueue m_readyToTestCache;
+		ProcessQueue m_readyToDownloadCache;
+		ProcessQueue m_readyToRunLocal; // Can only run locally
+		ProcessQueue m_readyToRunRemote; // Can run remotely on same architecture
+		ProcessQueue m_readyToRunCrossArchitecture; // Can run remotely and also cross architecture
+		ProcessQueue m_readyToRunCrossPlatform; // Can run remotely and also cross platform
+		ProcessQueue m_readyToSkip;
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
 		Event m_updateThreadWakeup;
 		Thread m_updateThread;
-		u32 m_processEntriesRunStart = 0;
-
-		u32 m_processEntriesCacheStart = 0;
 
 		Atomic<bool> m_loop = false;
 		bool m_enableProcessReuse;
@@ -219,11 +237,12 @@ namespace uba
 		Atomic<u32> m_activeCacheDownloads = 0;
 		Atomic<u32> m_getNextQueueCount = 0;
 
-		Atomic<u32> m_totalProcesses = 0;
-		Atomic<u32> m_queuedProcesses = 0;
-		Atomic<u32> m_activeLocalProcesses = 0;
-		Atomic<u32> m_activeRemoteProcesses = 0;
-		Atomic<u32> m_finishedProcesses = 0;
+		Atomic<u32> m_totalProcesses = 0; // Process count registed in to scheduler
+		Atomic<u32> m_queuedProcesses = 0; // Number of processes that has not started yet
+		Atomic<u32> m_activeLocalProcesses = 0; // Number of processes active on local machine
+		Atomic<u32> m_activeRemoteProcesses = 0; // Number of processes active on remote helpers
+		Atomic<u32> m_finishedProcesses = 0; // Processes finished (includes skipped)
+		Atomic<u32> m_queuedProcessesCanExecuteRemotely = 0; 
 		Atomic<u32> m_errorCount = 0;
 		Atomic<u32> m_cacheHitCount = 0;
 		Atomic<u32> m_cacheMissCount = 0;
