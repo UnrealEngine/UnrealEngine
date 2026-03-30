@@ -165,15 +165,6 @@ static void SafeCreateDXGIFactory(IDXGIFactory4** DXGIFactory)
 #endif	//!D3D12_CUSTOM_VIEWPORT_CONSTRUCTOR
 }
 
-/**
- * Returns the minimum D3D feature level required to create based on
- * command line parameters.
- */
-static D3D_FEATURE_LEVEL GetRequiredD3DFeatureLevel()
-{
-	return D3D_FEATURE_LEVEL_11_0;
-}
-
 static D3D_FEATURE_LEVEL FindHighestFeatureLevel(ID3D12Device* Device, D3D_FEATURE_LEVEL MinFeatureLevel)
 {
 	const D3D_FEATURE_LEVEL FeatureLevels[] =
@@ -533,49 +524,45 @@ inline bool GetSupportGPUUploadHeaps(ID3D12Device* device)
 }
 
 /**
- * Attempts to create a D3D12 device for the adapter using at minimum MinFeatureLevel.
+ * Attempts to create a D3D12 device for the adapter or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel, FD3D12DeviceBasicInfo& OutInfo)
+static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, FD3D12DeviceBasicInfo& OutInfo)
 {
-	__try
+	constexpr D3D_FEATURE_LEVEL MinFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+
+	uint64 Luid = BitCast<uint64>(AdapterLuid);
+	TRefCountPtr<ID3D12Device> Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	if (!Device.IsValid())
 	{
-		ID3D12Device* Device = nullptr;
-		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(&Device));
-		if (SUCCEEDED(D3D12CreateDeviceResult))
-		{
-			OutInfo.MaxFeatureLevel = FindHighestFeatureLevel(Device, MinFeatureLevel);
-			OutInfo.MaxShaderModel = FindHighestShaderModel(Device);
-			GetResourceTiers(Device, OutInfo.ResourceBindingTier, OutInfo.ResourceHeapTier);
-			OutInfo.NumDeviceNodes = Device->GetNodeCount();
-
-			OutInfo.bSupportsWaveOps = GetSupportsWaveOps(Device);
-			OutInfo.bSupportsAtomic64 = GetSupportsAtomic64(Adapter, Device);
-
-			OutInfo.MaxRHIFeatureLevel = FindMaxRHIFeatureLevel(OutInfo.MaxFeatureLevel, OutInfo.MaxShaderModel, OutInfo.ResourceBindingTier, OutInfo.bSupportsWaveOps, OutInfo.bSupportsAtomic64);
-
-			if (!GetDeviceArchitectureInformation(Device, OutInfo.bTileBasedRenderer, OutInfo.bUMA, OutInfo.bCacheCoherentUMA))
-			{
-				OutInfo.bTileBasedRenderer = OutInfo.bUMA = OutInfo.bCacheCoherentUMA = false;
-			}
-
-			OutInfo.bSupportsGPUUploadHeaps = GetSupportGPUUploadHeaps(Device);
-
-			Device->Release();
-			return true;
-		}
-		else
+		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(Device.GetInitReference()));
+		if (!SUCCEEDED(D3D12CreateDeviceResult))
 		{
 			UE_LOG(LogD3D12RHI, Log, TEXT("D3D12CreateDevice failed with code 0x%08X"), static_cast<int32>(D3D12CreateDeviceResult));
+			return false;
 		}
-	}
-	__except (IsDelayLoadException(GetExceptionInformation()))
-	{
-		// We suppress warning C6322: Empty _except block. Appropriate checks are made upon returning. 
-		CA_SUPPRESS(6322);
+
+		FWindowsD3D::CacheD3D12AdapterDevice(Luid, Device);
 	}
 
-	return false;
+	OutInfo.MaxFeatureLevel = FindHighestFeatureLevel(Device, MinFeatureLevel);
+	OutInfo.MaxShaderModel = FindHighestShaderModel(Device);
+	GetResourceTiers(Device, OutInfo.ResourceBindingTier, OutInfo.ResourceHeapTier);
+	OutInfo.NumDeviceNodes = Device->GetNodeCount();
+
+	OutInfo.bSupportsWaveOps = GetSupportsWaveOps(Device);
+	OutInfo.bSupportsAtomic64 = GetSupportsAtomic64(Adapter, Device);
+
+	OutInfo.MaxRHIFeatureLevel = FindMaxRHIFeatureLevel(OutInfo.MaxFeatureLevel, OutInfo.MaxShaderModel, OutInfo.ResourceBindingTier, OutInfo.bSupportsWaveOps, OutInfo.bSupportsAtomic64);
+
+	if (!GetDeviceArchitectureInformation(Device, OutInfo.bTileBasedRenderer, OutInfo.bUMA, OutInfo.bCacheCoherentUMA))
+	{
+		OutInfo.bTileBasedRenderer = OutInfo.bUMA = OutInfo.bCacheCoherentUMA = false;
+	}
+
+	OutInfo.bSupportsGPUUploadHeaps = GetSupportGPUUploadHeaps(Device);
+
+	return true;
 }
 
 static bool SupportsDepthBoundsTest(FD3D12DynamicRHI* D3DRHI)
@@ -898,7 +885,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	const uint64 AdapterLuid = FWindowsD3D::ChooseD3D12Adapter(HmdGraphicsAdapterLuid);
 
 	TRefCountPtr<IDXGIAdapter> TempAdapter;
-	const D3D_FEATURE_LEVEL MinRequiredFeatureLevel = GetRequiredD3DFeatureLevel();
 
 	int GpuPreferenceInt = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
 	FParse::Value(FCommandLine::Get(), TEXT("-gpupreference="), GpuPreferenceInt);
@@ -930,7 +916,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			}
 #endif
 
-			if (SafeTestD3D12CreateDevice(TempAdapter, MinRequiredFeatureLevel, DeviceInfo))
+			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, DeviceInfo))
 			{
 				check(DeviceInfo.NumDeviceNodes > 0);
 

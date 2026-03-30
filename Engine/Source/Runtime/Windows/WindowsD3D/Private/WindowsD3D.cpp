@@ -18,6 +18,8 @@ THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
 
+static TMap<uint64, TRefCountPtr<ID3D12Device>> D3D12AdapterDevices;
+
 enum class ED3DGpuVendorId : uint32
 {
 	Unknown = 0xffffffff,
@@ -199,37 +201,32 @@ static bool IsDelayLoadException(PEXCEPTION_POINTERS ExceptionPointers)
 }
 
 /**
- * Attempts to create a D3D12 device for the adapter using at minimum MinFeatureLevel.
+ * Attempts to create a D3D12 device for the adapter or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel, bool& bOutUMA)
+static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, bool& bOutUMA)
 {
 	bOutUMA = false;
 
-	__try
-	{
-		ID3D12Device* Device = nullptr;
-		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(&Device));
-		if (SUCCEEDED(D3D12CreateDeviceResult))
-		{
-			D3D12_FEATURE_DATA_ARCHITECTURE data{};
-			bOutUMA = SUCCEEDED(Device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &data, sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))) && data.UMA;
+	constexpr D3D_FEATURE_LEVEL MinFeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
-			Device->Release();
-			return true;
-		}
-		else
+	uint64 Luid = BitCast<uint64>(AdapterLuid);
+	TRefCountPtr<ID3D12Device> Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	if (!Device)
+	{
+		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(Device.GetInitReference()));
+		if (!SUCCEEDED(D3D12CreateDeviceResult))
 		{
 			UE_LOG(LogD3D, Log, TEXT("D3D12CreateDevice failed with code 0x%08X"), static_cast<int32>(D3D12CreateDeviceResult));
+			return false;
 		}
-	}
-	__except (IsDelayLoadException(GetExceptionInformation()))
-	{
-		// We suppress warning C6322: Empty _except block. Appropriate checks are made upon returning. 
-		CA_SUPPRESS(6322);
+
+		FWindowsD3D::CacheD3D12AdapterDevice(Luid, Device);
 	}
 
-	return false;
+	D3D12_FEATURE_DATA_ARCHITECTURE data{};
+	bOutUMA = SUCCEEDED(Device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &data, sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))) && data.UMA;
+	return true;
 }
 
 /**
@@ -529,7 +526,6 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 	const bool bFavorDiscreteAdapter = CVarExplicitAdapterValue == -1;
 
 	TRefCountPtr<IDXGIAdapter> TempAdapter;
-	const D3D_FEATURE_LEVEL MinRequiredFeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
 	TOptional<LUID> PreferredAdapterLuid;
 	TOptional<LUID> FirstDiscreteAdapterLuid;
@@ -560,7 +556,7 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 		{
 			bool bUMA;
 			DXGI_ADAPTER_DESC AdapterDesc{};
-			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D12CreateDevice(TempAdapter, MinRequiredFeatureLevel, bUMA))
+			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, bUMA))
 			{
 				const bool bIsWARP = ConvertToGpuVendorId(AdapterDesc.VendorId) == ED3DGpuVendorId::Microsoft;
 
@@ -649,4 +645,25 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 		CachedAdapterLuid = Luid;
 	}
 	return Luid;
+}
+
+TRefCountPtr<ID3D12Device> FWindowsD3D::FindCachedD3D12AdapterDevice(uint64 AdapterLuid)
+{
+	TRefCountPtr<ID3D12Device>* DevicePtr = D3D12AdapterDevices.Find(AdapterLuid);
+	if (DevicePtr)
+	{
+		return *DevicePtr;
+	}
+
+	return nullptr;
+}
+
+void FWindowsD3D::CacheD3D12AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D12Device> Device)
+{
+	D3D12AdapterDevices.Emplace(MoveTemp(AdapterLuid), MoveTemp(Device));
+}
+
+void FWindowsD3D::ReleaseCachedD3D12AdapterDevices()
+{
+	D3D12AdapterDevices.Reset();
 }

@@ -4,6 +4,9 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Templates/RefCounting.h"
+
+struct ID3D12Device;
 
 struct FWindowsGPUInfo
 {
@@ -20,4 +23,8 @@ public:
 	static WINDOWSD3D_API FWindowsGPUInfo GetGPUInfoByDedicatedMemory();
 	static WINDOWSD3D_API uint64 ChooseD3D11Adapter(uint64 DesiredAdapterLuid);
 	static WINDOWSD3D_API uint64 ChooseD3D12Adapter(uint64 DesiredAdapterLuid);
+
+	static WINDOWSD3D_API TRefCountPtr<ID3D12Device> FindCachedD3D12AdapterDevice(uint64 AdapterLuid);
+	static WINDOWSD3D_API void CacheD3D12AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D12Device> Device);
+	static WINDOWSD3D_API void ReleaseCachedD3D12AdapterDevices();
 };

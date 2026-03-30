@@ -1392,6 +1392,8 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 	const TCHAR* LoadedRHIModuleName;
 	IDynamicRHIModule* DynamicRHIModule = LoadDynamicRHIModule(RequestedFeatureLevel, LoadedRHIModuleName);
 
+	FWindowsD3D::ReleaseCachedD3D12AdapterDevices();
+
 	if (DynamicRHIModule)
 	{
 		// Run ConfigRules to allow hotfixing RHI. Things like GRHIDeviceId, GRHIVendorId are only available at this stage
