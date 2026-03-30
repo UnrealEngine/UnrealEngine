@@ -30,37 +30,29 @@ namespace uba
 
 		CasKey key;
 		bool deferCreation = false;
-		if (!storage.StoreCasFile(key, detoursLib.data, CasKeyZero, deferCreation))
-			return logger.Error(TC("Failed to store file %s"), detoursLib.data);
-		if (key == CasKeyZero)
-			return logger.Error(TC("Failed to find file %s"), detoursLib.data);
+		CHECK_TRUEF(storage.StoreCasFile(key, detoursLib.data, CasKeyZero, deferCreation), TC("Failed to store file %s"), detoursLib.data);
+		CHECK_TRUEF(!(key == CasKeyZero), TC("Failed to find file %s"), detoursLib.data);
 
 		StringBuffer<> detoursLibCopy(detoursLib);
 		detoursLibCopy.Append(TCV(".tmp"));
 
 		auto deleteFile = MakeGuard([&]() { return DeleteFileW(detoursLibCopy.data); });
 
-		if (!storage.CopyOrLink(key, detoursLibCopy.data, DefaultAttributes()))
-			return logger.Error(TC("Failed to copy cas to file %s"), detoursLibCopy.data);
+		CHECK_TRUEF(storage.CopyOrLink(key, detoursLibCopy.data, DefaultAttributes()), TC("Failed to copy cas to file %s"), detoursLibCopy.data);
 
 		FileHandle original;
-		if (!OpenFileSequentialRead(logger, detoursLib.data, original))
-			return logger.Error(TC("Failed to open %s for read"), detoursLib.data);
+		CHECK_TRUEF(OpenFileSequentialRead(logger, detoursLib.data, original), TC("Failed to open %s for read"), detoursLib.data);
 		auto closeOriginal = MakeGuard([&]() { return CloseFile(detoursLib.data, original); });
 
 		FileHandle copy;
-		if (!OpenFileSequentialRead(logger, detoursLibCopy.data, copy))
-			return logger.Error(TC("Failed to open %s for read"), detoursLibCopy.data);
+		CHECK_TRUEF(OpenFileSequentialRead(logger, detoursLibCopy.data, copy), TC("Failed to open %s for read"), detoursLibCopy.data);
 		auto closeCopy = MakeGuard([&]() { return CloseFile(detoursLibCopy.data, copy); });
 
 		u64 originalSize;
-		if (!GetFileSizeEx(originalSize, original))
-			return logger.Error(TC("Failed to get size of %s"), detoursLib.data);
+		CHECK_TRUEF(GetFileSizeEx(originalSize, original), TC("Failed to get size of %s"), detoursLib.data);
 		u64 copySize;
-		if (!GetFileSizeEx(copySize, copy))
-			return logger.Error(TC("Failed to get size of %s"), detoursLibCopy.data);
-		if (originalSize != copySize)
-			return logger.Error(TC("Size mismatch between %s and %s (%llu vs %llu)"), detoursLib.data, detoursLibCopy.data, originalSize, copySize);
+		CHECK_TRUEF(GetFileSizeEx(copySize, copy), TC("Failed to get size of %s"), detoursLibCopy.data);
+		CHECK_TRUEF(!(originalSize != copySize), TC("Size mismatch between %s and %s (%llu vs %llu)"), detoursLib.data, detoursLibCopy.data, originalSize, copySize);
 
 		u8 originalBuffer[PageSize];
 		u8 copyBuffer[PageSize];
@@ -68,24 +60,18 @@ namespace uba
 		while (left)
 		{
 			u64 toRead = Min(left, (u64)sizeof(originalBuffer));
-			if (!ReadFile(logger, detoursLib.data, original, originalBuffer, toRead))
-				return logger.Error(TC("Failed to read %u from %s"), detoursLib.data);
-			if (!ReadFile(logger, detoursLibCopy.data, copy, copyBuffer, toRead))
-				return logger.Error(TC("Failed to read %u from %s"), detoursLibCopy.data);
-			if (memcmp(originalBuffer, copyBuffer, toRead) != 0)
-				return logger.Error(TC("Data mismatch between %s and %s"), detoursLib.data, detoursLibCopy.data);
+			CHECK_TRUEF(ReadFile(logger, detoursLib.data, original, originalBuffer, toRead), TC("Failed to read %u from %s"), detoursLib.data);
+			CHECK_TRUEF(ReadFile(logger, detoursLibCopy.data, copy, copyBuffer, toRead), TC("Failed to read %u from %s"), detoursLibCopy.data);
+			CHECK_TRUEF(!(memcmp(originalBuffer, copyBuffer, toRead) != 0), TC("Data mismatch between %s and %s"), detoursLib.data, detoursLibCopy.data);
 
 			left -= toRead;
 		}
 
-		if (!closeOriginal.Execute())
-			return logger.Error(TC("Failed to close %s"), detoursLib.data);
+		CHECK_TRUEF(closeOriginal.Execute(), TC("Failed to close %s"), detoursLib.data);
 
-		if (!closeCopy.Execute())
-			return logger.Error(TC("Failed to close %s"), detoursLibCopy.data);
+		CHECK_TRUEF(closeCopy.Execute(), TC("Failed to close %s"), detoursLibCopy.data);
 
-		if (!deleteFile.Execute())
-			return logger.Error(TC("Failed to delete %s"), detoursLibCopy.data);
+		CHECK_TRUEF(deleteFile.Execute(), TC("Failed to delete %s"), detoursLibCopy.data);
 
 		return true;
 	}
@@ -103,8 +89,7 @@ namespace uba
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
@@ -113,36 +98,29 @@ namespace uba
 		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
 		rootDir.Append(TCV("Client"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
 		StorageClient storageClient(storageClientInfo);
 		storageClient.Start();
 
-		if (!storageClient.LoadCasTable(true))
-			return false;
+		CHECK_TRUE(storageClient.LoadCasTable(true));
 
 		rootDir.EnsureEndsWithSlash();
 
-		if (!server.StartListen(serverTcp, 1234))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
 		Sleep(100);
-		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> fileName;
 		{
 			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
 			FileAccessor fileHandle(logger, fileName.data);
-			if (!fileHandle.CreateWrite())
-				return logger.Error(TC("Failed to create file for write"));
+			CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
 			u8 byte = 'H';
-			if (!fileHandle.Write(&byte, 1))
-				return false;
-			if (!fileHandle.Close())
-				return false;
+			CHECK_TRUE(fileHandle.Write(&byte, 1));
+			CHECK_TRUE(fileHandle.Close());
 		}
 
 		CasKey key;
@@ -151,8 +129,7 @@ namespace uba
 			return logger.Error(TC("Failed to store file %s"), fileName.data);
 
 		fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
-		if (!storageServer.CopyOrLink(key, fileName.data, DefaultAttributes()))
-			return logger.Error(TC("Failed to copy cas to file %s"), fileName.data);
+		CHECK_TRUEF(storageServer.CopyOrLink(key, fileName.data, DefaultAttributes()), TC("Failed to copy cas to file %s"), fileName.data);
 		return true;
 	}
 
@@ -169,8 +146,7 @@ namespace uba
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
@@ -180,23 +156,19 @@ namespace uba
 		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
 		rootDir.Append(TCV("Client"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
 		StorageClient storageClient(storageClientInfo);
 		storageClient.Start();
 
-		if (!storageClient.LoadCasTable(true))
-			return false;
+		CHECK_TRUE(storageClient.LoadCasTable(true));
 
 		rootDir.EnsureEndsWithSlash();
 
-		if (!server.StartListen(serverTcp, 1234))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
 		Sleep(100);
-		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> fileName;
@@ -204,13 +176,10 @@ namespace uba
 		{
 			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
 			FileAccessor fileHandle(logger, fileName.data);
-			if (!fileHandle.CreateWrite())
-				return logger.Error(TC("Failed to create file for write"));
+			CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
 			u8 byte = 'H';
-			if (!fileHandle.Write(&byte, 1))
-				return false;
-			if (!fileHandle.Close())
-				return false;
+			CHECK_TRUE(fileHandle.Write(&byte, 1));
+			CHECK_TRUE(fileHandle.Close());
 		}
 #else
 		fileName.Append(TCV("e:\\dev\\fn\\QAGame\\Saved\\StagedBuilds\\PS5_Temp\\Split\\qagame\\content\\paks\\qagame-ps5.ucas\\.copied"));
@@ -244,8 +213,7 @@ namespace uba
 
 			storageServer.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)
 				{
-					if (fileNameKey != testFileNameKey)
-						return false;
+					CHECK_TRUE(fileNameKey == testFileNameKey);
 					out.handle = sharedMem.DuplicateHandle(memHandle, TC(""));
 					out.size = 1;
 					out.dropCasAfterUse = true;
@@ -255,13 +223,11 @@ namespace uba
 
 			storageClient.DropCasFile(casKey, true, fileName.data, false);
 			storageServer.DropCasFile(casKey, true, fileName.data, false);
-			if (!storageClient.RetrieveCasFile(result, casKey, testFileNameKey, TC("KnownInput")))
-				return logger.Error(TC("Failed to retrieve file %s"), fileName.data);
+			CHECK_TRUEF(storageClient.RetrieveCasFile(result, casKey, testFileNameKey, TC("KnownInput")), TC("Failed to retrieve file %s"), fileName.data);
 
 			storageClient.DropCasFile(casKey, true, fileName.data, false);
 			storageServer.DropCasFile(casKey, true, fileName.data, false);
-			if (!storageClient.RetrieveCasFile(result, casKey, testFileNameKey, TC("KnownInput")))
-				return logger.Error(TC("Failed to retrieve file %s"), fileName.data);
+			CHECK_TRUEF(storageClient.RetrieveCasFile(result, casKey, testFileNameKey, TC("KnownInput")), TC("Failed to retrieve file %s"), fileName.data);
 		}
 
 		return true;
@@ -280,8 +246,7 @@ namespace uba
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
@@ -291,36 +256,29 @@ namespace uba
 		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
 		rootDir.Append(TCV("Client"));
-		if (!DeleteAllFiles(logger, rootDir.data))
-			return false;
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
 		StorageClient storageClient(storageClientInfo);
 		storageClient.Start();
 
-		if (!storageClient.LoadCasTable(true))
-			return false;
+		CHECK_TRUE(storageClient.LoadCasTable(true));
 
 		rootDir.EnsureEndsWithSlash();
 
-		if (!server.StartListen(serverTcp, 1234))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
 		Sleep(100);
-		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> sourceFileName;
 		{
 			sourceFileName.Append(rootDir).Append(TCV("UbaTestFile"));
 			FileAccessor fileHandle(logger, sourceFileName.data);
-			if (!fileHandle.CreateWrite())
-				return logger.Error(TC("Failed to create file for write"));
+			CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
 			u8 byte = 'H';
-			if (!fileHandle.Write(&byte, 1))
-				return false;
-			if (!fileHandle.Close())
-				return false;
+			CHECK_TRUE(fileHandle.Write(&byte, 1));
+			CHECK_TRUE(fileHandle.Close());
 		}
 
 		StringBuffer<> destFileName;
@@ -336,39 +294,27 @@ namespace uba
 		auto copy = [&]()
 			{
 				destFileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
-				if (!storageServer.WaitForCasFile(key, destFileName.data))
-					return false;
+				CHECK_TRUE(storageServer.WaitForCasFile(key, destFileName.data));
 				if (!storageServer.CopyOrLink(key, destFileName.data, DefaultAttributes(), false, 1, {}, false, true))
 					return logger.Error(TC("Failed to copy cas to file %s"), destFileName.data);
-				if (!FilesEqual(logger, sourceFileName.data, destFileName.data))
-					return logger.Error(TC("Files %s and %s not equal"), sourceFileName.data, destFileName.data);
+				CHECK_TRUEF(FilesEqual(logger, sourceFileName.data, destFileName.data), TC("Files %s and %s not equal"), sourceFileName.data, destFileName.data);
 				return true;
 			};
 
-		if (!store())
-			return false;
-		if (!copy())
-			return false;
-		if (!store())
-			return false;
-		if (!copy())
-			return false;
+		CHECK_TRUE(store());
+		CHECK_TRUE(copy());
+		CHECK_TRUE(store());
+		CHECK_TRUE(copy());
 
-		if (!store())
-			return false;
-		if (!store())
-			return false;
-		if (!copy())
-			return false;
-		if (!copy())
-			return false;
+		CHECK_TRUE(store());
+		CHECK_TRUE(store());
+		CHECK_TRUE(copy());
+		CHECK_TRUE(copy());
 
-		if (!storageServer.StoreCasFile(key, sourceFileName.data, {}, true))
-			return false;
+		CHECK_TRUE(storageServer.StoreCasFile(key, sourceFileName.data, {}, true));
 
 		//client.Fetch
-		if (!store())
-			return false;
+		CHECK_TRUE(store());
 		//if (!copy())
 		//	return false;
 
@@ -376,8 +322,7 @@ namespace uba
 		{
 			sourceFileName.Clear().Append(rootDir).Append(TCV("UbaTestFile2"));
 			FileAccessor fileHandle(logger, sourceFileName.data);
-			if (!fileHandle.CreateWrite())
-				return logger.Error(TC("Failed to create file for write"));
+			CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
 			
 			// 256*64*1024 = 16mb file
 			u32 data[16*1024];
@@ -385,17 +330,13 @@ namespace uba
 			{
 				for (u32 j=0;j!=sizeof_array(data); ++j)
 					data[j] = u32(rand());
-				if (!fileHandle.Write(data, sizeof(data)))
-					return false;
+				CHECK_TRUE(fileHandle.Write(data, sizeof(data)));
 			}
-			if (!fileHandle.Close())
-				return false;
+			CHECK_TRUE(fileHandle.Close());
 		}
 
-		if (!store())
-			return false;
-		if (!copy())
-			return false;
+		CHECK_TRUE(store());
+		CHECK_TRUE(copy());
 
 		return true;
 	}

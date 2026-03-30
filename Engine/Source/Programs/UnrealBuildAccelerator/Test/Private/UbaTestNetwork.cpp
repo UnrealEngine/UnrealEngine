@@ -55,8 +55,7 @@ namespace uba
 		Sleep(200);
 		t.Wait();
 
-		if (result != 42)
-			return logger.Error(TC("Failed to receive data"));
+		CHECK_TRUEF(!(result != 42), TC("Failed to receive data"));
 
 		return true;
 	}
@@ -79,26 +78,22 @@ namespace uba
 			});
 
 		auto ds = MakeGuard([&]() { networkBackend.StopListen(); server.DisconnectClients(); });
-		if (!server.StartListen(networkBackend, 1234))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(networkBackend, 1234), TC("Failed to listen"));
 		Sleep(100);
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
-		if (!client.Connect(networkBackend, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(networkBackend, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 
 
 		StackBinaryWriter<128> writer;
 		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
 		writer.WriteU32(32);
 		StackBinaryReader<32> reader;
-		if (!msg.Send(reader))
-			return logger.Error(TC("Failed to get message"));
+		CHECK_TRUEF(msg.Send(reader), TC("Failed to get message"));
 
 		u8 value = reader.ReadByte();
 		logger.Info(TC("Got value %u"), value);
 
-		if (!server.SendKeepAlive())
-			return logger.Error(TC("Failed to send keep alive"));
+		CHECK_TRUEF(server.SendKeepAlive(), TC("Failed to send keep alive"));
 		Sleep(100);
 		return true;
 	}
@@ -120,21 +115,17 @@ namespace uba
 				return true;
 			});
 
-		if (!client.StartListen(networkBackend, 1239))
-			return logger.Error(TC("Client failed to listen"));
+		CHECK_TRUEF(client.StartListen(networkBackend, 1239), TC("Client failed to listen"));
 		Sleep(100);
 		auto ds = MakeGuard([&]() { networkBackend.StopListen(); server.DisconnectClients(); });
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
-		if (!server.AddClient(networkBackend, TC("127.0.0.1"), 1239))
-			return logger.Error(TC("Server failed to connect"));
-		if (!server.AddClient(networkBackend, TC("127.0.0.1"), 1239))
-			return logger.Error(TC("Server failed to connect second"));
+		CHECK_TRUEF(server.AddClient(networkBackend, TC("127.0.0.1"), 1239), TC("Server failed to connect"));
+		CHECK_TRUEF(server.AddClient(networkBackend, TC("127.0.0.1"), 1239), TC("Server failed to connect second"));
 
 		u64 time = GetTime();
 		while (!client.GetConnectionCount())
 		{
-			if (TimeToMs(GetTime() - time) > 4000)
-				return logger.Error(TC("Client failed to establish connection"));
+			CHECK_TRUEF(!(TimeToMs(GetTime() - time) > 4000), TC("Client failed to establish connection"));
 			Sleep(100);
 		}
 
@@ -142,8 +133,7 @@ namespace uba
 		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
 		writer.WriteU32(32);
 		StackBinaryReader<32> reader;
-		if (!msg.Send(reader))
-			return logger.Error(TC("Failed to get message"));
+		CHECK_TRUEF(msg.Send(reader), TC("Failed to get message"));
 
 		u8 value = reader.ReadByte();
 		logger.Info(TC("Got value %u"), value);
@@ -168,24 +158,20 @@ namespace uba
 			});
 
 		auto ds = MakeGuard([&]() { server.DisconnectClients(); });
-		if (!server.StartListen(networkBackend, 1234))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(networkBackend, 1234), TC("Failed to listen"));
 		Sleep(100);
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
-		if (!client.Connect(networkBackend, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(networkBackend, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 
 
 		StackBinaryWriter<128> writer;
 		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
 		writer.WriteU32(32);
 		StackBinaryReader<32> reader;
-		if (!msg.Send(reader))
-			return logger.Error(TC("Failed to get message"));
+		CHECK_TRUEF(msg.Send(reader), TC("Failed to get message"));
 
 		u8 value = reader.ReadByte();
-		if (value != 42)
-			return logger.Error(TC("Got wrong value %u, expected 42"), value);
+		CHECK_TRUEF(!(value != 42), TC("Got wrong value %u, expected 42"), value);
 		logger.Info(TC("Got value %u"), value);
 		return true;
 	}
@@ -217,12 +203,10 @@ namespace uba
 			});
 
 		auto ds = MakeGuard([&]() { networkBackend.StopListen(); server.DisconnectClients(); });
-		if (!server.StartListen(networkBackend, 1234, TC("0.0.0.0"), true))
-			return logger.Error(TC("Failed to listen"));
+		CHECK_TRUEF(server.StartListen(networkBackend, 1234, TC("0.0.0.0"), true), TC("Failed to listen"));
 		Sleep(100);
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
-		if (!client.Connect(networkBackend, TC("127.0.0.1"), 1234))
-			return logger.Error(TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(networkBackend, TC("127.0.0.1"), 1234), TC("Failed to connect"));
 
 
 		{
@@ -231,8 +215,7 @@ namespace uba
 			writer.WriteU32(32);
 			writer.WriteGuid({});
 			StackBinaryReader<32> reader;
-			if (!msg.Send(reader))
-				return logger.Error(TC("Failed to get message"));
+			CHECK_TRUEF(msg.Send(reader), TC("Failed to get message"));
 			u8 value = reader.ReadByte();
 			CHECK_TRUE(value == 42);
 		}
@@ -246,14 +229,12 @@ namespace uba
 			if (!msg.SendAsync(reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &ev))
 				return logger.Error(TC("Failed to get message"));
 			ev.IsSet();
-			if (!msg.ProcessAsyncResults(reader))
-				return false;
+			CHECK_TRUE(msg.ProcessAsyncResults(reader));
 			u8 value = reader.ReadByte();
 			CHECK_TRUE(value == 42);
 		}
 
-		if (!server.SendKeepAlive())
-			return logger.Error(TC("Failed to send keep alive"));
+		CHECK_TRUEF(server.SendKeepAlive(), TC("Failed to send keep alive"));
 		Sleep(100);
 		return true;
 	}

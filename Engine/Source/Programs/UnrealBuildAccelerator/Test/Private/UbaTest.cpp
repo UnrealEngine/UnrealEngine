@@ -24,8 +24,7 @@ namespace uba
 
 		u64 bytes = content.count*sizeof(tchar);
 		FileAccessor file(logger, outFile.data);
-		if (!file.CreateMemoryWrite(false, attributes, bytes))
-			return logger.Error(TC("Failed to create file for write"));
+		CHECK_TRUEF(file.CreateMemoryWrite(false, attributes, bytes), TC("Failed to create file for write"));
 		memcpy(file.GetData(), content.data, bytes);
 		return file.Close();
 	}
@@ -34,8 +33,7 @@ namespace uba
 	{
 		StringBuffer<> testFileName;
 		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
-		if (!DeleteFileW(testFileName.data))
-			return logger.Error(TC("Failed to delete test file %s"), fileName.data);
+		CHECK_TRUEF(DeleteFileW(testFileName.data), TC("Failed to delete test file %s"), fileName.data);
 		return true;
 	}
 
@@ -49,13 +47,10 @@ namespace uba
 	bool FilesEqual(Logger& logger, const tchar* file1, const tchar* file2)
 	{
 		FileAccessor f1(logger, file1);
-		if (!f1.OpenMemoryRead())
-			return false;
+		CHECK_TRUE(f1.OpenMemoryRead());
 		FileAccessor f2(logger, file2);
-		if (!f2.OpenMemoryRead())
-			return false;
-		if (f1.GetSize() != f2.GetSize())
-			return false;
+		CHECK_TRUE(f2.OpenMemoryRead());
+		CHECK_TRUE(f1.GetSize() == f2.GetSize());
 		return memcmp(f1.GetData(), f2.GetData(), f1.GetSize()) == 0;
 	}
 

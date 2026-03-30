@@ -3,6 +3,7 @@
 #include "UbaCrypto.h"
 #include "UbaLogger.h"
 #include "UbaStringBuffer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -26,18 +27,14 @@ namespace uba
 			for (u32 i=0; i!=3; ++i)
 			{
 				Guid iv;
-				if (!Crypto::Encrypt(logger, encryptKey, encryptedData, dataSize, iv))
-					return false;
+				CHECK_TRUE(Crypto::Encrypt(logger, encryptKey, encryptedData, dataSize, iv));
 
-				if (memcmp(encryptedData, originalData, dataSize) == 0)
-					return false;
+				CHECK_TRUE(memcmp(encryptedData, originalData, dataSize) != 0);
 
 				Guid iv2;
-				if (!Crypto::Decrypt(logger, decryptKey, encryptedData, dataSize, iv2))
-					return false;
+				CHECK_TRUE(Crypto::Decrypt(logger, decryptKey, encryptedData, dataSize, iv2));
 
-				if (memcmp(encryptedData, originalData, dataSize) != 0)
-					return false;
+				CHECK_TRUE(memcmp(encryptedData, originalData, dataSize) == 0);
 
 				if (i == 1)
 					decryptKey = Crypto::DuplicateKey(logger, encryptKey);

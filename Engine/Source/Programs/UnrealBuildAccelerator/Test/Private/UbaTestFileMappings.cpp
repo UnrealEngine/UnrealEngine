@@ -23,14 +23,12 @@ namespace uba
 			u64 v = i + 1337;
 			*(u64*)view.memory = v;
 			u64 value = *(u64*)view.memory;
-			if (value != v)
-				return false;
+			CHECK_TRUE(value == v);
 			mappingBuffer.UnmapView(view, TC("Foo"));
 
 			view = mappingBuffer.MapView(view.handle, view.offset, 1024, TC("Foo"));
 			value = *(u64*)view.memory;
-			if (value != v)
-				return false;
+			CHECK_TRUE(value == v);
 			mappingBuffer.UnmapView(view, TC("Foo"));
 		}
 
@@ -47,13 +45,11 @@ namespace uba
 			MappedView view = mappingBuffer.AllocAndMapView(1024, 1, TC("Foo"), true);
 			*(u64*)view.memory = 1337;
 			u64 value = *(u64*)view.memory;
-			if (value != 1337)
-				return false;
+			CHECK_TRUE(value == 1337);
 			mappingBuffer.UnmapView(view, TC("Foo"), 1024);
 			view = mappingBuffer.MapView(view.handle, view.offset, 1024, TC("Foo"));
 			value = *(u64*)view.memory;
-			if (value != 1337)
-				return false;
+			CHECK_TRUE(value == 1337);
 			mappingBuffer.UnmapView(view, TC("Foo"), 1024);
 		}
 		return true;

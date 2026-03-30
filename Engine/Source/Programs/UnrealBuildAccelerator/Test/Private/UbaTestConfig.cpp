@@ -3,6 +3,7 @@
 #include "UbaConfig.h"
 #include "UbaLogger.h"
 #include "UbaPlatform.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -16,25 +17,18 @@ namespace uba
 			"";
 
 		Config config;
-		if (!config.LoadFromText(logger, configText, strlen(configText)))
-			return false;
+		CHECK_TRUE(config.LoadFromText(logger, configText, strlen(configText)));
 
 		const ConfigTable* tablePtr = config.GetTable(TC("CacheClient"));
-		if (!tablePtr)
-			return false;
+		CHECK_TRUE(tablePtr);
 		const ConfigTable& table = *tablePtr;
 		bool test = false;
-		if (!table.GetValueAsBool(test, TC("UseDirectoryPreparsing")))
-			return false;
-		if (test != true)
-			return false;
+		CHECK_TRUE(table.GetValueAsBool(test, TC("UseDirectoryPreparsing")));
+		CHECK_TRUE(test == true);
 		const tchar* str = nullptr;
-		if (!table.GetValueAsString(str, TC("RootDir")))
-			return false;
-		if (TStrcmp(str, TC("e:\\foo")) != 0)
-			return false;
-		if (table.GetValueAsBool(test, TC("Comment")))
-			return false;
+		CHECK_TRUE(table.GetValueAsString(str, TC("RootDir")));
+		CHECK_TRUE(TStrcmp(str, TC("e:\\foo")) == 0);
+		CHECK_TRUE(!table.GetValueAsBool(test, TC("Comment")));
 		return true;
 	}
 
@@ -49,18 +43,14 @@ namespace uba
 		}
 
 		Config config;
-		if (!config.LoadFromText(logger, data.data(), data.size()))
-			return false;
+		CHECK_TRUE(config.LoadFromText(logger, data.data(), data.size()));
 
 		const ConfigTable* tablePtr = config.GetTable(TC("TestTable"));
-		if (!tablePtr)
-			return false;
+		CHECK_TRUE(tablePtr);
 		const ConfigTable& table = *tablePtr;
 		int foo = 0;
-		if (!table.GetValueAsInt(foo, TC("Foo")))
-			return false;
-		if (foo != 42)
-			return false;
+		CHECK_TRUE(table.GetValueAsInt(foo, TC("Foo")));
+		CHECK_TRUE(foo == 42);
 		return true;
 	}
 }
