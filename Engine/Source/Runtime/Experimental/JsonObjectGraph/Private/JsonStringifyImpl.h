@@ -48,7 +48,7 @@ private:
 	// UObject construction (find archetypes, UClasses, UStructs, etc):
 	void WriteNativeObjectData();
 #if WITH_EDITORONLY_DATA
-	void WriteInstanceDataObjectProperties(const UObject* ForObject);
+	bool TryWriteInstanceDataObjectProperties(const UObject* ForObject);
 #endif // WITH_EDITORONLY_DATA
 	void WriteIndirectlyReferencedContainedObjects(const UObject* ForObject);
 	FUtf8String WriteObjectReference(const UObject* Object) const;
