@@ -24,9 +24,8 @@ class TimelineHandler {
         {
             this._testid = testid;
             if (!this.minDate || !this.maxDate) {
-                const dates = handler.commitIdDates.values().map(d => d.getTime() / 1000).toArray();
-                this.minDate = Math.min(...dates);
-                this.maxDate = Math.max(...dates);
+                this.maxDate = Date.now() / 1000;
+                this.minDate = this.maxDate - 60 * 60 * 24 * 7 * handler.filterState.weeks!;
                 this.ticks = this.getTicks();
                 this.axisXScale = _d3.scaleTime().domain([this.minDate, this.maxDate]);
             }
@@ -120,12 +119,16 @@ class TimelineHandler {
         return this.endDate === this.maxDate && this.startDate === this.minDate;
     }
 
-    rescaleTimeline(factor: number) {
+    get scaleFactor() {
+        return this.getTimelineRangeWidth() / this.axisRangeWidth!;
+    }
+
+    rescaleTimeline(factor: number, endDate?: number) {
         if (!this.isTimelineAtExtreme) {
             // if timeline is not at the extremes, don't rescale
             return;
         }
-        this.startDate = this.endDate! - ((this.endDate! - this.startDate!) * factor);
+        this.startDate = (endDate ?? this.endDate!) - ((this.endDate! - this.startDate!) * factor);
         this.updateTimelineXScale();
         this.triggerCallbacks(); // trigger callbacks to update previously rendered timeline
     }
@@ -433,8 +436,10 @@ export const calculateAverageSessionFrequencyHours = (handler: TestDataHandler, 
         for (let i = 0; i < Math.min(sessions.length, thresholdNumberOfSessions); i++) {
             const commitId = sessions[i].commitId;
             if (!seenCommitIds.has(commitId)) {
+                const commitDate = handler.commitIdDates.get(commitId);
+                if (!commitDate) continue; // no matching commit date found? should not happen
                 seenCommitIds.add(commitId);
-                uniqueDates.push(handler.commitIdDates.get(commitId)!.getTime() / 1000);
+                uniqueDates.push(commitDate.getTime() / 1000);
             }
         }
 
@@ -447,4 +452,36 @@ export const calculateAverageSessionFrequencyHours = (handler: TestDataHandler, 
     }
 
     return averageSessionFrequencyHours;
+}
+
+export const getSessionsNearTimeFactory = (sessions: TestSessionResult[] | PhaseSessionResult[], sessionTimes: number[], days: number, metaCount: number = 1) => {
+        // Organize sessions into timeline sections by sessionTime, to enable fast lookup of sessions near a specific time
+        // We'll divide the entire timeline into bins of fixed size.
+        const sectionSizeSeconds = Math.min(2, (days * 24 / 2) / (sessions.length / metaCount)) * 60 * 60; // 2 hours per section bin minimum, otherwise inversely proportional to session count
+        const sessionSections: Map<number, any> = new Map();
+        // Time reference for binning
+        const minSessionTime = sessionTimes.length > 0 ? sessionTimes[sessionTimes.length - 1] : 0;
+        // Organize sessions into bins
+        sessions.forEach((session, idx) => {
+            const sessionTime = sessionTimes[idx];
+            const sectionIdx = Math.floor((sessionTime - minSessionTime) / sectionSizeSeconds);
+            if (!sessionSections.has(sectionIdx)) {
+                sessionSections.set(sectionIdx, []);
+            }
+            sessionSections.get(sectionIdx)!.push(session);
+        });
+
+        function getSessionsNearTime(targetTime: number, windowSections: number = 1): TestSessionResult[] | PhaseSessionResult[] {
+            const sectionIdx = Math.floor((targetTime - minSessionTime) / sectionSizeSeconds);
+            const results: TestSessionResult[] | PhaseSessionResult[] = [];
+            const startSectionIdx = sectionIdx - windowSections;
+            const endSectionIdx = sectionIdx + windowSections;
+            for (let i = startSectionIdx; i <= endSectionIdx; ++i) {
+                if (sessionSections.has(i)) {
+                    results.push(...sessionSections.get(i)!);
+                }
+            }
+            return results;
+        }
+        return getSessionsNearTime;
 }
