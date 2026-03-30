@@ -226,11 +226,11 @@ namespace FixedTagPrivate
 			}
 			static uint32 GetKeyHash(const FString& Key)
 			{
-				return HashCaseSensitive(&Key[0], Key.Len());
+				return HashCaseSensitive(GetData(Key), Key.Len());
 			}
 			static uint32 GetKeyHash(const FUtf8String& Key)
 			{
-				return HashCaseSensitive(&Key[0], Key.Len());
+				return HashCaseSensitive(GetData(Key), Key.Len());
 			}
 
 			static bool Matches(FNameEntryId A, FNameEntryId B)
