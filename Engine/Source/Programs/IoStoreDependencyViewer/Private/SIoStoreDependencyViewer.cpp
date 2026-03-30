@@ -660,6 +660,25 @@ void SIoStoreDependencyViewer::ClearAllData()
 	IoStoreAdapters.Empty();
 	MetaReader.Reset();
 
+	// Clean up PartCache directory before resetting parameters
+	// Zen really struggles with processing stale PartCache files, so delete them on clear
+	if (!BaseDownloadDirectory.IsEmpty())
+	{
+		FString PartCacheDir = FPaths::Combine(BaseDownloadDirectory, TEXT("PartCache"));
+		if (FPaths::DirectoryExists(PartCacheDir))
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Cleaned up PartCache directory: %s"), *PartCacheDir);
+			}
+			else
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to delete PartCache directory: %s"), *PartCacheDir);
+			}
+		}
+	}
+
 	// Reset cloud/partial download parameters to prevent stale state
 	bUsePartialDownloads = false;
 	ZenExePath.Empty();

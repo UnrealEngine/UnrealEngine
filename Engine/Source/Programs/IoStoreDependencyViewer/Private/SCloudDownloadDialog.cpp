@@ -981,7 +981,7 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		return false;
 	}
 
-	// Partial downloads are handled by FIoStoreReaderZenBuild in LoadStandardContainers
+	// Partial downloads are handled by FIoStoreReaderZenBuild in LoadAllContainersWithProgress
 	// No need for platform file wrapper - zen reader handles on-demand fetching directly
 	if (StatusTextBlock.IsValid())
 	{
@@ -1050,7 +1050,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 	int32 ProgressCounter = 0;
 	int32 LastKnownPercentage = 0;
 
-	// Wait for process to complete with 2-hour timeout
+	// Wait for process to complete with 2-hour timeout (full downloads of large builds can take hours)
 	const double TimeoutSeconds = 2.0 * 60.0 * 60.0;
 	while (FPlatformProcess::IsProcRunning(ProcHandle))
 	{

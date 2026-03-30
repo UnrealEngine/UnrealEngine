@@ -572,7 +572,7 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 	PlatformFile.FindFilesRecursively(MetaFiles, *DirectoryPath, TEXT(".umeta"));
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .umeta files"), MetaFiles.Num());
 
-	// Step 2: Load .utoc files (same as SIoStoreDependencyViewer::LoadStandardContainers)
+	// Step 2: Load .utoc files (same as SIoStoreDependencyViewer::LoadAllContainersWithProgress)
 	TArray<FString> TocFiles;
 	PlatformFile.FindFilesRecursively(TocFiles, *DirectoryPath, TEXT(".utoc"));
 

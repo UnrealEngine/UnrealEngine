@@ -75,7 +75,7 @@ private:
 	// Loading functions
 	void ClearAllData(); // Clears all data and UI state
 	bool LoadFromDirectory(const FString& DirectoryPath);
-	bool LoadStandardContainers(const FString& DirectoryPath);
+	bool LoadAllContainersWithProgress(const FString& DirectoryPath);
 	bool LoadOnDemandContainers(const FString& DirectoryPath);
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
@@ -191,6 +191,9 @@ private:
 	FString CloudBuildId;
 	FString CloudProxyUrl;
 	FString BaseDownloadDirectory; // Where UTOCs are stored
+
+	// Current loaded build info (for status display)
+	FString LoadedBuildSource; // Path or cloud build info
 
 	static constexpr int32 MaxTreeDepth = 10;
 
