@@ -551,3 +551,10 @@ worker:
 prepareNvmeFilesystem:
   enabled: false
   drives: []
+  ## Optional: provide a fully custom init script instead of the default mkfs/mount logic.
+  ## Supports Go/Helm templates — .Values, .Release, etc. are all available.
+  ## Example:
+  ##   customScript: |
+  ##     mkfs.ext4 -E nodiscard {{ "{{" }} first .Values.prepareNvmeFilesystem.drives {{ "}}" }} && \
+  ##     mount {{ "{{" }} first .Values.prepareNvmeFilesystem.drives {{ "}}" }} /data-nvme || exit 0
+  customScript: ""
