@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Channels/MovieSceneChannelHandle.h"
+#include "Curves/KeyHandle.h"
 #include "Features/IModularFeatures.h"
 
 class FMenuBuilder;
@@ -97,6 +98,28 @@ public:
 		TWeakPtr<ISequencer> Sequencer,
 		const FGuid& ObjectBindingID,
 		TSharedPtr<UE::Sequencer::FViewModel> ChannelGroupModel) { return nullptr; }
+
+	/**
+	 * Add or update a key on a decoration-owned channel. Called when the standard
+	 * keying path detects a channel owned by a decoration rather than a track.
+	 * The default implementation keys the channel directly without track assumptions.
+	 */
+	SEQUENCER_API virtual FKeyHandle AddOrUpdateKey(
+		UObject& Decoration,
+		UMovieSceneSection& Section,
+		FMovieSceneChannelHandle ChannelHandle,
+		FFrameNumber Time,
+		const FGuid& ObjectBindingID,
+		ISequencer& InSequencer);
+
+	/**
+	 * Find the decoration editor and owning decoration for a channel that may be
+	 * owned by a decoration rather than its section. Returns {nullptr, nullptr}
+	 * if the channel is section-owned or has no registered decoration editor.
+	 */
+	SEQUENCER_API static TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
+		const FMovieSceneChannelHandle& ChannelHandle,
+		UMovieSceneSection* Section);
 
 	/**
 	 * Get the modular feature name for decoration editors.

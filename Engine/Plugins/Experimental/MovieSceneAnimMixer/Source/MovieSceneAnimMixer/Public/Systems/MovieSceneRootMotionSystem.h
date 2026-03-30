@@ -13,6 +13,7 @@ enum class EMovieSceneRootMotionDestination : uint8;
 enum class EMovieSceneRootMotionGapBehavior : uint8;
 
 class UMovieSceneAnimMixerSystem;
+struct FMovieSceneDoubleChannel;
 class UMovieSceneRootMotionSection;
 class UMovieSceneRootMotionSystem;
 
@@ -97,6 +98,11 @@ struct FMovieSceneRootMotionSettings
 	/** If true, the animation has Force Root Lock + Enable Root Motion. The extraction task
 	 *  handles root locking, and the eval task suppresses the lock during pose evaluation. */
 	uint8 bForceRootLock : 1 = 0;
+
+	// Offset channels from the root motion settings decoration.
+	// Evaluated per-frame by the consumer to populate RootLocation/RootRotation.
+	// [0..2] = Location X/Y/Z, [3..5] = Rotation Roll/Pitch/Yaw.
+	const FMovieSceneDoubleChannel* OffsetChannels[6] = {};
 };
 
 // Structure that is shared between entities for handling the mixer's root motion result. 
