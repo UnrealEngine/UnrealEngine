@@ -10,7 +10,7 @@ class UMovieSceneEntitySystemLinker;
 // Modular feature for systems that apply root motion to scene components.
 // Allows the transform track editor to subtract root motion when auto-keying,
 // preventing double-application of root motion offsets.
-class MOVIESCENETOOLS_API IMovieSceneRootMotionOffsetProvider : public IModularFeature
+class IMovieSceneRootMotionOffsetProvider : public IModularFeature
 {
 public:
 	virtual ~IMovieSceneRootMotionOffsetProvider() = default;
@@ -23,9 +23,5 @@ public:
 	// changes the transform.
 	virtual void UpdateRootMotionOffset(UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) {}
 
-	static FName GetModularFeatureName()
-	{
-		static FName Name(TEXT("MovieSceneRootMotionOffsetProvider"));
-		return Name;
-	}
+	static MOVIESCENETOOLS_API FName GetModularFeatureName();
 };

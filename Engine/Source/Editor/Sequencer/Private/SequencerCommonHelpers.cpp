@@ -1196,7 +1196,8 @@ void SequencerHelpers::BuildDecorationMenu(
 	FMenuBuilder& MenuBuilder,
 	UMovieSceneDecorationContainerObject* DecorationContainer,
 	const FGuid& ObjectBindingID,
-	TWeakPtr<ISequencer> InSequencer)
+	TWeakPtr<ISequencer> InSequencer,
+	const FText& SectionLabel)
 {
 	if (!DecorationContainer)
 	{
@@ -1231,7 +1232,8 @@ void SequencerHelpers::BuildDecorationMenu(
 		return A.GetDecorationMenuPriority() < B.GetDecorationMenuPriority();
 	});
 
-	MenuBuilder.BeginSection(NAME_None, NSLOCTEXT("SequencerHelpers", "Modifiers_Label", "Modifiers"));
+	const FText& Label = SectionLabel.IsEmpty() ? NSLOCTEXT("SequencerHelpers", "Modifiers_Label", "Modifiers") : SectionLabel;
+	MenuBuilder.BeginSection(NAME_None, Label);
 	{
 
 		// First, allow menu providers to handle decorations.

@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "SequencerCoreFwd.h"
 #include "Misc/FrameNumber.h"
 #include "SequencerKeyParams.h"
@@ -17,7 +18,9 @@
 class IKeyArea;
 class ISequencer;
 class ISequencerSection;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
+class UMovieSceneSection;
 class UMovieSceneTrack;
 namespace UE::Sequencer { struct FKeyOperation; }
 struct FFrameNumber;
@@ -116,6 +119,16 @@ private:
 
 	/** Map of key operations stored by their track editor. */
 	TMap<ISequencerTrackEditor*, FKeyOperation> OperationsByTrackEditor;
+
+	/** Pending decoration key operations collected during ProcessKeyArea. */
+	struct FDecorationKeyOp
+	{
+		ISequencerDecorationEditor* Editor;
+		UObject* Decoration;
+		UMovieSceneSection* Section;
+		FMovieSceneChannelHandle ChannelHandle;
+	};
+	TArray<FDecorationKeyOp> DecorationKeyOperations;
 };
 
 } // namespace Sequencer

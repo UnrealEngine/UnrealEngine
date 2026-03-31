@@ -4,6 +4,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "IMovieSceneModule.h"
+#include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneMirroringDecoration.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 
@@ -19,6 +20,10 @@ void FMovieSceneMixedControlRigModule::StartupModule()
 	IMovieSceneModule::Get().RegisterCompatibleDecoration(
 		UMovieSceneControlRigParameterTrack::StaticClass(),
 		UMovieSceneMirroringDecoration::StaticClass());
+
+	IMovieSceneModule::Get().RegisterCompatibleDecoration(
+		UMovieSceneControlRigParameterTrack::StaticClass(),
+		UMovieSceneRootMotionSettingsDecoration::StaticClass());
 }
 
 void FMovieSceneMixedControlRigModule::ShutdownModule()
@@ -28,6 +33,10 @@ void FMovieSceneMixedControlRigModule::ShutdownModule()
 		IMovieSceneModule::Get().UnregisterCompatibleDecoration(
 			UMovieSceneControlRigParameterTrack::StaticClass(),
 			UMovieSceneMirroringDecoration::StaticClass());
+
+		IMovieSceneModule::Get().UnregisterCompatibleDecoration(
+			UMovieSceneControlRigParameterTrack::StaticClass(),
+			UMovieSceneRootMotionSettingsDecoration::StaticClass());
 	}
 }
 

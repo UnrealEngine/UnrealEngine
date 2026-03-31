@@ -20,6 +20,7 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "SequencerKeyParams.h"
+#include "ISequencerDecorationEditor.h"
 #include "Templates/Tuple.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -170,6 +171,14 @@ bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TVie
 
 bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea)
 {
+	// Decoration-owned channels are keyed through the decoration editor.
+	auto [DecorationEditor, Decoration] = ISequencerDecorationEditor::FindDecorationOwner(InKeyArea->GetChannel(), InKeyArea->GetOwningSection());
+	if (DecorationEditor)
+	{
+		DecorationKeyOperations.Add({DecorationEditor, Decoration, InKeyArea->GetOwningSection(), InKeyArea->GetChannel()});
+		return true;
+	}
+
 	TSharedPtr<ISequencerSection> Section       = InKeyArea->GetSectionInterface();
 	UMovieSceneSection*           SectionObject = Section       ? Section->GetSectionObject()                      : nullptr;
 	UMovieSceneTrack*             TrackObject   = SectionObject ? SectionObject->GetTypedOuter<UMovieSceneTrack>() : nullptr;
@@ -189,6 +198,12 @@ void FAddKeyOperation::Commit(FFrameNumber KeyTime, ISequencer& InSequencer, TAr
 	{
 		Pair.Value.InitializeOperation(KeyTime);
 		Pair.Key->ProcessKeyOperation(KeyTime, Pair.Value, InSequencer, OutResults);
+	}
+
+	// Process decoration key operations collected during ProcessKeyArea
+	for (const FDecorationKeyOp& Op : DecorationKeyOperations)
+	{
+		Op.Editor->AddOrUpdateKey(*Op.Decoration, *Op.Section, Op.ChannelHandle, KeyTime, FGuid(), InSequencer);
 	}
 
 	InSequencer.UpdatePlaybackRange();

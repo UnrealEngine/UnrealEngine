@@ -151,6 +151,12 @@
 
 #define LOCTEXT_NAMESPACE "FMovieSceneToolsModule"
 
+FName IMovieSceneRootMotionOffsetProvider::GetModularFeatureName()
+{
+	static FName Name(TEXT("MovieSceneRootMotionOffsetProvider"));
+	return Name;
+}
+
 FTransform FSkeletalAnimationRootMotionOffsetProvider::GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const
 {
 	if (!Linker)

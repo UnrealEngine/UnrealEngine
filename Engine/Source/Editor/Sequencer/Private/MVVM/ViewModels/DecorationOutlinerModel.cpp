@@ -4,6 +4,7 @@
 
 #include "ISequencer.h"
 #include "ISequencerDecorationEditor.h"
+#include "ISequencerSection.h"
 #include "SequencerLog.h"
 #include "MovieSceneSection.h"
 #include "SequencerCommonHelpers.h"
@@ -135,7 +136,10 @@ void FDecorationOutlinerModel::OnConstruct()
 
 	// Handle section-provider decorations: host sections directly in this model's track
 	// area without creating intermediate FSectionOutlinerModel wrappers.
-	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+	// Skip this path if the decoration also implements IMovieSceneChannelDecoration,
+	// since the channel path handles both section and track containers.
+	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
+		SectionProvider && !Cast<IMovieSceneChannelDecoration>(Decoration))
 	{
 		ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass());
 		if (!DecorationEditor)
@@ -177,23 +181,50 @@ void FDecorationOutlinerModel::OnConstruct()
 		}
 
 		UMovieSceneSection* ParentSection = Cast<UMovieSceneSection>(WeakDecorationContainer.Get());
-		if (!ParentSection)
+		TSharedPtr<FSectionModel> SectionModel;
+		FMovieSceneChannelProxy* ChannelProxyPtr = nullptr;
+
+		if (ParentSection)
 		{
-			return;
+			// Section-level decoration: channels are hosted by the parent section,
+			// with a separate proxy owned by this model.
+			TSharedRef<ISequencerSection> NewSectionInterface = TrackEditor->MakeSectionInterface(
+				*ParentSection, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
+			SectionModel = SectionModelStorage->CreateModelForSection(ParentSection, NewSectionInterface);
+
+			FMovieSceneChannelProxyData ChannelProxyData;
+			ChannelDecoration->PopulateChannelProxy(ChannelProxyData);
+			ChannelDecorationProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(ChannelProxyData));
+			ChannelProxyPtr = ChannelDecorationProxy.Get();
+		}
+		else
+		{
+			// Track-level decoration: get the host section from the decoration's
+			// IMovieSceneSectionProviderDecoration and use it for channel hosting.
+			if (IMovieSceneSectionProviderDecoration* HostSectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				TArrayView<TObjectPtr<UMovieSceneSection>> Sections = HostSectionProvider->GetSections();
+				if (Sections.Num() > 0)
+				{
+					ParentSection = Sections[0];
+				}
+			}
+			if (!ParentSection)
+			{
+				return;
+			}
+
+			TSharedRef<ISequencerSection> NewSectionInterface = MakeShared<FSequencerSection>(*ParentSection);
+			SectionModel = SectionModelStorage->CreateModelForSection(ParentSection, NewSectionInterface);
+			SectionChildren.AddChild(SectionModel);
+			SectionModel->SetLinkedOutlinerItem(CastViewModel<IOutlinerExtension>(AsShared()));
+
+			ParentSection->InvalidateChannelProxy();
+			ChannelProxyPtr = &ParentSection->GetChannelProxy();
 		}
 
-		TSharedRef<ISequencerSection> NewSectionInterface = TrackEditor->MakeSectionInterface(*ParentSection, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
-		const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(ParentSection, NewSectionInterface);
-
+		FMovieSceneChannelProxy& ChannelProxy = *ChannelProxyPtr;
 		TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
-
-		// Get channels from the decoration
-		FMovieSceneChannelProxyData ChannelProxyData;
-		ChannelDecoration->PopulateChannelProxy(ChannelProxyData);
-
-		// Build channel proxy and store it to keep channel handles valid
-		ChannelDecorationProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(ChannelProxyData));
-		FMovieSceneChannelProxy& ChannelProxy = *ChannelDecorationProxy;
 
 		// Collect all channels with their metadata for sorting
 		struct FChannelSortData
@@ -454,7 +485,10 @@ FViewModelChildren FDecorationOutlinerModel::GetTopLevelChannels()
 FTrackAreaParameters FDecorationOutlinerModel::GetTrackAreaParameters() const
 {
 	FTrackAreaParameters Parameters;
-	Parameters.LaneType = ETrackAreaLaneType::Inline;
+	// Use Nested when the decoration has its own section so child channel lanes
+	// register as children, enabling section background painting behind them.
+	const bool bHasOwnSection = SectionModelList.Iterate<FSectionModel>().begin() != SectionModelList.Iterate<FSectionModel>().end();
+	Parameters.LaneType = bHasOwnSection ? ETrackAreaLaneType::Nested : ETrackAreaLaneType::Inline;
 	return Parameters;
 }
 

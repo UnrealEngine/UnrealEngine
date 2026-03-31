@@ -98,6 +98,14 @@ FKeyHandle IKeyArea::AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindin
 	FMovieSceneChannel* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = GetOwningSection();
 	check(Section != nullptr);
+
+	// Decoration-owned channels route through the decoration editor for keying.
+	auto [DecorationEditor, Decoration] = ISequencerDecorationEditor::FindDecorationOwner(ChannelHandle, Section);
+	if (DecorationEditor)
+	{
+		return DecorationEditor->AddOrUpdateKey(*Decoration, *Section, ChannelHandle, Time, ObjectBindingID, InSequencer);
+	}
+
 	UMovieSceneTrack* Track = CastChecked<UMovieSceneTrack>(Section->GetOuter());
 
 	// If track does not allow auto expanding sections, check if key time is within bounds. We include exclusive end frame to allow keyframes to visually align with section rendering

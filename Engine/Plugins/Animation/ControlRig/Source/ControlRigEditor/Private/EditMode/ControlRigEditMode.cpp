@@ -93,6 +93,8 @@
 #include "Tools/ControlRigFrustumSelectInteraction.h"
 #include "Tools/MotionTrailOptions.h"
 #include "Transform/TransformableHandleUtils.h"
+#include "Features/IModularFeatures.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
@@ -6505,8 +6507,39 @@ FTransform FControlRigEditMode::GetHostingSceneComponentTransform(const UControl
 			ControlRig = GetControlRigs()[0].Get();
 		}
 
-		const USceneComponent* HostingComponent = GetHostingSceneComponent(ControlRig);
-		return HostingComponent ? HostingComponent->GetComponentTransform() : FTransform::Identity;
+		USceneComponent* HostingComponent = GetHostingSceneComponent(ControlRig);
+		FTransform Result = HostingComponent ? HostingComponent->GetComponentTransform() : FTransform::Identity;
+
+		// When root motion is extracted from a control rig layer and applied to the actor,
+		// the control hierarchy's cached global transforms still include the extracted root
+		// motion while the component transform also includes it (via the moved actor).
+		// Subtract the root motion offset so gizmos are not drawn at a double offset.
+		if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+		{
+			const UMovieSceneEntitySystemLinker* EntityLinker =
+				Sequencer->GetEvaluationTemplate().GetEntitySystemLinker();
+			if (EntityLinker && HostingComponent)
+			{
+				TArray<IMovieSceneRootMotionOffsetProvider*> Providers =
+					IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneRootMotionOffsetProvider>(
+						IMovieSceneRootMotionOffsetProvider::GetModularFeatureName());
+				for (IMovieSceneRootMotionOffsetProvider* Provider : Providers)
+				{
+					if (!Provider)
+					{
+						continue;
+					}
+					FTransform Offset = Provider->GetRootMotionOffset(EntityLinker, HostingComponent);
+					if (!Offset.Equals(FTransform::Identity))
+					{
+						Result = Offset.Inverse() * Result;
+						break;
+					}
+				}
+			}
+		}
+
+		return Result;
 	}
 	return FTransform::Identity;
 }

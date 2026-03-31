@@ -5,6 +5,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.h"
 #include "MovieSceneRootMotionTargetDecoration.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Systems/ByteChannelEvaluatorSystem.h"
 #include "Systems/MovieSceneMixerBakeTargetSystem.h"
 
@@ -620,12 +621,7 @@ namespace UE::MovieScene
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const double* WeightAndEasings,
 			const FTransform* BoneMatchTransform,
-			const double* OffsetX,
-			const double* OffsetY,
-			const double* OffsetZ,
-			const double* RotOffsetX,
-			const double* RotOffsetY,
-			const double* RotOffsetZ)
+			const FFrameTime* OptEvalTime)
 		{
 			if (MixerEntry)
 			{
@@ -638,17 +634,24 @@ namespace UE::MovieScene
 				{
 					MixerEntry->RootMotionSettings = *RootMotionSettings;
 
-					// Apply evaluated offset channel results to the root motion settings
-					FVector Location = RootMotionSettings->RootLocation;
-					FRotator Rotation = RootMotionSettings->RootRotation.Rotator();
-					if (OffsetX)    { Location.X = *OffsetX; }
-					if (OffsetY)    { Location.Y = *OffsetY; }
-					if (OffsetZ)    { Location.Z = *OffsetZ; }
-					if (RotOffsetX) { Rotation.Roll  = *RotOffsetX; }
-					if (RotOffsetY) { Rotation.Pitch = *RotOffsetY; }
-					if (RotOffsetZ) { Rotation.Yaw   = *RotOffsetZ; }
-					MixerEntry->RootMotionSettings->RootLocation = Location;
-					MixerEntry->RootMotionSettings->RootRotation = Rotation.Quaternion();
+					// Evaluate offset channels from the decoration into RootLocation/RootRotation.
+					// The channels are stored as pointers in the settings to avoid using
+					// BuiltInComponents::DoubleChannel which clashes with control rig parameters.
+					if (OptEvalTime)
+					{
+						FMovieSceneRootMotionSettings& Settings = *MixerEntry->RootMotionSettings;
+						FVector Location = Settings.RootLocation;
+						FRotator Rotation = Settings.RootRotation.Rotator();
+						const FMovieSceneDoubleChannel* const* Channels = Settings.OffsetChannels;
+						if (Channels[0]) { double Val; if (Channels[0]->Evaluate(*OptEvalTime, Val)) { Location.X = Val; } }
+						if (Channels[1]) { double Val; if (Channels[1]->Evaluate(*OptEvalTime, Val)) { Location.Y = Val; } }
+						if (Channels[2]) { double Val; if (Channels[2]->Evaluate(*OptEvalTime, Val)) { Location.Z = Val; } }
+						if (Channels[3]) { double Val; if (Channels[3]->Evaluate(*OptEvalTime, Val)) { Rotation.Roll  = Val; } }
+						if (Channels[4]) { double Val; if (Channels[4]->Evaluate(*OptEvalTime, Val)) { Rotation.Pitch = Val; } }
+						if (Channels[5]) { double Val; if (Channels[5]->Evaluate(*OptEvalTime, Val)) { Rotation.Yaw   = Val; } }
+						Settings.RootLocation = Location;
+						Settings.RootRotation = Rotation.Quaternion();
+					}
 				}
 
 				if (BoneMatchTransform)
@@ -1585,12 +1588,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 		.ReadOptional(AnimMixerComponents->BoneMatchTransform)
-		.ReadOptional(BuiltInComponents->DoubleResult[0])
-		.ReadOptional(BuiltInComponents->DoubleResult[1])
-		.ReadOptional(BuiltInComponents->DoubleResult[2])
-		.ReadOptional(BuiltInComponents->DoubleResult[3])
-		.ReadOptional(BuiltInComponents->DoubleResult[4])
-		.ReadOptional(BuiltInComponents->DoubleResult[5])
+		.ReadOptional(BuiltInComponents->EvalTime)
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
 
