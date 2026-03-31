@@ -24,6 +24,7 @@ public class PlayerInputDebugger : ModuleRules
 				"EnhancedInput",
 				"GameplayTags",
 				"InputCore",
+				"EditorWidgets",
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
