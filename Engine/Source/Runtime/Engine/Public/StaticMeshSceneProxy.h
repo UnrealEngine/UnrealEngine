@@ -89,10 +89,6 @@ public:
 		return GetCurrentFirstLODIdx_Internal();
 	}
 
-#if !UE_BUILD_SHIPPING
-	ENGINE_API virtual uint8 GetStreamingLODWantedDeficit() const override;
-#endif
-
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override
 	{
 		return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());

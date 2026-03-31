@@ -332,10 +332,6 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 		case VMI_LODColoration:
 		case VMI_HLODColoration:
 		case VMI_VisualizeActorColoration:
-		case VMI_StreamingTextureDeficit:
-		case VMI_StreamingTextureResidency:
-		case VMI_StreamingMeshLODDeficit:
-		case VMI_StreamingMeshLODResidency:
 			bPostProcessing = false;
 			break;
 		case VMI_StationaryLightOverlap:
@@ -429,10 +425,6 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetCollisionVisibility(ViewModeIndex == VMI_CollisionVisibility);
 	EngineShowFlags.SetLODColoration(ViewModeIndex == VMI_LODColoration);
 	EngineShowFlags.SetHLODColoration(ViewModeIndex == VMI_HLODColoration);
-	EngineShowFlags.SetStreamingTextureDeficit(ViewModeIndex == VMI_StreamingTextureDeficit);
-	EngineShowFlags.SetStreamingTextureResidency(ViewModeIndex == VMI_StreamingTextureResidency);
-	EngineShowFlags.SetStreamingMeshLODDeficit(ViewModeIndex == VMI_StreamingMeshLODDeficit);
-	EngineShowFlags.SetStreamingMeshLODResidency(ViewModeIndex == VMI_StreamingMeshLODResidency);
 	EngineShowFlags.SetRayTracingDebug(ViewModeIndex == VMI_RayTracingDebug);
 	EngineShowFlags.SetPathTracing(ViewModeIndex == VMI_PathTracing);
 	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
@@ -578,11 +570,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_VisualizeGPUSkinCache ||
 			ViewModeIndex == VMI_LWCComplexity ||
 			ViewModeIndex == VMI_LightmapDensity ||
-			ViewModeIndex == VMI_ShadowCasters ||
-			ViewModeIndex == VMI_StreamingTextureDeficit ||
-			ViewModeIndex == VMI_StreamingTextureResidency ||
-			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
-			ViewModeIndex == VMI_StreamingMeshLODResidency)
+			ViewModeIndex == VMI_ShadowCasters)
 		{
 			EngineShowFlags.SetLighting(false);
 			EngineShowFlags.SetAtmosphere(false);
@@ -644,13 +632,10 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			EngineShowFlags.SetFog(false);
 		}
 
-		if (ViewModeIndex == VMI_LODColoration ||
+		if (ViewModeIndex == VMI_LODColoration || 
 			ViewModeIndex == VMI_HLODColoration ||
-			ViewModeIndex == VMI_VisualizeGPUSkinCache ||
-			ViewModeIndex == VMI_StreamingTextureDeficit ||
-			ViewModeIndex == VMI_StreamingTextureResidency ||
-			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
-			ViewModeIndex == VMI_StreamingMeshLODResidency)
+			ViewModeIndex == VMI_VisualizeGPUSkinCache)
+
 		{
 			EngineShowFlags.SetDecals(false); // Decals require the use of FDebugPSInLean.
 		}
@@ -922,22 +907,6 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_HLODColoration;
 	}
-	else if (EngineShowFlags.StreamingTextureDeficit)
-	{
-		return VMI_StreamingTextureDeficit;
-	}
-	else if (EngineShowFlags.StreamingTextureResidency)
-	{
-		return VMI_StreamingTextureResidency;
-	}
-	else if (EngineShowFlags.StreamingMeshLODDeficit)
-	{
-		return VMI_StreamingMeshLODDeficit;
-	}
-	else if (EngineShowFlags.StreamingMeshLODResidency)
-	{
-		return VMI_StreamingMeshLODResidency;
-	}
 	else if (EngineShowFlags.PathTracing)
 	{
 		return VMI_PathTracing;
@@ -1025,10 +994,6 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_Zebra:						return TEXT("Zebra");
 		case VMI_FrontBackFace:				return TEXT("FrontBackFace");
 		case VMI_RandomColor:				return TEXT("RandomColor");
-		case VMI_StreamingTextureDeficit:	return TEXT("StreamingTextureDeficit");
-		case VMI_StreamingTextureResidency:	return TEXT("StreamingTextureResidency");
-		case VMI_StreamingMeshLODDeficit:	return TEXT("StreamingMeshLODDeficit");
-		case VMI_StreamingMeshLODResidency:	return TEXT("StreamingMeshLODResidency");
 	}
 	return TEXT("");
 }

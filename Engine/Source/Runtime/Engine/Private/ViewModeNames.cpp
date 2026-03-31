@@ -217,24 +217,6 @@ TArray<FText> FillViewModeDisplayNames()
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__RandomColor", "Random Color"));
 		}
 
-		// Streaming Deficit modes
-		else if (ViewModeIndex == VMI_StreamingTextureDeficit)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingTextureDeficit", "Streaming Texture Deficit"));
-		}
-		else if (ViewModeIndex == VMI_StreamingTextureResidency)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingTextureResidency", "Streaming Texture Residency"));
-		}
-		else if (ViewModeIndex == VMI_StreamingMeshLODDeficit)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingMeshLODDeficit", "Streaming Mesh LOD Deficit"));
-		}
-		else if (ViewModeIndex == VMI_StreamingMeshLODResidency)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingMeshLODResidency", "Streaming Mesh LOD Residency"));
-		}
-
 		// VMI_Max
 		else if (ViewModeIndex == VMI_Max)
 		{
@@ -350,10 +332,6 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_LODColoration:
 	case VMI_HLODColoration:
 	case VMI_GroupLODColoration:
-	case VMI_StreamingTextureDeficit:
-	case VMI_StreamingTextureResidency:
-	case VMI_StreamingMeshLODDeficit:
-	case VMI_StreamingMeshLODResidency:
 		Icon = LODIcon;
 		break;
 	case VMI_QuadOverdraw:

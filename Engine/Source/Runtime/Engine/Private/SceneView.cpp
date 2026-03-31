@@ -3223,13 +3223,6 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	{
 		return DVSM_ShadowCasters;
 	}
-	else if (EngineShowFlags.StreamingTextureDeficit
-	      || EngineShowFlags.StreamingTextureResidency
-	      || EngineShowFlags.StreamingMeshLODDeficit
-	      || EngineShowFlags.StreamingMeshLODResidency)
-	{
-		return DVSM_StreamingDeficit;
-	}
 	return DVSM_None;
 }
 

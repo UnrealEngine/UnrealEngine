@@ -576,13 +576,9 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 		// Prevent streaming-in optional mips and non optional mips as they are from different files.
 		int32 LocalWantedMips = bUseCachedData ? CachedWantedMips : WantedMips;
 		if (ResidentMips < ResourceState.NumNonOptionalLODs && LocalWantedMips > ResourceState.NumNonOptionalLODs)
-		{
+		{ 
 			LocalWantedMips = ResourceState.NumNonOptionalLODs;
 		}
-
-#if !UE_BUILD_SHIPPING
-		RenderAsset->CachedNumWantedLODs = static_cast<uint8>(LocalWantedMips);
-#endif
 
 		if (LocalWantedMips != ResidentMips)
 		{

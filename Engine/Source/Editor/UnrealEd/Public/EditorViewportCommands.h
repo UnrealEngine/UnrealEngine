@@ -127,21 +127,6 @@ public:
 	/** Changes the viewport to HLOD index coloration mode */
 	TSharedPtr< FUICommandInfo > HLODColorationMode;
 
-	/** Shows the group menu item for streaming deficit modes */
-	TSharedPtr< FUICommandInfo > GroupStreamingDeficitMode;
-
-	/** Changes the viewport to streaming texture deficit mode (WantedMips vs ResidentMips) */
-	TSharedPtr< FUICommandInfo > StreamingTextureDeficitMode;
-
-	/** Changes the viewport to streaming texture residency mode (MaxLODs vs ResidentMips) */
-	TSharedPtr< FUICommandInfo > StreamingTextureResidencyMode;
-
-	/** Changes the viewport to streaming mesh LOD deficit mode (WantedMips vs ResidentMips) */
-	TSharedPtr< FUICommandInfo > StreamingMeshLODDeficitMode;
-
-	/** Changes the viewport to streaming mesh LOD residency mode (MaxLODs vs ResidentLODs) */
-	TSharedPtr< FUICommandInfo > StreamingMeshLODResidencyMode;
-
 	/** Changes the viewport to visualize the buffer content */
 	TSharedPtr< FUICommandInfo > VisualizeBufferMode;
 

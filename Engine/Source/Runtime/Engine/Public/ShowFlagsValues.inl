@@ -375,14 +375,6 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeSenses, SFG_Advanced, NSLOCTEXT("UnrealEd
 SHOWFLAG_FIXED_IN_SHIPPING(0, LODColoration, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeLODColoration", "Visualize LOD Coloration"))
 /** Visualize HLOD Coloration */
 SHOWFLAG_FIXED_IN_SHIPPING(0, HLODColoration, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeHLODColoration", "Visualize HLOD Coloration"))
-/** Visualize streaming texture deficit (WantedMips - ResidentMips) */
-SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingTextureDeficit, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingTextureDeficit", "Streaming Texture Deficit"))
-/** Visualize streaming texture residency (MaxLODs - ResidentMips) */
-SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingTextureResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingTextureResidency", "Streaming Texture Residency"))
-/** Visualize streaming mesh LOD deficit (WantedMips - ResidentMips) */
-SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingMeshLODDeficit, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingMeshLODDeficit", "Streaming Mesh LOD Deficit"))
-/** Visualize streaming mesh LOD residency (MaxLODs - ResidentLODs) */
-SHOWFLAG_FIXED_IN_SHIPPING(0, StreamingMeshLODResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "StreamingMeshLODResidency", "Streaming Mesh LOD Residency"))
 /** Visualize screen quads */
 SHOWFLAG_FIXED_IN_SHIPPING(0, QuadOverdraw, SFG_Hidden, NSLOCTEXT("UnrealEd", "QuadOverdrawSF", "Quad Overdraw"))
 /** Visualize the overhead of material quads */

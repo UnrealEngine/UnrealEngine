@@ -101,13 +101,6 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( GroupLODColorationMode, "Level of Detail Coloration View Mode", "Renders the scene using Level of Detail visualization", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( LODColorationMode, "LOD Coloration View Mode", "Renders the scene using LOD color visualization", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( HLODColorationMode, "HLOD Coloration View Mode", "Renders the scene using HLOD color visualization", EUserInterfaceActionType::RadioButton, FInputChord());
-
-	UI_COMMAND( GroupStreamingDeficitMode, "Streaming Deficit View Mode", "Renders the scene using streaming deficit visualization", EUserInterfaceActionType::RadioButton, FInputChord());
-	UI_COMMAND( StreamingTextureDeficitMode, "Streaming Texture Deficit", "Colors primitives by texture streaming deficit (WantedMips vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
-	UI_COMMAND( StreamingTextureResidencyMode, "Streaming Texture Residency", "Colors primitives by texture residency deficit (MaxLODs vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
-	UI_COMMAND( StreamingMeshLODDeficitMode, "Streaming Mesh LOD Deficit", "Colors primitives by mesh LOD streaming deficit (WantedMips vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
-	UI_COMMAND( StreamingMeshLODResidencyMode, "Streaming Mesh LOD Residency", "Colors primitives by mesh LOD residency deficit (MaxLODs vs ResidentLODs)", EUserInterfaceActionType::RadioButton, FInputChord());
-
 	UI_COMMAND( VisualizeGPUSkinCacheMode, "Skin Cache Visualization View Mode", "Visualizes various aspects of Skin ache", EUserInterfaceActionType::RadioButton, FInputChord());
 	FGPUSkinCacheVisualizationMenuCommands::Register();
 

@@ -35,7 +35,6 @@ enum EDebugViewShaderMode
 	DVSM_VisualizeGPUSkinCache,		// Visualize various properties of Skin Cache.
 	DVSM_LWCComplexity,				// Visualize usage of LWC functions in materials.
 	DVSM_ShadowCasters,				// Visualize shadow casters
-	DVSM_StreamingDeficit,			// Visualize asset streaming deficit (texture mips or mesh LODs)
 	DVSM_MAX
 };
 

@@ -2091,61 +2091,8 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 		{
 			struct Local
 			{
-				static void BuildStreamingDeficitMenu(UToolMenu* Menu, IsViewModeSupportedDelegate IsViewModeSupported)
-				{
-					{
-						FToolMenuSection& Section = Menu->AddSection(
-							"LevelViewportStreamingDeficit", LOCTEXT("StreamingDeficitModesHeader", "Streaming Deficit")
-						);
-
-						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingTextureDeficitMode, VMI_StreamingTextureDeficit
-						);
-
-						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingTextureResidencyMode, VMI_StreamingTextureResidency
-						);
-
-						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingMeshLODDeficitMode, VMI_StreamingMeshLODDeficit
-						);
-
-						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingMeshLODResidencyMode, VMI_StreamingMeshLODResidency
-						);
-					}
-				}
-			};
-
-			if (!IsViewModeSupported.IsBound()
-				|| (IsViewModeSupported.Execute(VMI_StreamingTextureDeficit) || IsViewModeSupported.Execute(VMI_StreamingMeshLODDeficit)))
-			{
-				FUIAction MenuAction;
-				MenuAction.GetActionCheckState = BuildParentCheckStateForCommands(InMenu->Context, {
-					FEditorViewportCommands::Get().StreamingTextureDeficitMode,
-					FEditorViewportCommands::Get().StreamingTextureResidencyMode,
-					FEditorViewportCommands::Get().StreamingMeshLODDeficitMode,
-					FEditorViewportCommands::Get().StreamingMeshLODResidencyMode
-				});
-
-				Section.AddSubMenu(
-					"VisualizeGroupedStreamingDeficit",
-					LOCTEXT("VisualizeGroupedStreamingDeficitDisplayName", "Streaming Deficit"),
-					LOCTEXT("GroupedStreamingDeficitMenu_ToolTip", "Select a mode for streaming deficit visualization"),
-					FNewToolMenuDelegate::CreateStatic(&Local::BuildStreamingDeficitMenu, IsViewModeSupported),
-					MenuAction,
-					EUserInterfaceActionType::RadioButton,
-					/* bInOpenSubMenuOnClick = */ false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.LOD")
-				);
-			}
-		}
-
-		{
-			struct Local
-			{
 				static void BuildGeometryInspectionMenu(UToolMenu* Menu,
-					IsViewModeSupportedDelegate IsViewModeSupported,
+					IsViewModeSupportedDelegate IsViewModeSupported, 
 					const TWeakPtr<SEditorViewport> EditorViewportWeakPtr)
 				{
 					{

@@ -197,11 +197,6 @@ public:
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
 	inline bool RenderResourceSupportsStreaming() const { return CachedSRRState.bSupportsStreaming && CachedSRRState.MaxNumLODs > CachedSRRState.NumNonStreamingLODs; }
 
-#if !UE_BUILD_SHIPPING
-	/** Return the streaming manager's last computed WantedMips for this asset (debug visualization only). */
-	uint8 GetCachedNumWantedLODs() const { return CachedNumWantedLODs; }
-#endif
-
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
 	inline bool IsStreamable() const { return StreamingIndex != INDEX_NONE; }
 
@@ -382,11 +377,6 @@ protected:
 
 	/** Gamethread coherent state of the resource. Updated whenever graphic resources would from enqueued render commands. */
 	FStreamableRenderResourceState CachedSRRState;
-
-#if !UE_BUILD_SHIPPING
-	/** Cached copy of the streaming manager's computed WantedMips, mirrored for debug visualization. */
-	uint8 CachedNumWantedLODs = 0;
-#endif
 
 	friend struct FRenderAssetStreamingManager;
 	friend struct FStreamingRenderAsset;

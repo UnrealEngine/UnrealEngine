@@ -145,10 +145,6 @@ public:
 		return GetCurrentFirstLODIdx_Internal();
 	}
 
-#if !UE_BUILD_SHIPPING
-	ENGINE_API virtual uint8 GetStreamingLODWantedDeficit() const override;
-#endif
-
 	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override;
 
 	ENGINE_API bool GetCachedGeometry(FRDGBuilder& GraphBuilder, struct FCachedGeometry& OutCachedGeometry) const;

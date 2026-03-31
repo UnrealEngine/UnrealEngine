@@ -1489,11 +1489,6 @@ EDebugViewShaderMode ViewModeIndexToDebugViewShaderMode(EViewModeIndex SelectedV
 		return DVSM_LWCComplexity;
 	case VMI_ShadowCasters:
 		return DVSM_ShadowCasters;
-	case VMI_StreamingTextureDeficit:
-	case VMI_StreamingTextureResidency:
-	case VMI_StreamingMeshLODDeficit:
-	case VMI_StreamingMeshLODResidency:
-		return DVSM_StreamingDeficit;
 	case VMI_Unknown:
 	default :
 		return DVSM_None;

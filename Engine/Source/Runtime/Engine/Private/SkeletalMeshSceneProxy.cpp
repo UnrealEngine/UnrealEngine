@@ -824,22 +824,6 @@ uint8 FSkeletalMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
 	return RenderData->CurrentFirstLODIdx;
 }
 
-#if !UE_BUILD_SHIPPING
-uint8 FSkeletalMeshSceneProxy::GetStreamingLODWantedDeficit() const
-{
-	if (SkinnedAsset)
-	{
-		const FStreamableRenderResourceState State = SkinnedAsset->GetStreamableResourceState();
-		const uint8 WantedLODs = SkinnedAsset->GetCachedNumWantedLODs();
-		if (WantedLODs > 0 && State.NumResidentLODs > 0)
-		{
-			return static_cast<uint8>(FMath::Max(0, (int32)WantedLODs - (int32)State.NumResidentLODs));
-		}
-	}
-	return 0;
-}
-#endif
-
 FDesiredLODLevel FSkeletalMeshSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const
 {
 	const int32 LODIndex = MeshObject->GetLOD();
