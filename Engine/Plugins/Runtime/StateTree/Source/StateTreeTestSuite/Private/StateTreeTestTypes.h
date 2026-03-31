@@ -988,11 +988,6 @@ struct FStateTreeTest_PropertyStructObjectPtr
 	UPROPERTY(EditAnywhere, Category = "")
 	TSoftObjectPtr<UObject> C;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UPROPERTY()
-	TLazyObjectPtr<UObject> D;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	UPROPERTY(EditAnywhere, Category = "")
 	TArray<TObjectPtr<UObject>> ArrayA;
 
@@ -1001,11 +996,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditAnywhere, Category = "")
 	TArray<TSoftObjectPtr<UObject>> ArrayC;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UPROPERTY()
-	TArray<TLazyObjectPtr<UObject>> ArrayD;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT()
