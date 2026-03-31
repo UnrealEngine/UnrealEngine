@@ -801,6 +801,29 @@ private:
 	FDelegateHandle BuildViewportInteractionsDelegate;
 	FDelegateHandle UnsupportedInteractionsDelegate;
 
+	// This structure is used to cache the last mouse screen position and last viewport in FControlRigEditMode::MouseMove
+	// to prevent synthesized mouse movements from triggering useless hover updates. 
+	struct FMouseMoveCache
+	{
+		bool Update(const FViewport* InViewport, const int32 InX, const int32 InY)
+		{
+			const bool bUpdated = InViewport != Viewport || InX != X || InY != Y;
+			if (bUpdated)
+			{
+				Viewport = InViewport;
+				X = InX;
+				Y = InY;
+			}
+			return bUpdated;
+		}
+    
+	private:
+		const FViewport* Viewport = nullptr;
+		int32 X = 0;
+		int32 Y = 0;
+	};
+	FMouseMoveCache MouseMoveCache;
+	
 	friend class FControlRigEditorModule;
 	friend class FControlRigBaseEditor;
 #if WITH_RIGVMLEGACYEDITOR

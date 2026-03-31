@@ -4169,8 +4169,13 @@ void FControlRigEditMode::InvertInputPose(UControlRig * ControlRig, const FRigCo
 
 bool FControlRigEditMode::MouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InX, int32 InY)
 {
+	// compare with the last cache to track useless synthesized mouse moves
+	if (!MouseMoveCache.Update(InViewport, InX, InY))
+	{
+		return false;
+	}
+	
 	// avoid hit proxy cast as much as possible
-	// NOTE: with synthesized mouse moves, this is being called a lot sadly so playing in sequencer with the mouse over the viewport leads to fps drop
 	auto HasAnyHoverableShapeActor = [this, InViewportClient]()
 	{
 		if (RecreateControlShapesRequired != ERecreateControlRigShape::RecreateNone)
