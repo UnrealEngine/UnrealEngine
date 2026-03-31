@@ -30,7 +30,7 @@ namespace UE::Learning
 		FString GetPlatformGuidString() const
 		{
 #if PLATFORM_MAC
-			return Guid.ToString(EGuidFormats::Short)
+			return Guid.ToString(EGuidFormats::Short);
 #else
 			return Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
 #endif
