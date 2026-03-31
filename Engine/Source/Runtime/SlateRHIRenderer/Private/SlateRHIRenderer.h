@@ -18,14 +18,8 @@
 
 class FSlateElementBatcher;
 class FSlateRHIRenderingPolicy;
-class FSlateRHIRenderingPolicyInterface;
-class FSlateRHIPostBufferProcessorProxy;
-class USlateRHIPostBufferProcessor;
-class USlateRHIRendererSettings;
 class ISlateStyle;
 class SWindow;
-struct FSlatePostSettings;
-struct FSlateDrawWindowsCommand;
 
 extern FMatrix CreateSlateProjectionMatrix(uint32 Width, uint32 Height);
 
