@@ -61,7 +61,10 @@ public class Vorbis : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(VorbisLibPath, "Unix", Target.Architecture.LinuxName, "libvorbis.a"));
+			string fPIC = (Target.LinkType == TargetLinkType.Monolithic)
+				? ""
+				: "_fPIC";
+			PublicAdditionalLibraries.Add(Path.Combine(VorbisLibPath, "Unix", Target.Architecture.LinuxName, "libvorbis" + fPIC + ".a"));
 		}
 	}
 }
