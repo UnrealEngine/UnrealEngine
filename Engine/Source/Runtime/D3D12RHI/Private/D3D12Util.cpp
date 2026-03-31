@@ -2010,4 +2010,87 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 	return true;
 }
 
+//--------------------------------------------------------------------------------------------------
+// BuildGraphicsShaderRootSignature -- Build a serialized root signature from multiple UE shader blobs.
+// Merges resource counts across all active stages (VS, PS, GS, MS, AS).
+// Can be called without an initialized D3D12 RHI.
+//--------------------------------------------------------------------------------------------------
+
+bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint8>> ShaderBlobs,
+	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
+{
+	if (ShaderBlobs.IsEmpty())
+	{
+		return false;
+	}
+
+	// Merge FShaderCodePackedResourceCounts across all active shader stages.
+	// The root signature must cover the union of all resources required by any stage.
+	FShaderCodePackedResourceCounts MergedCounts = {};
+	bool bFoundAny = false;
+
+	for (const TConstArrayView<uint8>& ShaderCode : ShaderBlobs)
+	{
+		if (ShaderCode.IsEmpty())
+		{
+			continue;
+		}
+
+		FShaderCodeReader CodeReader(ShaderCode);
+
+		const FShaderCodePackedResourceCounts* PackedCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
+		if (!PackedCounts)
+		{
+			// Not fatal -- some stages may not have resource counts (e.g. pass-through GS)
+			continue;
+		}
+
+		// Merge by taking the max of each resource count across stages
+		MergedCounts.NumSamplers = FMath::Max(MergedCounts.NumSamplers, PackedCounts->NumSamplers);
+		MergedCounts.NumSRVs     = FMath::Max(MergedCounts.NumSRVs,     PackedCounts->NumSRVs);
+		MergedCounts.NumCBs      = FMath::Max(MergedCounts.NumCBs,      PackedCounts->NumCBs);
+		MergedCounts.NumUAVs     = FMath::Max(MergedCounts.NumUAVs,     PackedCounts->NumUAVs);
+		MergedCounts.UsageFlags |= PackedCounts->UsageFlags;
+		bFoundAny = true;
+	}
+
+	if (!bFoundAny)
+	{
+		UE_LOG(LogD3D12RHI, Warning, TEXT("BuildGraphicsShaderRootSignature: No resource counts found in any shader stage."));
+		return false;
+	}
+
+	// Build quantized bound shader state from merged resource counts -- same path as compute
+	GRHISupportsShaderRootConstants = true;
+
+	FD3D12ShaderData TempShaderData;
+	TempShaderData.ResourceCounts = MergedCounts;
+	// NOTE: VendorExtensions (AGS/NV intrinsics) are not yet extracted from graphics shader stages
+	// and are therefore not forwarded to QuantizeBoundShaderStateCommon. Graphics PSOs that rely on
+	// vendor intrinsics will get a root signature without the extra descriptor space those require.
+	// This is acceptable for the current ASD tool scope -- support can be added when needed.
+
+	FD3D12QuantizedBoundShaderState QBSS{};
+	// Use SV_All visibility so the root signature covers all stages
+	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
+
+	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
+
+	TRefCountPtr<ID3DBlob> ErrorBlob;
+	HRESULT hr = D3DX12SerializeVersionedRootSignature(
+		&RootSigDesc.GetDesc(),
+		D3D_ROOT_SIGNATURE_VERSION_1_1,
+		OutRootSigBlob.GetInitReference(),
+		ErrorBlob.GetInitReference());
+
+	if (FAILED(hr))
+	{
+		UE_LOG(LogD3D12RHI, Error, TEXT("BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %s"),
+			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
+		return false;
+	}
+
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
