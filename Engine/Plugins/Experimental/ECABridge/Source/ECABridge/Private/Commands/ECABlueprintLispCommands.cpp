@@ -2899,6 +2899,10 @@ static UEdGraphPin* ResolveLispExpression(const FLispNodePtr& Expr, FLispToBPCon
 										SetNumericPinDefaultValue(Pin, NumVal);
 									}
 								}
+								else if (Expr->Get(i)->IsString())
+								{
+									Pin->DefaultValue = Expr->Get(i)->StringValue;
+								}
 								ArgIndex++;
 								break;
 							}
