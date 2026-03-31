@@ -4,6 +4,7 @@
 
 #include "Algo/Find.h"
 #include "CineAssembly.h"
+#include "CineAssemblyEditorFunctionLibrary.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
@@ -109,7 +110,7 @@ bool UProductionFunctionLibrary::SetProductionExtendedData(FGuid ProductionID, c
 	return ProductionSettings->SetProductionExtendedData(ProductionID, Data);
 }
 
-UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
+UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
 {
 	// If the supplied path is a virtual path, strip off the "/All" from the beginning before proceeding
 	FString CreatePath = Path;
@@ -140,7 +141,7 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 		NewAssembly->ProductionName = ActiveProduction->ProductionName;
 	}
 
-	AddMetadataToAssembly(NewAssembly, Metadata);
+	UCineAssemblyEditorFunctionLibrary::AddMetadataToAssembly(NewAssembly, Metadata);
 
 	if (!Schema || !bUseDefaultNameFromSchema)
 	{
@@ -151,64 +152,4 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 	UCineAssemblyFactory::CreateConfiguredAssembly(NewAssembly, CreatePath);
 
 	return NewAssembly;
-}
-
-void UProductionFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, TMap<FString, FString> Metadata)
-{
-	const UCineAssemblySchema* Schema = Assembly->GetSchema();
-
-	for (const TPair<FString, FString>& Pair : Metadata)
-	{
-		if (Pair.Key.IsEmpty())
-		{
-			continue;
-		}
-
-		const FAssemblyMetadataDesc* MetadataDesc = Schema ? Algo::FindBy(Schema->AssemblyMetadata, Pair.Key, &FAssemblyMetadataDesc::Key) : nullptr;
-
-		if (MetadataDesc)
-		{
-			if (MetadataDesc->Type == ECineAssemblyMetadataType::String)
-			{
-				if (MetadataDesc->bEvaluateTokens)
-				{
-					FTemplateString TemplateString;
-					TemplateString.Template = Pair.Value;
-					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, Assembly);
-
-					Assembly->SetMetadataAsTokenString(Pair.Key, TemplateString);
-				}
-				else
-				{
-					Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-				}
-			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Bool)
-			{
-				Assembly->SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
-			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Integer)
-			{
-				Assembly->SetMetadataAsInteger(Pair.Key, FCString::Atoi(*Pair.Value));
-			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Float)
-			{
-				Assembly->SetMetadataAsFloat(Pair.Key, FCString::Atof(*Pair.Value));
-			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
-			{
-				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::CineAssembly)
-			{
-				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-			}
-		}
-		else
-		{
-			// If the metadata string does not match anything specified by the schema, simply add the metadata as a string.
-			Assembly->InstanceMetadata.Add(*Pair.Key, Pair.Value);
-			Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-		}
-	}
 }
