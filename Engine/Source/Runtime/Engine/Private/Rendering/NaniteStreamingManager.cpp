@@ -1872,12 +1872,17 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 		MemsetParams.DstOffset = 0;
 		MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), MemsetParams);
 	
-		ResetStreamingStateCPU();		
+		ResetStreamingStateCPU();
 		bPendingPoolReset = false;
 	}
 	else
 	{
 		ClusterPageDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));		
+		if (!bClusterPageDataAllocated && (MaxStreamingPages != OldMaxStreamingPages))
+		{
+			// Even if GPU data is just allocated for the first time, we need to reset CPU state if MaxStreamingPages changed
+			ResetStreamingStateCPU();
+		}
 		bClusterPageDataAllocated = true;
 	}
 
