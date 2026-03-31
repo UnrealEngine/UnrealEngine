@@ -183,6 +183,7 @@ private:
 	TDirectoryTree<FString> RemapDirectoriesTree;
 	mutable TArray<FString> HostAddrs;
 	mutable uint16 HostPort = 8558;
+	TArray<FAnsiString> AuthHeaders;
 	bool bAllowPackageIo = true;
 	bool bAbortOnConnectionFailure = true;
 };

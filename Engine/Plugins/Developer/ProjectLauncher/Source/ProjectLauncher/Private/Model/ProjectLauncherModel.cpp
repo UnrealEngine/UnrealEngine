@@ -989,10 +989,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if UE_WITH_ZEN
 		using namespace UE::Zen;
 		const FServiceSettings& ZenServiceSettings = GetDefaultServiceInstance().GetServiceSettings();
-		OutResult.bAllowRemoteNetworkService = ZenServiceSettings.IsAutoLaunch() && ZenServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>().bAllowRemoteNetworkService;
+		OutResult.bAllowRemoteNetworkService = ZenServiceSettings.IsAutoLaunch() && ZenServiceSettings.GetRemoteNetworkService() != ERemoteNetworkService::None;
 #else
-		const TCHAR* ZenAutoLaunchSettings = TEXT("Zen.AutoLaunch");
-		InConfig.GetBool(ZenAutoLaunchSettings, TEXT("AllowRemoteNetworkService"), OutResult.bAllowRemoteNetworkService, GEngineIni);
+		OutResult.bAllowRemoteNetworkService = false;
 #endif
 
 	}

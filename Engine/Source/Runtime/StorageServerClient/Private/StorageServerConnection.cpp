@@ -99,9 +99,11 @@ static FCbObject ProcessResponse(FIoBuffer IoBuffer, EStorageServerContentType C
 	return ResponseObj;
 }
 
-bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI)
+bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI, TArrayView<const FAnsiString> InPersistentHeaders)
 {
 	BaseURI = InBaseURI;
+	PersistentHeaders = InPersistentHeaders;
+
 	TArray<FString> SortedHostAddresses = SortHostAddressesByLocalSubnet(HostAddresses, Port);
 	if (BaseURI.StartsWith("/ws/"))
 	{
@@ -111,6 +113,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 	for (const FString& HostAddress : SortedHostAddresses)
 	{
 		HttpClient = CreateHttpClient(HostAddress, Port);
+		HttpClient->SetPersistentHeaders(PersistentHeaders);
 		CurrentHostAddr = HostAddress;
 		if (HandshakeRequest())
 		{

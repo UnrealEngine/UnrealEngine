@@ -35,6 +35,8 @@
 #include "Serialization/JsonWriter.h"
 #include "String/LexFromString.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Misc/Guid.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 
 #if PLATFORM_WINDOWS
 #	include "Windows/AllowWindowsPlatformTypes.h"
@@ -289,6 +291,154 @@ CleanOutOfDateServicePluginConfigs()
 		}
 		return true;
 	});
+}
+
+static FString
+GetSecurityConfigPath(const FString& InstallPath)
+{
+	return FPaths::Combine(InstallPath, TEXT("security-config.json"));
+}
+
+static FString
+BuildSecurityConfigJson(const TSharedPtr<FJsonObject>& AuthObject)
+{
+	FString Json;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	Writer->WriteObjectStart();
+	Writer->WriteObjectStart(TEXT("http"));
+	Writer->WriteObjectStart(TEXT("root"));
+	Writer->WriteObjectStart(TEXT("filter"));
+
+	FString AuthType;
+	if (AuthObject->TryGetStringField(TEXT("type"), AuthType) && AuthType == TEXT("password"))
+	{
+		FString Username;
+		FString Password;
+		AuthObject->TryGetStringField(TEXT("username"), Username);
+		AuthObject->TryGetStringField(TEXT("password"), Password);
+
+		Writer->WriteValue(TEXT("type"), TEXT("password"));
+		Writer->WriteObjectStart(TEXT("config"));
+		Writer->WriteObjectStart(TEXT("basic"));
+		Writer->WriteValue(TEXT("username"), Username);
+		Writer->WriteValue(TEXT("password"), Password);
+		Writer->WriteObjectEnd(); // basic
+		Writer->WriteValue(TEXT("protect-machine-local-requests"), false);
+		Writer->WriteObjectEnd(); // config
+	}
+
+	Writer->WriteObjectEnd(); // filter
+	Writer->WriteObjectEnd(); // root
+	Writer->WriteObjectEnd(); // http
+	Writer->WriteObjectEnd();
+	Writer->Close();
+	return Json;
+}
+
+bool
+GetLocalServiceHostAuth(FString& OutAuthJson)
+{
+	return FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("HostAuth"), OutAuthJson)
+		&& !OutAuthJson.IsEmpty();
+}
+
+static void
+SetLocalServiceHostAuth(const FString& AuthJson)
+{
+	FPlatformMisc::SetStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("HostAuth"), AuthJson);
+}
+
+static void
+ClearLocalServiceHostAuth()
+{
+	FPlatformMisc::DeleteStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("HostAuth"));
+}
+
+static bool
+GetGeneratedStaticKey(FString& OutKey)
+{
+	return FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("GeneratedStaticKey"), OutKey)
+		&& !OutKey.IsEmpty();
+}
+
+static void
+SetGeneratedStaticKey(const FString& Key)
+{
+	FPlatformMisc::SetStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("GeneratedStaticKey"), Key);
+}
+
+// Callers must hold a system-wide critical section that serializes access to
+// the security config file for the given InstallPath (e.g. ZenServerLaunch
+// for auto-launch, ZenServerInstall for system service).
+static bool
+ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, const FString& InstallPath)
+{
+	const bool bEnabled = (RemoteNetworkService == ERemoteNetworkService::GeneratedStaticKey);
+	const FString SecurityConfigPath = GetSecurityConfigPath(InstallPath);
+	const bool bFileExists = IFileManager::Get().FileExists(*SecurityConfigPath);
+
+	if (!bEnabled)
+	{
+		// Wipe HostAuth so consumers don't write stale auth data to ue.projectstore.
+		// GeneratedStaticKeyAuth is left intact so switching back to GeneratedStaticKey
+		// mode reuses the same key rather than generating a new one.
+		ClearLocalServiceHostAuth();
+
+		if (bFileExists)
+		{
+			IFileManager::Get().Delete(*SecurityConfigPath, false /*RequireExists*/, false /*EvenReadOnly*/, true /*Quiet*/);
+			return true;
+		}
+		return false;
+	}
+
+	// Retrieve or generate the static key. The key is persisted in GeneratedStaticKey
+	// so it survives mode switches to None/Unsecured and back.
+	FString GeneratedStaticKey;
+	if (!GetGeneratedStaticKey(GeneratedStaticKey))
+	{
+		FString NewKey = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		SetGeneratedStaticKey(NewKey);
+		GeneratedStaticKey = NewKey;
+	}
+
+	FString NewAuthJson;
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&NewAuthJson);
+	Writer->WriteObjectStart();
+	Writer->WriteValue(TEXT("type"), TEXT("password"));
+	Writer->WriteValue(TEXT("username"), TEXT("ue"));
+	Writer->WriteValue(TEXT("password"), GeneratedStaticKey);
+	Writer->WriteObjectEnd();
+	Writer->Close();
+
+	FString AuthJson;
+	if (!GetLocalServiceHostAuth(AuthJson) || AuthJson != NewAuthJson)
+	{
+		// Publish to HostAuth so consumers (C#, Python, etc.) can read it.
+		SetLocalServiceHostAuth(NewAuthJson);
+		AuthJson = NewAuthJson;
+	}
+
+	TSharedPtr<FJsonObject> AuthObject;
+	TSharedRef<TJsonReader<>> AuthReader = TJsonReaderFactory<>::Create(AuthJson);
+	if (!FJsonSerializer::Deserialize(AuthReader, AuthObject) || !AuthObject.IsValid())
+	{
+		return false;
+	}
+
+	FString ExpectedJson = BuildSecurityConfigJson(AuthObject);
+	FString ExistingJson;
+	if (FFileHelper::LoadFileToString(ExistingJson, *SecurityConfigPath) && ExistingJson == ExpectedJson)
+	{
+		return false;
+	}
+
+	UE_LOG(LogZenServiceInstance, Display, TEXT("Writing security configuration to '%s'"), *SecurityConfigPath);
+	if (!FFileHelper::SaveStringToFile(ExpectedJson, *SecurityConfigPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UE_LOG(LogZenServiceInstance, Error, TEXT("Failed to write security configuration to '%s'"), *SecurityConfigPath);
+	}
+	return true;
 }
 
 static FString
@@ -1142,6 +1292,39 @@ static FString ZenGetInstallModeToString(FServiceAutoLaunchSettings::EInstallMod
 	return "";
 }
 
+static ERemoteNetworkService ZenGetRemoteNetworkServiceFromString(const FString& Value)
+{
+	if (Value.IsEmpty() || FCString::Stricmp(*Value, TEXT("None")) == 0)
+	{
+		return ERemoteNetworkService::None;
+	}
+	else if (FCString::Stricmp(*Value, TEXT("Unsecured")) == 0)
+	{
+		return ERemoteNetworkService::Unsecured;
+	}
+	else if (FCString::Stricmp(*Value, TEXT("GeneratedStaticKey")) == 0)
+	{
+		return ERemoteNetworkService::GeneratedStaticKey;
+	}
+	else
+	{
+		checkf(false, TEXT("Unrecognized remote network service type: {%s}"), *Value);
+		return ERemoteNetworkService::None;
+	}
+}
+
+static FString ZenGetRemoteNetworkServiceToString(ERemoteNetworkService Value)
+{
+	switch (Value)
+	{
+	case ERemoteNetworkService::None:          return TEXT("None");
+	case ERemoteNetworkService::Unsecured:     return TEXT("Unsecured");
+	case ERemoteNetworkService::GeneratedStaticKey: return TEXT("GeneratedStaticKey");
+	}
+	checkf(false, TEXT("Unrecognized remote network service type: %d"), static_cast<int>(Value));
+	return TEXT("");
+}
+
 bool FServicePluginSettings::ReadFromConfig(const FString& InPluginName)
 {
 	const FString PluginSectionName = FString::Format(TEXT("Zen.Plugin.{0}"), {*InPluginName}); 
@@ -1262,7 +1445,11 @@ static TOptional<FSystemServiceSettings> ReadSystemServiceSettingsFromConfig()
 
 	GConfig->GetString(SystemServiceConfigSection, TEXT("InstallPath"), SystemServiceSettings.InstallPath, GEngineIni);
 	GConfig->GetString(SystemServiceConfigSection, TEXT("ExtraArgs"), SystemServiceSettings.ExtraArgs, GEngineIni);
-	GConfig->GetBool(SystemServiceConfigSection, TEXT("AllowRemoteNetworkService"), SystemServiceSettings.bAllowRemoteNetworkService, GEngineIni);
+	FString RemoteNetworkServiceStr;
+	if (GConfig->GetString(SystemServiceConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni))
+	{
+		SystemServiceSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(RemoteNetworkServiceStr);
+	}
 	EnsureEditorSettingsConfigLoaded();
 	GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), SystemServiceSettings.bSendUnattendedBugReports, GEditorSettingsIni);
 
@@ -1368,7 +1555,11 @@ FServiceSettings::ReadFromConfig()
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("ShowConsole"), AutoLaunchSettings.bShowConsole, GEngineIni);
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("LimitProcessLifetime"), AutoLaunchSettings.bLimitProcessLifetime, GEngineIni);
 			ApplyProcessLifetimeOverride(AutoLaunchSettings.bLimitProcessLifetime);
-			GConfig->GetBool(AutoLaunchConfigSection, TEXT("AllowRemoteNetworkService"), AutoLaunchSettings.bAllowRemoteNetworkService, GEngineIni);
+			FString RemoteNetworkServiceStr;
+			if (GConfig->GetString(AutoLaunchConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni))
+			{
+				AutoLaunchSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(RemoteNetworkServiceStr);
+			}
 			FString InstallMode;
 			if (GConfig->GetString(AutoLaunchConfigSection, TEXT("InstallMode"), InstallMode, GEngineIni))
 			{
@@ -1406,7 +1597,7 @@ FServiceSettings::ReadFromCompactBinary(FCbFieldView Field)
 				SystemServiceSettings.ExtraArgs = FString(SystemSettingsObject["ExtraArgs"].AsString());
 				SystemServiceSettings.DesiredPort = SystemSettingsObject["DesiredPort"].AsInt16();
 				SystemServiceSettings.InstallPath = FString(SystemSettingsObject["InstallPath"].AsString());
-				SystemServiceSettings.bAllowRemoteNetworkService = SystemSettingsObject["AllowRemoteNetworkService"].AsBool();
+				SystemServiceSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(FString(SystemSettingsObject["RemoteNetworkService"].AsString()));
 				SystemServiceSettings.bSendUnattendedBugReports = SystemSettingsObject["SendUnattendedBugReports"].AsBool();
 			}
 		}
@@ -1439,7 +1630,7 @@ FServiceSettings::ReadFromCompactBinary(FCbFieldView Field)
 					AutoLaunchSettings.bIsDefaultDataPath = AutoLaunchSettingsObject["IsDefaultDataPath"].AsBool();
 					AutoLaunchSettings.bLimitProcessLifetime = AutoLaunchSettingsObject["LimitProcessLifetime"].AsBool();
 					ApplyProcessLifetimeOverride(AutoLaunchSettings.bLimitProcessLifetime);
-					AutoLaunchSettings.bAllowRemoteNetworkService = AutoLaunchSettingsObject["AllowRemoteNetworkService"].AsBool();
+					AutoLaunchSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(FString(AutoLaunchSettingsObject["RemoteNetworkService"].AsString()));
 					AutoLaunchSettings.bSendUnattendedBugReports = AutoLaunchSettingsObject["SendUnattendedBugReports"].AsBool();
 					AutoLaunchSettings.bIsDefaultSharedRunContext = AutoLaunchSettingsObject["IsDefaultSharedRunContext"].AsBool(AutoLaunchSettings.bIsDefaultSharedRunContext);
 					AutoLaunchSettings.InstallMode = ZenGetInstallModeFromString(FString(AutoLaunchSettingsObject["InstallMode"].AsString()));
@@ -1511,7 +1702,7 @@ FServiceSettings::WriteToCompactBinary(FCbWriter& Writer) const
 		Writer << "DesiredPort" << SystemServiceSettings.DesiredPort;
 		Writer << "InstallPath" << SystemServiceSettings.InstallPath;
 		Writer << "SendUnattendedBugReports" << SystemServiceSettings.bSendUnattendedBugReports;
-		Writer << "AllowRemoteNetworkService" << SystemServiceSettings.bAllowRemoteNetworkService;
+		Writer << "RemoteNetworkService" << ZenGetRemoteNetworkServiceToString(SystemServiceSettings.RemoteNetworkService);
 		Writer.EndObject();
 	}
 
@@ -1535,7 +1726,7 @@ FServiceSettings::WriteToCompactBinary(FCbWriter& Writer) const
 		Writer << "ShowConsole" << AutoLaunchSettings.bShowConsole;
 		Writer << "IsDefaultDataPath" << AutoLaunchSettings.bIsDefaultDataPath;
 		Writer << "LimitProcessLifetime" << AutoLaunchSettings.bLimitProcessLifetime;
-		Writer << "AllowRemoteNetworkService" << AutoLaunchSettings.bAllowRemoteNetworkService;
+		Writer << "RemoteNetworkService" << ZenGetRemoteNetworkServiceToString(AutoLaunchSettings.RemoteNetworkService);
 		Writer << "SendUnattendedBugReports" << AutoLaunchSettings.bSendUnattendedBugReports;
 		Writer << "IsDefaultSharedRunContext" << AutoLaunchSettings.bIsDefaultSharedRunContext;
 		Writer << "InstallMode" << ZenGetInstallModeToString(AutoLaunchSettings.InstallMode);
@@ -1836,7 +2027,7 @@ IsZenProcessUsingDataDir(const TCHAR* LockFilePath, ZenLockFileData* OutLockFile
 }
 
 static FString
-DetermineCmdLineWithoutTransientComponents(const FString& DataPath, const FString& ExtraArgs, const TArray<FServicePluginSettings>& Plugins, bool bSendUnattendedBugReports, bool bAllowRemoteNetworkService, int16 OverrideDesiredPort)
+DetermineCmdLineWithoutTransientComponents(const FString& DataPath, const FString& ExtraArgs, const TArray<FServicePluginSettings>& Plugins, bool bSendUnattendedBugReports, ERemoteNetworkService RemoteNetworkService, int16 OverrideDesiredPort, const FString& SecurityConfigPath)
 {
 	FString PlatformDataPath(DataPath);
 	FPaths::MakePlatformFilename(PlatformDataPath);
@@ -1890,9 +2081,22 @@ DetermineCmdLineWithoutTransientComponents(const FString& DataPath, const FStrin
 		Parms.Append(TEXT(" --no-sentry"));
 	}
 
-	if (!bAllowRemoteNetworkService)
+	switch (RemoteNetworkService)
 	{
+	case ERemoteNetworkService::None:
 		Parms.Append(TEXT(" --http-forceloopback"));
+		break;
+	case ERemoteNetworkService::Unsecured:
+		break;
+	case ERemoteNetworkService::GeneratedStaticKey:
+		if (!SecurityConfigPath.IsEmpty())
+		{
+			Parms.Appendf(TEXT(" --security-config-path \"%s\""), *SecurityConfigPath);
+		}
+		break;
+	default:
+		checkf(false, TEXT("Unrecognized remote network service type: %d"), static_cast<int>(RemoteNetworkService));
+		break;
 	}
 
 	return Parms;
@@ -2668,6 +2872,12 @@ FZenServiceInstance::Initialize()
 					}
 					else
 					{
+						bool bSecurityConfigChanged = ConditionalUpdateSecurityConfig(AutoLaunchSettings.RemoteNetworkService, GetLocalInstallPath());
+						if (bSecurityConfigChanged)
+						{
+							ShutDownZenServerProcessLockingDataDir(AutoLaunchSettings.DataPath);
+						}
+
 						uint16 Port = GetEndpoint().GetPort();
 
 						bHasLaunchedLocal = AutoLaunch(AutoLaunchSettings, ExecutablePath, ExecutionContextFilePath, Endpoint);
@@ -3489,12 +3699,16 @@ bool FZenServiceInstance::ConditionalUpdateSystemServiceInstall(const FSystemSer
 		return false;
 	}
 
+	FString SystemInstallPath = GetSystemInstallPath(InSettings);
+	bool bSecurityConfigChanged = ConditionalUpdateSecurityConfig(InSettings.RemoteNetworkService, SystemInstallPath);
+	FString SecurityConfigPath = (InSettings.RemoteNetworkService == ERemoteNetworkService::GeneratedStaticKey) ? GetSecurityConfigPath(SystemInstallPath) : FString();
+
 	FString RunningExecutable;
 	FString RunningCommandLine;
 	uint16 RunningPort;
 
 	TArray<FServicePluginSettings> Plugins;
-	FString DesiredCommandLine = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, Plugins, InSettings.bSendUnattendedBugReports, InSettings.bAllowRemoteNetworkService, InSettings.DesiredPort);
+	FString DesiredCommandLine = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
 
 	FZenVersion Version;
 	bool bIsServiceRunning = DetermineSystemServiceInfo(InTreeUtilityPath, RunningExecutable, RunningCommandLine, RunningPort);
@@ -3900,6 +4114,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 	const FString LockFilePath = FPaths::Combine(InSettings.DataPath, TEXT(".lock"));
 
 	FString WorkingDirectory = FPaths::GetPath(ExecutablePath);
+	FString SecurityConfigPath = (InSettings.RemoteNetworkService == ERemoteNetworkService::GeneratedStaticKey) ? GetSecurityConfigPath(GetLocalInstallPath()) : FString();
 
 	ZenLockFileData LockFileState;
 	{
@@ -3937,7 +4152,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 			{
 				FZenLocalServiceRunContext DesiredRunContext;
 				DesiredRunContext.Executable = ExecutablePath;
-				DesiredRunContext.CommandlineArguments = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.bAllowRemoteNetworkService, InSettings.DesiredPort);
+				DesiredRunContext.CommandlineArguments = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
 				DesiredRunContext.WorkingDirectory = WorkingDirectory;
 				DesiredRunContext.DataPath = InSettings.DataPath;
 				DesiredRunContext.bShowConsole = InSettings.bShowConsole;
@@ -4045,7 +4260,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 			}
 		}
 
-		FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.bAllowRemoteNetworkService, InSettings.DesiredPort);
+		FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
 
 		if (InSettings.InstallMode == FServiceAutoLaunchSettings::EInstallMode::Link)
 		{

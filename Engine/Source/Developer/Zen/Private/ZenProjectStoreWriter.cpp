@@ -5,10 +5,12 @@
 #if UE_WITH_ZEN
 
 #include "Containers/StringView.h"
+#include "Dom/JsonObject.h"
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
+#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "SocketSubsystem.h"
@@ -21,7 +23,7 @@ FZenProjectStoreWriter::FZenProjectStoreWriter(const TCHAR* TargetFileName)
 {
 }
 
-bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePort, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId, FName TargetPlatformName)
+bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePort, const FString& HostAuthJson, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId, FName TargetPlatformName)
 {
 	if (!OplogMarker)
 	{
@@ -84,6 +86,32 @@ bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePo
 		}
 	}
 	Writer->WriteValue(TEXT("hostport"), ServicePort);
+	if (!HostAuthJson.IsEmpty())
+	{
+		TSharedPtr<FJsonObject> AuthObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(HostAuthJson);
+		if (FJsonSerializer::Deserialize(Reader, AuthObject) && AuthObject.IsValid())
+		{
+			Writer->WriteObjectStart(TEXT("hostauth"));
+			for (const auto& Pair : AuthObject->Values)
+			{
+				FString Key(Pair.Key);
+				if (Pair.Value->Type == EJson::String)
+				{
+					Writer->WriteValue(Key, Pair.Value->AsString());
+				}
+				else if (Pair.Value->Type == EJson::Boolean)
+				{
+					Writer->WriteValue(Key, Pair.Value->AsBool());
+				}
+				else if (Pair.Value->Type == EJson::Number)
+				{
+					Writer->WriteValue(Key, Pair.Value->AsNumber());
+				}
+			}
+			Writer->WriteObjectEnd();
+		}
+	}
 	Writer->WriteValue(TEXT("projectid"), ProjectId);
 	Writer->WriteValue(TEXT("oplogid"), OplogId);
 	Writer->WriteObjectEnd();

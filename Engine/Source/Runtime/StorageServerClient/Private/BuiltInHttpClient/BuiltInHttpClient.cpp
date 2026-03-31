@@ -46,6 +46,11 @@ FBuiltInHttpClient::FBuiltInHttpClient(TUniquePtr<IBuiltInHttpClientSocketPool> 
 {
 }
 
+void FBuiltInHttpClient::SetPersistentHeaders(TArrayView<const FAnsiString> InHeaders)
+{
+	PersistentHeaders = InHeaders;
+}
+
 IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	FAnsiStringView Url,
 	EStorageServerContentType Accept,
@@ -79,6 +84,10 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		HeaderBuffer
 			<< "Content-Type: " << GetMimeTypeString(PayloadContentType) << "\r\n";
+	}
+	for (const FAnsiString& Header : PersistentHeaders)
+	{
+		HeaderBuffer << Header << "\r\n";
 	}
 	HeaderBuffer << "\r\n";
 

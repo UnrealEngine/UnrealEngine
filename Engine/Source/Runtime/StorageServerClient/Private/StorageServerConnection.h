@@ -49,7 +49,7 @@ public:
 	FStorageServerConnection() = default;
 	~FStorageServerConnection() = default;
 
-	bool Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI);
+	bool Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI, TArrayView<const FAnsiString> InPersistentHeaders = {});
 
 	struct Workspaces
 	{
@@ -138,6 +138,7 @@ private:
 	TUniquePtr<StorageServer::ICacheStrategy> CacheStrategy;
 	FAnsiString BaseURI;
 	FString CurrentHostAddr;
+	TArray<FAnsiString> PersistentHeaders;
 	bool bIsUsingZenWorkspace = false;		    // is the connection to the /ws/ endpoint
 
 	// Stats

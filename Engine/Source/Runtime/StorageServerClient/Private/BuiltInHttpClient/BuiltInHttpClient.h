@@ -33,6 +33,8 @@ public:
 	FBuiltInHttpClient(TUniquePtr<IBuiltInHttpClientSocketPool> InSocketPool, FString InHostname);
 	virtual ~FBuiltInHttpClient() override = default;
 
+	virtual void SetPersistentHeaders(TArrayView<const FAnsiString> InHeaders) override;
+
 	virtual FResult RequestSync(
 		FAnsiStringView Url,
 		EStorageServerContentType Accept,
@@ -43,7 +45,7 @@ public:
 		float TimeoutSeconds,
 		const bool bReportErrors
 	) override;
-	
+
 	virtual void RequestAsync(
 		FResultCallback&& Callback,
 		FAnsiStringView Url,
@@ -62,6 +64,7 @@ public:
 private:
 	TUniquePtr<IBuiltInHttpClientSocketPool> SocketPool;
 	FString Hostname;
+	TArray<FAnsiString> PersistentHeaders;
 };
 
 #endif

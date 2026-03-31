@@ -855,7 +855,7 @@ namespace ProjectLauncher
 			
 			if (!Model->GetProjectSettings(Owner.Profile).bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(BuildCookRun))
 			{
-				Owner.Profile->AddCustomError(TEXT("Validation_ZenNeedsRemotePermission"), LOCTEXT("Error_ZenNeedsRemotePermission", "Zen Workflows for remote devices need [Zen.AutoLaunch]:AllowRemoteNetworkService=true. It cannot be overridden in a profile"), BuildCookRun.ToSharedPtr());
+				Owner.Profile->AddCustomError(TEXT("Validation_ZenNeedsRemotePermission"), LOCTEXT("Error_ZenNeedsRemotePermission", "Zen Workflows for remote devices need [Zen.AutoLaunch]:RemoteNetworkService to be a non-None value. It cannot be overridden in a profile"), BuildCookRun.ToSharedPtr());
 			}
 		}
 
@@ -1220,7 +1220,7 @@ namespace ProjectLauncher
 		if ((InContentScheme == EContentScheme::ZenStreaming || InContentScheme == EContentScheme::ZenPakStreaming) 
 			&& !ProjectSettings.bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(BuildCookRun))
 		{
-			OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
+			OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires RemoteNetworkService");
 			return false;
 		}
 

@@ -428,13 +428,15 @@ void FZenStoreWriter::WriteProjectStoreFile()
 	// FZenCookArtifactReader->InitializeConnection.
 	FStringView ServiceHostName = TEXT("localhost");
 	uint16 ServicePort = 8558;
+	FString HostAuthJson;
 	Zen::FZenProjectStoreWriter ProjectStoreWriter(*GetProjectStorePath());
 #if UE_WITH_ZEN
 	const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
 	ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
 	ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
+	Zen::GetLocalServiceHostAuth(HostAuthJson);
 #endif
-	ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
+	ProjectStoreWriter.Write(ServiceHostName, ServicePort, HostAuthJson, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
 }
 
 void FZenStoreWriter::Initialize(const FCookInfo& Info)

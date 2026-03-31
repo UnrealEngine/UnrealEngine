@@ -30,6 +30,13 @@ class FCbFieldView;
 namespace UE::Zen
 {
 
+enum class ERemoteNetworkService : uint8
+{
+	None,
+	Unsecured,
+	GeneratedStaticKey,
+};
+
 struct FServiceConnectSettings
 {
 	FString HostName;
@@ -57,7 +64,7 @@ struct FServiceAutoLaunchSettings
 	bool bShowConsole = false;
 	bool bIsDefaultDataPath = false;
 	bool bLimitProcessLifetime = false;
-	bool bAllowRemoteNetworkService = false;
+	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
 	bool bSendUnattendedBugReports = false;
 	bool bIsDefaultSharedRunContext = true;
 	enum class EInstallMode
@@ -74,7 +81,7 @@ struct FSystemServiceSettings
 	FString ExtraArgs;
 	uint16 DesiredPort = 8558;
 	bool bSendUnattendedBugReports = false;
-	bool bAllowRemoteNetworkService = false;
+	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
 };
 
 struct FServiceSettings
@@ -87,6 +94,12 @@ struct FServiceSettings
 	inline bool IsAutoLaunch() const { return IsSystemService() || SettingsVariant.IsType<FServiceAutoLaunchSettings>(); }
 	inline bool IsConnectExisting() const { return !IsSystemService() && SettingsVariant.IsType<FServiceConnectSettings>(); }
 	inline bool IsRequirePlugins() const { return IsAutoLaunch() && !SettingsVariant.Get<FServiceAutoLaunchSettings>().Plugins.IsEmpty(); }
+	inline ERemoteNetworkService GetRemoteNetworkService() const
+	{
+		if (bSystemService) return SystemServiceSettings.RemoteNetworkService;
+		if (IsAutoLaunch()) return SettingsVariant.Get<FServiceAutoLaunchSettings>().RemoteNetworkService;
+		return ERemoteNetworkService::None;
+	}
 
 	UE_API bool ReadFromConfig();
 	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
@@ -228,6 +241,8 @@ UE_API bool StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSe
 UE_API FString GetLocalServiceInstallPath();
 UE_API FString GetLocalServiceInstallVersion(bool bDetailed = true);
 UE_API FString GetLocalInstallUtilityPath();
+
+UE_API bool GetLocalServiceHostAuth(FString& OutAuthJson);
 
 struct FGCStatus
 {

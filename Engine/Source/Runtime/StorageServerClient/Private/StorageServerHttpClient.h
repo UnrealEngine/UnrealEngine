@@ -17,13 +17,16 @@ enum class EStorageServerContentType : uint8
 	CompressedBinary,
 };
 
-class IStorageServerHttpClient 
+class IStorageServerHttpClient
 {
 public:
 	using FResult = TTuple<TIoStatusOr<FIoBuffer>, EStorageServerContentType>;
 	using FResultCallback = TFunction<void(FResult)>;
 
 	virtual ~IStorageServerHttpClient() = default;
+
+	/** Set headers that will be included with every request. Each entry should be a complete header line (e.g. "Authorization: Basic dWU6cGFzcw=="). */
+	virtual void SetPersistentHeaders(TArrayView<const FAnsiString> InHeaders) = 0;
 
 	virtual FResult RequestSync(
 		FAnsiStringView Url,

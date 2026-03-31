@@ -10,6 +10,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/App.h"
+#include "Misc/Base64.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -1299,6 +1300,28 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 					{
 						WorkspaceSharePath.Empty();
 					}
+
+					const TSharedPtr<FJsonObject>* HostAuthObjectPtr = nullptr;
+					if (ZenServerObject->TryGetObjectField(TEXT("hostauth"), HostAuthObjectPtr) && HostAuthObjectPtr != nullptr)
+					{
+						const TSharedPtr<FJsonObject>& HostAuthObject = *HostAuthObjectPtr;
+						FString AuthType;
+						if (HostAuthObject->TryGetStringField(TEXT("type"), AuthType))
+						{
+							if (AuthType == TEXT("password"))
+							{
+								FString Username;
+								FString Password;
+								HostAuthObject->TryGetStringField(TEXT("username"), Username);
+								HostAuthObject->TryGetStringField(TEXT("password"), Password);
+								FString Credentials = FString::Printf(TEXT("%s:%s"), *Username, *Password);
+								FString Encoded = FBase64::Encode(Credentials);
+								AuthHeaders.Add(FAnsiString::Printf("Authorization: Basic %s", TCHAR_TO_ANSI(*Encoded)));
+								UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using password authentication from ue.projectstore"));
+							}
+						}
+					}
+
 					UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from ue.projectstore: ServerProject='%s' and ServerPlatform='%s'"), *ServerProject, *ServerPlatform);
 				}
 
@@ -1376,7 +1399,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 	}
 #endif
 	Connection.Reset(new FStorageServerConnection());
-	if (Connection->Initialize(HostAddrs, HostPort, MakeBaseURI()))
+	if (Connection->Initialize(HostAddrs, HostPort, MakeBaseURI(), AuthHeaders))
 	{
 #if WITH_STORAGE_SERVER_STARTUP_FILE_CACHE
 		GStorageServerEngineStartupPrecache.Reset( new FStorageServerEngineStartupPrecache(*Connection.Get()) );

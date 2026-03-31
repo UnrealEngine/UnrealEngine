@@ -1380,8 +1380,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					FString OplogLifetimeMarkerPath = FPaths::Combine(DestinationDirectory,
 														TEXT("ue.projectstore"));
 
+					FString HostAuthJson;
+					UE::Zen::GetLocalServiceHostAuth(HostAuthJson);
+
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, HostAuthJson, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
 
 					FPaths::NormalizeDirectoryName(EngineDir);
 					FString ProjectDir = FPaths::GetPath(ProjectFilePath);
