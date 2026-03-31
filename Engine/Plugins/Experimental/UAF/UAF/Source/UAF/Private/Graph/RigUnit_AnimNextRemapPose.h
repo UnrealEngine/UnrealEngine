@@ -5,14 +5,17 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "RemapPoseData.h"
 #include "AnimNextStats.h"
 
 #include "RigUnit_AnimNextRemapPose.generated.h"
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("UAF RigUnit: Remap Pose"), STAT_AnimNext_RigUnit_RemapPose, STATGROUP_AnimNext, UAF_API);
 
-/** Remaps an anim graph pose from to another skeletal mesh component. */
+/** Remaps an anim graph pose from to another skeletal mesh component.
+ *  Note: Cross-skeleton remapping now happens automatically in FAnimNextGraphLODPose::CopyFrom
+ *  and FKeyframeState::CopyFrom via the FRemapPoseDataPool. This node is only needed for
+ *  explicit control over where remapping occurs in the system and might be deprecated later on.
+ */
 USTRUCT(meta=(DisplayName="Remap Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
 struct FRigUnit_AnimNextRemapPose : public FRigUnit_AnimNextBase
 {
@@ -35,6 +38,4 @@ struct FRigUnit_AnimNextRemapPose : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 
-	UPROPERTY(meta = (Hidden))
-	FRemapPoseData RemapPoseData; // TODO: Store this per remap node or inside the data registry? We don't have ref counting ref poses and don't know when to remove these though.
 };

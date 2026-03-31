@@ -40,10 +40,7 @@ void FAnimNextPushPoseTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	}
 
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());
-
-	Keyframe.Pose.CopyFrom(GraphPose->LODPose);
-	Keyframe.Curves.CopyFrom(GraphPose->Curves);
-	Keyframe.Attributes.CopyFrom(GraphPose->Attributes);
-
+	// CopyFrom transparently remaps if the source skeleton differs from the target (cross-skeleton input).
+	Keyframe.CopyFrom(*GraphPose);
 	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
 }

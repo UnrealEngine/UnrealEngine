@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemapPoseData.h"
 #include "AnimNextStats.h"
@@ -105,14 +105,14 @@ void FRemapPoseData::Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
 	}
 }
 
-FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::UAF::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const
+FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::UAF::FLODPose& Pose, FBoneIndexType BoneIndex) const
 {
 	if (BoneIndex == (uint16)INDEX_NONE)
 	{
 		return FTransform::Identity;
 	}
 
-	const FTransform LocalTransform = Pose.LocalTransforms[BoneIndex];
+	const FTransform LocalTransform = Pose.LocalTransformsView[BoneIndex];
 
 	const TArrayView<const FBoneIndexType> BoneToParentBoneIndexMap = Pose.GetLODBoneIndexToParentLODBoneIndexMap();
 	FBoneIndexType ParentBoneIndex = BoneToParentBoneIndexMap[BoneIndex];
@@ -125,21 +125,24 @@ FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::UAF::FLODP
 	return LocalTransform * ParentModelTransform;
 }
 
-// TODO: Source pose dictates the LOD level of the target at the moment. What if the LOD levels of source and target are not in sync? We probably need to use the target skel mesh component LOD level when preparing the target pose.
-void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
-	UE::UAF::FLODPoseHeap& OutTargetPose) const
+void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose, UE::UAF::FLODPoseHeap& OutTargetPose) const
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_Mesh2Mesh);
-
-	const int32 SourceLODLevel = SourcePose.LODLevel;
 	const int32 TargetLODLevel = TargetRefPose->GetSourceLODLevel();
-
 	const bool bIsAdditive = SourcePose.IsAdditive();
 
 	// Always prepare for LOD as we may not be copying in all of the target bones and it is just cheaper to copy them all in
 	OutTargetPose.PrepareForLOD(*TargetRefPose, TargetLODLevel, /*bSetRefPose=*/true, bIsAdditive);
-
 	OutTargetPose.Flags = SourcePose.Flags;
+
+	RemapBones(SourcePose, OutTargetPose);
+}
+
+void FRemapPoseData::RemapBones(const UE::UAF::FLODPose& SourcePose, UE::UAF::FLODPose& OutTargetPose) const
+{
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_Mesh2Mesh);
+
+	const int32 SourceLODLevel = SourcePose.LODLevel;
+	const int32 TargetLODLevel = OutTargetPose.LODLevel;
 
 	const TArray<FRemappedBone>& SourceToTargetBoneIndexMap = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODLevel].BoneIndexMap;
 	const int32 NumToRemap = SourceToTargetBoneIndexMap.Num();
@@ -183,8 +186,7 @@ void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
 		const int32 SourceBoneIndex = SourceToTargetBoneIndexMap[MappingElementIndex].SourceBoneIndex;
 		const int32 TargetBoneIndex = SourceToTargetBoneIndexMap[MappingElementIndex].TargetBoneIndex;
 
-		const auto& TargetTransform = SourcePose.LocalTransformsView[SourceBoneIndex];
-		OutTargetPose.LocalTransforms[TargetBoneIndex] = TargetTransform;
+		OutTargetPose.LocalTransformsView[TargetBoneIndex] = SourcePose.LocalTransformsView[SourceBoneIndex];
 	}
 #endif
 
@@ -197,14 +199,15 @@ void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
 	{
 		// TODO: Replace with the generic method once we have access to the modelspace transform via the LOD pose.
 		const FTransform RootModelTransform = RecursiveCalcModelspaceTransform(SourcePose, RootBoneOnSourceMapped);
-		OutTargetPose.LocalTransforms[UE::UAF::FReferencePose::RootBoneIndex] = RootModelTransform;
+		OutTargetPose.LocalTransformsView[UE::UAF::FReferencePose::RootBoneIndex] = RootModelTransform;
 	}
 }
 
+template<typename OutContainerType>
 void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 	const UE::Anim::FHeapAttributeContainer& InAttributes,
 	const UE::UAF::FLODPose& TargetLODPose,
-	UE::Anim::FHeapAttributeContainer& OutAttributes) const
+	OutContainerType& OutAttributes) const
 {
 	const USkeletalMesh* SourceSkeletalMesh = SourceRefPose->SkeletalMesh.Get();
 	if (!SourceSkeletalMesh)
@@ -257,3 +260,7 @@ void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 		}
 	}
 }
+
+// Explicit instantiations
+template UAF_API void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose&, const UE::Anim::FHeapAttributeContainer&, const UE::UAF::FLODPose&, UE::Anim::FHeapAttributeContainer&) const;
+template UAF_API void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose&, const UE::Anim::FHeapAttributeContainer&, const UE::UAF::FLODPose&, UE::Anim::FStackAttributeContainer&) const;

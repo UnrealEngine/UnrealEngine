@@ -8,6 +8,10 @@
 #include "Animation/AttributesRuntime.h"
 #include "LODPose.h"
 
+#define UE_API UAFANIMGRAPH_API
+
+struct FAnimNextGraphLODPose;
+
 namespace UE::UAF
 {
 	/*
@@ -30,5 +34,10 @@ namespace UE::UAF
 
 		[[nodiscard]] bool IsValid() const { return Pose.IsValid(); }
 		[[nodiscard]] bool IsAdditive() const { return Pose.IsAdditive(); }
+
+		/** Copy from a graph pose, transparently handling cross-skeleton remapping. */
+		UE_API void CopyFrom(const FAnimNextGraphLODPose& Source);
 	};
 }
+
+#undef UE_API

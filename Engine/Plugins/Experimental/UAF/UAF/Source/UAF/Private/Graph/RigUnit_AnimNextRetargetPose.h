@@ -5,7 +5,6 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "RemapPoseData.h"
 #include "AnimEncoding.h"
 #include "AnimNextStats.h"
 
@@ -17,8 +16,6 @@ USTRUCT(BlueprintType)
 struct FRetargetPoseData
 {
 	GENERATED_BODY()
-
-	FRemapPoseData RemapPoseData; // TODO: Store this per remap node or inside the data registry? We don't have ref counting ref poses and don't know when to remove these though.
 
 	BoneTrackArray SkeletonPairs;
 	BoneTrackArray AnimScalePairs;

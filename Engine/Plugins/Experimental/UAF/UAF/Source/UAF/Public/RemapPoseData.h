@@ -57,19 +57,34 @@ struct FRemapPoseData
 
 	/**
 	 * Remap a pose using the previously cached mapping. Call this at runtime.
+	 * Prepares the target pose internally (allocates, fills ref pose for unmapped bones).
 	 */
-	void RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
+	UAF_API void RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
 		UE::UAF::FLODPoseHeap& OutTargetPose) const;
 
+	/**
+	 * Remap bone transforms from source into an already-prepared target pose.
+	 * The target must already have memory allocated and ref pose set for unmapped bones.
+	 * Operates on FLODPose base, works with any allocator (heap or stack).
+	 */
+	UAF_API void RemapBones(const UE::UAF::FLODPose& SourcePose, UE::UAF::FLODPose& OutTargetPose) const;
+
+	/**
+	 * Remap attributes from source into an already-prepared target attribute container.
+	 * Bone indices are translated from source LOD pose space to target LOD pose space via the skeleton bone name.
+	 * Attributes whose source bone has no counterpart in the target skeleton are silently dropped.
+	 * Templated to support both heap (FHeapAttributeContainer) and stack (FStackAttributeContainer) output containers.
+	 */
+	template<typename OutContainerType>
 	void RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
 		const UE::UAF::FLODPose& TargetLODPose,
-		UE::Anim::FHeapAttributeContainer& OutAttributes) const;
+		OutContainerType& OutAttributes) const;
 
 	/**
 	 * Temporary calculate modelspace transform, until the LODPose is able to do that.
 	 */
-	FTransform RecursiveCalcModelspaceTransform(const UE::UAF::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const;
+	FTransform RecursiveCalcModelspaceTransform(const UE::UAF::FLODPose& Pose, FBoneIndexType BoneIndex) const;
 
 	const UE::UAF::FReferencePose* SourceRefPose = nullptr;
 	const UE::UAF::FReferencePose* TargetRefPose = nullptr;

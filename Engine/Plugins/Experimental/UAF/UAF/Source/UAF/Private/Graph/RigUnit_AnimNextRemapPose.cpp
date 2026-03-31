@@ -2,7 +2,6 @@
 
 #include "RigUnit_AnimNextRemapPose.h"
 
-#include "GenerationTools.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "UAFLogging.h"
@@ -30,30 +29,9 @@ FRigUnit_AnimNextRemapPose_Execute()
 
 	FMemMark MemMark(FMemStack::Get());
 
-	const UE::UAF::FLODPoseHeap& SourcePose = Pose.LODPose;
-	const UE::UAF::FReferencePose& SourceRefPose = SourcePose.GetRefPose();
-	const USkeletalMesh* SourceMesh = SourceRefPose.SkeletalMesh.Get();
-
 	const UE::UAF::FReferencePose& TargetRefPose = TargetAnimGraphRefPose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
-	UE::UAF::FLODPoseHeap& TargetPose = Result.LODPose;
-	const USkeletalMesh* TargetMesh = TargetRefPose.SkeletalMesh.Get();
 
-	if (SourceMesh == TargetMesh)
-	{
-		TargetPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
-		// Just copy the pose to the target in case there is nothing to convert.
-		TargetPose.CopyFrom(SourcePose);
-	}
-	else
-	{
-		// Pre-create the mapping and cache it to avoid runtime lookups.
-		if (RemapPoseData.ShouldReinit(SourceRefPose, TargetRefPose))
-		{
-			RemapPoseData.Reinit(SourceRefPose, TargetRefPose);
-		}
-
-		Result.Curves.CopyFrom(Pose.Curves);
-		RemapPoseData.RemapPose(SourcePose, TargetPose);
-		RemapPoseData.RemapAttributes(Pose.LODPose, Pose.Attributes, Result.LODPose, Result.Attributes);
-	}
+	// CopyFrom handles both same-skeleton (fast copy) and cross-skeleton (remap via pool) transparently
+	Result.LODPose.PrepareForLOD(TargetRefPose, Pose.LODPose.LODLevel, /*bSetRefPose=*/false, Pose.LODPose.IsAdditive());
+	Result.CopyFrom(Pose);
 }

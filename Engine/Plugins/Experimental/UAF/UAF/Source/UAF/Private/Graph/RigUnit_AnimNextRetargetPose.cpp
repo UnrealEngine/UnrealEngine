@@ -2,10 +2,10 @@
 
 #include "RigUnit_AnimNextRetargetPose.h"
 
-#include "GenerationTools.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "AnimationRuntime.h"
+#include "RemapPoseDataPool.h"
 #include "RetargetingTools.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/Skeleton.h"
@@ -42,8 +42,6 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	const UE::UAF::FReferencePose& TargetRefPose = TargetAnimGraphRefPose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
 	UE::UAF::FLODPoseHeap& TargetPose = Result.LODPose;
 	const USkeletalMesh* TargetMesh = TargetRefPose.SkeletalMesh.Get();
-	FRemapPoseData& RemapPoseData = RetargetPoseData.RemapPoseData;
-
 	if (SourceMesh == TargetMesh)
 	{
 		TargetPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
@@ -61,16 +59,12 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	const bool bUseSourceRetargetModes = TargetSkeleton->GetUseRetargetModesFromCompatibleSkeleton();
 	const bool bDisableRetargeting = TargetPose.GetDisableRetargeting();
 	
-	// 1) Initialize or refresh cached source target bone mappings to avoid runtime lookups.
-	if (RemapPoseData.ShouldReinit(SourceRefPose, TargetRefPose))
-	{
-		RemapPoseData.Reinit(SourceRefPose, TargetRefPose);
-	}
+	// 1) Remap bones + attributes + curves in one call via the pool.
+	Result.LODPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
+	Result.CopyFrom(Pose);
 
-	// 2) Copy curves and remap bone transforms and attributes to the target pose.
-	Result.Curves.CopyFrom(Pose.Curves);
-	RemapPoseData.RemapPose(SourcePose, TargetPose);
-	RemapPoseData.RemapAttributes(Pose.LODPose, Pose.Attributes, Result.LODPose, Result.Attributes);
+	// 2) Get remap data from the pool for retarget steps (O(1) lookup, already cached by CopyFrom).
+	const FRemapPoseData& RemapPoseData = UE::UAF::FRemapPoseDataPool::Get().GetRemapData(SourceRefPose, TargetRefPose);
 
 	// 3) Build or update per-bone retargeting pairs for current source/target LODs.
 	if (RetargetPoseData.PairsInitForSourcePoseLOD != SourcePose.LODLevel ||
