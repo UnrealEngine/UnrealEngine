@@ -1981,21 +1981,21 @@ void UGroomBindingAsset::RecreateResources()
 
 void UGroomBindingAsset::ChangeFeatureLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing feature level, recreate resources to the correct feature level
-	if (CachedResourcesFeatureLevel != In)
-	{
-		RecreateResources();
-		CachedResourcesFeatureLevel = In;
-	}
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
 }
 
 void UGroomBindingAsset::ChangePlatformLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing platform preview level, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
-	if (CachedResourcesPlatformLevel != In)
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
+}
+
+void UGroomBindingAsset::ChangeShaderPlatform(EShaderPlatform InShaderPlatform)
+{
+	// When changing platform preview, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
+	if (CachedResourceShaderPlatform != InShaderPlatform)
 	{
 		RecreateResources();
-		CachedResourcesPlatformLevel = In;
+		CachedResourceShaderPlatform = InShaderPlatform;
 	}
 }
 #endif // WITH_EDITOR

@@ -4090,21 +4090,21 @@ void UGroomAsset::RecreateResources()
 
 void UGroomAsset::ChangePlatformLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing platform preview level, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
-	if (CachedResourcesPlatformLevel != In)
-	{
-		RecreateResources();
-		CachedResourcesPlatformLevel = In;
-	}
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
 }
 
 void UGroomAsset::ChangeFeatureLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing feature level, recreate resources to the correct feature level
-	if (CachedResourcesFeatureLevel != In)
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
+}
+
+void UGroomAsset::ChangeShaderPlatform(EShaderPlatform InShaderPlatform)
+{
+	// When changing platform preview, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
+	if (CachedResourceShaderPlatform != InShaderPlatform)
 	{
 		RecreateResources();
-		CachedResourcesFeatureLevel = In;
+		CachedResourceShaderPlatform = InShaderPlatform;
 	}
 }
 #endif

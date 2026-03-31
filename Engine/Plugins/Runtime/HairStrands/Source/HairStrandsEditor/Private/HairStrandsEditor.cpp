@@ -246,14 +246,11 @@ void FGroomEditor::OnPreExit()
 void FGroomEditor::OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform)
 {
 #if WITH_EDITOR
-	ERHIFeatureLevel::Type ActiveFeatureLevel = GetMaxSupportedFeatureLevel(NewShaderPlatform);
-
 	for (TObjectIterator<UGroomComponent> It; It; ++It)
 	{
 		if (UGroomComponent* Component = *It)
 		{
-			Component->HandlePlatformPreviewChanged(ActiveFeatureLevel);
-			Component->HandleFeatureLevelChanged(ActiveFeatureLevel);
+			Component->HandlePlatformPreviewChanged(NewShaderPlatform);
 		}
 	}
 #endif

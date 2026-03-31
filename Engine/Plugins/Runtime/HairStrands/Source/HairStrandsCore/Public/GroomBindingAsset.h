@@ -486,8 +486,11 @@ public:
 	FOnGroomBindingAssetChanged OnGroomBindingAssetChanged;
 
 	UE_API void RecreateResources();
+	UE_DEPRECATED(5.8, "Use ChangeShaderPlatform(EShaderPlatform) instead.")
 	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_DEPRECATED(5.8, "Use ChangeShaderPlatform(EShaderPlatform) instead.")
 	UE_API void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void ChangeShaderPlatform(EShaderPlatform InShaderPlatform);
 #endif
 private:
 	UE_API void WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties AsyncProperties, EGroomBindingAsyncPropertyLockType LockType) const;
@@ -580,8 +583,7 @@ public:
 	TArray<FString> CachedDerivedDataKey;
 #endif
 #if WITH_EDITOR
-	ERHIFeatureLevel::Type CachedResourcesFeatureLevel = ERHIFeatureLevel::Num;
-	ERHIFeatureLevel::Type CachedResourcesPlatformLevel = ERHIFeatureLevel::Num;
+	EShaderPlatform CachedResourceShaderPlatform = SP_NumPlatforms;
 #endif
 	bool bIsValid = false;
 	uint32 AssetNameHash = 0;

@@ -4314,26 +4314,23 @@ void UGroomComponent::PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatur
 
 void UGroomComponent::HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel)
 {
-	if (BindingAsset)
-	{
-		BindingAsset->ChangePlatformLevel(InFeatureLevel);
-	}
-	if (GroomAsset)
-	{
-		GroomAsset->ChangePlatformLevel(InFeatureLevel);
-	}
-	InvalidateAndRecreate();
+	HandlePlatformPreviewChanged(GShaderPlatformForFeatureLevel[InFeatureLevel]);
 }
 
 void UGroomComponent::HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel)
 {
+	HandlePlatformPreviewChanged(GShaderPlatformForFeatureLevel[InFeatureLevel]);
+}
+
+void UGroomComponent::HandlePlatformPreviewChanged(EShaderPlatform InShaderPlatform)
+{
 	if (BindingAsset)
 	{
-		BindingAsset->ChangeFeatureLevel(InFeatureLevel);
+		BindingAsset->ChangeShaderPlatform(InShaderPlatform);
 	}
 	if (GroomAsset)
 	{
-		GroomAsset->ChangeFeatureLevel(InFeatureLevel);
+		GroomAsset->ChangeShaderPlatform(InShaderPlatform);
 	}
 	InvalidateAndRecreate();
 }

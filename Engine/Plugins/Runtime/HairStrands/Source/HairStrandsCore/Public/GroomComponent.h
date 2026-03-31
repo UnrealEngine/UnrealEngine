@@ -182,8 +182,11 @@ public:
 	UE_API void InvalidateAndRecreate();
 
 	UE_API virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
+	UE_DEPRECATED(5.8, "Use HandlePlatformPreviewChanged(EShaderPlatform) instead.")
 	UE_API void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_DEPRECATED(5.8, "Use HandlePlatformPreviewChanged(EShaderPlatform) instead.")
 	UE_API void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_API void HandlePlatformPreviewChanged(EShaderPlatform InShaderPlatform);
 #endif
 
 	UE_API void PostCompilation();
