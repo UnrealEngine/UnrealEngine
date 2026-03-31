@@ -555,10 +555,15 @@ void SAnimGraphSchematicView::RefreshNodes()
 
 		AnimationProvider->ReadAnimGraphTimeline(AnimInstanceId, [this, &NodeMap, AnimationProvider, GameplayProvider](const FAnimationProvider::AnimGraphTimeline& InGraphTimeline)
 		{
-			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-
+			bool bFrameFound;
 			TraceServices::FFrame Frame;
-			if(FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, TimeMarker, Frame))
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+				bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, TimeMarker, Frame);
+			}
+
+			if (bFrameFound)
 			{
 				InGraphTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [this, &NodeMap, AnimationProvider, GameplayProvider](double InGraphStartTime, double InGraphEndTime, uint32 InDepth, const FAnimGraphMessage& InMessage)
 				{
