@@ -312,7 +312,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 				DepthLoadAction,
 				StencilLoadAction,
 				FExclusiveDepthStencil::DepthWrite_StencilWrite);
-			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+			PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 			Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 			GraphBuilder.AddPass(

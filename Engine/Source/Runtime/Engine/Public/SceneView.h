@@ -1498,7 +1498,7 @@ private:
 
 public:
 	FSceneViewInitOptions SceneViewInitOptions;
-
+	
 	/** The actor which is being viewed from. */
 	FSceneViewOwner ViewActor; // TODO: Rename to ViewOwner
 	 
@@ -1729,14 +1729,40 @@ public:
 	 */
 	bool bStaticSceneOnly;
 
-	/** True if instanced stereo is enabled. */
+	/** DEPRECATED use IsInstancedStereo() instead. 
+	 * True if instanced stereo is enabled. */
 	bool bIsInstancedStereoEnabled;
 
-	/** True if multi-viewport instanced stereo rendering is enabled. */
+	/** DEPRECATED all instanced stereo is now what used to be called multi viewport.
+	 * use IsInstancedStereo() instead.
+	 * True if mobile multi-viewport is enabled. */
+	UE_DEPRECATED(5.9, "all instanced stereo is now what used to be called multi viewport. IsInstancedStereo() should be used")
 	bool bIsMultiViewportEnabled;
-
-	/** True if mobile multi-view is enabled. */
+	
+	/* True if multi-view instanced stereo rendering is enabled. */
 	bool bIsMobileMultiViewEnabled;
+
+public:
+	/** Number of views when using mobile multi view. */
+	[[nodiscard]] ENGINE_API int32 GetMultiViewCount() const;
+	
+	/** True if the view should render as an instanced stereo pass */
+	[[nodiscard]] ENGINE_API bool IsInstancedStereo() const;
+	
+	/** Whether the shaders are compiled with mobile multi view == true and thus expect texture arrays instead of a single texture */
+	[[nodiscard]] ENGINE_API bool UsesMobileMultiViewShaders() const;
+	
+	/** Whether the shaders are compiled with instanced stereo == true and thus expect a single texture and an instanced view */
+	[[nodiscard]] ENGINE_API bool UsesInstancedStereoShaders() const;
+	
+	/** Creates a texture or a texture array of the right size based on setup (texture array for mobile multi view shaders) */
+	[[nodiscard]] ENGINE_API FRDGTextureDesc CreateStereoTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding Clear, ETextureCreateFlags Flags) const;
+	
+private:
+	/** Number of views for multiview scenarios. */
+	uint32 MultiViewCount = 0;
+	
+public:
 
 	/** True if we need to bind the instanced view uniform buffer parameters. */
 	bool bShouldBindInstancedViewUB;
@@ -2080,6 +2106,7 @@ public:
 	ENGINE_API EShaderPlatform GetShaderPlatform() const;
 
 	/** True if the view should render as an instanced stereo pass */
+	UE_DEPRECATED(5.9, "IsInstancedStereoPass() is deprecated, use IsInstancedStereo() instead")
 	ENGINE_API bool IsInstancedStereoPass() const;
 
 	/** Instance factor for a stereo pass (normally 2 for ISR views, but see IStereoRendering::GetDesiredNumberOfViews()). Returns 1 for non-instanced stereo views or regular (split screen etc) views. */

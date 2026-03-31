@@ -160,8 +160,8 @@ void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
 	DistortionParams.Z = (float)View.UnscaledViewRect.Width();
 	DistortionParams.W = (float)View.UnscaledViewRect.Height();
 
-	// When ISR is enabled we store two FOVs in the distortion parameters and compute the aspect ratio in the shader instead.
-	if (View.IsInstancedStereoPass() || View.bIsMobileMultiViewEnabled)
+	// When ISR or MMV is enabled we store two FOVs in the distortion parameters and compute the aspect ratio in the shader instead.
+	if (View.bIsSinglePassStereo)
 	{
 		const FSceneView* InstancedView = View.GetInstancedView();
 		if (InstancedView)

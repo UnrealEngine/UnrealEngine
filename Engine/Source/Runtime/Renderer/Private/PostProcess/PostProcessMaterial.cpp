@@ -547,9 +547,9 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	PostProcessMaterialParameters->SceneWithoutSingleLayerWaterInvTextureSize = FVector2f(0.0f, 0.0f);
 	if (bHasValidSceneDepthWithoutWater)
 	{
-		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		const bool bIsInstancedStereo = View.IsInstancedStereo();
 		int32 WaterViewIndex = INDEX_NONE;
-		if (bIsInstancedStereoSideBySide)
+		if (bIsInstancedStereo)
 		{
 			WaterViewIndex = View.PrimaryViewIndex; // The instanced view does not have MinMaxUV initialized, instead the primary view MinMaxUV covers both eyes
 		}

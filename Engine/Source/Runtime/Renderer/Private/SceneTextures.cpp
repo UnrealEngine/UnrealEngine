@@ -449,7 +449,7 @@ void InitializeSceneTexturesConfig(FSceneTexturesConfig& Config, const FSceneVie
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
 		bRequiresAlphaChannel|= SceneCaptureRequiresAlphaChannel(*View);
-		NumberOfViewsWithMultiviewEnabled += (View->bIsMobileMultiViewEnabled) ? 1 : 0;
+		NumberOfViewsWithMultiviewEnabled += View->bIsMobileMultiViewEnabled ? 1 : 0;
 	}
 
 	ensureMsgf(NumberOfViewsWithMultiviewEnabled == 0 || NumberOfViewsWithMultiviewEnabled == ViewFamily.AllViews.Num(),

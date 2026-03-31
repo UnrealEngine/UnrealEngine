@@ -7053,7 +7053,6 @@ void FEngineLoop::PostInitRHI()
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
 		UE::StereoRenderUtils::LogISRInit(Aspects);
-		UE::StereoRenderUtils::VerifyISRConfig(Aspects, ShaderPlatform);
 		
 		// Initialize system textures
 		ENQUEUE_RENDER_COMMAND(InitializeSystemTextures)([](FRHICommandListImmediate& RHICmdList)

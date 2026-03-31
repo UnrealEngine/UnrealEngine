@@ -4603,7 +4603,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 		// Parallel occlusion culling is not supported on mobile
 		check(!Views.IsEmpty())
-		checkf(!Views[0]->bIsMobileMultiViewEnabled, TEXT("This culling path was not tested with MMV"));
+		checkf(!Views[0]->UsesMobileMultiViewShaders(), TEXT("This culling path was not tested with MMV"));
 
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
