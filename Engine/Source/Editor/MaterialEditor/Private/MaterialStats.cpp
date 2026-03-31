@@ -155,7 +155,7 @@ FText FShaderPlatformSettings::GetShaderCodeText(const EMaterialQualityLevel::Ty
 FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
 	// Preview material always gets translated, so use its parameters
-	const UMaterialInterface* CurrentMaterial = Material ? static_cast<UMaterialInterface*>(Material) : static_cast<UMaterialInterface*>(MaterialInstance);
+	const UMaterialInterface* CurrentMaterial = MaterialInstance ? static_cast<UMaterialInterface*>(MaterialInstance) : static_cast<UMaterialInterface*>(Material);
 
 	if (!CurrentMaterial)
 	{
