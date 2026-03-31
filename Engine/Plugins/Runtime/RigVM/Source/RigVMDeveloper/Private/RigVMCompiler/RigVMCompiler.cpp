@@ -489,6 +489,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 			if (const FRigVMOperand* ExistingNewOperandNoOffset = OperandMap.Find(OldOperandNoOffset))
 			{
 				NewOperandNoOffset = *ExistingNewOperandNoOffset;
+				MemoryType = NewOperandNoOffset.GetMemoryType();
 			}
 			else
 			{
@@ -502,13 +503,53 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 				else
 				{
 					check(MemoryType == ERigVMMemoryType::External);
-					check(VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex));
-					
-					const FRigVMExternalVariableDef& ExternalVariableDef = VM->GetExternalVariableDefs()[PropertyIndex];
-					CustomDescription.Name = ExternalVariableDef.GetName();
-					CustomDescription.CPPType = ExternalVariableDef.GetExtendedCPPType().ToString();
-					CustomDescription.CPPTypeObject = const_cast<UObject*>(ExternalVariableDef.GetCPPTypeObject());
-					CustomDescription.DefaultValue = FString();
+
+					// Find the argument name for this external operand by looking it up in the
+					// function's InterfaceOperands map (operand -> name), then get the type from
+					// the function header's argument list. We cannot use
+					// VM->GetExternalVariableDefs()[PropertyIndex] because the parent VM's
+					// external variable indices differ from the function's register indices.
+					FName ArgumentName = NAME_None;
+					for (const TPair<FName, FRigVMOperand>& InterfacePair : InCompilationData->InterfaceOperands)
+					{
+						if (InterfacePair.Value.GetMemoryType() == OldOperandNoOffset.GetMemoryType() &&
+							InterfacePair.Value.GetRegisterIndex() == OldOperandNoOffset.GetRegisterIndex())
+						{
+							ArgumentName = InterfacePair.Key;
+							break;
+						}
+					}
+
+					const FRigVMGraphFunctionArgument* MatchingArgument = nullptr;
+					if (!ArgumentName.IsNone())
+					{
+						for (const FRigVMGraphFunctionArgument& Argument : InHeader.Arguments)
+						{
+							if (Argument.Name == ArgumentName)
+							{
+								MatchingArgument = &Argument;
+								break;
+							}
+						}
+					}
+
+					if (MatchingArgument)
+					{
+						CustomDescription.Name = MatchingArgument->Name;
+						CustomDescription.CPPType = MatchingArgument->CPPType.ToString();
+						CustomDescription.CPPTypeObject = MatchingArgument->CPPTypeObject.Get();
+						CustomDescription.DefaultValue = FString();
+					}
+					else
+					{
+						// Fallback: use the parent VM's external variable def by index (original behavior)
+						check(VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex));
+						const FRigVMExternalVariableDef& ExternalVariableDef = VM->GetExternalVariableDefs()[PropertyIndex];
+						CustomDescription.Name = ExternalVariableDef.GetName();
+						CustomDescription.CPPType = ExternalVariableDef.GetExtendedCPPType().ToString();
+						CustomDescription.CPPTypeObject = const_cast<UObject*>(ExternalVariableDef.GetCPPTypeObject());
+						CustomDescription.DefaultValue = FString();
+					}
 					Description = &CustomDescription;
 
 					// if this is an input argument - make sure to turn it into work state.
