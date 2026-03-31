@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/SharedMutex.h"
 #include "AnimBoneCompressionSettings.generated.h"
 
 class UAnimBoneCompressionCodec;
@@ -40,6 +41,9 @@ class UAnimBoneCompressionSettings : public UObject
 	/** Allow us to convert DDC serialized path back into codec object */
 	ENGINE_API UAnimBoneCompressionCodec* GetCodec(const FString& DDCHandle);
 
+	// UObject overrides
+	ENGINE_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
+
 	//////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITORONLY_DATA
@@ -69,4 +73,8 @@ class UAnimBoneCompressionSettings : public UObject
 	UE_DEPRECATED(5.1, "This function has been deprecated. Override the one above instead.")
 	ENGINE_API void PopulateDDCKey(FArchive& Ar);
 #endif
+
+private:
+	/** Guards the Codecs array against concurrent read (GetCodec) and write (PostLoadSubobjects/InstanceSubobjects) access during async loading. */
+	mutable UE::FSharedMutex CodecsLock;
 };

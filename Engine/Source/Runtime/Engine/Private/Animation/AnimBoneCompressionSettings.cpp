@@ -6,6 +6,8 @@
 #include "AnimationUtils.h"
 #include "AnimationCompression.h"
 #include "Async/ParallelFor.h"
+#include "Async/UniqueLock.h"
+#include "Async/SharedLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBoneCompressionSettings)
 
@@ -25,6 +27,8 @@ UAnimBoneCompressionSettings::UAnimBoneCompressionSettings(const FObjectInitiali
 
 UAnimBoneCompressionCodec* UAnimBoneCompressionSettings::GetCodec(const FString& DDCHandle)
 {
+	UE::TSharedLock<UE::FSharedMutex> ReadLock(CodecsLock);
+
 	UAnimBoneCompressionCodec* CodecMatch = nullptr;
 	for (UAnimBoneCompressionCodec* Codec : Codecs)
 	{
@@ -40,6 +44,14 @@ UAnimBoneCompressionCodec* UAnimBoneCompressionSettings::GetCodec(const FString&
 	}
 
 	return CodecMatch;
+}
+
+void UAnimBoneCompressionSettings::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
+{
+	// The Codecs array is read by GetCodec() during UAnimSequence::Serialize on async loading threads.
+	// FArrayProperty::InstanceSubobjects memmoves array elements causing a race
+	UE::TUniqueLock<UE::FSharedMutex> WriteLock(CodecsLock);
+	Super::PostLoadSubobjects(OuterInstanceGraph);
 }
 
 #if WITH_EDITORONLY_DATA
