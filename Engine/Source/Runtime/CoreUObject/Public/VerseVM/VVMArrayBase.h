@@ -82,7 +82,7 @@ struct VBuffer : TAux<void>
 		uint32 AllocationCapacity = Capacity + (IsNullTerminatedString(Type) ? 1 : 0);
 		V_DIE_UNLESS(AllocationCapacity > 0);
 
-		Ptr = Context.AllocateAuxCell(sizeof(Header) + ByteLength(Type) * AllocationCapacity);
+		Ptr = Context.AllocateAuxCell(sizeof(Header) + ::Verse::ByteLength(Type) * AllocationCapacity);
 		new (GetHeader()) Header{NumValues, Capacity, Type};
 
 		if (IsNullTerminatedString(Type))
@@ -137,6 +137,11 @@ struct VBuffer : TAux<void>
 			return Header->Capacity;
 		}
 		return 0;
+	}
+
+	size_t ByteLength() const
+	{
+		return Num() * ::Verse::ByteLength(GetArrayType());
 	}
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
@@ -256,6 +261,13 @@ protected:
 		if (ArrayType != EArrayType::None && Capacity)
 		{
 			SetBufferWithoutStoreBarrier(Context, VBuffer(Context, NumValues, Capacity, ArrayType));
+
+			if (ArrayType == EArrayType::VValue)
+			{
+				// If the caller gives up before initializing all NumValues elements, the buffer must remain legible to the GC.
+				// If this becomes a performance problem, we could allow callers to opt into handling the cleanup themselves.
+				FMemory::Memzero(GetData(), ByteLength());
+			}
 		}
 		else
 		{
@@ -383,10 +395,7 @@ public:
 
 	EArrayType GetArrayType() const { return Buffer.Get().GetArrayType(); }
 
-	size_t ByteLength() const
-	{
-		return Num() * ::Verse::ByteLength(GetArrayType());
-	}
+	size_t ByteLength() const { return Buffer.Get().ByteLength(); }
 
 	TOptional<FUtf8String> AsOptionalUtf8String() const
 	{

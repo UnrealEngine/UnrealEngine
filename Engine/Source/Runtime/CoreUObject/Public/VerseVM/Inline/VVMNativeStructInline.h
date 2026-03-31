@@ -56,11 +56,15 @@ template <class CppStructType>
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct)
 	: VObject(Context, InEmergentType)
 {
+	SetIsStruct();
+
 	using StructType = typename TDecay<CppStructType>::Type;
 	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetStructureSize());
 
-	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
+
+	// If the constructor below is rolled back, the struct must remain legible to the GC.
+	FMemory::Memzero(Data, sizeof(StructType));
 
 	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
 	FOpResult Result = Context.CloseIf(bConstructInClosed, [&] {
@@ -75,10 +79,14 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	SetIsStruct();
 
 	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
+	void* Data = GetData(*InEmergentType.CppClassInfo);
+
+	// If the constructor below is rolled back, the struct must remain legible to the GC.
+	FMemory::Memzero(Data, ScriptStruct->GetStructureSize());
 
 	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
 	FOpResult Result = Context.CloseIf(bInitializeInClosed, [&] {
-		ScriptStruct->InitializeStruct(GetData(*InEmergentType.CppClassInfo));
+		ScriptStruct->InitializeStruct(Data);
 	});
 	V_DIE_UNLESS(Result.IsReturn());
 }

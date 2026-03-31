@@ -23,6 +23,10 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		uint32 Num = 0;
 		uint32 Capacity = 4;
 		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, EArrayType::VValue);
+
+		// If an append is rolled back, the buffer must remain legible to the GC.
+		FMemory::Memzero(NewBuffer.GetData(), Capacity * Verse::ByteLength(EArrayType::VValue));
+
 		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
@@ -36,6 +40,11 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		{
 			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
 		}
+
+		// If an append is rolled back, the buffer must remain legible to the GC.
+		uint32 AdditionalCapacity = NewCapacity - Num();
+		FMemory::Memzero(NewBuffer.GetData<VValue>() + Num(), AdditionalCapacity * Verse::ByteLength(EArrayType::VValue));
+
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
 		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}

@@ -241,18 +241,26 @@ void VArrayBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	}
 	Visitor.Visit(ArrayType, TEXT("ArrayType"));
 
+	auto VisitElements = [](VBuffer Buffer, FStructuredArchiveVisitor& Visitor) {
+		if (Buffer.GetArrayType() != EArrayType::VValue)
+		{
+			Visitor.VisitBulkData(Buffer.GetData(), Buffer.ByteLength(), TEXT("Elements"));
+		}
+		else
+		{
+			Visitor.Visit(Buffer.GetData<TWriteBarrier<VValue>>(), Buffer.Num(), TEXT("Elements"));
+		}
+	};
+
 	if (Visitor.IsLoading() && NumValues)
 	{
-		SetBufferWithStoreBarrier(Context, VBuffer(Context, NumValues, NumValues, EArrayType{ArrayType}));
-	}
-
-	if (GetArrayType() != EArrayType::VValue)
-	{
-		Visitor.VisitBulkData(GetData(), ByteLength(), TEXT("Elements"));
+		VBuffer NewBuffer = VBuffer(Context, NumValues, EArrayType{ArrayType});
+		VisitElements(NewBuffer, Visitor);
+		SetBufferWithStoreBarrier(Context, NewBuffer);
 	}
 	else
 	{
-		Visitor.Visit(GetData<TWriteBarrier<VValue>>(), Num(), TEXT("Elements"));
+		VisitElements(Buffer.Get(), Visitor);
 	}
 }
 
