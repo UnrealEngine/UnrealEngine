@@ -31,6 +31,7 @@
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
@@ -47,6 +48,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorTextureMaterialOverrideToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
 #include "MetaHumanCharacterAnalytics.h"
@@ -426,6 +428,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorSkinToolView, SkinTool);
 	}
+	else if (UMetaHumanCharacterEditorTextureMaterialOverrideTool* TextureMaterialOverrideTool = Cast<UMetaHumanCharacterEditorTextureMaterialOverrideTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorTextureMaterialOverrideToolView, TextureMaterialOverrideTool);
+	}
 	else if (UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorWardrobeToolView, WardrobeTool);
@@ -549,6 +555,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginSkinTool,
 		Commands.BeginEyesTool,
 		Commands.BeginMakeupTool,
+		Commands.BeginTextureMaterialOverrideTool,
 		Commands.BeginHeadMaterialsTools,
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));

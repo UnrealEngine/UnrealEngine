@@ -963,7 +963,7 @@ private:
 	/**
 	 * Update the preview material for the actors corresponding to the character data
 	 */
-	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, const FMetaHumanCharacterSkinSettings* InSkinSettings = nullptr);
 
 	/** 
 	 * Updates the editing state of the Character with the given skin settings.

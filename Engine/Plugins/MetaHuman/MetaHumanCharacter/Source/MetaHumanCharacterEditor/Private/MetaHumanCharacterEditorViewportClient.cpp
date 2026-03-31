@@ -507,12 +507,12 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			
 			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = Subsystem->GetMetaHumanCharacterEditorData(Character))
 			{
-				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().bEnableTextureOverrides)
+				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().TextureMaterialOverrides.bEnableTextureOverrides)
 				{
 					bIsUsingTextureOverrides = true;
 				}
 			}
-			else if (Character->SkinSettings.bEnableTextureOverrides)
+			else if (Character->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 			{
 				bIsUsingTextureOverrides = true;
 			}

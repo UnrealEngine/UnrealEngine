@@ -86,13 +86,6 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 				[
 					CreateTextureSourceSection()
 				]
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateSkinToolViewTextureOverridesSection()
-				]
 			];
 	}
 }
@@ -648,66 +641,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 		];
 
 	return TextureSourcesSectionWidget;
-}
-
-TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTextureOverridesSection()
-{
-	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
-	if (!SkinToolProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FProperty* EnableTexturesProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bEnableTextureOverrides));
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bUpdatesFromSelection = false;
-	DetailsViewArgs.bLockable = false;
-	DetailsViewArgs.bAllowSearch = false;
-	DetailsViewArgs.bHideSelectionTip = true;
-	DetailsViewArgs.NotifyHook = this;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-
-	FStructureDetailsViewArgs StructureViewArgs;
-	StructureViewArgs.bShowObjects = true;
-	StructureViewArgs.bShowAssets = true;
-	StructureViewArgs.bShowClasses = true;
-	StructureViewArgs.bShowInterfaces = true;
-
-	TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterSkinTextureSoftSet::StaticStruct(), (uint8*)&SkinToolProperties->TextureOverrides);
-	TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
-
-	const TSharedRef<SWidget> TextureOverridesSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("TextureOverrideSectionLabel", "Texture Override"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Enable Texture Overrides check box
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(EnableTexturesProperty->GetDisplayNameText(), EnableTexturesProperty, SkinToolProperties)
-			]
-
-			// Texture Overrides section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.AutoHeight()
-			[
-				SNew(SBox)
-				.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::GetBoolPropertyValue, EnableTexturesProperty, static_cast<void*>(SkinToolProperties))
-				[
-					StructDetailsView->GetWidget().ToSharedRef()
-				]
-			]
-		];
-
-	return TextureOverridesSectionWidget;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateAccentRegionPropertySpinBoxWidget(const FText LabelText, FProperty* Property, const int32 FractionalDigits)

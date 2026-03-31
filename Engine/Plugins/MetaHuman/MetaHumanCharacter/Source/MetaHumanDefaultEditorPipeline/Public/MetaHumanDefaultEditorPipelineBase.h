@@ -497,7 +497,7 @@ public:
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
 	 * MetaHuman can use simplified materials that are faster to render.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Materials")
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Textures"))
 	bool bBakeMaterials;
 
 	/** Whether to enable scalable normals on skin materials */

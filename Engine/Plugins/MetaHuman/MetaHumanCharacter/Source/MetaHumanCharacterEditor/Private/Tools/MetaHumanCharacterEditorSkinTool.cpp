@@ -224,8 +224,6 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyTo(FMetaHumanCharacterSkin
 	OutSkinSettings.Skin = Skin;
 	OutSkinSettings.Freckles = Freckles;
 	OutSkinSettings.Accents = Accents;
-	OutSkinSettings.bEnableTextureOverrides = bEnableTextureOverrides;
-	OutSkinSettings.TextureOverrides = TextureOverrides;
 	OutSkinSettings.DesiredTextureSourcesResolutions = DesiredTextureSourcesResolutions;
 }
 
@@ -234,8 +232,6 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanChara
 	Skin = InSkinSettings.Skin;
 	Freckles = InSkinSettings.Freckles;
 	Accents = InSkinSettings.Accents;
-	bEnableTextureOverrides = InSkinSettings.bEnableTextureOverrides;
-	TextureOverrides = InSkinSettings.TextureOverrides;
 	DesiredTextureSourcesResolutions = InSkinSettings.DesiredTextureSourcesResolutions;
 }
 
@@ -334,13 +330,7 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 					}
 					else
 					{
-						// The Skin Texture property is handled differently since we need to update both texture and face state
-						if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, TextureOverrides))
-						{
-							bIsSkinModified = true;
-						}
-
-						// One of the texture source resolutions changed 
+						// One of the texture source resolutions changed
 						const FProperty* TextureSourcesProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, DesiredTextureSourcesResolutions));
 						if (PropertyChangedEvent.Property->GetOwnerProperty() == TextureSourcesProperty)
 						{

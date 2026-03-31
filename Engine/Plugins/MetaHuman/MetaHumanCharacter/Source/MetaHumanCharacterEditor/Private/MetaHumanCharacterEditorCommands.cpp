@@ -11,6 +11,7 @@
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
+#include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -108,6 +109,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin, edit the Character’s look through skin parameters, textures, and accents", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginEyesTool, "Eyes", "Eyes, select from presets and customize the look of the Character’s eyes", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginMakeupTool, "Makeup", "Makeup, select from presets and customize the makeup of the face’s regions", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginTextureMaterialOverrideTool, "Texture & Material Overrides", "Texture & Material Overrides, override textures (skin textures only) and materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsTools, "Teeth & Eyelashes", "Teeth and Eyelashes, select and configure the materials details of teeth and eyelashes", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsTeethTool, "Teeth", "Teeth, customize the teeth’ material parameters", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsEyelashesTool, "Eyelashes", "Eyelashes, customize the eyelashes’ material parameters", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -139,6 +141,7 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorSkinTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorEyesTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorMakeupTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorTextureMaterialOverrideTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorWardrobeTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorCostumeTool>());
 }

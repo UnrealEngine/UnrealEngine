@@ -95,6 +95,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginSkinTool;
 	TSharedPtr<FUICommandInfo> BeginEyesTool;
 	TSharedPtr<FUICommandInfo> BeginMakeupTool;
+	TSharedPtr<FUICommandInfo> BeginTextureMaterialOverrideTool;
 
 	// Hair & Clothing tools
 	TSharedPtr<FUICommandInfo> LoadHairAndClothingTools;

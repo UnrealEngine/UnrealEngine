@@ -16,6 +16,7 @@
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
+#include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "ToolTargetManager.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
@@ -302,6 +303,9 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 
 	UMetaHumanCharacterEditorMakeupToolBuilder* MakeupToolBuilder = NewObject<UMetaHumanCharacterEditorMakeupToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginMakeupTool, MakeupToolBuilder);
+
+	UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder* TextureMaterialOverrideToolBuilder = NewObject<UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginTextureMaterialOverrideTool, TextureMaterialOverrideToolBuilder);
 
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadMaterialsToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
 	HeadMaterialsToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Materials;

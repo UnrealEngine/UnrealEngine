@@ -1309,7 +1309,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	InFaceTextureSynthesizerLoadTask.Wait();
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
+	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides;
 	
 	CharacterData->bFaceVirtualTextures = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures() && InParams.bEnableVirtualTextureSupport;
 	CharacterData->bBodyVirtualTextures = Settings->ShouldUseVirtualTextures() && InParams.bEnableVirtualTextureSupport;
@@ -1633,10 +1633,10 @@ bool UMetaHumanCharacterEditorSubsystem::RemoveTexturesAndRigs(TNotNull<UMetaHum
 	// Remove all textures
 	InCharacter->RemoveAllTextures();
 
-	if (!InCharacter->SkinSettings.bEnableTextureOverrides)
+	if (!InCharacter->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 	{
-		InCharacter->SkinSettings.TextureOverrides.Face.Empty();
-		InCharacter->SkinSettings.TextureOverrides.Body.Empty();
+		InCharacter->SkinSettings.TextureMaterialOverrides.TextureOverrides.Face.Empty();
+		InCharacter->SkinSettings.TextureMaterialOverrides.TextureOverrides.Body.Empty();
 	}
 
 	InCharacter->MarkPackageDirty();
@@ -3597,7 +3597,8 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial);
+	const FMetaHumanCharacterSkinSettings& SkinSettingsForPreview = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
+	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, &SkinSettingsForPreview);
 
 	// When switching to editable, ensure that all textures are updated for the material
 	// Also consider the clay material to apply the normal maps in the material
@@ -3724,12 +3725,18 @@ void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMeta
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, const FMetaHumanCharacterSkinSettings* InSkinSettings)
 {
 	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType, InCharacterData->bFaceVirtualTextures);
 
 	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType, InCharacterData->bBodyVirtualTextures);
 	check(BodyPreviewMaterialInstance);
+
+	// Apply material overrides before any other parameter application
+	if (InSkinSettings)
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyMaterialOverrides(HeadMaterialSet, BodyPreviewMaterialInstance, *InSkinSettings, InPreviewMaterialType);
+	}
 
 	if (InPreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Clay)
 	{
@@ -4413,6 +4420,28 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	bool& bOutTexturesHaveBeenRegenerated) const
 {
 	bOutTexturesHaveBeenRegenerated = false;
+
+	// Detect material override changes - these require recreating MIDs since the parent material changed.
+	// Must happen before texture application so textures are applied to the correct MIDs.
+	{
+		bool bMaterialOverridesChanged = false;
+		if (InCharacterData->SkinSettings.IsSet())
+		{
+			const FMetaHumanCharacterSkinSettings& OldSettings = InCharacterData->SkinSettings.GetValue();
+			bMaterialOverridesChanged =
+				(OldSettings.TextureMaterialOverrides.bEnableMaterialOverrides != InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides)
+				|| (OldSettings.TextureMaterialOverrides.MaterialOverrides != InSkinSettings.TextureMaterialOverrides.MaterialOverrides);
+		}
+		else
+		{
+			bMaterialOverridesChanged = InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides;
+		}
+
+		if (bMaterialOverridesChanged)
+		{
+			UpdateActorsSkinPreviewMaterial(InCharacterData, EMetaHumanCharacterSkinPreviewMaterial::Editable, &InSkinSettings);
+		}
+	}
 
 	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
 	// res textures that have been downloaded will be discarded.

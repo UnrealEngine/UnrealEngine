@@ -149,6 +149,17 @@ struct FMetaHumanCharacterSkinMaterials
 	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
+	 * Replaces the default preview MIDs with new ones parented to override MICs.
+	 * Skin and Body overrides only apply in Editable preview mode.
+	 * Eye, teeth, and eyelash overrides apply in all preview modes.
+	 */
+	static void ApplyMaterialOverrides(
+		FMetaHumanCharacterFaceMaterialSet& InOutFaceMaterialSet,
+		UMaterialInstanceDynamic*& InOutBodyMaterial,
+		const FMetaHumanCharacterSkinSettings& InSkinSettings,
+		EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+
+	/**
 	 * Apply skin material parameter overrides based on the face texture index for better visuals
 	 */
 	UE_API static void ApplySkinParametersToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinSettings& InSkinSettings);

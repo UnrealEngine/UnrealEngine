@@ -333,9 +333,9 @@ void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(
 {
 	bool bEnableOverrides = false;
 
-	if (InSkinSettings.bEnableTextureOverrides)
+	if (InSkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 	{
-		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
+		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureMaterialOverrides.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
 		{
 			// Only enable overrides if overriding the Body Base color
 			TSoftObjectPtr<UTexture2D> BodyBaseColorOverride = *FoundBodyBaseColorOverride;
@@ -419,6 +419,84 @@ void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(
 		);
 
 		ApplyScalarParameterOverrides(InBodyMaterial, Overrides->ScalarParameterValues);
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyMaterialOverrides(
+	FMetaHumanCharacterFaceMaterialSet& InOutFaceMaterialSet,
+	UMaterialInstanceDynamic*& InOutBodyMaterial,
+	const FMetaHumanCharacterSkinSettings& InSkinSettings,
+	const EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+{
+	if (!InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides)
+	{
+		return;
+	}
+
+	const FMetaHumanCharacterMaterialOverrideSet& Overrides = InSkinSettings.TextureMaterialOverrides.MaterialOverrides;
+	const bool bIsEditable = (InPreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable);
+
+	// Helper: load a soft MIC ref, create a MID from it, and replace the target slot
+	auto TryOverrideMaterial = [](const TSoftObjectPtr<UMaterialInstanceConstant>& InSoftRef, TObjectPtr<UMaterialInstance>& InOutSlot, const TCHAR* InName)
+	{
+		if (InSoftRef.IsNull())
+		{
+			return;
+		}
+		UMaterialInstanceConstant* OverrideMIC = InSoftRef.LoadSynchronous();
+		if (!OverrideMIC)
+		{
+			return;
+		}
+		const FName MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), FName(InName));
+		UMaterialInstanceDynamic* NewMID = UMaterialInstanceDynamic::Create(OverrideMIC, GetTransientPackage(), MIDName);
+		InOutSlot = NewMID;
+	};
+
+	// Face LOD materials and body - only in Editable preview mode
+	if (bIsEditable)
+	{
+		for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& FaceLOD : Overrides.Skin)
+		{
+			const FString Name = FString::Printf(TEXT("MID_Override_Face_%s"),
+				*StaticEnum<EMetaHumanCharacterSkinMaterialSlot>()->GetAuthoredNameStringByValue(static_cast<int64>(FaceLOD.Key)));
+			TryOverrideMaterial(FaceLOD.Value, InOutFaceMaterialSet.Skin[FaceLOD.Key], *Name);
+		}
+
+		if (!Overrides.Body.IsNull())
+		{
+			if (UMaterialInstanceConstant* BodyMIC = Overrides.Body.LoadSynchronous())
+			{
+				const FName MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), TEXT("MID_Override_Body"));
+				InOutBodyMaterial = UMaterialInstanceDynamic::Create(BodyMIC, GetTransientPackage(), MIDName);
+			}
+		}
+	}
+
+	// Teeth and eyes overrides - apply in all preview modes
+	auto GetFaceFeatureSlot = [&InOutFaceMaterialSet](const EMetaHumanCharacterTeethAndEyesSlot InSlot) -> TObjectPtr<UMaterialInstance>*
+	{
+		switch (InSlot)
+		{
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeLeft:			return &InOutFaceMaterialSet.EyeLeft;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeRight:			return &InOutFaceMaterialSet.EyeRight;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeShell:			return &InOutFaceMaterialSet.EyeShell;
+			case EMetaHumanCharacterTeethAndEyesSlot::LacrimalFluid:	return &InOutFaceMaterialSet.LacrimalFluid;
+			case EMetaHumanCharacterTeethAndEyesSlot::Teeth:			return &InOutFaceMaterialSet.Teeth;
+			case EMetaHumanCharacterTeethAndEyesSlot::Eyelashes:		return &InOutFaceMaterialSet.Eyelashes;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyelashesHiLods:	return &InOutFaceMaterialSet.EyelashesHiLods;
+			default: return nullptr;
+		}
+	};
+
+	for (const auto& Entry : Overrides.TeethAndEyes)
+	{
+		if (TObjectPtr<UMaterialInstance>* Slot = GetFaceFeatureSlot(Entry.Key))
+		{
+			const FString Name = FString::Printf(TEXT("MID_Override_%s"),
+				*StaticEnum<EMetaHumanCharacterTeethAndEyesSlot>()->GetAuthoredNameStringByValue(static_cast<int64>(Entry.Key)));
+			TryOverrideMaterial(Entry.Value, *Slot, *Name);
+		}
 	}
 }
 

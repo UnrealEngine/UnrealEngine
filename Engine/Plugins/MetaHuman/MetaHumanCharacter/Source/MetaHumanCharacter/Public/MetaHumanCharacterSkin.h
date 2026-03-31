@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "MetaHumanCharacterMaterialSet.h"
 #include "MetaHumanTypes.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "MetaHumanCharacterSkin.generated.h"
+
+class UMaterialInstanceConstant;
 
 USTRUCT(BlueprintType)
 struct FMetaHumanCharacterSkinProperties
@@ -209,6 +213,44 @@ struct FMetaHumanCharacterSkinTextureSoftSet
 	METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
 };
 
+UENUM(BlueprintType)
+enum class EMetaHumanCharacterTeethAndEyesSlot : uint8
+{
+	EyeLeft,
+	EyeRight,
+	EyeShell,
+	LacrimalFluid,
+	Teeth,
+	Eyelashes,
+	EyelashesHiLods,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethAndEyesSlot, EMetaHumanCharacterTeethAndEyesSlot::Count);
+
+/**
+ * Struct used to hold soft references to skin material overrides.
+ * When enabled, these materials replace the default preview MICs
+ * used for face and body rendering.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanCharacterMaterialOverrideSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials|Face")
+	TMap<EMetaHumanCharacterSkinMaterialSlot, TSoftObjectPtr<UMaterialInstanceConstant>> Skin;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials|Face", DisplayName = "Teeth & Eyes")
+	TMap<EMetaHumanCharacterTeethAndEyesSlot, TSoftObjectPtr<UMaterialInstanceConstant>> TeethAndEyes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials|Body")
+	TSoftObjectPtr<UMaterialInstanceConstant> Body;
+
+	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterMaterialOverrideSet& InOther) const;
+	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterMaterialOverrideSet& InOther) const;
+};
+
 /**
  * Enum with the valid texture resolutions to request from the service
  */
@@ -261,10 +303,37 @@ struct FMetaHumanCharacterTextureSourceResolutions
 	METAHUMANCHARACTER_API bool AreAllResolutionsEqualTo(ERequestTextureResolution InResolution) const;
 };
 
+/** Holds texture and material override settings */
+USTRUCT(BlueprintType)
+struct FMetaHumanCharacterTextureMaterialOverrides
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides")
+	bool bEnableTextureOverrides = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides", meta = (EditCondition = "bEnableTextureOverrides"))
+	FMetaHumanCharacterSkinTextureSoftSet TextureOverrides;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides")
+	bool bEnableMaterialOverrides = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides", meta = (EditCondition = "bEnableMaterialOverrides"))
+	FMetaHumanCharacterMaterialOverrideSet MaterialOverrides;
+};
+
 USTRUCT(BlueprintType)
 struct FMetaHumanCharacterSkinSettings
 {
 	GENERATED_BODY()
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMetaHumanCharacterSkinSettings() = default;
+	FMetaHumanCharacterSkinSettings(const FMetaHumanCharacterSkinSettings& Other) = default;
+	FMetaHumanCharacterSkinSettings(FMetaHumanCharacterSkinSettings&& Other) = default;
+	FMetaHumanCharacterSkinSettings& operator=(const FMetaHumanCharacterSkinSettings& Other) = default;
+	FMetaHumanCharacterSkinSettings& operator=(FMetaHumanCharacterSkinSettings&& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
 
@@ -281,17 +350,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Sources")
 	FMetaHumanCharacterTextureSourceResolutions DesiredTextureSourcesResolutions;
 
-	// Enables the use texture overrides in the skin material
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides")
+	UE_DEPRECATED(5.8, "bEnableTextureOverrides is deprecated, use TextureMaterialOverrides instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Texture Overrides", meta = (DeprecatedProperty, DeprecationMessage = "bEnableTextureOverrides is deprecated, use TextureMaterialOverrides instead."))
 	bool bEnableTextureOverrides = false;
 
-	// If bEnableTextureOverrides is enabled, use textures in this texture set as textures of the skin material
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Overrides", meta = (EditCondition = "bEnableTextureOverrides"))
+	UE_DEPRECATED(5.8, "TextureOverrides is deprecated, use TextureMaterialOverrides instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Texture Overrides", meta = (DeprecatedProperty, DeprecationMessage = "TextureOverrides is deprecated, use TextureMaterialOverrides instead."))
 	FMetaHumanCharacterSkinTextureSoftSet TextureOverrides;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture & Material Overrides")
+	FMetaHumanCharacterTextureMaterialOverrides TextureMaterialOverrides;
+
 	/**
-	 * Returns a texture set considering the bEnableTextureOverrides flag. If the flag is enabled any texture
-	 * in TextureOverrides are going to be present in the returned texture set
+	 * Returns a texture set considering the TextureMaterialOverrides.bEnableTextureOverrides flag.
+	 * If the flag is enabled any texture in TextureMaterialOverrides.TextureOverrides are going to be
+	 * present in the returned texture set
 	 */
 	METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
+
+	/** Migrates deprecated properties to TextureMaterialOverrides */
+	METAHUMANCHARACTER_API void PostSerialize(const FArchive& Ar);
+};
+
+template<>
+struct TStructOpsTypeTraits<FMetaHumanCharacterSkinSettings> : public TStructOpsTypeTraitsBase2<FMetaHumanCharacterSkinSettings>
+{
+	enum
+	{
+		WithPostSerialize = true
+	};
 };
