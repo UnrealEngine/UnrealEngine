@@ -92,11 +92,14 @@ void FSemanticSearchModule::ShutdownModule()
 {
 	UE_LOG(LogSemanticSearch, Log, TEXT("SemanticSearch module shutting down"));
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	AssetRegistry.OnAssetAdded().Remove(AssetAddedDelegateHandle);
-	AssetRegistry.OnAssetUpdatedOnDisk().Remove(AssetUpdatedOnDiskDelegateHandle);
-	AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
-	AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+	{
+		IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
+		AssetRegistry.OnAssetAdded().Remove(AssetAddedDelegateHandle);
+		AssetRegistry.OnAssetUpdatedOnDisk().Remove(AssetUpdatedOnDiskDelegateHandle);
+		AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
+		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
+	}
 }
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
