@@ -27,6 +27,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
 			"MetaHumanCrowd",
+			"RHI",
 			"SkeletalMeshDescription",
 			"SkeletalMeshModifiers",
 			"SkeletalMeshUtilitiesCommon",

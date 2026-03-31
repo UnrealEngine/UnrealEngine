@@ -2,6 +2,7 @@
 
 #include "MetaHumanCrowdEditorUtilities.h"
 
+#include "MaterialShared.h"
 #include "MeshBoneReduction.h"
 #include "Modules/ModuleManager.h"
 #include "NaniteSceneProxy.h"
@@ -42,6 +43,7 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 
 		if (SkelMaterial.MaterialInterface)
 		{
+			FMaterialUpdateContext UpdateContext;
 			// Ensure the material has the usage flags required for Nanite skeletal mesh rendering.
 			// Without these, NaniteResources.cpp will replace the material with the engine default at runtime.
 			SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
