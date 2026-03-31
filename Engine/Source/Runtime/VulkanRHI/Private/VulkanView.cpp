@@ -297,7 +297,18 @@ void FVulkanView::InitAsAccelerationStructureView(const FVulkanContextArray& Con
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + Offset, Size, true);
+		const VkAccelerationStructureDeviceAddressInfoKHR DeviceAddressInfo = {
+			.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
+			.pNext = nullptr,
+			.accelerationStructure = ASV.Handle
+		};
+
+		const VkDeviceAddressRangeEXT DeviceAddressRange = {
+			.address = VulkanDynamicAPI::vkGetAccelerationStructureDeviceAddressKHR(Device.GetHandle(), &DeviceAddressInfo),
+			.size = 0
+		};
+
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, DeviceAddressRange, true);
 	}
 	else
 	{
