@@ -598,11 +598,6 @@ private:
 		const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesWithDepth);
 
-	void RenderAtmosphere(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef LightShaftOcclusionTexture);
-
 	// TODO: Address tech debt to that directly in RenderDiffuseIndirectAndAmbientOcclusion()
 	void SetupCommonDiffuseIndirectParameters(
 		FRDGBuilder& GraphBuilder,
