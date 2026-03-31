@@ -29,7 +29,7 @@ namespace UE::AITestSuite
 	}; \
 	++UE::AITestSuite::TestsInProgress
 
-#define aiTestableEnsureMsgf(InExpression, InFormat, ... ) \
+#define testableEnsureMsgf(InExpression, InFormat, ... ) \
 	(LIKELY(!!(InExpression)) || ([&]() \
 		{ \
 			if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
@@ -43,7 +43,7 @@ namespace UE::AITestSuite
 		return false; \
 		} ()))
 
-#define aiTestableCheckf(InExpression, InFormat, ... ) \
+#define testableCheckf(InExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 	{ \
 		if (!(InExpression))\
@@ -57,7 +57,7 @@ namespace UE::AITestSuite
 		checkf(InExpression, InFormat, ##__VA_ARGS__); \
 	}
 
-#define aiTestableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
+#define testableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 	{ \
 		if (!(InExpression)) \

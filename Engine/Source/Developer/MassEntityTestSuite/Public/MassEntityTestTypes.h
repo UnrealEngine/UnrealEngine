@@ -21,20 +21,6 @@
 
 #define UE_API MASSENTITYTESTSUITE_API
 
-/** Works with checks too, but didn't want to make the name too lon */
-#define MASS_SCOPED_ENSURE_TEST(PartialTextToExpect, NumOccurrences) \
-	GetTestRunner().AddExpectedErrorPlain(PartialTextToExpect, EAutomationExpectedErrorFlags::Contains, NumOccurrences); \
-	ON_SCOPE_EXIT \
-	{ \
-		--UE::Mass::Test::TestsInProgress; \
-		FAutomationTestExecutionInfo ExecutionInfo; \
-		GetTestRunner().GetExecutionInfo(ExecutionInfo); \
-		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetWarningTotal() > 0) \
-		{ \
-			UE::AITestSuite::ConditionallyBreakOnTestFail(); \
-		} \
-	}; \
-	++UE::Mass::Test::TestsInProgress
 
 struct FMassEntityManager;
 struct FMassProcessingPhaseManager;

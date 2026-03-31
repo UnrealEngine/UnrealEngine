@@ -248,7 +248,7 @@ struct FCreateWithOutdatedCollections : FEntityCollectionTestBase
 
 		AITEST_FALSE("(NOT) After entities are moved to another archetype the InitialCollection is up to date", InitialCollection.IsUpToDate());
 		{
-			MASS_SCOPED_ENSURE_TEST("The entity collection is out of date", 1);
+			AITEST_SCOPED_CHECK("The entity collection is out of date", 1);
 			FEntityCollection EntityCollection(InitialCollection);
 			AITEST_TRUE("The EntityCollection is still empty", EntityCollection.IsEmpty());
 		}

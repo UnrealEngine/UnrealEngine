@@ -217,7 +217,7 @@ struct FEntityTest_BatchSetMissingFragment : FEntityTemplateBase
 			, {}, FMassFragmentBitSet(FTestFragment_Float::StaticStruct()));
 
 		{
-			MASS_SCOPED_ENSURE_TEST("Attempting to set value of fragment of type", 1);
+			AITEST_SCOPED_CHECK("Attempting to set value of fragment of type", 1);
 			TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate->GetInitialFragmentValues();
 			EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(*EntityManager.Get()), FragmentInstances);
 		}
