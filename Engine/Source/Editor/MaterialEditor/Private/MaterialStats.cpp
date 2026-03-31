@@ -1264,6 +1264,7 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 					[
 						SNew(SScrollBox)
 						.Orientation(EOrientation::Orient_Horizontal)
+						.ConsumeMouseWheel(EConsumeMouseWheel::Never)
 						+ SScrollBox::Slot()
 						[
 							ShaderListView
