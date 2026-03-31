@@ -4,8 +4,20 @@
 
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "MoveLibrary/RollbackBlackboardLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleWalkingMode)
+
+const FName USimpleWalkingMode::DidGenerateMoveThisFrame = TEXT("DidGenerateMoveThisFrame");
+
+
+void USimpleWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
+{
+	Super::OnRegistered(ModeName, SimContext);
+
+	SimContext.Blackboard.CreateEntry<bool>(DidGenerateMoveThisFrame, URollbackBlackboardLibrary::MakeSingleFrameEntrySettings());
+}
+
 
 void USimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
                                                    FProposedMove& OutProposedMove) const
@@ -103,10 +115,12 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext& Sim
 	// Why is this needed?
 	// Because some modes want to mutate their data inside the generate walk move
 	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
-	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, CurrentFacing, OutProposedMove.AngularVelocityDegrees, OutProposedMove.LinearVelocity);
+	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, SimContext, DesiredVelocity, DesiredFacing, CurrentFacing, OutProposedMove.AngularVelocityDegrees, OutProposedMove.LinearVelocity);
+
+	SimContext.Blackboard.TrySet(DidGenerateMoveThisFrame, true);
 }
 
-void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FMoverSimContext& SimContext, const FVector& DesiredVelocity,
 	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
 	InOutVelocity = DesiredVelocity;

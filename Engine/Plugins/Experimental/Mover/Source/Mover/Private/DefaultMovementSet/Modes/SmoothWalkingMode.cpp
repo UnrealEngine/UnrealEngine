@@ -13,15 +13,19 @@ void USmoothWalkingMode::SimulationTick_Implementation(const FSimulationTickPara
 {
 	Super::SimulationTick_Implementation(Params, OutputState);
 
-	// We've already updated the spring state during GenerateMove, and just need to copy it into the output simulation state
-	if (const FSmoothWalkingState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSmoothWalkingState>())
+	// If we've updated the spring state during GenerateMove, we need to copy it into the output simulation state. Otherwise, the spring state is effectively reset.
+	bool bDidGenerateMove = false;
+	if (Params.SimContext.Blackboard.TryGet(DidGenerateMoveThisFrame, bDidGenerateMove) && bDidGenerateMove)
 	{
-		FSmoothWalkingState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>();
-		OutputSpringState = *InSpringState;
+		if (const FSmoothWalkingState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSmoothWalkingState>())
+		{
+			FSmoothWalkingState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>();
+			OutputSpringState = *InSpringState;
+		}
 	}
 }
 
-void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FMoverSimContext& SimContext, const FVector& DesiredVelocity,
 	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity) 
 {
 	if (DeltaSeconds <= FLT_EPSILON)
