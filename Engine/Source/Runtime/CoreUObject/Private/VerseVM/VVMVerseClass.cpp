@@ -508,21 +508,13 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 	// of the inherited member's default value type. This is a use case that otherwise leads to data loss. @see UE-218685
 	//
 	// By excluding object properties that fit into either scenario from subobject instancing on the CDO, we can avoid this.
-	if (Obj->HasAnyFlags(RF_ClassDefaultObject))
+	if (Obj == GetDefaultObject(/*bCreateIfNeeded =*/false))
 	{
 #if WITH_VERSE_BPVM
+		// There's no reason to exclude anything if we don't have an archetype to initialize from that would need instancing.
 		const UObject* ObjArchetype = ObjectInitializer.GetArchetype();
 		if (ObjArchetype)
 		{
-			// When constructing a CDO for a Verse class with a native UClass as its parent, we don't need to exclude any properties
-			// from subobject instancing, because:
-			//	(a) we can safely assume they have already been instanced by the native UClass ctor, and
-			//	(b) exclusion is internally handled by the UObject initializer during property initialization.
-			if (ObjArchetype->GetClass()->IsNative())
-			{
-				return;
-			}
-
 			// When constructing a CDO, the archetype is also expected to be a CDO (default data for the parent class).
 			checkf(ObjArchetype->HasAnyFlags(RF_ClassDefaultObject) && ObjArchetype->GetClass() == Obj->GetClass()->GetSuperClass(),
 				TEXT("SetupObjectInitializer for CDO (%s): The object archetype (%s) is not the parent class default object."),
@@ -530,13 +522,13 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 				*ObjArchetype->GetPathName());
 
 			// When constructing a CDO, the archetype is expected to have already been compiled or serialized on load as a dependency.
-			checkf(ObjArchetype->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) && (!ObjArchetype->HasAnyFlags(RF_WasLoaded) || !ObjArchetype->HasAnyFlags(RF_NeedLoad)),
+			checkf(!ObjArchetype->HasAnyFlags(RF_NeedLoad),
 				TEXT("SetupObjectInitializer for CDO (%s): The object archetype (%s) is being loaded, but has not yet been fully serialized."),
 				*Obj->GetPathName(),
 				*ObjArchetype->GetPathName());
 
 			// Note: This array is compiled to/cooked out along with the UVerseClass object. The Verse compiler injects any members that
-			// are known to be set by the initializer. This may or may not be an <override> expression, but we will exclude both types.
+			// are known to be set by the initializer. This may or may not be an <override> expression, but we need to exclude both types.
 			for (const TFieldPath<FProperty>& FieldPath : PropertiesWrittenByInitCDO)
 			{
 				TArray<const FStructProperty*> EncounteredStructProps;
