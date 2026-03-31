@@ -148,7 +148,7 @@ void SPCGCodeEditorTextBox::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 			.BorderImage(FPCGEditorStyle::Get().GetBrush("TextEditor.Border"))
-			.BorderBackgroundColor(FLinearColor(0.55f, 0.55f, 0.55f, 1.0f))
+			.BorderBackgroundColor(this, &SPCGCodeEditorTextBox::GetBorderBackgroundColor)
 			[
 				SNew(SGridPanel)
 				.FillColumn(0,1.0f)
@@ -756,6 +756,12 @@ bool SPCGCodeEditorTextBox::IsReadOnly() const
 	}
 
 	return true;
+}
+
+FSlateColor SPCGCodeEditorTextBox::GetBorderBackgroundColor() const
+{
+	// Hand tweaked values.
+	return IsReadOnly() ? FLinearColor(0.72f, 0.72f, 0.72f, 1.0f) : FLinearColor(0.4f, 0.4f, 0.4f, 1.0f);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -102,6 +102,7 @@ private:
 	void HandleAutoIndent() const;
 
 	bool IsReadOnly() const;
+	FSlateColor GetBorderBackgroundColor() const;
 
 private:
 	TSharedPtr<SVerticalBox> TabBody;
