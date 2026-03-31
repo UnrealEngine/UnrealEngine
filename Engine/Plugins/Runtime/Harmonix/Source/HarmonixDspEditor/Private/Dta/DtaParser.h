@@ -8,10 +8,11 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDtaParser, Log, All);
 
+#define UE_API HARMONIXDSPEDITOR_API
 
 struct FDtaParser
 {
-	static bool DtaStringToJsonString(const FString& InDtaString, FString& OutJsonString, FString& OutErrorMessage);
+	UE_API static bool DtaStringToJsonString(const FString& InDtaString, FString& OutJsonString, FString& OutErrorMessage);
 
 private:
 
@@ -44,5 +45,7 @@ private:
 	};
 	
 	static bool Tokenize(const FString& InDtaString, TArray<FString>& OutTokens, FParseContext& OutContext);
-	static bool ParseToJson(const TArray<FString>& Tokens, FString& OutString);
+	static bool ParseToJson(const TArray<FString>& Tokens, FString& OutString, FString& OutErrorMessage);
 };
+
+#undef UE_API

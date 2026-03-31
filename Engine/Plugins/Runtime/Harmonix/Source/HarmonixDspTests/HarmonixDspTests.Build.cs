@@ -8,6 +8,8 @@ public class HarmonixDspTests : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("HarmonixDspEditor"), "Private"));
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -17,7 +19,8 @@ public class HarmonixDspTests : ModuleRules
 				"HarmonixDspEditor",
 				"HarmonixMidi",
 				"Projects",
-				"SignalProcessing"
+				"SignalProcessing",
+				"Json"
 			}
 		);
 	}
