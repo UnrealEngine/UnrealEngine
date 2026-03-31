@@ -519,7 +519,7 @@ bool FSlateRHIResourceManager::LoadTexture( const FName& TextureName, const FStr
 	FImage Image;
 	if ( ! FImageUtils::LoadImage(*ResourcePath,Image) )
 	{
-		UE_LOG(LogSlate, Log, TEXT("Could not load file for Slate resource: [%s] file: [%s]"), *TextureName.ToString(),*ResourcePath );
+		UE_CLOG(!IsRunningCommandlet(), LogSlate, Log, TEXT("Could not load file for Slate resource: [%s] file: [%s]"), *TextureName.ToString(),*ResourcePath );
 		return false;
 	}
 

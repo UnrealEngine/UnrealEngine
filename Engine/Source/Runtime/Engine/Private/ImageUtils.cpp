@@ -98,7 +98,7 @@ bool FImageUtils::SaveImageAutoFormat(const TCHAR * FileName, const FImageView &
 bool FImageUtils::LoadImage(const TCHAR * Filename, FImage & OutImage)
 {
 	TArray64<uint8> Buffer;
-	if ( ! FFileHelper::LoadFileToArray(Buffer, Filename) )
+	if ( ! FFileHelper::LoadFileToArray(Buffer, Filename, FILEREAD_Silent) )
 	{
 		return false;
 	}
@@ -1357,7 +1357,7 @@ UTexture2D* FImageUtils::ImportFileAsTexture2D(const FString& Filename)
 {
 	UTexture2D* NewTexture = nullptr;
 	TArray64<uint8> Buffer;
-	if (FFileHelper::LoadFileToArray(Buffer, *Filename))
+	if (FFileHelper::LoadFileToArray(Buffer, *Filename, FILEREAD_Silent))
 	{
 		// note this make a Transient / PlatformData only Texture (no TextureSource)
 		NewTexture = FImageUtils::ImportBufferAsTexture2D(Buffer);

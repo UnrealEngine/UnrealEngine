@@ -231,7 +231,7 @@ bool FSlateD3DTextureManager::LoadTexture( const FSlateBrush& InBrush, uint32& O
 	uint32 BytesPerPixel = 4;
 	bool bSucceeded = false;
 	TArray<uint8> RawFileData;
-	if( FFileHelper::LoadFileToArray( RawFileData, *ResourcePath ) )
+	if( FFileHelper::LoadFileToArray( RawFileData, *ResourcePath, FILEREAD_Silent) )
 	{
 		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>( FName("ImageWrapper") );
 
@@ -264,7 +264,7 @@ bool FSlateD3DTextureManager::LoadTexture( const FSlateBrush& InBrush, uint32& O
 	}
 	else
 	{
-		UE_LOG(LogSlateD3D, Warning, TEXT("Could not find file for Slate resource: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+		UE_CLOG(!IsRunningCommandlet(), LogSlateD3D, Warning, TEXT("Could not load file for Slate resource: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
 	}
 
 	return bSucceeded;

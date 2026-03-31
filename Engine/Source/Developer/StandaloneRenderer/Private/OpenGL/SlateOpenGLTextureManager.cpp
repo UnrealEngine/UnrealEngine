@@ -164,7 +164,7 @@ bool FSlateOpenGLTextureManager::LoadTexture(const FSlateBrush& InBrush, uint32&
 
 	// Load the resource into an array
 	TArray<uint8> Buffer;
-	if (FFileHelper::LoadFileToArray(Buffer, *ResourcePath))
+	if (FFileHelper::LoadFileToArray(Buffer, *ResourcePath, FILEREAD_Silent))
 	{
 		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
 
@@ -201,7 +201,7 @@ bool FSlateOpenGLTextureManager::LoadTexture(const FSlateBrush& InBrush, uint32&
 	}
 	else
 	{
-		UE_LOG(LogSlateOpenGL, Log, TEXT("Could not find file for Slate texture: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+		UE_CLOG(!IsRunningCommandlet(), LogSlateOpenGL, Log, TEXT("Could not load file for Slate resource: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
 	}
 
 
