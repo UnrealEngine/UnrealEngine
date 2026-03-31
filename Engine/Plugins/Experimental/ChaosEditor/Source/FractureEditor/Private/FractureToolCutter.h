@@ -82,9 +82,17 @@ public:
 	UPROPERTY()
 	bool bGroupFractureToggleEnabled = true;
 
-	// Whether to split the fractured mesh pieces based on geometric connectivity after fracturing
-	UPROPERTY(EditAnywhere, Category = CommonFracture)
+	/** Whether to split the fractured mesh pieces into separate islands based on geometric connectivity after fracturing */
+	UPROPERTY(EditAnywhere, Category = "CommonFracture|Split Islands")
 	bool bSplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "CommonFracture|Split Islands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = "0.0"))
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "CommonFracture|Split Islands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = "0.0"))
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Amount of space to leave between cut pieces */
 	UPROPERTY(EditAnywhere, Category = CommonFracture, meta = (UIMin = "0.0", ClampMin = "0.0", EditCondition = "bGroutSettingEnabled", HideEditConditionToggle, EditConditionHides))

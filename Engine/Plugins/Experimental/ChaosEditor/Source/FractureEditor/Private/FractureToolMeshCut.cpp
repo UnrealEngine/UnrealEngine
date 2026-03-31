@@ -218,6 +218,8 @@ public:
 	FTransform Transform;
 	UE::Geometry::FDynamicMesh3 CuttingMesh;
 	bool bSplitIslands = true;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override
@@ -240,7 +242,7 @@ public:
 
 			FProgressCancel::FProgressScope ProgressScope(Progress, ProgressFrac);
 			constexpr bool bSetDefaultInternalMaterialsFromCollection = true;
-			int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *CollectionCopy, BonesToCut, PointSpacing, Transform, bSetDefaultInternalMaterialsFromCollection, Progress, bSplitIslands);
+			int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *CollectionCopy, BonesToCut, PointSpacing, Transform, bSetDefaultInternalMaterialsFromCollection, Progress, FIslandSplitSettings(bSplitIslands, CloseVertexDistance, VertexToSurfaceBridgeDistance));
 			if (Progress && Progress->Cancelled())
 			{
 				return;
@@ -318,6 +320,8 @@ int32 UFractureToolMeshCut::ExecuteFracture(const FFractureToolContext& Fracture
 		MeshCutOp->Seed = FractureContext.GetSeed();
 		MeshCutOp->Transform = FractureContext.GetTransform();
 		MeshCutOp->bSplitIslands = CutterSettings->bSplitIslands;
+		MeshCutOp->CloseVertexDistance = CutterSettings->CloseVertexDistance;
+		MeshCutOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 		if (LocalCutSettings->CutDistribution == EMeshCutDistribution::SingleCut)
 		{
 			MeshCutOp->MeshTransforms.Add(LocalCutSettings->CuttingActor->GetTransform());

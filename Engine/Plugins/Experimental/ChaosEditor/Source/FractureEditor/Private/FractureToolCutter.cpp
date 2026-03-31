@@ -626,6 +626,8 @@ public:
 	int Seed;
 	FTransform Transform;
 	bool bSplitIslands = true;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override
@@ -657,7 +659,7 @@ public:
 		FProgressCancel::FProgressScope FractureMeshProgress =
 			FProgressCancel::CreateScopeTo(Progress, 1, LOCTEXT("FractureMeshMessage", "Fracturing Mesh"));
 
-		ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, true, Progress, Origin, bSplitIslands);
+		ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, true, Progress, Origin, FIslandSplitSettings(bSplitIslands, CloseVertexDistance, VertexToSurfaceBridgeDistance));
 		
 		SetResult(MoveTemp(CollectionCopy));
 	}
@@ -679,6 +681,8 @@ int32 UFractureToolVoronoiCutterBase::ExecuteFracture(const FFractureToolContext
 		VoronoiOp->PointSpacing = CollisionSettings->GetPointSpacing();
 		VoronoiOp->Sites = Sites;
 		VoronoiOp->bSplitIslands = CutterSettings->bSplitIslands;
+		VoronoiOp->CloseVertexDistance = CutterSettings->CloseVertexDistance;
+		VoronoiOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 		if (CutterSettings->Amplitude > 0.0f)
 		{
 			FNoiseSettings Settings;

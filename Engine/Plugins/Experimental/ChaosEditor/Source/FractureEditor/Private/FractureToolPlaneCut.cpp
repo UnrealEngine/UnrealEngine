@@ -377,11 +377,13 @@ public:
 	FTransform Transform;
 	UE::Geometry::FDynamicMesh3 CuttingMesh;
 	bool bSplitIslands = true;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override
 	{
-		ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, Progress, bSplitIslands);
+		ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *CollectionCopy, Selection, Grout, PointSpacing, Seed, Transform, true, Progress, FIslandSplitSettings(bSplitIslands, CloseVertexDistance, VertexToSurfaceBridgeDistance));
 
 		if (Progress && Progress->Cancelled())
 		{
@@ -403,6 +405,8 @@ int32 UFractureToolPlaneCut::ExecuteFracture(const FFractureToolContext& Fractur
 		PlaneCutOp->Seed = FractureContext.GetSeed();
 		PlaneCutOp->Transform = FractureContext.GetTransform();
 		PlaneCutOp->bSplitIslands = CutterSettings->bSplitIslands;
+		PlaneCutOp->CloseVertexDistance = CutterSettings->CloseVertexDistance;
+		PlaneCutOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 
 		if (GizmoSettings->IsGizmoEnabled())
 		{
