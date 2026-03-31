@@ -11,6 +11,8 @@
 #include "PVData.generated.h"
 
 struct FPCGContext;
+class FGeometryCollection;
+class FTransformCollection;
 
 UENUM()
 enum class EPVRenderType : uint8
@@ -200,6 +202,8 @@ public:
 	UPVData(const FObjectInitializer& ObjectInitializer);
 	
 	void Initialize(FManagedArrayCollection&& InCollection);
+	void Initialize(FGeometryCollection&&) = delete;
+	void Initialize(FTransformCollection&&) = delete;
 	
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Other; }

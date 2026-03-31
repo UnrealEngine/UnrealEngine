@@ -232,7 +232,9 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			FGeometryCollection OutGeometryCollection;
 			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, Settings->MesherSettings, OutGeometryCollection);
 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutGeometryCollection));
+			FManagedArrayCollection ManagedArrayCollection;
+			OutGeometryCollection.CopyTo(&ManagedArrayCollection);
+			OutManagedArrayCollectionData->Initialize(MoveTemp(ManagedArrayCollection));
 
 			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			CollectionOutput.Data = OutManagedArrayCollectionData;
