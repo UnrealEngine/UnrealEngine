@@ -2422,6 +2422,7 @@ namespace UnrealBuildTool
 				if (SourceFile.HasExtension(".ixx"))
 				{
 					FileItem IfcFile = FileItem.GetItemByFileReference(FileReference.Combine(GetModuleInterfaceDir(OutputDir), SourceFile.Location.ChangeExtension(".ifc").GetFileName()));
+					DirectoryReference.CreateDirectory(IfcFile.Directory.Location);
 					CompileAction.Arguments.Add("/interface");
 					CompileAction.Arguments.Add($"/ifcOutput \"{IfcFile.Location}\"");
 					CompileAction.CompiledModuleInterfaceFile = IfcFile;
@@ -3583,7 +3584,7 @@ namespace UnrealBuildTool
 				(Unreal.IsBuildMachine() || LinkEnvironment.bAllowLTCG || LinkEnvironment.bPGOOptimize || LinkEnvironment.bPGOProfile))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
-				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
 				LinkAction.bCanExecuteRemotely = false;

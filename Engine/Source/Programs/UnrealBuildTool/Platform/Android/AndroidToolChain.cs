@@ -1206,7 +1206,7 @@ namespace UnrealBuildTool
 			if (LinkEnvironment.bAllowLTCG && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
-				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
 				LinkAction.bCanExecuteRemotely = false;
