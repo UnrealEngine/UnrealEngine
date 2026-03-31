@@ -251,6 +251,9 @@ void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 			.DefaultMaterial = GetDefaultMaterial(),
 		};
 
+	// Each mesh build time cost is highly variable, and each task can take enough time to justify the cost of synchronization
+	constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
+
 	ParallelFor(MeshDescs.Num(), 
 		[&SharedParams, &MeshDescs, &GlyphParameters](int32 InMeshDescIndex)
 		{
@@ -267,7 +270,7 @@ void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 					};
 				FontFaceCache->BuildGlyphMesh(SharedParams, InstanceParams);
 			}
-		});
+		}, ParallelForFlags);
 }
 
 #if WITH_FREETYPE

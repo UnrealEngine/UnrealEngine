@@ -106,6 +106,9 @@ void UAvaShapeBuildSystem::BuildShapes()
 			.bParallel = true
 		};
 
+	// Shape building could be highly variable as it depends on the shape being updated
+	constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
+
 	ParallelForWithPreWork(ParallelBuilds.Num(),
 		[&ParallelBuilds, &ParallelUpdateContext](int32 InBuildIndex)
 		{
@@ -121,7 +124,7 @@ void UAvaShapeBuildSystem::BuildShapes()
 			{
 				Build.Shape->UpdateMesh(GameThreadUpdateContext);
 			}
-		});
+		}, ParallelForFlags);
 
 	Algo::ForEach(GameThreadBuilds, Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PostUpdateMesh));
 	Algo::ForEach(ParallelBuilds  , Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PostUpdateMesh));
