@@ -1837,6 +1837,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 		void* Memory = Allocation.GetMappedPointer(Device);
 		FMemory::Memzero(Memory, Size);
+		Allocation.FlushMappedMemory(Device);
 
 		ImageOwnerType = EImageOwnerType::None;
 		ViewFormat = StorageFormat = UEToVkTextureFormat(InCreateDesc.Format, false);
