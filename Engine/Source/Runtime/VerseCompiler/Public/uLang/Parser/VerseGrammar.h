@@ -414,311 +414,158 @@ inline char32_t EncodedChar32(const char8_t* s, uint64_t Count)
 // String    := .. !('\'|'{'|'}'|'"') Text ..
 // Content   := .. !Special Text ..
 template <EPlace Place>
-uint64_t EncodedLength(const char8_t* s)
+uint64_t EncodedLength(const char8_t* const S)
 {
-	switch (uint8_t(s[0]))
+	struct SJumpTable final
 	{
-		case 0x00:
-		case 0x01:
-		case 0x02:
-		case 0x03:
-		case 0x04:
-		case 0x05:
-		case 0x06:
-		case 0x07:
-		case 0x08:
-		case 0x0A:
-		case 0x0B:
-		case 0x0C:
-		case 0x0D:
-		case 0x0E:
-		case 0x0F:
-		case 0x10:
-		case 0x11:
-		case 0x12:
-		case 0x13:
-		case 0x14:
-		case 0x15:
-		case 0x16:
-		case 0x17:
-		case 0x18:
-		case 0x19:
-		case 0x1A:
-		case 0x1B:
-		case 0x1C:
-		case 0x1D:
-		case 0x1E:
-		case 0x1F:
-		case 0x7F:
-			return Place == EPlace::UTF8 ? 1 : 0;
-		case 0x09:
-		case 0x20:
-			return 1;
-		case '"':
-			return Place != EPlace::Space && Place != EPlace::String ? 1 : 0;
-		case '<':
-			return Place == EPlace::UTF8 || (s[1] != '#' && Place != EPlace::Space && Place != EPlace::Content)
-					 ? 1
-					 : 0;
-		case '#':
-			return Place == EPlace::UTF8 || (s[1] != '>' && Place != EPlace::Space) ? 1
-																					: 0;
-		case '\\':
-		case '{':
-		case '}':
-			return Place != EPlace::Space && Place != EPlace::String && Place != EPlace::Content
-					 ? 1
-					 : 0;
-		case '>':
-		case '&':
-		case '~':
-			return Place != EPlace::Space && Place != EPlace::Content ? 1 : 0;
-		case '!':
-		case '$':
-		case '%':
-		case '\'':
-		case '(':
-		case ')':
-		case '*':
-		case '+':
-		case ',':
-		case '-':
-		case '.':
-		case '/':
-		case '0':
-		case '1':
-		case '2':
-		case '3':
-		case '4':
-		case '5':
-		case '6':
-		case '7':
-		case '8':
-		case '9':
-		case ':':
-		case ';':
-		case '=':
-		case '?':
-		case '@':
-		case 'A':
-		case 'B':
-		case 'C':
-		case 'D':
-		case 'E':
-		case 'F':
-		case 'G':
-		case 'H':
-		case 'I':
-		case 'J':
-		case 'K':
-		case 'L':
-		case 'M':
-		case 'N':
-		case 'O':
-		case 'P':
-		case 'Q':
-		case 'R':
-		case 'S':
-		case 'T':
-		case 'U':
-		case 'V':
-		case 'W':
-		case 'X':
-		case 'Y':
-		case 'Z':
-		case '[':
-		case ']':
-		case '^':
-		case '_':
-		case '`':
-		case 'a':
-		case 'b':
-		case 'c':
-		case 'd':
-		case 'e':
-		case 'f':
-		case 'g':
-		case 'h':
-		case 'i':
-		case 'j':
-		case 'k':
-		case 'l':
-		case 'm':
-		case 'n':
-		case 'o':
-		case 'p':
-		case 'q':
-		case 'r':
-		case 's':
-		case 't':
-		case 'u':
-		case 'v':
-		case 'w':
-		case 'x':
-		case 'y':
-		case 'z':
-		case '|':
-			return Place != EPlace::Space ? 1 : 0;
-		case 0x80:
-		case 0x81:
-		case 0x82:
-		case 0x83:
-		case 0x84:
-		case 0x85:
-		case 0x86:
-		case 0x87:
-		case 0x88:
-		case 0x89:
-		case 0x8A:
-		case 0x8B:
-		case 0x8C:
-		case 0x8D:
-		case 0x8E:
-		case 0x8F:
-		case 0x90:
-		case 0x91:
-		case 0x92:
-		case 0x93:
-		case 0x94:
-		case 0x95:
-		case 0x96:
-		case 0x97:
-		case 0x98:
-		case 0x99:
-		case 0x9A:
-		case 0x9B:
-		case 0x9C:
-		case 0x9D:
-		case 0x9E:
-		case 0x9F:
-		case 0xA0:
-		case 0xA1:
-		case 0xA2:
-		case 0xA3:
-		case 0xA4:
-		case 0xA5:
-		case 0xA6:
-		case 0xA7:
-		case 0xA8:
-		case 0xA9:
-		case 0xAA:
-		case 0xAB:
-		case 0xAC:
-		case 0xAD:
-		case 0xAE:
-		case 0xAF:
-		case 0xB0:
-		case 0xB1:
-		case 0xB2:
-		case 0xB3:
-		case 0xB4:
-		case 0xB5:
-		case 0xB6:
-		case 0xB7:
-		case 0xB8:
-		case 0xB9:
-		case 0xBA:
-		case 0xBB:
-		case 0xBC:
-		case 0xBD:
-		case 0xBE:
-		case 0xBF:
-		case 0xC0:
-		case 0xC1:
-		case 0xF5:
-		case 0xF6:
-		case 0xF7:
-		case 0xF8:
-		case 0xF9:
-		case 0xFA:
-		case 0xFB:
-		case 0xFC:
-		case 0xFD:
-		case 0xFE:
-		case 0xFF:
-			return 0;
-		case 0xC2:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0xBF && (Place == EPlace::UTF8 || uint8_t(s[1]) >= 0xA0)
-					 ? 2
-					 : 0;
-		case 0xC3:
-		case 0xC4:
-		case 0xC5:
-		case 0xC6:
-		case 0xC7:
-		case 0xC8:
-		case 0xC9:
-		case 0xCA:
-		case 0xCB:
-		case 0xCC:
-		case 0xCD:
-		case 0xCE:
-		case 0xCF:
-		case 0xD0:
-		case 0xD1:
-		case 0xD2:
-		case 0xD3:
-		case 0xD4:
-		case 0xD5:
-		case 0xD6:
-		case 0xD7:
-		case 0xD8:
-		case 0xD9:
-		case 0xDA:
-		case 0xDB:
-		case 0xDC:
-		case 0xDD:
-		case 0xDE:
-		case 0xDF:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0xBF
-					 ? 2
-					 : 0;
-		case 0xE0:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0xA0 && uint8_t(s[1]) <= 0xBF && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF
-					 ? 3
-					 : 0;
-		case 0xE2:
+		using JumpTableFunctionType = uint64_t (*)(const char8_t* const S);
+		JumpTableFunctionType JumpTable[256];
+
+		constexpr SJumpTable()
+		{
+			JumpTableFunctionType ReturnOne = [](const char8_t* const) -> uint64_t {
+				return 1;
+			};
+
+			// This is the default fallback case - 0 length.
+			for (int Index = 0; Index < 256; Index++)
+			{
+				JumpTable[Index] = [](const char8_t* const) -> uint64_t {
+					return 0;
+				};
+			}
+
+			if constexpr (Place == EPlace::UTF8)
+			{
+				for (int Index : {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x7F})
+				{
+					JumpTable[Index] = ReturnOne;
+				}
+			}
+
+			for (int Index : {0x09, 0x20})
+			{
+				JumpTable[Index] = ReturnOne;
+			}
+
+			if constexpr (Place != EPlace::Space && Place != EPlace::String)
+			{
+				JumpTable['"'] = ReturnOne;
+			}
+
+			if constexpr (Place == EPlace::UTF8)
+			{
+				JumpTable['<'] = ReturnOne;
+			}
+			else if constexpr (Place != EPlace::Space && Place != EPlace::Content)
+			{
+				JumpTable['<'] = [](const char8_t* const S) -> uint64_t {
+					return S[1] != '#' ? 1 : 0;
+				};
+			}
+
+			if constexpr (Place == EPlace::UTF8)
+			{
+				JumpTable['#'] = ReturnOne;
+			}
+			else if constexpr (Place != EPlace::Space)
+			{
+				JumpTable['#'] = [](const char8_t* const S) -> uint64_t {
+					return S[1] != '>' ? 1 : 0;
+				};
+			}
+
+			if constexpr (Place != EPlace::Space && Place != EPlace::String && Place != EPlace::Content)
+			{
+				for (int Index : {'\\', '{', '}'})
+				{
+					JumpTable[Index] = ReturnOne;
+				}
+			}
+
+			if constexpr (Place != EPlace::Space && Place != EPlace::Content)
+			{
+				for (int Index : {'>', '&', '~'})
+				{
+					JumpTable[Index] = ReturnOne;
+				}
+			}
+
 			if constexpr (Place != EPlace::Space)
-				if ((uint8_t(s[1]) >= 0x80) && (uint8_t(s[1]) <= 0xBF) && (uint8_t(s[2]) >= 0x80) && (uint8_t(s[2]) <= 0xBF) && ((uint8_t(s[1]) != 0x80) || ((uint8_t(s[2]) != 0xA8) && (uint8_t(s[2]) != 0xA9))))
-					return 3;
-			return 0;
-		case 0xE1:
-		case 0xE3:
-		case 0xE4:
-		case 0xE5:
-		case 0xE6:
-		case 0xE7:
-		case 0xE8:
-		case 0xE9:
-		case 0xEA:
-		case 0xEB:
-		case 0xEC:
-		case 0xEE:
-		case 0xEF:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0xBF && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF
-					 ? 3
-					 : 0;
-		case 0xED:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0x9F && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF
-					 ? 3
-					 : 0;
-		case 0xF0:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x90 && uint8_t(s[1]) <= 0xBF && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF && uint8_t(s[3]) >= 0x80 && uint8_t(s[3]) <= 0xBF
-					 ? 4
-					 : 0;
-		case 0xF1:
-		case 0xF2:
-		case 0xF3:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0xBF && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF && uint8_t(s[3]) >= 0x80 && uint8_t(s[3]) <= 0xBF
-					 ? 4
-					 : 0;
-		case 0xF4:
-			return Place != EPlace::Space && uint8_t(s[1]) >= 0x80 && uint8_t(s[1]) <= 0x8F && uint8_t(s[2]) >= 0x80 && uint8_t(s[2]) <= 0xBF && uint8_t(s[3]) >= 0x80 && uint8_t(s[3]) <= 0xBF
-					 ? 4
-					 : 0;
-		default:
-			return 0;
+			{
+				for (int Index : {'!', '$', '%', '\'', '(', ')', '*', '+', ',', '-', '.', '/', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '=', '?', '@', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '[', ']', '^', '_', '`', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '|'})
+				{
+					JumpTable[Index] = ReturnOne;
+				}
+
+				JumpTable[0xC2] = [](const char8_t* const S) -> uint64_t {
+					return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0xBF && (Place == EPlace::UTF8 || uint8_t(S[1]) >= 0xA0)
+							 ? 2
+							 : 0;
+				};
+
+				for (int Index : {0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF})
+				{
+					JumpTable[Index] = [](const char8_t* const S) -> uint64_t {
+						return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0xBF
+								 ? 2
+								 : 0;
+					};
+				}
+
+				JumpTable[0xE0] = [](const char8_t* const S) -> uint64_t {
+					return uint8_t(S[1]) >= 0xA0 && uint8_t(S[1]) <= 0xBF && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF
+							 ? 3
+							 : 0;
+				};
+
+				JumpTable[0xE2] = [](const char8_t* const S) -> uint64_t {
+					return (uint8_t(S[1]) >= 0x80) && (uint8_t(S[1]) <= 0xBF) && (uint8_t(S[2]) >= 0x80) && (uint8_t(S[2]) <= 0xBF) && ((uint8_t(S[1]) != 0x80) || ((uint8_t(S[2]) != 0xA8) && (uint8_t(S[2]) != 0xA9)))
+							 ? 3
+							 : 0;
+				};
+
+				for (int Index : {0xE1, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xEE, 0xEF})
+				{
+					JumpTable[Index] = [](const char8_t* const S) -> uint64_t {
+						return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0xBF && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF
+								 ? 3
+								 : 0;
+					};
+				}
+
+				JumpTable[0xED] = [](const char8_t* const S) -> uint64_t {
+					return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0x9F && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF
+							 ? 3
+							 : 0;
+				};
+
+				JumpTable[0xF0] = [](const char8_t* const S) -> uint64_t {
+					return uint8_t(S[1]) >= 0x90 && uint8_t(S[1]) <= 0xBF && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF && uint8_t(S[3]) >= 0x80 && uint8_t(S[3]) <= 0xBF
+							 ? 4
+							 : 0;
+				};
+
+				for (int Index : {0xF1, 0xF2, 0xF3})
+				{
+					JumpTable[Index] = [](const char8_t* const S) -> uint64_t {
+						return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0xBF && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF && uint8_t(S[3]) >= 0x80 && uint8_t(S[3]) <= 0xBF
+								 ? 4
+								 : 0;
+					};
+				}
+
+				JumpTable[0xF4] = [](const char8_t* const S) -> uint64_t {
+					return uint8_t(S[1]) >= 0x80 && uint8_t(S[1]) <= 0x8F && uint8_t(S[2]) >= 0x80 && uint8_t(S[2]) <= 0xBF && uint8_t(S[3]) >= 0x80 && uint8_t(S[3]) <= 0xBF
+							 ? 4
+							 : 0;
+				};
+			}
+		}
 	};
+
+	static const SJumpTable JT;
+	return JT.JumpTable[*S](S);
 }
 
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
