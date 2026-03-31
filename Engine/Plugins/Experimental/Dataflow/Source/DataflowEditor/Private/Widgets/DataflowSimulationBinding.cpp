@@ -10,12 +10,25 @@
 FDataflowSimulationBinding::FDataflowSimulationBinding(const TWeakPtr<FDataflowSimulationScene>&  InSimulationScene)
 	: SimulationScene(InSimulationScene)
 {
-	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		// todo use the animation and playback range and find the common part
-		const FAnimatedRange PlaybackRange(PreviewScene->GetTimeRange()[0], PreviewScene->GetTimeRange()[1]);
-		SetViewRange(PlaybackRange);
+		OnSceneTimeRangeUpdated(*PreviewScene);
+		PreviewScene->OnTimeRangeUpdated.AddRaw(this, &FDataflowSimulationBinding::OnSceneTimeRangeUpdated);
 	}
+}
+
+FDataflowSimulationBinding::~FDataflowSimulationBinding()
+{
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		PreviewScene->OnTimeRangeUpdated.RemoveAll(this);
+	}
+}
+
+void FDataflowSimulationBinding::OnSceneTimeRangeUpdated(const FDataflowSimulationScene& Scene)
+{
+	const FAnimatedRange PlaybackRange(Scene.GetTimeRange()[0], Scene.GetTimeRange()[1]);
+	SetViewRange(PlaybackRange);
 }
 
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const

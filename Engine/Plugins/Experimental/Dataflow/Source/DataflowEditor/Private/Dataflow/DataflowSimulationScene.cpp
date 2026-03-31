@@ -297,6 +297,43 @@ void FDataflowSimulationScene::BindSceneSelection()
 	}
 }
 
+void FDataflowSimulationScene::UpdateTimelinedataFromAnimations()
+{
+	float MaxAnimLength = 0.0f;
+	if (PreviewActor)
+	{
+		PreviewActor->ForEachComponent<USkeletalMeshComponent>(true, 
+			[&MaxAnimLength](USkeletalMeshComponent* SkeletalMeshComponent)
+			{
+				if (UAnimSingleNodeInstance* AnimInstance = SkeletalMeshComponent->GetSingleNodeInstance())
+				{
+					MaxAnimLength = FMath::Max(MaxAnimLength, AnimInstance->GetLength());
+				}
+			});
+	}
+
+	if (MaxAnimLength > 0.0f)
+	{
+		// Set the time range to start at 0 and end at the animation length.
+		// Enforce a minimum time range of one frame so the timeline remains usable with very short animations.
+		TimeRange[0] = 0.0f;
+		TimeRange[1] = FMath::Max(MaxAnimLength, DeltaTime);
+	}
+	else
+	{
+		// No animation - reset to the cache params time range
+		TimeRange = SceneDescription->CacheParams.TimeRange;
+	}
+	const float ActualLength = TimeRange[1] - TimeRange[0];
+
+	NumFrames = FMath::Max(1, (ActualLength > 0) ? FMath::Floor((ActualLength + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1);
+
+	if (OnTimeRangeUpdated.IsBound())
+	{
+		OnTimeRangeUpdated.Broadcast(*this);
+	}
+}
+
 void FDataflowSimulationScene::CreateSimulationScene()
 {
 	const int32 PreviewLOD = GetPreviewLOD();
@@ -318,7 +355,11 @@ void FDataflowSimulationScene::CreateSimulationScene()
 			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform, SceneDescription->BlueprintVariables);
 		SimulationGenerator->SetDeltaTime(DeltaTime);
 		// Setup all the skelmesh animations
-		UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
+		const bool bAnimationWasSet = UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
+		if (bAnimationWasSet)
+		{
+			UpdateTimelinedataFromAnimations();
+		}
 
 		if(PreviewActor)
 		{

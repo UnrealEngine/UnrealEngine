@@ -244,6 +244,9 @@ public:
 	/** Set the locked simulation flag */
 	void SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying);
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeRangeUpdated, const FDataflowSimulationScene&);
+	FOnTimeRangeUpdated OnTimeRangeUpdated;
+
 private:
 	friend UDataflowSimulationSceneDescription;
 
@@ -258,6 +261,8 @@ private:
 
 	/** Sync the blueprint preview properties with the edited asset. */
 	void WritePreviewPropertiesToDataflowOwner() const;
+
+	void UpdateTimelinedataFromAnimations();
 
 	/** Simulation scene description */
 	TObjectPtr<UDataflowSimulationSceneDescription> SceneDescription;

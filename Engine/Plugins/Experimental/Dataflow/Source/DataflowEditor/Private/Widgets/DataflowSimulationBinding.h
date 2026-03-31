@@ -14,6 +14,7 @@ class FDataflowSimulationBinding : public TSharedFromThis<FDataflowSimulationBin
 {
 public:
 	FDataflowSimulationBinding(const TWeakPtr<FDataflowSimulationScene>&  InSimulationScene);
+	~FDataflowSimulationBinding();
 
 	/** Get the simulation scene from the binding */
 	TWeakPtr<FDataflowSimulationScene> GetSimulationScene() const { return SimulationScene; }
@@ -79,6 +80,9 @@ public:
 	void FillCacheNames(TArray<FString>& CacheNames) const;
 
 private:
+
+	void OnSceneTimeRangeUpdated(const FDataflowSimulationScene& Scene);
+
 	/** Simulation scene to be used for the widget */
 	TWeakPtr<FDataflowSimulationScene> SimulationScene;
 

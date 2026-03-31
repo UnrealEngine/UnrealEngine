@@ -28,8 +28,11 @@ namespace UE::Dataflow
 		const TObjectPtr<AChaosCacheManager>& CacheManager, const TObjectPtr<UChaosCacheCollection>& CacheCollection,
 		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform);
 
-	/** Setup the skelmesh animations to be used in the scene/generator */
-	void SetupSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const bool bSkeletalMeshVisibility = true);
+	/** 
+	* Setup the skelmesh animations to be used in the scene/generator 
+	* return true if the animatiuon was properly set 
+	*/
+	bool SetupSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const bool bSkeletalMeshVisibility = true);
 
 	/** Update the skelmesh animation at some point in time (GT) */
 	void UpdateSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const float SimulationTime);

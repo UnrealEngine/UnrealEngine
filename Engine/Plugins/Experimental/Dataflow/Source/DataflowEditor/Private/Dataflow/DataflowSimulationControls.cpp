@@ -132,8 +132,10 @@ namespace UE::Dataflow
 			FInstancedPropertyBag());
 	}
 
-	void SetupSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const bool bSkeletalMeshVisibility)
+	bool SetupSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const bool bSkeletalMeshVisibility)
 	{
+		bool bAnimationWasSet = false;
+
 		if(PreviewActor)
 		{
 			TInlineComponentArray<UPrimitiveComponent*> PrimComponents;
@@ -178,11 +180,14 @@ namespace UE::Dataflow
 						// Stop the animation 
 						AnimNodeInstance->SetLooping(true);
 						AnimNodeInstance->SetPlaying(false);
-						
+
+						bAnimationWasSet = true;
 					}
 				}
 			}
 		}
+	
+		return bAnimationWasSet;
 	}
 
 	static void FillAnimationDatas(const UAnimSequenceBase* AnimSequence, const float CurrentTime, USkeletalMeshComponent* SkeletalMeshComponent)
