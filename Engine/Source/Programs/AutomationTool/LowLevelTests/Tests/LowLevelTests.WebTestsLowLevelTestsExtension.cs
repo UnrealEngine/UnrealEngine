@@ -35,7 +35,7 @@ namespace LowLevelTests
 
 		private string WebTestsServerDir()
 		{
-			return Path.Combine(Unreal.EngineDirectory.FullName, "Source", "Programs", "WebTestsServer");
+			return Path.Combine(Unreal.EngineDirectory.FullName, "Source", "Programs", "WebTestsServerPy");
 		}
 
 		private void InstallWebServer()
@@ -64,7 +64,7 @@ namespace LowLevelTests
 			StartInfo.WorkingDirectory = WorkingDir;
 			StartInfo.FileName = PythonFile;
 			StartInfo.WindowStyle = ProcessWindowStyle.Normal;
-			StartInfo.Arguments = "manage.py runserver 0.0.0.0:8000";
+			StartInfo.Arguments = "-m daphne -e tcp:port=8000:interface=0.0.0.0 -e tcp:port=8001:interface=0.0.0.0 webtests.asgi:application";
 			StartInfo.UseShellExecute = true;
 			StartInfo.CreateNoWindow = false;
 
@@ -80,7 +80,7 @@ namespace LowLevelTests
 			Stopwatch sw = new Stopwatch();
 			sw.Start();
 
-			while (!IsServerPortOpen(UnrealHelpers.GetHostIpAddress(), 8000))
+			while (!IsServerPortOpen(UnrealHelpers.GetHostIpAddress(), 8000) || !IsServerPortOpen(UnrealHelpers.GetHostIpAddress(), 8001))
 			{
 				if (sw.ElapsedMilliseconds > 60000)
 				{
