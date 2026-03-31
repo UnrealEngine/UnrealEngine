@@ -22,14 +22,14 @@ namespace UE::AITestSuite
 		--UE::AITestSuite::TestsInProgress; \
 		FAutomationTestExecutionInfo ExecutionInfo; \
 		GetTestRunner().GetExecutionInfo(ExecutionInfo); \
-		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetWarningTotal() > 0) \
+		if (ExecutionInfo.GetWarningTotal() + ExecutionInfo.GetErrorTotal() > 0) \
 		{ \
 			UE::AITestSuite::ConditionallyBreakOnTestFail(); \
 		} \
 	}; \
 	++UE::AITestSuite::TestsInProgress
 
-#define testableEnsureMsgf(InExpression, InFormat, ... ) \
+#define aiTestableEnsureMsgf(InExpression, InFormat, ... ) \
 	(LIKELY(!!(InExpression)) || ([&]() \
 		{ \
 			if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
@@ -43,7 +43,7 @@ namespace UE::AITestSuite
 		return false; \
 		} ()))
 
-#define testableCheckf(InExpression, InFormat, ... ) \
+#define aiTestableCheckf(InExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 	{ \
 		if (!(InExpression))\
@@ -57,7 +57,7 @@ namespace UE::AITestSuite
 		checkf(InExpression, InFormat, ##__VA_ARGS__); \
 	}
 
-#define testableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
+#define aiTestableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 	{ \
 		if (!(InExpression)) \

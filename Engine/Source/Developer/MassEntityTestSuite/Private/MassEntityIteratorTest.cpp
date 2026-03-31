@@ -119,7 +119,7 @@ struct FIterator_QuerylessIterator : FEntityTestBase
 	{
 		FMassExecutionContext LocalContext(*EntityManager.Get());
 		{
-			AITEST_SCOPED_CHECK("no entity query is being executed", 1);
+			MASS_SCOPED_ENSURE_TEST("no entity query is being executed", 1);
 			FMassExecutionContext::FEntityIterator FailedIterator = LocalContext.CreateEntityIterator();
 
 			AITEST_FALSE("(Not) Created iterator is valid", bool(FailedIterator));
@@ -143,7 +143,7 @@ struct FIterator_ProcessorlessIterator : FEntityTestBase
 	{
 		FMassExecutionContext LocalContext(*EntityManager.Get());
 		{
-			AITEST_SCOPED_CHECK("no entity query is being executed", 1);
+			MASS_SCOPED_ENSURE_TEST("no entity query is being executed", 1);
 			FMassExecutionContext::FEntityIterator FailedIterator = LocalContext.CreateEntityIterator();
 
 			AITEST_FALSE("(Not) Created iterator is valid", bool(FailedIterator));

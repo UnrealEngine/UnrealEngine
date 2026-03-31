@@ -205,7 +205,7 @@ TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Crea
 	}
 }
 
-// @todo Re-enable once test body is implemented. Original used AITEST_SCOPED_CHECK("Invalid entity handle passed in", 2).
+// @todo Re-enable once test body is implemented. Original used MASS_SCOPED_ENSURE_TEST("Invalid entity handle passed in", 2).
 DISABLED_TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Create::InvalidDuplicatesWithPayload", "[Mass][ArchetypeEntityCollection]")
 {
 }

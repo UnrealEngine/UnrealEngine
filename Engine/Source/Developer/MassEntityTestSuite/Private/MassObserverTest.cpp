@@ -644,7 +644,7 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		{
-			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+			MASS_SCOPED_ENSURE_TEST("Use asynchronous API instead", 1);
 
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager](FMassExecutionContext& Context)
 			{
@@ -656,7 +656,7 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 			AITEST_EQUAL("Number of entities in the original archetype, no moves expected", EntityManager->DebugGetArchetypeEntitiesCount(OriginalArchetype), EntitiesToSpawn);
 		}
 		{
-			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+			MASS_SCOPED_ENSURE_TEST("Use asynchronous API instead", 1);
 
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager, OriginalArchetype](FMassExecutionContext& Context)
 			{
