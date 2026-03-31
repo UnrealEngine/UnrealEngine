@@ -49,7 +49,12 @@ namespace UE::USDErrorUtils::Private
 
 	FName GenerateMessageIdentifier(uint32 Number)
 	{
-		return FName(TEXT("USD_LOG_ID"), Number);
+		// This FName constructor takes an int32. Unfortunately, there are now some new validation 
+		// on FNames that asserts if we try using negative integers, so here we mask off the top bit
+		// to ensure the int32 becomes positive.
+		//
+		// See also FName::IsValidInternalNumber and NAME_NO_NUMBER_INTERNAL
+		return FName(TEXT("USD_LOG_ID"), Number & 0x7FFFFFFFu);
 	}
 
 	void SendMessageToOutputLog(const FTokenizedMessage& Message)
