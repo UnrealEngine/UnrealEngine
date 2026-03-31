@@ -406,6 +406,7 @@ export class TestSessionDetails {
         this.stepId = stepId;
         this.devices = new Map();
         this.phases = [];
+        makeObservable(this);
     }
 
     get start() {
@@ -463,10 +464,12 @@ export class TestSessionDetails {
     
     test?: TestNameRef;
     meta?: MetadataRef;
-    session?: TestSessionResult;
     tags?: string[];
     preflightCommitId?: string;
     commandline?: string;
+
+    @observable
+    session?: TestSessionResult;
 
     private _start: Date;
     private _duration: number;
@@ -1663,10 +1666,11 @@ export class TestDataHandler {
             try {
                 const sessionDetails = await fetcherVersion.fetchTestData(testDataId);
                 if (sessionDetails) {
-                    await this.query(sessionDetails.streamId);
-                    const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
-                    sessionDetails.session = session;
                     this.testTestData.set(testDataId, sessionDetails)
+                    this.query(sessionDetails.streamId).then(() => {
+                        const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
+                        sessionDetails.session = session;
+                    });
                     /// stop fetching if a valid object was pulled
                     break;
                 }
