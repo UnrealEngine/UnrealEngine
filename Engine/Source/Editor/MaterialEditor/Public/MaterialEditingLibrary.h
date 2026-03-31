@@ -407,6 +407,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, bool bUpdateMaterialInstance = true);
 
+	/**
+	 *	Check whether a parameter is overridden in this Material Instance.
+	 *	@param	Instance		Material Instance to query
+	 *	@param	ParameterName	Name of the parameter
+	 *	@param	Association		Parameter association type
+	 *	@return Whether the parameter is overridden in this instance
+	 */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API bool IsMaterialInstanceParameterOverridden(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
+	/**
+	 *	Set whether a parameter override is enabled in this Material Instance.
+	 *	@param	Instance		Material Instance to modify
+	 *	@param	ParameterName	Name of the parameter
+	 *	@param	bOverride		Whether the parameter should be overridden
+	 *	@param	Association		Parameter association type
+	 *	@return Whether the operation succeeded (false if Instance is null or the parameter was not found)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool SetMaterialInstanceParameterOverride(UMaterialInstanceConstant* Instance, FName ParameterName, bool bOverride, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
 	/** Called after making modifications to a Material Instance to recompile shaders etc. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void UpdateMaterialInstance(UMaterialInstanceConstant* Instance);

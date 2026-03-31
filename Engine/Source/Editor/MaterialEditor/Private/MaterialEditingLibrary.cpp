@@ -1394,6 +1394,149 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 	return bResult;
 }
 
+bool UMaterialEditingLibrary::IsMaterialInstanceParameterOverridden(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
+{
+	if (!Instance)
+	{
+		return false;
+	}
+
+	const FMaterialParameterInfo ParamInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE);
+	FMaterialParameterMetadata OutResult;
+
+	for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
+	{
+		const EMaterialParameterType Type = static_cast<EMaterialParameterType>(TypeIndex);
+		if (Instance->GetParameterOverrideValue(Type, ParamInfo, OutResult))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInstanceConstant* Instance, FName ParameterName, bool bOverride, EMaterialParameterAssociation Association)
+{
+	if (!Instance)
+	{
+		return false;
+	}
+
+	const FMaterialParameterInfo ParamInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE);
+	FMaterialParameterMetadata Meta;
+	EMaterialParameterType FoundType = EMaterialParameterType::None;
+
+	for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
+	{
+		const EMaterialParameterType Type = static_cast<EMaterialParameterType>(TypeIndex);
+		if (Instance->GetParameterValue(Type, ParamInfo, Meta))
+		{
+			FoundType = Type;
+			break;
+		}
+	}
+
+	if (FoundType == EMaterialParameterType::None)
+	{
+		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Parameter '%s' not found in material hierarchy."), *ParameterName.ToString());
+		return false;
+	}
+
+	// Already in the desired state — nothing to do.
+	if (bOverride == Meta.bOverride)
+	{
+		return true;
+	}
+
+
+	if (bOverride)
+	{
+		// Enabling override: set the parameter on this instance using the inherited value from parent.
+		switch (FoundType)
+		{
+		case EMaterialParameterType::Scalar:				Instance->SetScalarParameterValueEditorOnly(ParamInfo, Meta.Value.AsScalar()); break;
+		case EMaterialParameterType::Vector:				Instance->SetVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsLinearColor()); break;
+		case EMaterialParameterType::DoubleVector:			Instance->SetDoubleVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsVector4d()); break;
+		case EMaterialParameterType::Texture:				Instance->SetTextureParameterValueEditorOnly(ParamInfo, Meta.Value.Texture); break;
+		case EMaterialParameterType::TextureCollection:		Instance->SetTextureCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.TextureCollection); break;
+		case EMaterialParameterType::Font:					Instance->SetFontParameterValueEditorOnly(ParamInfo, Meta.Value.Font.Value, Meta.Value.Font.Page); break;
+		case EMaterialParameterType::RuntimeVirtualTexture: Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(ParamInfo, Meta.Value.RuntimeVirtualTexture); break;
+		case EMaterialParameterType::SparseVolumeTexture:	Instance->SetSparseVolumeTextureParameterValueEditorOnly(ParamInfo, Meta.Value.SparseVolumeTexture); break;
+		case EMaterialParameterType::StaticSwitch:			Instance->SetStaticSwitchParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticSwitch()); break;
+		case EMaterialParameterType::ParameterCollection:	Instance->SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
+		case EMaterialParameterType::StaticComponentMask:	Instance->SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
+		default:
+			UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Unsupported parameter type for '%s'."), *ParameterName.ToString());
+			return false;
+		}
+	}
+	else
+	{
+		bool bRemoved = false;
+
+		// Disabling override: remove the parameter from the appropriate array.
+		auto RemoveParameterByInfo = [&ParamInfo](auto& ParameterArray) -> bool
+		{
+			const int32 Index = ParameterArray.IndexOfByPredicate([&ParamInfo](const auto& Param)
+			{
+				return Param.ParameterInfo == ParamInfo;
+			});
+
+			if (Index != INDEX_NONE)
+			{
+				ParameterArray.RemoveAt(Index);
+				return true;
+			}
+			return false;
+		};
+
+		auto RemoveStaticParameter = [&ParamInfo](auto& StaticParameterArray) -> bool
+		{
+			for (auto& Param : StaticParameterArray)
+			{
+				if (Param.ParameterInfo == ParamInfo)
+				{
+					Param.bOverride = false;
+					return true;
+				}
+			}
+			return false;
+		};
+
+		switch (FoundType)
+		{
+		case EMaterialParameterType::Scalar:				bRemoved = RemoveParameterByInfo(Instance->ScalarParameterValues); break;
+		case EMaterialParameterType::Vector:				bRemoved = RemoveParameterByInfo(Instance->VectorParameterValues); break;
+		case EMaterialParameterType::DoubleVector:			bRemoved = RemoveParameterByInfo(Instance->DoubleVectorParameterValues); break;
+		case EMaterialParameterType::Texture:				bRemoved = RemoveParameterByInfo(Instance->TextureParameterValues); break;
+		case EMaterialParameterType::TextureCollection:		bRemoved = RemoveParameterByInfo(Instance->TextureCollectionParameterValues); break;
+		case EMaterialParameterType::ParameterCollection:	bRemoved = RemoveParameterByInfo(Instance->ParameterCollectionParameterValues); break;
+		case EMaterialParameterType::Font:					bRemoved = RemoveParameterByInfo(Instance->FontParameterValues); break;
+		case EMaterialParameterType::RuntimeVirtualTexture: bRemoved = RemoveParameterByInfo(Instance->RuntimeVirtualTextureParameterValues); break;
+		case EMaterialParameterType::SparseVolumeTexture:	bRemoved = RemoveParameterByInfo(Instance->SparseVolumeTextureParameterValues); break;
+		case EMaterialParameterType::StaticSwitch:			bRemoved = RemoveStaticParameter(Instance->StaticParametersRuntime.StaticSwitchParameters); break;
+		case EMaterialParameterType::StaticComponentMask:	bRemoved = RemoveStaticParameter(Instance->GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters); break;
+		default:
+			UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Unsupported parameter type for '%s'."), *ParameterName.ToString());
+		}
+
+		if (!bRemoved)
+		{
+			return false;
+		}
+	}
+
+	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+	if (FMaterialInstanceEditor* MaterialInstanceEditor = MaterialEditingLibraryImpl::FindMaterialInstanceEditorForAsset(Instance))
+	{
+		// Rebuild the editor's parameter proxies so the UI reflects the override change.
+		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
+	}
+
+	return true;
+}
+
 void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* Instance)
 {
 	if (Instance)

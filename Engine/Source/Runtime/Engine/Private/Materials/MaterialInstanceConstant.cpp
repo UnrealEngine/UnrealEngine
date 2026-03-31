@@ -116,6 +116,12 @@ void UMaterialInstanceConstant::SetVectorParameterValueEditorOnly(const FMateria
 	SetVectorParameterValueInternal(ParameterInfo,Value);
 }
 
+void UMaterialInstanceConstant::SetDoubleVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FVector4d Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetDoubleVectorParameterValueInternal(ParameterInfo, Value);
+}
+
 void UMaterialInstanceConstant::SetScalarParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, float Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
@@ -138,6 +144,12 @@ void UMaterialInstanceConstant::SetTextureCollectionParameterValueEditorOnly(con
 {
 	check(GIsEditor || IsRunningCommandlet());
 	SetTextureCollectionParameterValueInternal(ParameterInfo,Value);
+}
+
+void UMaterialInstanceConstant::SetParameterCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UMaterialParameterCollection* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetParameterCollectionParameterValueInternal(ParameterInfo, Value);
 }
 
 void UMaterialInstanceConstant::SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture* Value)
