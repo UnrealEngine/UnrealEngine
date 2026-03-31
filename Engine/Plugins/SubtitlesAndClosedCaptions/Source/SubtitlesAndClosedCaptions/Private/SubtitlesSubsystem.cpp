@@ -339,7 +339,7 @@ void USubtitlesSubsystem::ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& Ne
 
 	if (!TryCreateUMGWidgetFromAsset(NewWidgetAsset))
 	{
-		UE_LOGFMT(LogSubtitlesAndClosedCaptions, Error, "Can't replace the subtitle widget; was a valid asset provided?");
+		UE_LOGFMT(LogSubtitlesAndClosedCaptions, Warning, "Can't replace the subtitle widget; was a valid asset provided?");
 	}
 }
 
