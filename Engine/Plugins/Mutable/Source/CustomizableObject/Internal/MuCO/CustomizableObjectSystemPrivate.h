@@ -239,12 +239,8 @@ struct FComponentDescriptor
 class FUpdateContextPrivate
 {
 public:
-	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor);
-
-	CUSTOMIZABLEOBJECT_API FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
+	void Init(bool bUseCommitedDescriptor);
 	
-	bool IsContextValid() const;
-
 	const FCustomizableObjectInstanceDescriptor& GetCapturedDescriptor() const;
 
 	const FDescriptorHash& GetCapturedDescriptorHash() const;
@@ -383,18 +379,12 @@ public:
 
 	/** Add to the high priority queue or not */
 	uint8 bIsHighPriority : 1 = false;
-
-	/** The Context has been successfully created. */
-	uint8 bValid : 1 = false;
-
+	
 	/** Do not optimize the update. */
 	uint8 bForce : 1= false;
 
 	/** Update due to a bake. */
 	uint8 bBake : 1 = false;
-
-	/** User config. */
-	uint8 bProgressiveMipStreamingEnabled : 1 = false;
 	
 	uint8 bIsUpdateAborted : 1 = false;
 		
@@ -496,11 +486,7 @@ public:
 	static int32 MutableMeshesLODBias;
 	static int32 MaxTextureSizeToGenerate;
 	static bool bGenerateInstancesWithinRange;
-
-#if WITH_EDITOR
-	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc ImageFormatOverrideFunc;
-#endif
-
+	
 	// IStreamingManager interface
 	virtual void UpdateResourceStreaming(float DeltaTime, bool bProcessEverything = false) override;
 	virtual int32 BlockTillAllRequestsFinished(float TimeLimit = 0.0f, bool bLogResults = false) override;
@@ -520,12 +506,7 @@ public:
 	UCustomizableObjectSystem* GetPublic() const;
 
 	CUSTOMIZABLEOBJECT_API void EnqueueUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
-
-	/** Updated at the beginning of each tick. */
-	int32 GetNumSkeletalMeshes() const;
-	UPROPERTY(Transient)
-	TObjectPtr<UCustomizableObjectInstance> CurrentInstanceBeingUpdated = nullptr;
-
+	
 	TSharedPtr<FUpdateContextPrivate> CurrentMutableOperation = nullptr;
 
 	// Handle to the registered TickDelegate.

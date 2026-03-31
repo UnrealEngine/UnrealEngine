@@ -754,38 +754,12 @@ void UCustomizableInstancePrivate::PostEditChangePropertyWithoutEditor()
 }
 
 
-bool UCustomizableInstancePrivate::CanUpdateInstance() const
-{
-	UCustomizableObject* Object = GetPublic()->GetCustomizableObject();
-	if (!Object)
-	{
-		return false;
-	}
-
-#if WITH_EDITOR
-	if (Object->GetPrivate()->IsLocked())
-	{
-		return false;
-	}
-
-	if (!Object->IsCompiled())
-	{
-		return false;
-	}
-
-	return true;
-	
-#else
-	return Object->IsCompiled();
-#endif
-}
-
-
 void UCustomizableObjectInstance::UpdateSkeletalMeshAsync(bool, bool bForceHighPriority)
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>();
+	Context->Instance = this;
 	Context->bIsHighPriority = bForceHighPriority;
 	
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
@@ -796,7 +770,8 @@ void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateD
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>();
+	Context->Instance = this;
 	Context->bIsHighPriority = bForceHighPriority;
 	Context->UpdateCallback = Callback;
 	
@@ -808,7 +783,8 @@ void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateN
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>();
+	Context->Instance = this;
 	Context->bIsHighPriority = bForceHighPriority;
 	Context->UpdateNativeCallback = Callback;
 	
@@ -2747,18 +2723,7 @@ bool MutableTextureUsesOfflineProcessedData()
 
 void SetTexturePropertiesFromMutableImageProps(UTexture2D* Texture, const FMutableModelImageProperties& Props, bool bNeverStream)
 {
-#if !PLATFORM_DESKTOP
-	if (UCustomizableObjectSystem::GetInstance()->GetPrivate()->EnableMutableProgressiveMipStreaming <= 0)
-	{
-		Texture->NeverStream = true;
-	}
-	else
-	{
-		Texture->NeverStream = bNeverStream;
-	}
-#else
 	Texture->NeverStream = bNeverStream;
-#endif
 	Texture->bNotOfflineProcessed = !MutableTextureUsesOfflineProcessedData();
 
 	Texture->SRGB = Props.SRGB;

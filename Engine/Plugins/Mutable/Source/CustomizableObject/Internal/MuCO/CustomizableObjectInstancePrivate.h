@@ -241,10 +241,7 @@ public:
 	UE_API FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
 	UE_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
-
-	/** Return true if the instance is not locked and if it's compiled. */
-	UE_API bool CanUpdateInstance() const;
-
+	
 	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
 	UE_API int32 FindIntParameterNameIndex(const FString& ParamName) const;
 

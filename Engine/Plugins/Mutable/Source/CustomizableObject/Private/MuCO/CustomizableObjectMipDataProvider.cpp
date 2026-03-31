@@ -308,8 +308,6 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 		}
 		else // Generate a Mip Request to Mutable
 		{
-			check(UCustomizableObjectSystem::GetInstance()->GetPrivate()->EnableMutableProgressiveMipStreaming == 1);
-
 			if (!OperationData.IsValid())
 			{
 				OperationData = MakeShared<FMutableImageOperationData>();

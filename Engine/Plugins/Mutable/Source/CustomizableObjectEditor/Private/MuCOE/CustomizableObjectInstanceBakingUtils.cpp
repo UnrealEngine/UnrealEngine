@@ -420,12 +420,12 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 	PrepareUnrealCompression();
 	
 	// Schedule the update
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(InInstance);
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>();
+	Context->Instance = &InInstance;
 	Context->bForce = true;
 	Context->bBake = true;
 	Context->bIsHighPriority = true;
 	Context->UpdateNativeCallback = InInstanceUpdateDelegate;
-	Context->bProgressiveMipStreamingEnabled = false;
 	Context->PixelFormatOverride = UnrealPixelFormatFunc;
 
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
