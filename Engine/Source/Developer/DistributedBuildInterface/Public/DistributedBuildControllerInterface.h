@@ -28,13 +28,12 @@ struct FTaskCommandData
 	FString InputFileName;
 	FString OutputFileName;
 	FString ExtraCommandArgs;
-	FString Description; 						// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs)
+	FString Description; 									// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs)
 	uint32 DispatcherPID = 0;
-	TArray<uint8> InputFileData; 				// Optional byte array containing the contents of the input file; only used if the controller supports virtual files
-	TArray <FMemoryView> SourceData; 			// Optional array of memory views containing the compressed source files; only used if the controller supports virtual files 
-												// (note that these are populated from the FShaderSource objects owned by FShaderPreprocessOutput, and so this must remain alive 
-												// for the duration of the build task)
-	TArray<FString> AdditionalOutputFolders; 	// Optional additional folder(s) which task may write artifacts to
+	TArray<uint8> InputFileData; 							// Optional byte array containing the contents of the input file; only used if the controller supports virtual files
+	TArray <FMemoryView> SourceData; 						// Optional array of memory views containing the compressed source files; only used if the controller supports virtual files
+	TSharedPtr<void, ESPMode::ThreadSafe> SourceDataOwner;	// Optional shared pointer to opaque data keeping the memory referenced by SourceData alive
+	TArray<FString> AdditionalOutputFolders; 				// Optional additional folder(s) which task may write artifacts to
 };
 
 struct FDistributedBuildTask

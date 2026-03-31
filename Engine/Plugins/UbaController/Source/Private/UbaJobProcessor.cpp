@@ -472,7 +472,8 @@ void FUbaJobProcessor::StartUba()
 		ConfigTable_AddValueString(*RootTable,     TC("RootDir"), TCHAR_TO_UBASTRING(*RootDir));
 
 		uba::ConfigTable* StorageTable = Config_AddTable(*Config, TC("Storage"));
-		ConfigTable_AddValueU64(*StorageTable,     TC("CasCapacityBytes"), 32llu * 1024 * 1024 * 1024);
+		const uint64 CasSizeMb = UbaJobProcessorOptions::bUseVirtualFiles ? 512 : 32 * 1024; // CAS is basically only populated with SCW and SCW-related binaries when using virtual files, so CAS can be much smaller.
+		ConfigTable_AddValueU64(*StorageTable,     TC("CasCapacityBytes"), CasSizeMb * 1024 * 1024);
 
 		uba::ConfigTable* SessionTable = Config_AddTable(*Config, TC("Session"));
 		ConfigTable_AddValueBool(*SessionTable,    TC("LaunchVisualizer"), UbaJobProcessorOptions::bAutoLaunchVisualizer);

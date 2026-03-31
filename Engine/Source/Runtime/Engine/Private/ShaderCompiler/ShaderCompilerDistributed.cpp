@@ -258,6 +258,14 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &TaskCommandData.SourceData : nullptr);
 	}
 
+	if (!TaskCommandData.SourceData.IsEmpty())
+	{
+		// SourceData contains non-owning FMemoryViews into compressed source buffers owned by the compile jobs.
+		// Keep the jobs alive via a refcounted job pointer so the views remain valid for the lifetime of the task.
+		// (handle edge case where distributed build impl is spawning tasks while the owning jobs are being cancelled)
+		TaskCommandData.SourceDataOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize);
+	}
+
 	// Kick off the job
 	NumDispatchedJobs += JobsToSerialize.Num();
 
