@@ -51,6 +51,10 @@ struct FRigUnit_EndProfilingTimer : public FRigVMFunction_DebugBaseMutable
 	UPROPERTY(meta = (Input, Constant))
 	FString Prefix;
 
+	// The average time - this will be zero and then set once profiling is complete 
+	UPROPERTY(meta = (Output))
+	float AverageTime = 0.0f;
+
 	UPROPERTY()
 	float AccumulatedTime;
 
