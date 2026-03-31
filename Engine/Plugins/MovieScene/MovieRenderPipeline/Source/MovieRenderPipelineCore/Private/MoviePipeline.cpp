@@ -463,7 +463,11 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
-			if (CurrentShotIndex < ActiveShotList.Num())
+			// We also check that the shot was actually initialized (State != Uninitialized) to avoid
+			// restoring hierarchy state that was never saved. This can happen when PIE ends on the same
+			// frame as MRQ initialization, before the first TickProducingFrames/InitializeShot call.
+			if (CurrentShotIndex < ActiveShotList.Num()
+				&& ActiveShotList[CurrentShotIndex]->ShotInfo.IsInitialized())
 			{
 				// Ensures all in-flight work for that shot is handled.
 				TeardownShot(ActiveShotList[CurrentShotIndex]);

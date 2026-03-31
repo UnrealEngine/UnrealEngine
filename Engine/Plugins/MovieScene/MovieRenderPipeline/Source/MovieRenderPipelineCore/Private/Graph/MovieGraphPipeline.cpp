@@ -1298,7 +1298,11 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
-			if (bShutdownRequested && (CurrentShotIndex < ActiveShotList.Num()))
+			// We also check that the shot was actually initialized to avoid restoring hierarchy state
+			// that was never saved. This can happen when PIE ends on the same frame as pipeline
+			// initialization, before the first tick runs InitializeShot/SetSoloShot.
+			if (bShutdownRequested && (CurrentShotIndex < ActiveShotList.Num())
+				&& ActiveShotList[CurrentShotIndex]->ShotInfo.IsInitialized())
 			{
 				// Ensures all in-flight work for that shot is handled.
 				TeardownShot(ActiveShotList[CurrentShotIndex]);
@@ -1316,8 +1320,12 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			// Restore any custom Time Step that may have been set before. We do this here
 			// because the TimeStepInstance is only expected to be having to calculate times
-			// during ProducingFrames.
-			GetTimeStepInstance()->Shutdown();
+			// during ProducingFrames. The instance may be null if the pipeline was shut down
+			// before the first TickProducingFrames assigned it.
+			if (GetTimeStepInstance())
+			{
+				GetTimeStepInstance()->Shutdown();
+			}
 
 			// We assign it to nullptr here so that post-ProducingFrame code doesn't accidentally 
 			// use a stale time step instance.

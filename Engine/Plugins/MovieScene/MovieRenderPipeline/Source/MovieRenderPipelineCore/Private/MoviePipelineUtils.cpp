@@ -480,6 +480,17 @@ namespace MoviePipeline
 		TSharedPtr<FCameraCutSubSectionHierarchyNode> Node = InLeaf;
 		while (Node)
 		{
+			// Use the playback range as a sentinel: if it has open bounds, save was never called
+			// for this node (e.g. the pipeline shut down before hierarchy was saved). Skip the
+			// entire restoration to avoid writing default/uninitialized values back.
+			if (!bInSave && Node->MovieScene.IsValid()
+				&& !ensureMsgf(Node->OriginalMovieScenePlaybackRange.GetLowerBound().IsClosed() && Node->OriginalMovieScenePlaybackRange.GetUpperBound().IsClosed(),
+					TEXT("Skipping restoration for MovieScene '%s' — cached range has open bounds (pipeline shut down before hierarchy was saved?)."), *GetNameSafe(Node->MovieScene.Get())))
+			{
+				Node = Node->GetParent();
+				continue;
+			}
+
 			if (Node->MovieScene.IsValid())
 			{
 				if (bInSave)
