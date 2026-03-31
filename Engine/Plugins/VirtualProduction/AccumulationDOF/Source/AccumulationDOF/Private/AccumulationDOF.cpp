@@ -60,17 +60,14 @@ void FAccumulationDOFModule::StartupModule()
 			return nullptr;
 		}
 
+		// Use the component's current active state if available, otherwise default to disabled
 		const UAccumulationDOFComponent* DOFComponent = CineCamera->FindComponentByClass<UAccumulationDOFComponent>();
-		if (!DOFComponent)
-		{
-			return nullptr;
-		}
+		bool bDOFEnabled = DOFComponent && DOFComponent->IsActive();
 
-		// First, use the component's current active state to determine if this pass will be instantiated
-		bool bDOFEnabled = DOFComponent->IsActive();
-
-		// Second, if an Accumulation DOF modifier on this layer is disabling Accumulation DOF, don't instantiate this pass.
-		// Checking the modifier is not ideal. However, the modifier is applied *after* pass instantiation, so we cannot solely
+		// Check if an Accumulation DOF modifier on this layer is overriding the enable state.
+		// This allows enabling Accumulation DOF even if no component exists on the camera,
+		// or disabling it even if the component is active. Checking the modifier is not ideal.
+		// However, the modifier is applied *after* pass instantiation, so we cannot solely
 		// rely on the component active state.
 		if (InContext.EvaluatedConfig)
 		{
