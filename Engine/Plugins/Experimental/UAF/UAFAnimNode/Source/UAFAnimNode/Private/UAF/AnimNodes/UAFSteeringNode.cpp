@@ -46,6 +46,7 @@ UStruct* FUAFSteeringNode::GetDebugStruct() const
 {
 	return FUAFSteeringNodeData::StaticStruct();
 }
+#endif // UAF_TRACE_ENABLED
 
 void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
@@ -63,7 +64,6 @@ void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	
 	FUAFAnimNode::PreUpdate(GraphContext);
 }
-#endif // UAF_TRACE_ENABLED
 
 void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
