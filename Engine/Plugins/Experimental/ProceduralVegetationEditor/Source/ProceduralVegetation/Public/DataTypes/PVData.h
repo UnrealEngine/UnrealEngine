@@ -199,7 +199,7 @@ class PROCEDURALVEGETATION_API UPVData : public UPCGSpatialData
 public:
 	UPVData(const FObjectInitializer& ObjectInitializer);
 	
-	void Initialize(FManagedArrayCollection&& InCollection, bool bCanTakeOwnership = false);
+	void Initialize(FManagedArrayCollection&& InCollection);
 	
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Other; }
@@ -263,6 +263,4 @@ protected:
 
 	TArray<FPVVisualizationCollection> VisualizationCollections;
 #endif
-
-	mutable FBox CachedBounds = FBox(EForceInit::ForceInit);
 };

@@ -14,9 +14,9 @@ UPVData::UPVData(const FObjectInitializer& ObjectInitializer)
 	Collection = MakeShared<FManagedArrayCollection>();
 }
 
-void UPVData::Initialize(FManagedArrayCollection&& InCollection, bool bCanTakeOwnership)
+void UPVData::Initialize(FManagedArrayCollection&& InCollection)
 {
-	Collection = MakeShared<FManagedArrayCollection>(InCollection);
+	Collection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 }
 
 void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -43,7 +43,7 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 FBox UPVData::GetBounds() const
 {
-	return CachedBounds;
+	return FBox(EForceInit::ForceInit);
 }
 
 bool UPVData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
@@ -66,7 +66,7 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	FManagedArrayCollection NewCollection;
 	Collection->CopyTo(&NewCollection);
 	
-	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection), /*bCanTakeOwnership=*/false);
+	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection));
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
