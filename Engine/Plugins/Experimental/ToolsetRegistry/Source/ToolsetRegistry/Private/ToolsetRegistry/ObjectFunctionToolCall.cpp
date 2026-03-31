@@ -283,7 +283,7 @@ namespace UE::ToolsetRegistry
 
 	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson,
-		TSharedPtr<FToolCallScriptExceptionHandler> ExceptionHandler) const
+		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler) const
 	{
 		// Get function input params JSON as a JSON object.
 		TSharedPtr<FJsonObject> FunctionInputParamsJsonObject;

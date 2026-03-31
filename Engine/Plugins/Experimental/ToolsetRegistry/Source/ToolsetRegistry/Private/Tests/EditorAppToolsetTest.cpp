@@ -15,8 +15,8 @@
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
-#include "ToolsetRegistry/ToolCallScriptExceptionHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -369,7 +369,7 @@ void FEditorAppToolsetSpec::Define()
 		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("SetContentBrowserPath"));
 		if (!TestNotNull("Function", Function)) return;
 		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
-		auto Handler = MakeShared<UE::ToolsetRegistry::Internal::FToolCallScriptExceptionHandler>();
+		auto Handler = MakeShared<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		ToolCall->Execute(
 			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
 				TInPlaceType<FString>(),
@@ -418,7 +418,7 @@ void FEditorAppToolsetSpec::Define()
 		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("OpenEditorForAsset"));
 		if (!TestNotNull("Function", Function)) return;
 		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
-		auto Handler = MakeShared<UE::ToolsetRegistry::Internal::FToolCallScriptExceptionHandler>();
+		auto Handler = MakeShared<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		ToolCall->Execute(
 			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
 				TInPlaceType<FString>(),

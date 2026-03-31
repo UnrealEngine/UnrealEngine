@@ -6,7 +6,7 @@
 #include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
-#include "ToolsetRegistry/ToolCallScriptExceptionHandler.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 namespace UE::ToolsetRegistry::TestHelpers
 {
@@ -25,8 +25,8 @@ namespace UE::ToolsetRegistry::TestHelpers
 		}
 
 		auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function);
-		TSharedPtr<Internal::FToolCallScriptExceptionHandler> ExceptionHandler =
-			MakeShared<Internal::FToolCallScriptExceptionHandler>();
+		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler =
+			MakeShared<FToolCallExceptionHandler>();
 
 		TFuture<FJsonValueOrError> ResultFuture = ToolCall->Execute(
 			FObjectFunctionToolCall::FFunctionInputParamsJson(

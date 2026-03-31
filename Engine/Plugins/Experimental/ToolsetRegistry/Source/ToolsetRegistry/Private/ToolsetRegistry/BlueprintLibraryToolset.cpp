@@ -116,7 +116,7 @@ namespace UE::ToolsetRegistry
 
 		// Capture script errors raised by the tool during execution. Note: script errors raised by
 		// tools running outside of the game thread will not be captured correctly.
-		auto ExceptionHandler = MakeShared<FToolCallScriptExceptionHandler>();
+		auto ExceptionHandler = MakeShared<FToolCallExceptionHandler>();
 		ensureAlways(IsInGameThread());
 
 		FString ToolNameCopy = ToolName;
