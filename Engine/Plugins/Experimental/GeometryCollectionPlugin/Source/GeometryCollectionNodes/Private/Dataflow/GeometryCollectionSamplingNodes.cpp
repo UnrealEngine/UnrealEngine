@@ -448,6 +448,9 @@ FSimplifyMedialSkeletonDataflowNode::FSimplifyMedialSkeletonDataflowNode(const U
 	RegisterInputConnection(&ClusterSkeletonDistanceWt).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bPreventEdgeSurfaceIntersections).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ClusterRegularizeWeight).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSplitThinTriEdges).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SplitThinTriEdgeAngleThresholdDeg).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SplitThinTriEdgePosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&MedialSkeleton);
 	RegisterOutputConnection(&MedialSpheres);
@@ -479,6 +482,9 @@ void FSimplifyMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 				Simplifier.ClusterSkeletonDistanceWt = GetValue(Context, &ClusterSkeletonDistanceWt);
 				Simplifier.bPreventEdgeSurfaceIntersections = GetValue(Context, &bPreventEdgeSurfaceIntersections);
 				Simplifier.ClusterRegularizeWeight = GetValue(Context, &ClusterRegularizeWeight);
+				Simplifier.bSplitThinTriEdges = GetValue(Context, &bSplitThinTriEdges);
+				Simplifier.SplitThinTriEdgeAngleThresholdDeg = GetValue(Context, &SplitThinTriEdgeAngleThresholdDeg);
+				Simplifier.SplitThinTriEdgePosErrorWt = GetValue(Context, &SplitThinTriEdgePosErrorWt);
 
 				Simplifier.Simplify(Skeleton, Spatial, [](int32) { return false; }, 1e-4);
 			}
