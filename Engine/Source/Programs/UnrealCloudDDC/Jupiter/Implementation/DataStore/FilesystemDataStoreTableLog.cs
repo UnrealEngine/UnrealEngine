@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Implementation;
@@ -79,13 +80,12 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			_rwLock.EnterWriteLock();
 
 			FileStream logWriter = GetLogFileStream();
-			ulong offset = (ulong)logWriter.Position;
-			logWriter.Write(data);
+
+			WriteObjectEntry(logWriter, key, data);
 			// TODO: It is slow to flush on every insert but if we do not there is risk of data loss...
 #pragma warning disable CA1849
 			logWriter.Flush();
 #pragma warning restore CA1849
-
 			//IndexEntry index = new IndexEntry(key, (uint)data.Length, offset);
 
 			// TODO: Write index to index file
@@ -96,6 +96,18 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 
 		return Task.CompletedTask;
+	}
+
+	private static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
+	{
+		using BinaryWriter bw = new BinaryWriter(s, Encoding.ASCII, leaveOpen: true);
+		if (key.Bytes.Length != 20)
+		{
+			throw new Exception("Keys are assumed to be 20 bytes");
+		}
+		bw.Write(key.Bytes);
+		bw.Write(data.Length);
+		bw.Write(data);
 	}
 
 	/*[StructLayout(LayoutKind.Explicit)]
@@ -149,7 +161,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return new FileInfo(path);
 	}*/
 
-	public async IAsyncEnumerable<(DataStoreSegmentId, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{	
 		DirectoryInfo di = GetStateDirectory();
 
@@ -179,23 +191,11 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			}
 
 			foundStartGeneration = true;
-			if (pair.Key.Equals(_currentSegmentId))
-			{
-				// skip the current generation as we are writing this right now, anything in that will already be known
-				continue;
-			}
-
-			// TODO: We need to lock before we consume the newest generation 
-			//bool needsWriteLock = false;
-			//if (pair.Key.Equals(_currentGeneration))
-			//{
-			//	needsWriteLock = true;
-			//}
 
 			DataStoreSegmentId segmentId = pair.Key;
 
 			const int BufferSize = 4096;
-			FileStream? fs = null;
+			FileStream? fs;
 
 			try
 			{
@@ -209,16 +209,16 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				continue;
 			}
 
-			await using CbObjectStreamReader streamReader = new CbObjectStreamReader(pair.Value, fs, FilesystemDataStoreTableLog.MaxObjectSize * 2);
+			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2);
 
 			if (cancellationToken.IsCancellationRequested)
 			{
 				yield break;
 			}
 
-			await foreach (byte[] b in streamReader.GetObjectBuffersAsync(cancellationToken))
+			await foreach ((DataStorePartitionKey key, byte[] b) in streamReader.GetObjectBuffersAsync(cancellationToken))
 			{
-				yield return (segmentId, b);
+				yield return (segmentId, key, b);
 			}
 
 			await fs.DisposeAsync();

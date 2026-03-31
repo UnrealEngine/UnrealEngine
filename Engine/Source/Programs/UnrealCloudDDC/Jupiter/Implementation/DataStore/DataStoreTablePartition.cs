@@ -6,8 +6,6 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
-using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +19,11 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	public DataStorePartitionKey(byte[] key)
 	{
 		Bytes = key;
+	}
+
+	public DataStorePartitionKey(ReadOnlyMemory<byte> mem)
+	{
+		Bytes = mem.ToArray();
 	}
 
 	public bool Equals(DataStorePartitionKey other)
@@ -54,72 +57,77 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	}
 }
 
-public record DataStorePartitionValue(byte[] Bytes, bool IsFinalized)
+public record DataStorePartitionValue
 {
-	public DataStorePartitionValue(byte[] Bytes, bool isFinalized, DateTime creationTime) : this(Bytes, isFinalized)
+	public DataStorePartitionValue(byte[] bytes, bool isFinalized, byte[]? sortKey = null)
+	{
+		sortKey ??= Array.Empty<byte>();
+
+		{
+			using Lock.Scope scope = _valueLock.EnterScope();
+			Values ??= new SortedList<byte[], byte[]>(new ByteArrayComparer());
+			Values[sortKey] = bytes;
+		}
+		IsFinalized = isFinalized;
+	}
+
+	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime creationTime, byte[]? sortKey = null) : this(bytes, isFinalized, sortKey)
 	{
 		CreationTime = creationTime;
 	}
 
+	public void AsObject<TObjectType>(out TObjectType record) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+	{
+		if (!HasSingleValue)
+		{
+			throw new Exception("Required sort key");
+		}
+
+		lock (_valueLock)
+		{
+			TObjectType.Deserialize(Values.GetValueAtIndex(0), out record);
+		}
+	}
+
+	public byte[]? GetRow(byte[] sortKey)
+	{
+		lock (_valueLock)
+		{
+			if (Values.TryGetValue(sortKey, out byte[]? value))
+			{
+				return value;
+			}
+		}
+
+		return null;
+	}
+
+	public byte[] GetFirstRow()
+	{
+		lock (_valueLock)
+		{
+			return Values.GetValueAtIndex(0);
+		}
+	}
+
+	private bool HasSingleValue => Values.Count == 1;
+
 	public DateTime CreationTime { get; init; } = DateTime.UtcNow;
+	private SortedList<byte[], byte[]> Values { get; init; }
+	public bool IsFinalized { get; init; }
+
+	private readonly Lock _valueLock = new Lock();
 }
 
-internal record DataStorePartitionValueContainer(DataStorePartitionKey Key, byte[] Payload)
+public interface IDataStoreTableObject<TObjectType>
 {
-	public byte[] SerializeToCompactBinary()
-	{
-		// we serialize as anonymous fields to save a few bytes on tracking information
-		CbWriter writer = new CbWriter();
-		writer.BeginArray();
-		writer.WriteHashValue(new IoHash(Key.Bytes));
-		if (Payload.Length != 0)
-		{
-			writer.WriteObject(new CbObject(Payload));
-		}
-		else
-		{
-			writer.WriteNullValue();
-		}
-
-		writer.EndArray();
-
-		return writer.ToByteArray();
-	}
-
-	public static DataStorePartitionValueContainer? DeserializeFromCompactBinary(byte[] b)
-	{
-		CbArray o = new CbArray(b);
-		CbFieldIterator i = o.CreateIterator();
-
-		if (!i.Current.IsHash())
-		{
-			return null;
-		}
-		DataStorePartitionKey key = new DataStorePartitionKey(i.Current.AsHash().ToByteArray());
-		if (!i.MoveNext())
-		{
-			// partial object, failed to find the actual payload field
-			return null;
-		}
-
-		if (!i.Current.IsObject() && !i.Current.IsNull())
-		{
-			return null;
-		}
-
-		// if the field is a null we keep the empty payload
-		byte[] payload = Array.Empty<byte>();
-		if (i.Current.IsObject())
-		{
-			payload = i.Current.AsObject().GetView().ToArray();
-		}
-
-		return new DataStorePartitionValueContainer(key, payload);
-	}
+	static abstract byte[] Serialize(TObjectType self);
+	static abstract void Deserialize(byte[] payload, out TObjectType record);
+	static abstract bool HasSortKey();
+	static abstract byte[] GetSortKey(TObjectType self);
 }
-#pragma warning disable CA1001 // TODO: manual reset event is disposable but we do not dispose it 
-internal class DataStoreTablePartition<TObjectType> where TObjectType : class
-#pragma warning restore CA1001
+
+internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly ILogger<DataStoreTablePartition<TObjectType>> _logger;
 	private readonly KeyspaceId _keyspaceId;
@@ -128,10 +136,9 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 	private readonly Func<KeyspaceId, TObjectType, Task>? _onObjectWritten;
 	private readonly ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue> _values = new ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue>(Environment.ProcessorCount, capacity: 4096);
 	private readonly IDataStoreTableLog _tableLog;
-	private DataStoreSegmentId? _lastHydratedSegment = null;
-	private bool _isHydrated = false;
+	private DataStoreSegmentId? _lastHydratedSegment;
+	private bool _isHydrated;
 	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
-	//private readonly Lock _hydrationCheckLock = new Lock();
 
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
@@ -192,24 +199,17 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 	{
 		try
 		{
-			await foreach ((DataStoreSegmentId segmentId, byte[] b) in _tableLog.GetEntriesAsync(startSegment: _lastHydratedSegment, cancellationToken: token))
+			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: _lastHydratedSegment, cancellationToken: token))
 			{
-				DataStorePartitionValueContainer? v = DataStorePartitionValueContainer.DeserializeFromCompactBinary(b);
-				if (v == null)
-				{
-					continue;
-				}
-
-				DataStorePartitionKey? key = v.Key;
 				DateTimeOffset time = segmentId.AsTimeOffset();
-				if (v.Payload.Length == 0)
+				if (b.Length == 0)
 				{
 					// tombstone found - this entry was deleted
-					_values.TryRemove(key.Value, out _);
+					_values.TryRemove(key, out _);
 				}
 				else
 				{
-					_values.AddOrUpdate(key.Value, new DataStorePartitionValue(v.Payload, isFinalized: true, time.DateTime), (_, _) => new DataStorePartitionValue(v.Payload, isFinalized: true, time.DateTime));
+					_values.AddOrUpdate(key, new DataStorePartitionValue(b, isFinalized: true, time.DateTime), (_, _) => new DataStorePartitionValue(b, isFinalized: true, time.DateTime));
 				}
 
 				_lastHydratedSegment = segmentId;
@@ -223,29 +223,43 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		}
 	}
 
-	/*public async Task PopulatePartitionIndexAsync(CancellationToken token)
-	{
-		// TODO: Read only the index information and populated that
-		await foreach ((CbObjectId generation, byte[] _) in _tableLog.GetEntriesAsync(startGeneration: _lastHydratedIndexGeneration, cancellationToken: token))
-		{
-			//_indexedRecords.AddOrUpdate(key, record, (_, _) => record);
-
-			_lastHydratedIndexGeneration = generation;
-		}
-	}*/
-
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		await EnsureHydrationAsync(cancellationToken);
-		byte[] payload = CbSerializer.SerializeToByteArray(record);
+
+		bool hasSortKey = TObjectType.HasSortKey();
+		byte[] payload = TObjectType.Serialize(record);
 		// only commit to the log if this record is finalized
 		if (isFinalized)
 		{
 			bool writeToLog = true;
+			bool forceWriteToLog = false;
 			if (_values.TryGetValue(key, out DataStorePartitionValue? value))
 			{
+				byte[] oldPayload;
+				if (hasSortKey)
+				{
+					byte[] sortKey = TObjectType.GetSortKey(record);
+					byte[]? p = value.GetRow(sortKey);
+
+					if (p != null)
+					{
+						oldPayload = p;
+					}
+					else
+					{
+						// if we had no payload then we should always refresh
+						forceWriteToLog = true;
+						oldPayload = null!;
+					}
+				}
+				else
+				{
+					oldPayload = value.GetFirstRow();
+				}
+
 				// do not update the log entry if the object is the same, and we have recently written it and it was already finalized
-				if (!ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, value.Bytes) && value.IsFinalized)
+				if (!forceWriteToLog && !ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, oldPayload) && value.IsFinalized)
 				{
 					writeToLog = false;
 				}
@@ -254,9 +268,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 			if (writeToLog)
 			{
 				Task? onObjectWrittenTask = _onObjectWritten?.Invoke(_keyspaceId, record);
-				DataStorePartitionValueContainer container = new DataStorePartitionValueContainer(key, payload);
-				byte[] b = container.SerializeToCompactBinary();
-				await _tableLog.InsertAsync(key, b, cancellationToken: cancellationToken);
+				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
 				if (onObjectWrittenTask != null)
 				{
 					await onObjectWrittenTask;
@@ -267,11 +279,50 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		_values.AddOrUpdate(key, new DataStorePartitionValue(payload, isFinalized), (_, _) => new DataStorePartitionValue(payload, isFinalized));
 	}
 
+	private async Task RefreshAsync(DataStorePartitionKey key, DataStorePartitionValue partitionValue, bool isFinalized, CancellationToken cancellationToken)
+	{
+		await EnsureHydrationAsync(cancellationToken);
+
+		if (!isFinalized)
+		{
+			throw new Exception("Refreshing non-finalized records is not supported");
+		}
+
+		// TODO: Refresh all sort key permutations of the value
+		byte[] payload = partitionValue.GetFirstRow();
+		bool writeToLog = true;
+		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+		{
+			// do not update the log entry if the object is the same, and we have recently written it and it was already finalized
+			if (!ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, value.GetFirstRow()) && value.IsFinalized)
+			{
+				writeToLog = false;
+			}
+		}
+
+		if (writeToLog)
+		{
+			Task? onObjectWrittenTask = null;
+			if (_onObjectWritten != null)
+			{
+				TObjectType.Deserialize(payload, out TObjectType record);
+				onObjectWrittenTask = _onObjectWritten.Invoke(_keyspaceId, record);
+			}
+			await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
+			if (onObjectWrittenTask != null)
+			{
+				await onObjectWrittenTask;
+			}
+		}
+
+		_values.AddOrUpdate(key, new DataStorePartitionValue(payload, isFinalized), (_, _) => new DataStorePartitionValue(payload, isFinalized));
+	}
+
 	private static bool ShouldRefresh(DateTime creationTime)
 	{
 		if (creationTime < DateTime.Now.AddDays(-7))
 		{
-			// if the record is more then 7 days old we touch it to make sure its kept alive
+			// if the record is more than 7 days old we touch it to make sure its kept alive
 			return true;
 		}
 
@@ -283,13 +334,11 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		await EnsureHydrationAsync(cancellationToken);
 		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
 		{
-			TObjectType record = CbSerializer.Deserialize<TObjectType>(value.Bytes);
-
-			await InsertAsync(key, record, isFinalized: true, cancellationToken);
+			await RefreshAsync(key, value, isFinalized: true, cancellationToken);
 		}
 	}
 
-	public async Task<TObjectType?> FindAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
 		await EnsureHydrationAsync(cancellationToken);
 		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
@@ -299,14 +348,12 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 			
 			try
 			{
-				TObjectType record = CbSerializer.Deserialize<TObjectType>(value.Bytes);
-
 				if (shouldRefresh)
 				{
-					await InsertAsync(key, record, isFinalized: true, cancellationToken);
+					await RefreshAsync(key, value, isFinalized: true, cancellationToken);
 				}
 
-				return record;
+				return value;
 			}
 			catch (Exception)
 			{
@@ -318,42 +365,11 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		return null;
 	}
 
-	public async Task<(TObjectType?, DataStorePartitionValue?)> FindValueAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
-	{
-		await EnsureHydrationAsync(cancellationToken);
-		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
-		{
-			// object was requested, refresh it if we last read it a while ago to make sure it stays alive
-			bool shouldRefresh = ShouldRefresh(value.CreationTime);
-			
-			try
-			{
-				TObjectType record = CbSerializer.Deserialize<TObjectType>(value.Bytes);
-
-				if (shouldRefresh)
-				{
-					await InsertAsync(key, record, isFinalized: true, cancellationToken);
-				}
-
-				return (record, value);
-			}
-			catch (Exception)
-			{
-				// invalid object, ignore it
-				return (null, null);
-			}
-		}
-
-		return (null, null);
-	}
-
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
 		await EnsureHydrationAsync(cancellationToken);
-		DataStorePartitionValueContainer container = new DataStorePartitionValueContainer(key, Array.Empty<byte>());
-		byte[] b = container.SerializeToCompactBinary();
 		// insert the delete record into the log
-		await _tableLog.InsertAsync(key, b, cancellationToken: cancellationToken);
+		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
 		_values.TryRemove(key, out _);
 	}
@@ -363,7 +379,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		await _tableLog.FlushAsync(cancellationToken);
 	}
 
-	public async IAsyncEnumerable<(DataStorePartitionKey, TObjectType)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		await EnsureHydrationAsync(cancellationToken);
 
@@ -372,20 +388,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 			DataStorePartitionValue value = pair.Value;
 			DataStorePartitionKey key = pair.Key;
 
-			TObjectType? record = null;
-			try
-			{
-				record = CbSerializer.Deserialize<TObjectType>(value.Bytes);
-			}
-			catch (Exception)
-			{
-				// invalid object, ignore it
-			}
-
-			if (record != null)
-			{
-				yield return (key, record);
-			}
+			yield return (key, value);
 		}
 	}
 
@@ -405,5 +408,10 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		{
 			await RehydratePartitionAsync(cancellationToken);
 		}
+	}
+
+	public void Dispose()
+	{
+		_hydrationInProgress.Dispose();
 	}
 }

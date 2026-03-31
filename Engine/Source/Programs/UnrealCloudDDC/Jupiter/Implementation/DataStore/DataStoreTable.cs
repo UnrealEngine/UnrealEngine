@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Jupiter.DataStore;
 
-public class DataStoreTable<TObjectType> where TObjectType : class
+public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
@@ -31,7 +31,7 @@ public class DataStoreTable<TObjectType> where TObjectType : class
 	public async Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, s => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
 
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
@@ -42,23 +42,16 @@ public class DataStoreTable<TObjectType> where TObjectType : class
 		await partition.EnsureRefreshAsync(key, cancellationToken);
 	}
 
-	public async Task<TObjectType?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task<DataStorePartitionValue?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		TObjectType? value = await partition.FindAsync(key, cancellationToken);
+		DataStorePartitionValue? value = await partition.FindAsync(key, cancellationToken);
 		return value;
-	}
-
-	public async Task<(TObjectType?, DataStorePartitionValue?)> FindValueAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
-	{
-		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		(TObjectType?, DataStorePartitionValue?) pair = await partition.FindValueAsync(key, cancellationToken);
-		return pair;
 	}
 
 	private ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> GetPartitionsForKeyspace(KeyspaceId keyspace)
 	{
-		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = _partitions.GetOrAdd(keyspace, id => new ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>());
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = _partitions.GetOrAdd(keyspace, _ => new ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>());
 		return partitions;
 	}
 
@@ -71,7 +64,7 @@ public class DataStoreTable<TObjectType> where TObjectType : class
 			throw new TaskCanceledException();
 		}
 
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, s => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
 		return Task.FromResult(partition);
 	}
 
@@ -98,7 +91,7 @@ public class DataStoreTable<TObjectType> where TObjectType : class
 
 	public IEnumerable<string> GetPrefixesForNamespaceAsync(KeyspaceId keyspace, CancellationToken cancellationToken)
 	{
-		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>? partitions = GetPartitionsForKeyspace(keyspace);
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
 
 		foreach (string prefix in partitions.Keys)
 		{
@@ -116,10 +109,10 @@ public class DataStoreTable<TObjectType> where TObjectType : class
 		await partition.EnsureHydrationAsync(cancellationToken);
 	}
 
-	public async IAsyncEnumerable<(DataStorePartitionKey, TObjectType)> EnumerateRecordsAsync(KeyspaceId keyspace, string prefix, [EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync(KeyspaceId keyspace, string prefix, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		await foreach ((DataStorePartitionKey key, TObjectType p) in partition.EnumerateRecordsAsync(cancellationToken))
+		await foreach ((DataStorePartitionKey key, DataStorePartitionValue p) in partition.EnumerateRecordsAsync(cancellationToken))
 		{
 			yield return (key, p);
 		}

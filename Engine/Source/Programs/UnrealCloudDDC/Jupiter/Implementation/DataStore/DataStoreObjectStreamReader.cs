@@ -11,13 +11,12 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Serialization;
 
 namespace Jupiter.DataStore;
 public record CbObjectStreamHeader
 {
 	private const uint ExpectedMagic = 0xb7756362;
-	private const uint CurrentVersion = 1;
+	private const uint CurrentVersion = 2;
 
 	public CbObjectStreamHeader()
 	{
@@ -53,7 +52,7 @@ public record CbObjectStreamHeader
 
 		if (version != CurrentVersion)
 		{
-			throw new InvalidStreamException($"Unsupported version found version {{version}} but expected version {CurrentVersion}");
+			throw new InvalidStreamException($"Unsupported version found version {version} but expected version {CurrentVersion}");
 		}
 
 		// skip the 2 reserved uints
@@ -67,69 +66,57 @@ public record CbObjectStreamHeader
 
 	public uint Magic { get; set; }
 }
-internal class CbObjectStreamReader : IDisposable, IAsyncDisposable
+
+internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize) : IDisposable, IAsyncDisposable
 {
-	private readonly FileStream _fs;
-	private readonly int _bufferSize;
-	private readonly string _debugFileName;
-
-	public CbObjectStreamReader(string debugFileName, FileStream fs, int bufferSize)
-	{
-		_debugFileName = debugFileName;
-		_fs = fs;
-		_bufferSize = bufferSize;
-	}
-
 	public void Dispose()
 	{
-		_fs.Dispose();
+		fs.Dispose();
 	}
 
 	public async ValueTask DisposeAsync()
 	{
-		await _fs.DisposeAsync();
+		await fs.DisposeAsync();
 	}
 		
-	public async IAsyncEnumerable<byte[]> GetObjectBuffersAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(DataStorePartitionKey, byte[])> GetObjectBuffersAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
-		using IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(_bufferSize);
+		using IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(bufferSize);
 		Memory<byte> savedMem = owner.Memory;
 		int amountOfMemorySaved = 0;
 
-		CbObjectStreamHeader header = CbObjectStreamHeader.ReadHeader(_fs);
-		// make sure its version 1
-		Debug.Assert(header.Version == 1);
+		CbObjectStreamHeader header = CbObjectStreamHeader.ReadHeader(fs);
+		// make sure its version 2
+		Debug.Assert(header.Version == 2);
 
-		int objectsFound = 0;
-
-		// we need at least 10 bytes to be sure we have enough space to fit the payload varint
-		const int NeededBytesRemaining = 10;
+		// we need at least 24 bytes to be sure we have enough space to fit the key and the payload length int
+		const int NeededBytesRemaining = 24;
 
 		// double buffered read all bytes of the stream, enqueuing objects as we find them
-		ConcurrentQueue<byte[]> objects = new ConcurrentQueue<byte[]>(); 
-		Task readTask = _fs.ReadAllBytesAsync(_bufferSize, (mem) =>
+		ConcurrentQueue<(DataStorePartitionKey, byte[])> objects = new ConcurrentQueue<(DataStorePartitionKey, byte[])>(); 
+		Task readTask = fs.ReadAllBytesAsync(bufferSize, (mem) =>
 		{
 			int bytesRemaining = mem.Length;
 			if (amountOfMemorySaved != 0)
 			{
 				// had partial read in the previous iteration, combining the two buffers together to form a complete object
-				using IMemoryOwner<byte> tempMemory = MemoryPool<byte>.Shared.Rent(_bufferSize);
+				using IMemoryOwner<byte> tempMemory = MemoryPool<byte>.Shared.Rent(bufferSize);
 
 				int remainingRoomInBuffer = bytesRemaining - amountOfMemorySaved;
 				savedMem[..amountOfMemorySaved].CopyTo(tempMemory.Memory);
 				mem[0..remainingRoomInBuffer].CopyTo(tempMemory.Memory[amountOfMemorySaved..]);
+				int usedInTempMemory = amountOfMemorySaved + remainingRoomInBuffer;
 
-				CbField field = new CbField(tempMemory.Memory);
-				int fieldSize = field.GetSize();
+				MemoryReader reader = new MemoryReader(tempMemory.Memory[..usedInTempMemory]);
+				DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
+				int length = reader.ReadInt32();
+				byte[] b = reader.ReadFixedLengthBytes(length).ToArray();
+
+				int fieldSize = 20 + 4 + length;
 				Debug.Assert(fieldSize <= FilesystemDataStoreTableLog.MaxObjectSize);
-				Debug.Assert(CbFieldUtils.IsArray(field.TypeWithFlags));
-				Debug.Assert(field.AsArray().Count == 2);
-				Debug.Assert(!CbFieldUtils.HasFieldName(field.TypeWithFlags));
 
 				int bytesFromNewMemory = fieldSize - amountOfMemorySaved;
-
-				objects.Enqueue(tempMemory.Memory[..fieldSize].ToArray());
-				objectsFound++;
+				objects.Enqueue((key, b));
 
 				mem = mem[bytesFromNewMemory..];
 				amountOfMemorySaved = 0;
@@ -138,23 +125,14 @@ internal class CbObjectStreamReader : IDisposable, IAsyncDisposable
 
 			while (bytesRemaining > NeededBytesRemaining)
 			{
-				CbField field = new CbField(mem);
-				int fieldSize = field.GetSize();
-				int payloadSize = (int)field.GetPayloadSize();
-
-				if (!CbFieldUtils.IsArray(field.TypeWithFlags))
-				{
-					// TODO: Skip the object?
-					// TODO: Invalid stream, stop reading it, we should log a bunch of errors here
-					//_logger.ErrorFormat("Invalid stream when reading {Path}", _debugFileName);
-					throw new InvalidStreamException($"Invalid stream at path: {_debugFileName}");
-				}
-				Debug.Assert(fieldSize <= FilesystemDataStoreTableLog.MaxObjectSize);
-				Debug.Assert(CbFieldUtils.IsArray(field.TypeWithFlags));
-				Debug.Assert(!CbFieldUtils.HasFieldName(field.TypeWithFlags));
-				// if the payload size is smaller than the buffer or if the reported field size is the same or larger than the payload we have a partial read
-				// as the field should always be the payload plus a byte for the type (field size is reported in relation to the buffer we had)
-				if (payloadSize > bytesRemaining || payloadSize >= fieldSize)
+				MemoryReader reader = new MemoryReader(mem);
+				DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
+				int length = reader.ReadInt32();
+				
+				int payloadSize = 20 + 4 + length;
+				Debug.Assert(payloadSize <= FilesystemDataStoreTableLog.MaxObjectSize);
+				// if the expected payload size is larger than what is left in the buffer we have made a partial read and need the next chunk
+				if (payloadSize > bytesRemaining)
 				{
 					// partial read, we need to save these bytes for the next iteration
 					mem[..bytesRemaining].CopyTo(savedMem);
@@ -164,12 +142,13 @@ internal class CbObjectStreamReader : IDisposable, IAsyncDisposable
 				}
 				else
 				{
-					// full object read
-					bytesRemaining -= fieldSize;
+					byte[] b = reader.ReadFixedLengthBytes(length).ToArray();
 
-					objects.Enqueue(mem[..fieldSize].ToArray());
-					objectsFound++;
-					mem = mem[fieldSize..];
+					// full object read
+					bytesRemaining -= payloadSize;
+
+					objects.Enqueue((key, b));
+					mem = mem[payloadSize..];
 				}
 			}
 
@@ -185,14 +164,14 @@ internal class CbObjectStreamReader : IDisposable, IAsyncDisposable
 
 		while (true)
 		{
-			while (objects.TryDequeue(out byte[]? b))
+			while (objects.TryDequeue(out (DataStorePartitionKey, byte[]) pair))
 			{
 				if (cancellationToken.IsCancellationRequested)
 				{
 					break;
 				}
 
-				yield return b;
+				yield return (pair.Item1, pair.Item2);
 			}
 
 			if (cancellationToken.IsCancellationRequested)
@@ -211,14 +190,14 @@ internal class CbObjectStreamReader : IDisposable, IAsyncDisposable
 		await readTask;
 
 		// process any remaining objects
-		while (objects.TryDequeue(out byte[]? b))
+		while (objects.TryDequeue(out (DataStorePartitionKey, byte[]) pair))
 		{
 			if (cancellationToken.IsCancellationRequested)
 			{
 				break;
 			}
 
-			yield return b;
+			yield return (pair.Item1, pair.Item2);
 		}
 	}
 }

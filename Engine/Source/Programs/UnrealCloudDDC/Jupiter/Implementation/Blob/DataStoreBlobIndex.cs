@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Options;
@@ -51,8 +50,8 @@ namespace Jupiter.Implementation.Blob
 
 		public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
 		{
-			DataStoreBlobRecord? record = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), cancellationToken);
-			return record != null;
+			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), cancellationToken);
+			return value != null;
 		}
 
 		public IAsyncEnumerable<(NamespaceId, BlobId)> GetAllBlobsAsync(CancellationToken cancellationToken = default)
@@ -111,15 +110,12 @@ namespace Jupiter.Implementation.Blob
 		}
 	}
 
-	internal class DataStoreBlobRecord
+	internal record struct DataStoreBlobRecord : IDataStoreTableObject<DataStoreBlobRecord>
 	{
-		[CbField("c")]
-		public IoHash? ContentId { get; set; }
+		public IoHash ContentId { get; set; }
 
-		[CbField("r")]
 		public ulong UncompressedSize { get; set; }
 
-		[CbField("s")]
 		public ulong CompressedSize { get; set; }
 
 		public DataStoreBlobRecord(ContentId contentId, ulong uncompressedSize, ulong compressedSize)
@@ -129,10 +125,11 @@ namespace Jupiter.Implementation.Blob
 			CompressedSize = compressedSize;
 		}
 
-		// used by cb serialization
-		public DataStoreBlobRecord()
+		public DataStoreBlobRecord(IoHash contentId, ulong uncompressedSize, ulong compressedSize)
 		{
-			ContentId = null!;
+			ContentId = contentId;
+			UncompressedSize = uncompressedSize;
+			CompressedSize = compressedSize;
 		}
 
 		public static DataStorePartitionKey GetPartitionKey(BlobId blobId)
@@ -147,6 +144,38 @@ namespace Jupiter.Implementation.Blob
 				return null;
 			}
 			return new DataStorePartitionKey(blobId.HashData);
+		}
+
+		public static byte[] Serialize(DataStoreBlobRecord self)
+		{
+			byte[] payload = new byte[20 + 8 + 8];
+			MemoryWriter writer = new MemoryWriter(payload);
+
+			writer.WriteFixedLengthBytes(self.ContentId.ToByteArray().AsSpan());
+			writer.WriteUInt64(self.UncompressedSize);
+			writer.WriteUInt64(self.CompressedSize);
+
+			return payload;
+		}
+
+		public static void Deserialize(byte[] payload, out DataStoreBlobRecord record)
+		{
+			MemoryReader reader = new MemoryReader(payload);
+			IoHash hash = new IoHash(reader.ReadFixedLengthBytes(20).Span);
+			ulong uncompressedSize = reader.ReadUInt64();
+			ulong compressedSize = reader.ReadUInt64();
+
+			record = new DataStoreBlobRecord(hash, uncompressedSize, compressedSize);
+		}
+
+		public static bool HasSortKey()
+		{
+			return false;
+		}
+
+		public static byte[] GetSortKey(DataStoreBlobRecord self)
+		{
+			return null!;
 		}
 	}
 }

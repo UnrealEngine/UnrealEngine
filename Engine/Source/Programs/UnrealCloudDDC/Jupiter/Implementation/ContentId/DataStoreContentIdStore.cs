@@ -7,7 +7,6 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.DataStore;
 
@@ -29,7 +28,13 @@ namespace Jupiter.Implementation
 		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
 		{
 			// if cid is not found, we should check if the cid resolves to a blob
-			DataStoreCidRecord? record = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), cancellationToken);
+			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), cancellationToken);
+			DataStoreCidRecord? record = null;
+			if (value != null)
+			{
+				value.AsObject(out DataStoreCidRecord innerRecord);
+				record = innerRecord;
+			}
 
 			// TODO: Multiple records could match this cid and we should resolve them based on weight
 			/*if (record != null && record.Blobs != null)
@@ -53,7 +58,7 @@ namespace Jupiter.Implementation
 			}*/
 			if (record != null)
 			{
-				BlobId b = BlobId.FromIoHash(record.Blob!.Value);
+				BlobId b = BlobId.FromIoHash(record.Value.Blob);
 				if (await _blobService.ExistsAsync(ns, b, cancellationToken: cancellationToken))
 				{
 					return [b];
@@ -82,9 +87,9 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId contentId, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			DataStoreCidRecord? record = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), cancellationToken);
+			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), cancellationToken);
 
-			if (record == null)
+			if (value == null)
 			{
 				yield break;
 			}
@@ -104,20 +109,11 @@ namespace Jupiter.Implementation
 		}
 	}
 
-	internal class DataStoreCidRecord
+	internal record struct DataStoreCidRecord : IDataStoreTableObject<DataStoreCidRecord>
 	{
-		// TODO: Secondary key
-		[CbField("b")]
-		public IoHash? Blob { get; set; }
+		public IoHash Blob { get; set; }
 
-		[CbField("s")]
 		public int Weight { get; set; }
-
-		// used by cb serialization
-		public DataStoreCidRecord()
-		{
-			Blob = null;
-		}
 
 		public DataStoreCidRecord(BlobId blob)
 		{
@@ -126,7 +122,7 @@ namespace Jupiter.Implementation
 
 		public static DataStorePartitionKey GetPartitionKey(ContentId cid)
 		{
-			return new DataStorePartitionKey(StringUtils.ToHashFromHexString(cid.ToString()!));
+			return new DataStorePartitionKey(StringUtils.ToHashFromHexString(cid.ToString()));
 		}
 
 		public static DataStorePartitionKey? MaybeGetPartitionKey(ContentId? cid)
@@ -135,7 +131,37 @@ namespace Jupiter.Implementation
 			{
 				return null;
 			}
-			return new DataStorePartitionKey(StringUtils.ToHashFromHexString(cid.ToString()!));
+			return new DataStorePartitionKey(StringUtils.ToHashFromHexString(cid.ToString()));
+		}
+
+		public static byte[] Serialize(DataStoreCidRecord self)
+		{
+			byte[] payload = new byte[20 + 4];
+			MemoryWriter writer = new MemoryWriter(payload);
+
+			writer.WriteFixedLengthBytes(self.Blob.ToByteArray());
+			writer.WriteInt32(self.Weight);
+
+			return payload;
+		}
+
+		public static void Deserialize(byte[] payload, out DataStoreCidRecord record)
+		{
+			MemoryReader reader = new MemoryReader(payload);
+			BlobId hash = new BlobId(reader.ReadFixedLengthBytes(20).ToArray());
+			int weight = reader.ReadInt32();
+
+			record = new DataStoreCidRecord(hash) {Weight = weight};
+		}
+
+		public static bool HasSortKey()
+		{
+			return false;
+		}
+
+		public static byte[] GetSortKey(DataStoreCidRecord self)
+		{
+			return BitConverter.GetBytes(self.Weight);
 		}
 	}
 }

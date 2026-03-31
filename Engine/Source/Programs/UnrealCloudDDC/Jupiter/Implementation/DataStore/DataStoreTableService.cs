@@ -21,7 +21,7 @@ public enum TableType
 
 public interface IDataStoreTableService
 {
-	DataStoreTable<T> GetTableByType<T>() where T : class;
+	DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>;
 	IEnumerable<TableType> GetTableTypes();
 
 	Task HydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
@@ -55,11 +55,7 @@ public class DataStoreTableService : IDataStoreTableService
 		if (record.Blob.Length == 0)
 		{
 			_blobService ??= _provider.GetRequiredService<IBlobService>();
-			if (!record.BlobHash.HasValue)
-			{
-				throw new NotImplementedException("Inlined blob hash is missing and no inlined blob found, unable to fetch blobs");
-			}
-			await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash.Value));
+			await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash));
 
 			byte[] b = await blobContents.Stream.ReadAllBytesAsync();
 			cb = new CbObject(b);
@@ -97,7 +93,7 @@ public class DataStoreTableService : IDataStoreTableService
 		}
 	}
 
-	private DataStoreTable<T> AddTableOfType<T>(TableType key, Func<KeyspaceId, T, Task>? onRecordUpdated = null) where T : class
+	private DataStoreTable<T> AddTableOfType<T>(TableType key, Func<KeyspaceId, T, Task>? onRecordUpdated = null) where T : struct, IDataStoreTableObject<T>
 	{
 		DataStoreTable<T> table = new DataStoreTable<T>(_provider, key, onRecordUpdated);
 		string typeName = typeof(T).Name;
@@ -114,13 +110,13 @@ public class DataStoreTableService : IDataStoreTableService
 		return table;
 	}
 
-	private Task HydrateTableByTypeAsync<T>(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken) where T : class
+	private Task HydrateTableByTypeAsync<T>(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
 	{
 		DataStoreTable<T> table = GetTableByType<T>();
 		return table.HydratePrefixAsync(keyspace, prefix, cancellationToken);
 	}
 
-	public DataStoreTable<T> GetTableByType<T>() where T : class
+	public DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>
 	{
 		string typeName = typeof(T).Name;
 		if (_typeToName.TryGetValue(typeName, out TableType tableName))
@@ -131,10 +127,8 @@ public class DataStoreTableService : IDataStoreTableService
 				{
 					return table;
 				}
-				else
-				{
-					throw new InvalidCastException($"Table {tableName} not convertible to type {typeName}");
-				}
+			
+				throw new InvalidCastException($"Table {tableName} not convertible to type {typeName}");
 			}
 		}
 
@@ -143,10 +137,10 @@ public class DataStoreTableService : IDataStoreTableService
 
 	public async Task RunGarbageCollectionAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
-		Task GcTableByTypeAsync<T>(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken) where T : class
+		Task GcTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
 		{
 			DataStoreTable<T> table = GetTableByType<T>();
-			return table.RunGarbageCollectionAsync(keyspace, prefix, cancellationToken);
+			return table.RunGarbageCollectionAsync(k, p, ct);
 		}
 
 		switch (type)

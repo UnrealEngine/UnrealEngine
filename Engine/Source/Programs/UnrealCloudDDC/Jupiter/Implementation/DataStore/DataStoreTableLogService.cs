@@ -14,7 +14,7 @@ namespace Jupiter.DataStore;
 public interface IDataStoreTableLog
 {
 	public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default);
-	public IAsyncEnumerable<(DataStoreSegmentId, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default);
+	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default);
 	public Task FlushAsync(CancellationToken cancellationToken);
 	public Task ReconcileLogEntriesAsync(CancellationToken cancellationToken);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
