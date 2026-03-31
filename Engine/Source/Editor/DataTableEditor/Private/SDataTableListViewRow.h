@@ -101,9 +101,6 @@ public:
 
 private:
 
-	void OnSearchForReferences();
-	void OnInsertNewRow(ERowInsertionPosition InsertPosition);
-	
 	FReply OnRowDrop(const FDragDropEvent& DragDropEvent);
 
 	TSharedRef<SWidget> MakeCellWidget(const int32 InRowIndex, const FName& InColumnId);
@@ -112,8 +109,6 @@ private:
 	void OnRowDragLeave(const FDragDropEvent& DragDropEvent);
 
 	virtual const FSlateBrush* GetBorder() const;
-
-	void OnMoveToExtentClicked(FDataTableEditorUtils::ERowMoveDirection MoveDirection);
 
 	TSharedRef<SWidget> MakeRowActionsMenu();
 

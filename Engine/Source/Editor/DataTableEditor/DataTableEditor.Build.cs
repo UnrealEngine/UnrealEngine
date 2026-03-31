@@ -22,7 +22,8 @@ public class DataTableEditor : ModuleRules
 				"EditorFramework",
 				"UnrealEd",
 				"Json",
-				"DeveloperSettings"
+				"DeveloperSettings",
+				"ToolMenus"
 			}
 			);
 
