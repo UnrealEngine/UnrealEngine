@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "RHIDefinitions.h"
 #include "Stats/Stats.h"
@@ -79,6 +80,16 @@ private:
 	uint32 Capacity = 0;
 
 	FCriticalSection CriticalSection;
+
+#if DO_CHECK
+	// Debug tracking of outstanding allocations to detect double-free.
+	struct FDebugDescriptorAllocation
+	{
+		uint32 Count = 0;
+		TArray<uint64, TInlineAllocator<16>> Callstack;
+	};
+	TMap<uint32, FDebugDescriptorAllocation> DebugOutstandingAllocations;
+#endif
 
 #if STATS
 	TArray<TStatId> Stats;
