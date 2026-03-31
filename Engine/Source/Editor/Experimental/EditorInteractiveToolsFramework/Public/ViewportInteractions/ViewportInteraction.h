@@ -129,8 +129,11 @@ public:
 	/** Called every frame. */
 	virtual void Tick(float InDeltaTime) const {}
 	
+	/** Called every frame to render tools to world space */
+	virtual void Render(IToolsContextRenderAPI* InRenderAPI) { }
+
 	/** Called every frame to render tools to a 2D canvas */
-	virtual void Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InteractionState) {}
+	virtual void Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) { }
 
 	TArray<TObjectPtr<UInputBehavior>> GetInputBehaviors()
 	{

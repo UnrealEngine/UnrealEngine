@@ -119,9 +119,14 @@ public:
 	UE_API void Tick(float InDeltaTime) const;
 
 	/**
-	 * Renders the active tool on the specified View/Canvas
+	 * Renders the active tool on the specified View/World
 	 */
-	UE_API void RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const;
+	UE_API void RenderTools(IToolsContextRenderAPI* InRenderAPI) const;
+
+	/**
+	 * Draws the active tool on the specified View/Canvas
+	 */
+	UE_API void DrawTools(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) const;
 
 	/**
 	 * Add the specified interactions to this Behavior Source
