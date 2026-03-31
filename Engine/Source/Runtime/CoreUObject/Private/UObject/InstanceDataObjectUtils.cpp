@@ -886,6 +886,22 @@ namespace UE
 		return bResult;
 	}
 
+	bool CanCreatePropertyBagPlaceholderSuperType(const UStruct* SuperType)
+	{
+		bool bResult = false;
+
+		if ((SuperType->GetFName() == NAME_Component) && (SuperType->GetClass()->GetFName() == NAME_VerseClass))
+		{
+			bResult = true;
+		}
+		else if ((SuperType->GetFName() == NAME_Entity) && (SuperType->GetClass()->GetFName() == NAME_Class))
+		{
+			bResult = true;
+		}
+
+		return bResult;
+	}
+
 	bool IsClassOfInstanceDataObjectClass(const UStruct* Class)
 	{
 		return Class->IsA(UInstanceDataObjectClass::StaticClass()) || Class->IsA(UInstanceDataObjectStruct::StaticClass());

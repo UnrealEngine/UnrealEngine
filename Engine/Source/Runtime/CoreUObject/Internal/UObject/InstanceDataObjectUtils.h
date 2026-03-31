@@ -57,6 +57,7 @@ bool CanCreatePropertyBagPlaceholderForType(const UClass* ClassKind, const UStru
 
 /** Query if a given type can serve as a super-type for a placeholder type. */
 bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType);
+UE_API bool CanCreatePropertyBagPlaceholderSuperType(const UStruct* SuperType);
 
 /** Helper to check if a class is an IDO class. */
 UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
