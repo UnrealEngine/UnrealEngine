@@ -166,6 +166,9 @@ void UPCGSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 	Super::AddReferencedObjects(InThis, Collector);
 
 	UPCGSubsystem* PCGSubsystem = CastChecked<UPCGSubsystem>(InThis);
+#if WITH_EDITOR
+	PCGSubsystem->IPCGBaseSubsystem::AddReferencedObjects(Collector);
+#endif // WITH_EDITOR
 	
 	if (FPCGRuntimeGenScheduler* RuntimeGenScheduler = PCGSubsystem->GetRuntimeGenScheduler())
 	{

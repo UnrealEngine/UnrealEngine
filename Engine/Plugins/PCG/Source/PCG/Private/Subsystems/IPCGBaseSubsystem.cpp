@@ -284,6 +284,7 @@ uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 
 void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
+	check(IsInGameThread());
 	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
 
 	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
@@ -307,7 +308,7 @@ void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InEx
 
 		// Mark source as invalid, request GC (non-blocking)
 		ExecutionSource->MarkAsGarbage();
-		GEngine->ForceGarbageCollection(true);
+		GEngine->ForceGarbageCollection();
 	}
 }
 
