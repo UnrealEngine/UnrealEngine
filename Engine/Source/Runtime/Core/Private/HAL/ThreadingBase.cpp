@@ -849,8 +849,20 @@ FEventRef::~FEventRef()
 -----------------------------------------------------------------------------*/
 
 FSharedEventRef::FSharedEventRef(EEventMode Mode  /* = EEventMode::AutoReset */)
-	: Ptr(TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().GetRawEvent(),
-		[](FEvent* Event) { TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().ReturnRawEvent(Event); })
+	: Ptr(Mode == EEventMode::ManualReset
+			? TLazySingleton<TEventPool<EEventMode::ManualReset>>::Get().GetRawEvent()
+			: TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().GetRawEvent(),
+		[](FEvent* Event)
+		{
+			if (Event->IsManualReset())
+			{
+				TLazySingleton<TEventPool<EEventMode::ManualReset>>::Get().ReturnRawEvent(Event);
+			}
+			else
+			{
+				TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().ReturnRawEvent(Event);
+			}
+		})
 {
 }
 
