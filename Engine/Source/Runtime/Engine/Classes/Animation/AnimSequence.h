@@ -26,6 +26,7 @@
 
 #if WITH_EDITOR
 #include "AnimData/IAnimationDataModel.h"
+#include "Async/Mutex.h"
 #endif // WITH_EDITOR
 
 #include "AnimSequence.generated.h"

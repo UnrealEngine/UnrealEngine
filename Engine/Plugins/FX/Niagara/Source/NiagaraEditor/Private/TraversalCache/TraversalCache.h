@@ -8,6 +8,7 @@
 #include "NiagaraTypes.h"
 #include "TraversalCache/TraversalShared.h"
 #include "UObject/ObjectKey.h"
+#include "Async/Mutex.h"
 
 class UEdGraphPin;
 class UNiagaraNode;
@@ -252,3 +253,4 @@ EStackFunctionReadFilterFlags operator~(
 	EStackFunctionReadFilterFlags Flags);
 
 } // UE::Niagara::TraversalCache
+

@@ -6,6 +6,7 @@
 #include "Misc/Guid.h"
 #include "CollectionManagerTypes.h"
 #include "Templates/DontCopy.h"
+#include "Async/Mutex.h"
 
 class FTextFilterExpressionEvaluator;
 class ITextFilterExpressionContext;

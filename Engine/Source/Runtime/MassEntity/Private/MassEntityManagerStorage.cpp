@@ -5,6 +5,7 @@
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Templates/SharedPointer.h"
+#include "Async/UniqueLock.h"
 
 namespace UE::Mass
 {

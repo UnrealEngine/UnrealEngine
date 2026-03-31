@@ -13,6 +13,7 @@
 #include "UObject/PerPlatformProperties.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
+#include "Async/Mutex.h"
 
 #include "SkinnedAssetCommon.generated.h"
 

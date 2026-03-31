@@ -4,6 +4,7 @@
 #include "Math/Color.h"
 #include "Math/RandomStream.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/Box2D.h"
 #include "WorldPartitionStreamingSource.generated.h"
 
 /** See https://en.wikipedia.org/wiki/Spherical_sector. */

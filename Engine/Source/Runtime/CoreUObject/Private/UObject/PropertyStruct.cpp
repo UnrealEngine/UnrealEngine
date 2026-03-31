@@ -11,6 +11,7 @@
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Async/UniqueLock.h"
 
 static inline void PreloadInnerStructMembers(FStructProperty* StructProperty)
 {

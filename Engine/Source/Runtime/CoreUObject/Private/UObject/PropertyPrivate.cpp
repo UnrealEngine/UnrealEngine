@@ -22,6 +22,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/LinkerPlaceholderClass.h"
+#include "Async/UniqueLock.h"
 
 /*-----------------------------------------------------------------------------
 	UProperty implementation.

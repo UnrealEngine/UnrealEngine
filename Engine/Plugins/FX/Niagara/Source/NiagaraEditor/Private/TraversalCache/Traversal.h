@@ -5,6 +5,7 @@
 #include "Async/RecursiveMutex.h"
 #include "Delegates/DelegateCombinations.h"
 #include "TraversalCache/TraversalShared.h"
+#include "Async/Mutex.h"
 
 namespace UE::Niagara::TraversalCache
 {
@@ -184,3 +185,4 @@ private:
 };
 
 } // UE::Niagara::TraversalCache
+

@@ -8,6 +8,7 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/IPackageLocalizationCache.h"
 #include "Internationalization/PackageLocalizationCache.h"
+#include "Async/UniqueLock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPackageLocalizationManager, Log, All);
 

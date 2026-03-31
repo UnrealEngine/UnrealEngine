@@ -12,6 +12,8 @@
 #include "Internationalization/Text.h"
 #include "Async/TaskGraphFwd.h"
 #include <atomic>
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 
 struct IConsoleCommand;
 class IConsoleVariable;

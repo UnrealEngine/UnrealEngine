@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Types/SlateVector2.h"
+#include "Math/Box2D.h"
 
 namespace UE::Slate
 {

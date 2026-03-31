@@ -10,6 +10,7 @@
 #include "Math/Ray.h"
 #include "Math/Sphere.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/FallbackStruct.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"

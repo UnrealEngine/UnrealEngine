@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "TraversalCache/TraversalShared.h"
+#include "Async/Mutex.h"
 
 class UClass;
 class UEdGraphNode;

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "NiagaraScriptStatsViewModel.generated.h"
 
 class FNiagaraSystemViewModel;

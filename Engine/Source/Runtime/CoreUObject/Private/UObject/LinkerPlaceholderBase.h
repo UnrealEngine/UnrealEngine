@@ -8,6 +8,7 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Field.h"
+#include "Async/UniqueLock.h"
 
 FORCEINLINE bool UseCircularDependencyLoadDeferring()
 {
