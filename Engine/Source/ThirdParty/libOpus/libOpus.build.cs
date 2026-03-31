@@ -89,16 +89,13 @@ public class libOpus : ModuleRules
 				PublicAdditionalLibraries.Add(LibraryPath + "Unix/" + Target.Architecture.LinuxName + "/libopus_fPIC.a");
 			}
 
-			if (Target.Architecture == UnrealArch.X64)
+			if (Target.LinkType == TargetLinkType.Monolithic)
 			{
-				if (Target.LinkType == TargetLinkType.Monolithic)
-				{
-					PublicAdditionalLibraries.Add(LibraryPath + "Unix/" + Target.Architecture.LinuxName + "/libresampler.a");
-				}
-				else
-				{
-					PublicAdditionalLibraries.Add(LibraryPath + "Unix/" + Target.Architecture.LinuxName + "/libresampler_fPIC.a");
-				}
+				PublicAdditionalLibraries.Add(LibraryPath + "Unix/" + Target.Architecture.LinuxName + "/libresampler.a");
+			}
+			else
+			{
+				PublicAdditionalLibraries.Add(LibraryPath + "Unix/" + Target.Architecture.LinuxName + "/libresampler_fPIC.a");
 			}
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
