@@ -28,7 +28,7 @@ void FMovieSceneMixedControlRigModule::StartupModule()
 
 void FMovieSceneMixedControlRigModule::ShutdownModule()
 {
-	if (IMovieSceneModule::IsAvailable())
+	if (IMovieSceneModule::IsAvailable() && UObjectInitialized())
 	{
 		IMovieSceneModule::Get().UnregisterCompatibleDecoration(
 			UMovieSceneControlRigParameterTrack::StaticClass(),
