@@ -861,7 +861,10 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 	if (BindingsOwner->GetBindingDataViewByID(TargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
 	{
 		TArray<FPropertyBindingPathIndirection> TargetIndirections;
-		if (ensure(TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
+		FString Error;
+		const bool bResolved = TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error);
+
+		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error))
 		{
 			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
 			TargetProperty = LastIndirection.GetProperty();
