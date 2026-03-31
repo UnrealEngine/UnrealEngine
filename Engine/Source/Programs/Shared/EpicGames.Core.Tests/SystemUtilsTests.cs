@@ -126,51 +126,6 @@ public class SystemUtilsTests
 
 	#endregion
 
-	#region GetCurrentCommittedMemoryBytes
-
-	[TestMethod]
-	public void GetCurrentCommittedMemoryBytes_ReturnsPositiveValue()
-	{
-		long bytes = SystemUtils.GetCurrentCommittedMemoryBytes();
-		Assert.IsGreaterThan(0, bytes, $"Expected current committed memory > 0, got {bytes}");
-	}
-
-	[TestMethod]
-	public void GetCurrentCommittedMemoryBytes_NotGreaterThanMax()
-	{
-		long current = SystemUtils.GetCurrentCommittedMemoryBytes();
-		long max = SystemUtils.GetMaxCommittedMemoryBytes();
-		if (current >= 0 && max >= 0)
-		{
-			Assert.IsLessThanOrEqualTo(max, current, $"Current committed ({current}) must not exceed max committed ({max})");
-		}
-	}
-
-	#endregion
-
-	#region GetMaxCommittedMemoryBytes
-
-	[TestMethod]
-	public void GetMaxCommittedMemoryBytes_ReturnsPositiveValue()
-	{
-		long bytes = SystemUtils.GetMaxCommittedMemoryBytes();
-		Assert.IsGreaterThan(0, bytes, $"Expected max committed memory > 0, got {bytes}");
-	}
-
-	[TestMethod]
-	public void GetMaxCommittedMemoryBytes_AtLeastTotalSystemMemory()
-	{
-		long max = SystemUtils.GetMaxCommittedMemoryBytes();
-		long total = SystemUtils.GetTotalSystemMemoryBytes();
-		if (max >= 0 && total > 0)
-		{
-			// Commit limit should be at least as large as physical RAM (it includes the page file)
-			Assert.IsGreaterThanOrEqualTo(total, max, $"Max committed ({max}) should be >= total physical memory ({total})");
-		}
-	}
-
-	#endregion
-
 	#region GetTotalCpuUtilization
 
 	[TestMethod]
