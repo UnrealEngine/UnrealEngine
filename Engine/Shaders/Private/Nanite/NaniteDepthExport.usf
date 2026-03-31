@@ -73,10 +73,9 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 	const uint2 PixelLocalPos = SwizzleThreadIndex(ThreadIndex & 63u);
 	const uint2 PixelPos = ((GroupId << 3) | PixelLocalPos) + ViewRect.xy;
 
-	if (any(PixelPos.xy >= ViewRect.zw))
-	{
-		return;
-	}
+    // Can't early-return for out-of-viewport pixels here. 
+    // All threads must execute DecompressDepthValue to load the necessary data into CompressedDepthData, 
+    // and must write decompressed depth to their texels since EncodeTileMinMaxDepth marks the tile as HTILE_ZMASK_EXPANDED
 
 	const uint PlatformConfig	= DepthExportConfig.x;
 	const uint PixelsWide		= DepthExportConfig.y;

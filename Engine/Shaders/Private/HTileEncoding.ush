@@ -38,7 +38,7 @@ uint EncodeTileMinMaxDepth(float MinDepth, float MaxDepth)
 #endif
 
 	// Shift up min by 2 bits, then set all four low bits.
-	return BitFieldInsertU32(BitFieldMaskU32(14, 18), HTileValue, HTileValue << 2) | 0xF /* expanded tile ZMask */;
+	return BitFieldInsertU32(BitFieldMaskU32(14, 18), HTileValue, HTileValue << 2) | HTILE_ZMASK_EXPANDED;
 }
 
 uint EncodeZRangeDelta(uint ZBase, uint ZOther)
@@ -64,7 +64,7 @@ uint EncodeTileStencilZBaseDelta(float MinDepth, float MaxDepth, uint XX, uint S
 {
 	const float MaxDepthRange = float((1 << 14) - 1);
 	
-	const uint ZMask = 0xF; // Expanded
+	const uint ZMask = HTILE_ZMASK_EXPANDED;
 	const uint ZMin  = uint(floor(MinDepth * MaxDepthRange));
 	const uint ZMax  = uint( ceil(MaxDepth * MaxDepthRange));
 	
