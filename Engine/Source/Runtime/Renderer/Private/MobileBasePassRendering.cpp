@@ -267,7 +267,7 @@ void SetupMobileBasePassUniformParameters(
 	const FViewInfo* InstancedView = View.GetInstancedView();
 
 	SetupFogUniformParameters(GraphBuilder, View, BasePassParameters.Fog, bForRealtimeSkyCapture);
-	if (InstancedView && (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled()))
+	if (InstancedView && View.UsesMobileMultiViewShaders())
 	{
 		SetupFogUniformParameters(GraphBuilder, *InstancedView, BasePassParameters.FogMMV, bForRealtimeSkyCapture);
 	}
@@ -296,7 +296,7 @@ void SetupMobileBasePassUniformParameters(
 	BasePassParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	BasePassParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 
-	const bool bIsMobileMultiViewEnabled = View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled();
+	const bool bIsMobileMultiViewEnabled = View.UsesMobileMultiViewShaders();
 	BasePassParameters.DBuffer = GetDBufferParameters(GraphBuilder, MobileBasePassTextures.DBufferTextures, View.GetShaderPlatform(), bIsMobileMultiViewEnabled);
 
 	// Don't bind the SSAO texture if we're rendering the deferred basepass. It's not needed and will result in additional barriers

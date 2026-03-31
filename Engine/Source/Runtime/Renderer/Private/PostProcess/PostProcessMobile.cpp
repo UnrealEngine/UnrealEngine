@@ -285,9 +285,7 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 
 	TArray<EBloomSetupOutputType> BloomSetupOutputType = GetBloomSetupOutputType(Inputs.bUseBloom, Inputs.bUseSun, Inputs.bUseDof, Inputs.bUseEyeAdaptation);
 
-	bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
-
-	const auto GetBloomSetupTarget = [&GraphBuilder, bIsValidVariation, &Inputs, &OutputFixedTextureSize, &BloomSetupOutputType, bUseTextureArrays](int32 OutputIndex)
+	const auto GetBloomSetupTarget = [&GraphBuilder, bIsValidVariation, &Inputs, &OutputFixedTextureSize, &BloomSetupOutputType, &View](int32 OutputIndex)
 	{
 		checkSlow(OutputIndex < BloomSetupOutputType.Num());
 
@@ -307,9 +305,7 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 			Format = PF_FloatR11G11B10;
 		}
 
-		FRDGTextureDesc BloomSetupDesc = bUseTextureArrays ?
-			FRDGTextureDesc::Create2DArray(OutputFixedTextureSize, Format, FClearValueBinding::Black, TargetableFlags, 2) :
-			FRDGTextureDesc::Create2D(OutputFixedTextureSize, Format, FClearValueBinding::Black, TargetableFlags);
+		FRDGTextureDesc BloomSetupDesc = View.CreateStereoTextureDesc(OutputFixedTextureSize, Format, FClearValueBinding::Black, TargetableFlags);
 
 		return FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomSetupDesc, GetBloomSetupOutputTypeName(BloomSetupOutputType[OutputIndex])), ERenderTargetLoadAction::ENoAction);
 	};
@@ -338,8 +334,8 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 	{
 		PSShaderParameters->RenderTargets[i] = DestRenderTargets[i].GetRenderTargetBinding();
 	}
-	//if the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
-	PSShaderParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0;
+	// If the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
+	PSShaderParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 	
 	PSShaderParameters->EyeAdaptation = EyeAdaptationParameters;
 	PSShaderParameters->BloomThreshold = View.FinalPostProcessSettings.BloomThreshold;
@@ -472,12 +468,9 @@ FScreenPassTexture AddMobileBloomDownPass(FRDGBuilder& GraphBuilder, const FView
 {
 	const FIntPoint& BufferSize = FIntPoint(Inputs.BloomDownSource.ViewRect.Max.X, Inputs.BloomDownSource.ViewRect.Max.Y);
 
-	bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
-	FRDGTextureDesc BloomDownDesc = bUseTextureArrays ?
-		FRDGTextureDesc::Create2DArray(Inputs.BloomDownOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
-		FRDGTextureDesc::Create2D(Inputs.BloomDownOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc BloomDownDesc = View.CreateStereoTextureDesc(Inputs.BloomDownOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 
-	FScreenPassRenderTarget BloomDownOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomDownDesc, TEXT("BloomDown")), FIntRect(0,0,Inputs.BloomDownOutputViewExtent.X,Inputs.BloomDownOutputViewExtent.Y) , ERenderTargetLoadAction::EClear);
+	FScreenPassRenderTarget BloomDownOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomDownDesc, TEXT("BloomDown")), FIntRect(0,0,Inputs.BloomDownOutputViewExtent.X,Inputs.BloomDownOutputViewExtent.Y), ERenderTargetLoadAction::EClear);
 
 	TShaderMapRef<FMobileBloomDownVS> VertexShader(View.ShaderMap);
 
@@ -491,7 +484,7 @@ FScreenPassTexture AddMobileBloomDownPass(FRDGBuilder& GraphBuilder, const FView
 
 	FMobileBloomDownPS::FParameters* PSShaderParameters = GraphBuilder.AllocParameters<FMobileBloomDownPS::FParameters>();
 	PSShaderParameters->RenderTargets[0] = BloomDownOutput.GetRenderTargetBinding();
-	PSShaderParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	PSShaderParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 	PSShaderParameters->View = View.GetShaderParameters();
 
 	PSShaderParameters->BloomDownSourceTexture = Inputs.BloomDownSource.Texture;
@@ -622,10 +615,7 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 	const FIntRect& ViewportRectA = Inputs.BloomUpSourceA.ViewRect;
 	const FIntRect& ViewportRectB = Inputs.BloomUpSourceB.ViewRect;
 
-	const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
-	FRDGTextureDesc BloomUpDesc = bUseTextureArrays ?
-		FRDGTextureDesc::Create2DArray(Inputs.BloomUpOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
-		FRDGTextureDesc::Create2D(Inputs.BloomUpOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc BloomUpDesc = View.CreateStereoTextureDesc(Inputs.BloomUpOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 
 	FScreenPassRenderTarget BloomUpOutput = FScreenPassRenderTarget(
 		GraphBuilder.CreateTexture(BloomUpDesc, TEXT("BloomUp")),
@@ -655,7 +645,7 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 
 	FMobileBloomUpPS::FParameters* PSShaderParameters = GraphBuilder.AllocParameters<FMobileBloomUpPS::FParameters>();
 	PSShaderParameters->RenderTargets[0] = BloomUpOutput.GetRenderTargetBinding();
-	PSShaderParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	PSShaderParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 	PSShaderParameters->View = View.GetShaderParameters();
 
 	PSShaderParameters->BloomUpSourceATexture = Inputs.BloomUpSourceA.Texture;
@@ -701,7 +691,7 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
 		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, OutputViewport, OutputViewportSize, ViewportRectA, &View](FRHICommandList& RHICmdList)
-		{
+	{
 			RHICmdList.SetViewport(0, 0, 0.0f, OutputViewportSize.X, OutputViewportSize.Y, 1.0f);
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
@@ -721,18 +711,18 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSShaderParameters);
 		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PSShaderParameters);
 
-			DrawRectangle(
-				RHICmdList,
-				0, 0,
+		DrawRectangle(
+			RHICmdList,
+			0, 0,
 				OutputViewportSize.X, OutputViewportSize.Y,
 				ViewportRectA.Min.X, ViewportRectA.Min.Y,
 				ViewportRectA.Width(), ViewportRectA.Height(),
 				OutputViewportSize,
 				FIntPoint(ViewportRectA.Width(), ViewportRectA.Height()),
-				VertexShader,
-				EDRF_UseTriangleOptimization,
-				View.GetStereoPassInstanceFactor());
-		});
+			VertexShader,
+			EDRF_UseTriangleOptimization,
+			View.GetStereoPassInstanceFactor());
+	});
 
 	return MoveTemp(BloomUpOutput);
 }
@@ -1196,11 +1186,8 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 {
 	FIntPoint OutputSize = Inputs.BloomSetup_Bloom.Texture->Desc.Extent;
 	
-	const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
-	FRDGTextureDesc SunMergeDesc = bUseTextureArrays ? 
-		FRDGTextureDesc::Create2DArray(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
-		FRDGTextureDesc::Create2D(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
-
+	FRDGTextureDesc SunMergeDesc = View.CreateStereoTextureDesc(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	
 	FScreenPassRenderTarget SunMergeOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(SunMergeDesc, TEXT("SunMerge")), ERenderTargetLoadAction::EClear);
 
 	TShaderMapRef<FMobileSunMergeVS> VertexShader(View.ShaderMap);
@@ -1223,19 +1210,19 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 	const FIntRect& BloomUpViewportRect = Inputs.BloomUp.ViewRect;
 	const FIntPoint BloomUpTextureSize = Inputs.BloomUp.Texture ? Inputs.BloomUp.Texture->Desc.Extent : FIntPoint(1, 1);
 
- 	if (Inputs.BloomUp.IsValid())
- 	{
+	if (Inputs.BloomUp.IsValid())
+	{
  		VSShaderParameters.BloomUpTextureSizeAndInvSize = FVector4f(
  			BloomUpTextureSize.X,
  			BloomUpTextureSize.Y,
  			1.0f / BloomUpTextureSize.X,
  			1.0f / BloomUpTextureSize.Y
  		);
- 	}
- 	else
- 	{
+	}
+	else
+	{
  		VSShaderParameters.BloomUpTextureSizeAndInvSize = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
- 	}
+	}
 
 	VSShaderParameters.ViewportSize = FVector4f(OutputSize.X, OutputSize.Y, 1.0f / OutputSize.X, 1.0f / OutputSize.Y);
 	
@@ -1262,7 +1249,7 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 
 	FMobileSunMergePS::FParameters* PSShaderParameters = GraphBuilder.AllocParameters<FMobileSunMergePS::FParameters>();
 	PSShaderParameters->RenderTargets[0] = SunMergeOutput.GetRenderTargetBinding();
-	PSShaderParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	PSShaderParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 	PSShaderParameters->View = View.GetShaderParameters();
 	PSShaderParameters->BloomDirtMaskTint = Settings.BloomDirtMaskTint * Settings.BloomDirtMaskIntensity;
 	PSShaderParameters->SunColorVignetteIntensity = SunColorVignetteIntensityParam;

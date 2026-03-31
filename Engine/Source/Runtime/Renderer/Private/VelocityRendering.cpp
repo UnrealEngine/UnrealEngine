@@ -645,7 +645,7 @@ void FSceneRenderer::RenderVelocities(
 
 			PassParameters->VelocityClippedDepth = BindTranslucentVelocityClippedDepthPassUniformParameters(GraphBuilder,SceneTextures, bIsTranslucentClippedDepthPass, ShaderPlatform);
 
-			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+			PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 
 			if (bIsParallelVelocity)
 			{

@@ -1011,9 +1011,9 @@ static void AddCopySceneWithoutWaterPass_Internal(
 		auto PixelShader = View.ShaderMap->GetShader<FWaterRefractionCopyPS>(PermutationVector);
 
 		// if we have a particular case of ISR where two views are laid out in side by side, we should copy both views at once
-		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		const bool bIsInstancedStereo = View.IsInstancedStereo();
 		FIntRect RectToCopy = View.ViewRect;
-		if (bIsInstancedStereoSideBySide)
+		if (bIsInstancedStereo)
 		{
 			const FViewInfo* NeighboringStereoView = View.GetInstancedView();
 			if (ensure(NeighboringStereoView))
@@ -1345,9 +1345,9 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 		}
 
 		// if we have a particular case of ISR where two views are laid out in side by side, we should copy both views at once
-		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		const bool bIsInstancedStereo = View.IsInstancedStereo();
 		FIntRect RectToCopy = View.ViewRect;
-		if (bIsInstancedStereoSideBySide)
+		if (bIsInstancedStereo)
 		{
 			const FViewInfo* NeighboringStereoView = View.GetInstancedView();
 			if (ensure(NeighboringStereoView))
@@ -1425,7 +1425,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			FIntVector DepthTextureSize = SceneWithoutWaterTextures.DepthTexture ? SceneWithoutWaterTextures.DepthTexture->Desc.GetSize() : FIntVector::ZeroValue;
 			const bool bShouldUseBilinearSamplerForDepth = SceneWithoutWaterTextures.DepthTexture && ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(SceneWithoutWaterTextures.DepthTexture->Desc.Format);
 
-			const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+			const bool bIsInstancedStereo = View.IsInstancedStereo();
 
 			FRDGTextureRef ScreenSpaceReflectionsTexture = ReflectionsColor ? ReflectionsColor : BlackDummyTexture;
 			if (ReflectionsColor && ReflectionsColor->Desc.Dimension == ETextureDimension::Texture2DArray)
@@ -1442,7 +1442,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			Parameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			Parameters.SceneNoWaterDepthTexture = SceneWithoutWaterTextures.DepthTexture ? SceneWithoutWaterTextures.DepthTexture : BlackDummyTexture;
 			Parameters.SceneNoWaterDepthSampler = bShouldUseBilinearSamplerForDepth ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
-			Parameters.SceneNoWaterMinMaxUV = SceneWithoutWaterTextures.Views[bIsInstancedStereoSideBySide ? View.PrimaryViewIndex : ViewIndex].MinMaxUV; // instanced view does not have rect initialized, instead the primary view covers both
+			Parameters.SceneNoWaterMinMaxUV = SceneWithoutWaterTextures.Views[bIsInstancedStereo ? View.PrimaryViewIndex : ViewIndex].MinMaxUV; // instanced view does not have rect initialized, instead the primary view covers both
 			Parameters.SceneNoWaterTextureSize = SceneWithoutWaterTextures.DepthTexture ? FVector2f(DepthTextureSize.X, DepthTextureSize.Y) : FVector2f();
 			Parameters.SceneNoWaterInvTextureSize = SceneWithoutWaterTextures.DepthTexture ? FVector2f(1.0f / DepthTextureSize.X, 1.0f / DepthTextureSize.Y) : FVector2f();
 			Parameters.SeparatedMainDirLightTexture = BlackDummyTexture;

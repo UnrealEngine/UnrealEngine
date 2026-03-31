@@ -889,7 +889,7 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 			GPUCountBufferOffset,
 			NumIndicesPerInstance,
 			0,
-			View.IsInstancedStereoPass(),
+			View.IsInstancedStereo(),
 			bDoGPUCulling,
 			ParticleSpriteRenderData.SourceParticleData->GetGPUDataReadyStage()
 		);

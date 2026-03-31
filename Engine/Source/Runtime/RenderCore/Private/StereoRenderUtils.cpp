@@ -9,7 +9,6 @@
 
 // enable this to printf-debug stereo rendering aspects on a device
 #define UE_DEBUG_STEREO_ASPECTS			(!UE_BUILD_SHIPPING && !UE_BUILD_TEST && !UE_EDITOR)
-#define UE_SUPPORT_MMV_FALLBACK			0
 
 #if UE_DEBUG_STEREO_ASPECTS
 	#define UE_DEBUG_SSA_LOG_INIT(Platform) \
@@ -43,14 +42,20 @@
 
 namespace UE::StereoRenderUtils
 {
+static bool bInstancedStereoIsMultiViewport = true;	
+static FAutoConsoleVariableRef CVarInstancedStereoIsMultiViewport(
+	TEXT("r.InstancedStereoIsMultiViewport"),
+	bInstancedStereoIsMultiViewport,
+	TEXT("If true, considers instanced stereo to mean multiviewport since there are now no other instanced stereo paths"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects(EShaderPlatform Platform) :
 	bInstancedStereoEnabled(false)
 	, bMobileMultiViewEnabled(false)
 	, bInstancedMultiViewportEnabled(false)
 	, bInstancedStereoNative(false)
 	, bMobileMultiViewNative(false)
-	, bMobileMultiViewFallback(false)
 {
 	check(Platform < EShaderPlatform::SP_NumPlatforms);
 	UE_DEBUG_SSA_LOG_INIT(Platform);
@@ -89,108 +94,57 @@ RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects(EShaderPlatform Platfo
 		{
 			bMobileMultiViewNative = true;
 		}
-		else if (RHISupportsInstancedStereo(Platform))
-		{
-			// ISR in mobile shaders is achieved via layered RTs and eye-dependent layer index, so unlike on desktop, it does not depend on multi-viewport
-			// If we're in a non-rendering run (cooker, DDC commandlet, anything with -nullrhi), don't check GRHI* setting, as it reflects runtime RHI capabilities.
-			const bool bVertexShaderLayerCapable = (GRHISupportsArrayIndexFromAnyShader || !FApp::CanEverRender()) && RHISupportsVertexShaderLayer(Platform);
-			UE_DEBUG_SSA_LOG_BOOL(bVertexShaderLayerCapable);
-
-			if (bVertexShaderLayerCapable)
-			{
-				// Even if MMV fallback support is disabled, we still set it to true internally to log a deprecation warning
-				bMobileMultiViewFallback = true;
-			}
-		}
 	}
 
 	UE_DEBUG_SSA_LOG_BOOL(bMobileMultiViewCoreSupport);
 	UE_DEBUG_SSA_LOG_BOOL(bMobileMultiViewNative);
-	UE_DEBUG_SSA_LOG_BOOL(bMobileMultiViewFallback);
 	UE_DEBUG_SSA_LOG(Log, TEXT("---"));
 
-	// "instanced stereo" is confusingly used to refer to two two modes:
-	// 1) regular aka "native" ISR, where the views are selected via SV_ViewportArrayIndex - uses non-mobile shaders
-	// 2) "mobile multiview fallback" ISR, which writes to a texture layer via SV_RenderTargetArrayIndex - uses mobile shaders
-	// IsInstancedStereoEnabled() will be true in both cases
-
+	// DEPRECATED: Since instanced stereo now relies on multi-viewport capability, it cannot be separately enabled from it.
 	bInstancedMultiViewportEnabled = bInstancedStereoNative && bMultiViewportCapable;
-	// Since instanced stereo now relies on multi-viewport capability, it cannot be separately enabled from it.
-	bInstancedStereoEnabled = bInstancedStereoNative;
+
+	bInstancedStereoEnabled = bInstancedStereoIsMultiViewport ? bInstancedStereoNative && bMultiViewportCapable : bInstancedStereoNative;
 	bMobileMultiViewEnabled = bMobileMultiViewNative;
 
-	// MMV fallback is deprecated as of UE 5.6
-#if UE_SUPPORT_MMV_FALLBACK
-	bInstancedStereoEnabled |= bMobileMultiViewFallback;
-	bMobileMultiViewEnabled |= bMobileMultiViewFallback;
-#endif
-
-	UE_DEBUG_SSA_LOG_BOOL(bInstancedMultiViewportEnabled);
 	UE_DEBUG_SSA_LOG_BOOL(bInstancedStereoEnabled);
 	UE_DEBUG_SSA_LOG_BOOL(bMobileMultiViewEnabled);
 	UE_DEBUG_SSA_LOG(Log, TEXT("--- StereoAspects end ---"));
 
 	// check the following invariants
 	checkf(!bMobileMultiViewNative || !bInstancedStereoEnabled, TEXT("When a platform supports MMV natively, ISR should not be enabled."));
-
-#if UE_SUPPORT_MMV_FALLBACK
-	checkf(!(bMobileMultiViewEnabled && bInstancedStereoEnabled) || bMobileMultiViewFallback, TEXT("If a platform uses MMV fallback, both MMV and ISR should be enabled."));
-	checkf(!bInstancedStereoEnabled || (bInstancedMultiViewportEnabled || bMobileMultiViewFallback), TEXT("If ISR is enabled, we need either multi-viewport (since we no longer support clip-distance method) or MMV fallback (which uses vertex layer)."));
-#else
-	checkf(!bInstancedStereoEnabled || bInstancedMultiViewportEnabled, TEXT("If ISR is enabled, we need either multi-viewport (since we no longer support clip-distance method)."));
-#endif
-}
 	
+	if (!bInstancedStereoIsMultiViewport)
+	{
+		checkf(!bInstancedStereoEnabled || bInstancedMultiViewportEnabled, TEXT("If ISR is enabled, we need either multi-viewport (since we no longer support clip-distance method)."));
+	}
+}
+
 RENDERCORE_API FStereoShaderAspects::FStereoShaderAspects() :
 	bInstancedStereoEnabled(false)
 	, bMobileMultiViewEnabled(false)
 	, bInstancedMultiViewportEnabled(false)
 	, bInstancedStereoNative(false)
 	, bMobileMultiViewNative(false)
-	, bMobileMultiViewFallback(false)
 {}
+
+FStereoShaderAspects::FStereoShaderAspects(const FStereoShaderAspects& Copy) :
+	bInstancedStereoEnabled(Copy.bInstancedStereoEnabled)
+	, bMobileMultiViewEnabled(Copy.IsMobileMultiViewEnabled())
+	, bInstancedMultiViewportEnabled(Copy.bInstancedMultiViewportEnabled)
+	, bInstancedStereoNative(Copy.bInstancedStereoNative)
+	, bMobileMultiViewNative(Copy.bMobileMultiViewNative)
+{}
+
+bool FStereoShaderAspects::IsInstancedMultiViewportEnabled() const
+{
+	return bInstancedMultiViewportEnabled;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 RENDERCORE_API void LogISRInit(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects)
 {
 	UE_LOG(LogInit, Log, TEXT("XR: Instanced Stereo Rendering is %s"), (Aspects.IsInstancedStereoEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
-	UE_LOG(LogInit, Log, TEXT("XR: MultiViewport is %s"), (Aspects.IsInstancedMultiViewportEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
 	UE_LOG(LogInit, Log, TEXT("XR: Mobile Multiview is %s"), (Aspects.IsMobileMultiViewEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Aspects.IsMobileMultiViewFallbackEnabled())
-	{
-#if UE_SUPPORT_MMV_FALLBACK
-		UE_LOG(LogInit, Log, TEXT("XR: Using MMV fallback (instanced stereo + mobile shaders via layered RTs)."))
-#else
-		UE_LOG(LogInit, Warning, TEXT("XR: Using mobile shader platform and vr.MobileMultiView=1, but MMV is not supported by the RHI. Falling back to view-by-view rendering. Try using Vulkan editor for native MMV support on desktop."))
-#endif
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-RENDERCORE_API void VerifyISRConfig(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects, EShaderPlatform ShaderPlatform)
-{
-	// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
-	// Otherwise, exit gracefully with a message box
-	if (Aspects.IsInstancedStereoEnabled() && !Aspects.IsInstancedMultiViewportEnabled() && !Aspects.IsMobileMultiViewEnabled())
-	{
-		UE_LOG(LogInit, Log, TEXT("ShaderPlatform=%d RHISupportsInstancedStereo()=%d GRHISupportsArrayIndexFromAnyShader=%d"),
-			ShaderPlatform, RHISupportsMultiViewport(ShaderPlatform), GRHISupportsArrayIndexFromAnyShader);
-
-		// MessageBoxExt may not yet handle unattended runs itself (see UE-165694), so special-case here to avoid getting stuck in a commandlet with rendering enabled
-		const FText MessageText = NSLOCTEXT("InstancedStereo", "UnableToUseInstancedStereoRenderingText", "Cannot render an Instanced Stereo-enabled project due to a missing functionality on the system. Please check log files for more info.");
-		if (!FApp::IsUnattended())
-		{
-			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *MessageText.ToString(),
-				*NSLOCTEXT("InstancedStereo", "UnableToUseInstancedStereoRendering", "Unable to use Instanced Stereo Rendering.").ToString());
-		}
-		else
-		{
-			UE_LOG(LogInit, Error, TEXT("%s"), *MessageText.ToString());
-		}
-		FPlatformMisc::RequestExitWithStatus(true, 1);
-		// unreachable
-	}
 }
 
 } // namespace UE::StereoRenderUtils

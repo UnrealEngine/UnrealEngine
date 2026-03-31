@@ -3133,7 +3133,7 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 	Result += "}\n";
 
 	// GetInstancedView definition
-	Result += "#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)\n";
+	Result += "#if INSTANCED_STEREO || MOBILE_MULTI_VIEW\n";
 	Result += "ViewState GetInstancedView(uint ViewIndex)\n";
 	Result += "{\n";
 	Result += "\tViewState Result;\n";
@@ -3153,30 +3153,46 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 			checkf((InstancedViewMember.GetNumElements() % ViewMember.GetNumElements()) == 0, TEXT("Per-view arrays are expected to be stored in an array that is an exact multiple of the original array."));
 			for (uint32 ElementIndex = 0; ElementIndex < ViewMember.GetNumElements(); ElementIndex++)
 			{
-				Result += FString::Printf(TEXT("\tResult.%s[%u] = (%s) InstancedView.%s[ViewIndex * %u + %u];\n"),
-					ViewMember.GetName(), ElementIndex, *ViewMemberTypeName, InstancedViewMember.GetName(), ViewMember.GetNumElements(), ElementIndex);
+				Result += FString::Printf(
+					TEXT("\tResult.%s[%u] = (%s) InstancedView.%s[ViewIndex * %u + %u];\n"),
+					ViewMember.GetName(),
+					ElementIndex,
+					*ViewMemberTypeName,
+					InstancedViewMember.GetName(), 
+					ViewMember.GetNumElements(), 
+					ElementIndex);
 			}
 		}
 		else if (InstancedViewMember.GetNumElements() > 1 && ViewMember.GetNumElements() == 0)
 		{
 			// if View has a scalar field for this index, and InstancedView has an array with >1 elements -> per-view scalar
 			// 	Result.TranslatedWorldToClip = (float4x4) InstancedView_TranslatedWorldToClip[ViewIndex];
-			Result += FString::Printf(TEXT("\tResult.%s = (%s) InstancedView.%s[ViewIndex];\n"),
-				ViewMember.GetName(), *ViewMemberTypeName, InstancedViewMember.GetName());
+			Result += FString::Printf(
+				TEXT("\tResult.%s = (%s) InstancedView.%s[ViewIndex];\n"),
+				ViewMember.GetName(), 
+				*ViewMemberTypeName, 
+				InstancedViewMember.GetName());
 		}
 		else if (InstancedViewMember.GetNumElements() == ViewMember.GetNumElements())
 		{
 			// if View has the same number of elements for this index as InstancedView, it's backed by a view-dependent array, assume a view-independent field
 			// 	Result.TemporalAAParams = InstancedView_TemporalAAParams;
-			Result += FString::Printf(TEXT("\tResult.%s = InstancedView.%s;\n"),
-				ViewMember.GetName(), InstancedViewMember.GetName());
+			Result += FString::Printf(
+				TEXT("\tResult.%s = InstancedView.%s;\n"),
+				ViewMember.GetName(), 
+				InstancedViewMember.GetName());
 		}
 		else
 		{
 			// something unexpected, better crash now rather than generate wrong shader code and poison DDC 
-			UE_LOG(LogShaderCompilers, Fatal, TEXT("Don't know how to copy View buffers' field %s (NumElements=%d) from InstancedView field %s (NumElements=%d)"),
-				ViewMember.GetName(), ViewMember.GetNumElements(), InstancedViewMember.GetName(), InstancedViewMember.GetNumElements()
-				);
+			UE_LOG(
+				LogShaderCompilers, 
+				Fatal,
+				TEXT("Don't know how to copy View buffers' field %s (NumElements=%d) from InstancedView field %s (NumElements=%d)"),
+				ViewMember.GetName(), 
+				ViewMember.GetNumElements(), 
+				InstancedViewMember.GetName(), 
+				InstancedViewMember.GetNumElements());
 		}
 	}
 	Result += "\tFinalizeViewState(Result);\n";
@@ -3560,8 +3576,10 @@ void GlobalBeginCompileShader(
 	{
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
+		// TODO after deprecating mmv fallback instanced stereo now means what used to be referred to as the multi viewport variant
+		// shaders need to be updated to make sure there is no MMV code that relies on INSTANCED_STEREO being ture
+		// UE-366587
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, INSTANCED_STEREO, Aspects.IsInstancedStereoEnabled());
-		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MULTI_VIEW, Aspects.IsInstancedMultiViewportEnabled());
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MOBILE_MULTI_VIEW, Aspects.IsMobileMultiViewEnabled());
 
 		// Throw a warning if we are silently disabling ISR due to missing platform support (but don't have MMV enabled).
@@ -3590,7 +3608,6 @@ void GlobalBeginCompileShader(
 	else
 	{
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, INSTANCED_STEREO, false);
-		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MULTI_VIEW, 0);
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MOBILE_MULTI_VIEW, false);
 	}
 

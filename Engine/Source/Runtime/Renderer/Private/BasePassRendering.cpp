@@ -829,7 +829,7 @@ void SetupSharedBasePassParameters(
 
 	SetupFogUniformParameters(GraphBuilder, View, SharedParameters.Fog, bForRealtimeSkyCapture);
 
-	if (View.IsInstancedStereoPass())
+	if (View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View))
 	{
 		const FViewInfo& InstancedView = *View.GetInstancedView();
 		SetupFogUniformParameters(GraphBuilder, (FViewInfo&)InstancedView, SharedParameters.FogISR, bForRealtimeSkyCapture);

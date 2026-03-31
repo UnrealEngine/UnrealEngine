@@ -1450,7 +1450,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	// Create the view's uniform buffer.
 
 	// Mobile multi-view is not side by side
-	const FIntRect EffectiveViewRect = (bIsMobileMultiViewEnabled) ? FIntRect(0, 0, ViewRect.Width(), ViewRect.Height()) : ViewRect;
+	const FIntRect EffectiveViewRect = GetMultiViewCount() > 1 ? FIntRect(0, 0, ViewRect.Width(), ViewRect.Height()) : ViewRect;
 
 	// Scene render targets may not be created yet; avoids NaNs.
 	FIntPoint EffectiveBufferSize = SceneTexturesConfig.Extent;
@@ -2441,7 +2441,7 @@ extern TSet<IPersistentViewUniformBufferExtension*> PersistentViewUniformBufferE
 
 FIntRect FViewInfo::GetFamilyViewRect() const
 {
-	if (bIsMultiViewportEnabled)
+	if (IsInstancedStereo())
 	{
 		return ViewRectWithSecondaryViews;
 	}
@@ -2461,7 +2461,7 @@ FIntRect FViewInfo::GetUnscaledFamilyViewRect() const
 	{
 		FamilyRect.Union(static_cast<const FViewInfo*>(Family->Views[ViewIdx])->UnscaledViewRect);
 
-		if (bIsMultiViewportEnabled)
+		if (IsInstancedStereo())
 		{
 			for (const FSceneView* SecondaryView : GetSecondaryViews())
 			{
@@ -4160,7 +4160,7 @@ void FSceneRenderer::ComputeFamilySize()
 		MaxFamilyY = FMath::Max(MaxFamilyY, FinalViewMaxY);
 
 		View.ViewRectWithSecondaryViews = View.ViewRect;
-		if (View.bIsMultiViewportEnabled)
+		if (View.IsInstancedStereo())
 		{
 			for (const FSceneView* SecondaryView : View.GetSecondaryViews())
 			{
@@ -4632,9 +4632,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 					const bool bPrimaryStereoView = IStereoRendering::IsAPrimaryView(View);
-					const bool bIsInstancedStereoEnabled = View.bIsInstancedStereoEnabled;
-					const bool bIsMultiViewportEnabled = View.bIsMultiViewportEnabled;
-					const bool bIsMobileMultiViewEnabled = View.bIsMobileMultiViewEnabled;
+					const bool bIsInstancedStereo = View.IsInstancedStereo();
+					const bool bIsMobileMultiViewEnabled = View.UsesMobileMultiViewShaders();
 
 					AddDrawCanvasPass(GraphBuilder, {}, View, Output,
 						[this, &View, SkinCache, bGPUSkinCacheVisualzationMode, ViewState,
@@ -4644,7 +4643,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
 						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
-						bStereoView, bPrimaryStereoView, bIsInstancedStereoEnabled, bIsMultiViewportEnabled, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
+						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
 						(FCanvas& Canvas)
 					{
 						// so it can get the screen size
@@ -4822,28 +4821,18 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #if !UE_BUILD_SHIPPING
 						if (bStereoView)
 						{
-							const TCHAR* SecondaryOrInstanced = bIsInstancedStereoEnabled ? TEXT("Instanced") : TEXT("Secondary");
+							const TCHAR* SecondaryOrInstanced = bIsInstancedStereo || bIsMobileMultiViewEnabled ? TEXT("Instanced") : TEXT("Secondary");
 							FString ViewIdString = FString::Printf(TEXT("StereoView: %s"), bPrimaryStereoView ? TEXT("Primary") : SecondaryOrInstanced);
 							Writer.DrawLine(FText::FromString(ViewIdString));
 
-							// display information (in the primary view only) about the particular method used
+							// Display information (in the primary view only) about the particular method used
 							if (bPrimaryStereoView)
 							{
 								const TCHAR* Technique = TEXT("Splitscreen-like");
-								if (bIsInstancedStereoEnabled)
+
+								if (bIsInstancedStereo)
 								{
-									if (bIsMultiViewportEnabled)
-									{
-										Technique = TEXT("Multi-viewport");
-									}
-									else if (bIsMobileMultiViewEnabled)
-									{
-										Technique = TEXT("Multi-view (mobile, fallback)");
-									}
-									else
-									{
-										Technique = TEXT("Instanced, clip planes (deprecated, if you see this, it must be a bug)");
-									}
+									Technique = TEXT("Instanced-Stereo");
 								}
 								else if (bIsMobileMultiViewEnabled)
 								{
@@ -5070,7 +5059,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			// Only apply instancing for ISR to main view passes
 			const bool bIsMainViewPass = (FPassProcessorManager::GetPassFlags(ShadingPath, PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 
-			EInstanceCullingMode InstanceCullingMode = bIsMainViewPass && View.IsInstancedStereoPass() ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal;
+			EInstanceCullingMode InstanceCullingMode = bIsMainViewPass && View.IsInstancedStereo() ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal;
 			if (InstanceCullingMode == EInstanceCullingMode::Stereo)
 			{
 				check(View.GetInstancedView() != nullptr);
@@ -6170,26 +6159,19 @@ TSharedRef<ISceneViewExtension, ESPMode::ThreadSafe> GetRendererViewExtension()
 
 void FSceneRenderer::SetStereoViewport(FRHICommandList& RHICmdList, const FViewInfo& View, float ViewportScale)
 {
-	if (View.IsInstancedStereoPass())
+	if (View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View))
 	{
-		if (View.bIsMultiViewportEnabled)
-		{
-			const FViewInfo& LeftView = View;
-			const uint32 LeftMinX = LeftView.ViewRect.Min.X * ViewportScale;
-			const uint32 LeftMaxX = LeftView.ViewRect.Max.X * ViewportScale;
-			const uint32 LeftMaxY = LeftView.ViewRect.Max.Y * ViewportScale;
+		const FViewInfo& LeftView = View;
+		const uint32 LeftMinX = LeftView.ViewRect.Min.X * ViewportScale;
+		const uint32 LeftMaxX = LeftView.ViewRect.Max.X * ViewportScale;
+		const uint32 LeftMaxY = LeftView.ViewRect.Max.Y * ViewportScale;
 
-			const FViewInfo& RightView = static_cast<const FViewInfo&>(*View.GetInstancedView());
-			const uint32 RightMinX = RightView.ViewRect.Min.X * ViewportScale;
-			const uint32 RightMaxX = RightView.ViewRect.Max.X * ViewportScale;
-			const uint32 RightMaxY = RightView.ViewRect.Max.Y * ViewportScale;
+		const FViewInfo& RightView = static_cast<const FViewInfo&>(*View.GetInstancedView());
+		const uint32 RightMinX = RightView.ViewRect.Min.X * ViewportScale;
+		const uint32 RightMaxX = RightView.ViewRect.Max.X * ViewportScale;
+		const uint32 RightMaxY = RightView.ViewRect.Max.Y * ViewportScale;
 
-			RHICmdList.SetStereoViewport(LeftMinX, RightMinX, 0, 0, 0.0f, LeftMaxX, RightMaxX, LeftMaxY, RightMaxY, 1.0f);
-		}
-		else
-		{
-			RHICmdList.SetViewport(View.ViewRectWithSecondaryViews.Min.X * ViewportScale, View.ViewRectWithSecondaryViews.Min.Y * ViewportScale, 0.0f, View.ViewRectWithSecondaryViews.Max.X * ViewportScale, View.ViewRectWithSecondaryViews.Max.Y * ViewportScale, 1.0f);
-		}
+		RHICmdList.SetStereoViewport(LeftMinX, RightMinX, 0, 0, 0.0f, LeftMaxX, RightMaxX, LeftMaxY, RightMaxY, 1.0f);
 	}
 	else
 	{

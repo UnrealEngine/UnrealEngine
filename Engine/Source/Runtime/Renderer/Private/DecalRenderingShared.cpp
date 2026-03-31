@@ -591,7 +591,7 @@ namespace DecalRendering
 
 	FMatrix ComputeComponentToClipMatrix(const FViewInfo& View, const FMatrix& DecalComponentToWorld)
 	{
-		if (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled())
+		if (View.UsesMobileMultiViewShaders())
 		{
 			// In multi view, the rest of the matrix that is multiplied with DecalComponentToWorld in the non-multi view
 			// case is split out in ViewUniformShaderParameters.MobileMultiviewDecalTransform so we can multiply

@@ -363,7 +363,7 @@ void FWaterMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*
 			{
 				LocalViewMask |= 1 << ViewIndex;
 				const FSceneView* View = Views[ViewIndex];
-				if (!bEncounteredISRView && View->IsInstancedStereoPass())
+				if (!bEncounteredISRView && View->IsInstancedStereo() && IStereoRendering::IsAPrimaryView(*View))
 				{
 					bEncounteredISRView = true;
 					InstanceFactor = View->GetStereoPassInstanceFactor();
@@ -1239,7 +1239,7 @@ FViewWaterQuadTree::FUserDataAndIndirectArgs FViewWaterQuadTree::PrepareGPUQuadT
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		const FSceneView* View = Views[ViewIndex];
-		if (!bEncounteredISRView && View->IsInstancedStereoPass())
+		if (!bEncounteredISRView && View->IsInstancedStereo() && IStereoRendering::IsAPrimaryView(*View))
 		{
 			bEncounteredISRView = true;
 		}
