@@ -20,6 +20,7 @@ THIRD_PARTY_INCLUDES_START
 #include "iree/hal/utils/deferred_command_buffer.h"
 #include "iree/hal/utils/file_registry.h"
 #include "iree/hal/utils/file_transfer.h"
+#include "iree/hal/utils/queue_emulation.h"
 THIRD_PARTY_INCLUDES_END
 #if PLATFORM_MICROSOFT
 #include "Microsoft/HideMicrosoftPlatformAtomics.h"
@@ -203,6 +204,28 @@ private:
 		return iree_make_status(IREE_STATUS_NOT_FOUND, "Unknown device configuration category %.*s :: %.*s", (int)Category.size, Category.data, (int)Key.size, Key.data);
 	}
 
+	static iree_status_t QueryCapabilities(iree_hal_device_t* BaseDevice, iree_hal_device_capabilities_t* OutCapabilities)
+	{
+		memset(OutCapabilities, 0, sizeof(*OutCapabilities));
+		return iree_ok_status();
+	}
+
+	static const iree_hal_device_topology_info_t* TopologyInfo(iree_hal_device_t* BaseDevice)
+	{
+		return &Cast(BaseDevice)->TopologyInfoData;
+	}
+
+	static iree_status_t RefineTopologyEdge(iree_hal_device_t* SrcDevice, iree_hal_device_t* DstDevice, iree_hal_topology_edge_t* Edge)
+	{
+		return iree_ok_status();
+	}
+
+	static iree_status_t AssignTopologyInfo(iree_hal_device_t* BaseDevice, const iree_hal_device_topology_info_t* TopologyInfo)
+	{
+		Cast(BaseDevice)->TopologyInfoData = *TopologyInfo;
+		return iree_ok_status();
+	}
+
 	static iree_status_t CreateChannel(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_channel_params_t Params, iree_hal_channel_t **OutChannel)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
@@ -253,7 +276,7 @@ private:
 		return iree_hal_file_from_handle(iree_hal_device_allocator(BaseDevice), QueueAffinity, Access, Handle, iree_hal_device_host_allocator(BaseDevice), OutFile);
 	}
 
-	static iree_status_t CreateSemaphore(iree_hal_device_t* BaseDevice, uint64_t InitialValue, iree_hal_semaphore_flags_t Flags, iree_hal_semaphore_t **OutSemaphore)
+	static iree_status_t CreateSemaphore(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t /*QueueAffinity*/, uint64_t InitialValue, iree_hal_semaphore_flags_t Flags, iree_hal_semaphore_t **OutSemaphore)
 	{
 		FDevice* Device = Cast(BaseDevice);
 		return SemaphoreCreate(Device->HostAllocator, InitialValue, OutSemaphore);
@@ -372,6 +395,11 @@ private:
 		return Status;
 	}
 
+	static iree_status_t QueueHostCall(iree_hal_device_t* /*BaseDevice*/, iree_hal_queue_affinity_t /*QueueAffinity*/, const iree_hal_semaphore_list_t /*WaitSemaphoreList*/, const iree_hal_semaphore_list_t /*SignalSemaphoreList*/, iree_hal_host_call_t /*Call*/, const uint64_t /*Args*/[4], iree_hal_host_call_flags_t /*Flags*/)
+	{
+		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "host calls not supported");
+	}
+
 	static iree_status_t QueueFlush(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
@@ -380,7 +408,7 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t WaitSemaphore(iree_hal_device_t* BaseDevice, iree_hal_wait_mode_t WaitMode, const iree_hal_semaphore_list_t SemaphoreList, iree_timeout_t Timeout)
+	static iree_status_t WaitSemaphore(iree_hal_device_t* BaseDevice, iree_hal_wait_mode_t WaitMode, const iree_hal_semaphore_list_t SemaphoreList, iree_timeout_t Timeout, iree_hal_wait_flags_t /*Flags*/)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
@@ -419,6 +447,7 @@ private:
 	iree_allocator_t HostAllocator;
 	iree_hal_allocator_t* DeviceAllocator;
 	iree_hal_channel_provider_t* ChannelProvider;
+	iree_hal_device_topology_info_t TopologyInfoData;
 	TMap<FString, TArray<uint8>> Executables;
 	// Block pool used for command buffers with a larger block size (as command
 	// buffers can contain inlined data uploads).
@@ -435,6 +464,10 @@ const iree_hal_device_vtable_t FDevice::VTable =
 	.replace_channel_provider = FDevice::SetChannelProvider,
 	.trim = FDevice::Trim,
 	.query_i64 = FDevice::QueryInt64,
+	.query_capabilities = FDevice::QueryCapabilities,
+	.topology_info = FDevice::TopologyInfo,
+	.refine_topology_edge = FDevice::RefineTopologyEdge,
+	.assign_topology_info = FDevice::AssignTopologyInfo,
 	.create_channel = FDevice::CreateChannel,
 	.create_command_buffer = FDevice::CreateCommandBuffer,
 	.create_event = FDevice::CreateEvent,
@@ -449,6 +482,8 @@ const iree_hal_device_vtable_t FDevice::VTable =
 	.queue_copy = iree_hal_device_queue_emulated_copy,
 	.queue_read = FDevice::QueueRead,
 	.queue_write = FDevice::QueueWrite,
+	.queue_host_call = FDevice::QueueHostCall,
+	.queue_dispatch = iree_hal_device_queue_emulated_dispatch,
 	.queue_execute = FDevice::QueueExecute,
 	.queue_flush = FDevice::QueueFlush,
 	.wait_semaphores = FDevice::WaitSemaphore,

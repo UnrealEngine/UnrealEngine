@@ -199,7 +199,7 @@ namespace UE::NNERuntimeIREE
 				const iree_const_byte_span_t ModuleData = iree_make_const_byte_span(InVmfbDataView.GetData(), InVmfbDataView.Num());
 
 				iree_vm_module_t* Module = nullptr;
-				Status = iree_vm_bytecode_module_create(iree_runtime_instance_vm_instance(Instance), ModuleData, iree_allocator_null(), GetHostAllocator(), &Module);
+				Status = iree_vm_bytecode_module_create(iree_runtime_instance_vm_instance(Instance), IREE_VM_BYTECODE_MODULE_FLAG_NONE, ModuleData, iree_allocator_null(), GetHostAllocator(), &Module);
 				if (!iree_status_is_ok(Status))
 				{
 					Private::PrintIREEError("CPU instance: Failed to create the module", Status);

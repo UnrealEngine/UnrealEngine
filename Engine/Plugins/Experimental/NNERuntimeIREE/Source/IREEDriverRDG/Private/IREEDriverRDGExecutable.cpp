@@ -78,11 +78,35 @@ private:
 		iree_allocator_free(HostAllocator, Executable);
 	}
 
+	static iree_host_size_t ExportCount(iree_hal_executable_t* /*BaseExecutable*/)
+	{
+		return 0;
+	}
+
+	static iree_status_t ExportInfo(iree_hal_executable_t* /*BaseExecutable*/, iree_hal_executable_export_ordinal_t /*ExportOrdinal*/, iree_hal_executable_export_info_t* /*OutInfo*/)
+	{
+		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "reflection not implemented");
+	}
+
+	static iree_status_t ExportParameters(iree_hal_executable_t* /*BaseExecutable*/, iree_hal_executable_export_ordinal_t /*ExportOrdinal*/, iree_host_size_t /*Capacity*/, iree_hal_executable_export_parameter_t* /*OutParameters*/)
+	{
+		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "parameter reflection not implemented");
+	}
+
+	static iree_status_t LookupExportByName(iree_hal_executable_t* /*BaseExecutable*/, iree_string_view_t /*Name*/, iree_hal_executable_export_ordinal_t* /*OutExportOrdinal*/)
+	{
+		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "reflection not implemented");
+	}
+
 	inline static const iree_hal_executable_vtable_t VTable = []
 	{
 		iree_hal_executable_vtable_t Result =
 		{
 			.destroy = FExecutable::Destroy,
+			.export_count = FExecutable::ExportCount,
+			.export_info = FExecutable::ExportInfo,
+			.export_parameters = FExecutable::ExportParameters,
+			.lookup_export_by_name = FExecutable::LookupExportByName,
 		};
 		return Result;
 

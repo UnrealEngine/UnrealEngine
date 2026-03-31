@@ -27,8 +27,8 @@ echo Build dir: "$BUILD_DIR"
 echo Source dir: "$UE_SOURCE_DIR"
 
 IREE_GIT_REPOSITORY=https://github.com/iree-org/iree.git
-IREE_GIT_COMMIT=v3.5.0
-IREE_THIRD_PARTY_LIBRARIES=("flatcc" "llvm-project" "stablehlo" "torch-mlir" "benchmark" "spirv_cross")
+IREE_GIT_COMMIT=v3.11.0
+IREE_THIRD_PARTY_LIBRARIES=("flatcc" "llvm-project" "stablehlo" "torch-mlir" "benchmark" "spirv_cross" "printf")
 IREE_COMPILER_VERSION_STRING="IREE-for-UE"
 
 BUILD_TYPE=Release
@@ -80,21 +80,13 @@ if [ ! -d "$BUILD_DIR/iree" ]; then
 		if [ -d $L ]; then
 			rm "$L/CMakeLists.txt"
 			git submodule update --init -- $L
-			if [ -d "$L/third-party" ]; then
+			if [ "$L" != "llvm-project" ] && [ -d "$L/third-party" ]; then
 				rm -R -f "$L/third-party"
 			fi
 		fi
 	done
 
 	cd ../../..
-
-	echo Apply git patch to IREE
-	cd "$BUILD_DIR/iree"
-	
-	git apply "$UE_PATCHES_DIR/user_provided_tracing_fix.patch"
-	
-	cd ../..
-	echo Done.
 
 	echo Check for $SPIRV_CROSS_DIR
 	if [ -d "$SPIRV_CROSS_DIR" ]; then

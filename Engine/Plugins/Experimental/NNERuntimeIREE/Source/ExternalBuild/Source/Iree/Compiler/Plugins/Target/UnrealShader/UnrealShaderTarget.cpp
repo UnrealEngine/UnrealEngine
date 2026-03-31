@@ -2,6 +2,8 @@
 
 #include "iree/compiler/Codegen/Dialect/Codegen/IR/IREECodegenDialect.h"
 #include "iree/compiler/Codegen/SPIRV/Passes.h"
+#include "iree/compiler/Codegen/Utils/GPUUtils.h"
+#include "iree/compiler/Dialect/Encoding/IR/EncodingDialect.h"
 #include "iree/compiler/Dialect/HAL/Target/TargetRegistry.h"
 #include "iree/compiler/Dialect/HAL/Utils/ExecutableDebugInfoUtils.h"
 #include "iree/compiler/PluginAPI/Client.h"
@@ -67,7 +69,7 @@ struct UnrealShaderTargetOptions {
 
 class UnrealTargetDevice : public TargetDevice {
 public:
-	UnrealTargetDevice(const UnrealShaderTargetOptions &options) : options_(options) {}
+	UnrealTargetDevice(const UnrealShaderTargetOptions & /*options*/) {}
 
 	IREE::HAL::DeviceTargetAttr getDefaultDeviceTarget(MLIRContext *context, const TargetRegistry &targetRegistry) const override
 	{
@@ -84,9 +86,6 @@ public:
 
 		return IREE::HAL::DeviceTargetAttr::get(context, b.getStringAttr("unreal"), deviceConfigAttr, executableTargetAttrs);
 	}
-
-private:
-	const UnrealShaderTargetOptions &options_;
 };
 
 class UnrealShaderTargetBackend : public TargetBackend {
@@ -102,12 +101,9 @@ public:
 	IREE::HAL::ExecutableTargetAttr getExecutableTarget(MLIRContext *context, bool indirectBindings) const {
 		Builder b(context);
 		SmallVector<NamedAttribute> configItems;
-		auto addConfig = [&](StringRef name, Attribute value) {
-			configItems.emplace_back(b.getStringAttr(name), value);
-		};
 
 		if (auto target = GPU::UnrealShaderTargetUtils::getTargetDetails(options_.target, context)) {
-			addConfig("iree.gpu.target", target);
+			addConfigGPUTarget(context, target, configItems);
 		} else {
 			emitError(b.getUnknownLoc(), "Unknown Unreal target '")
 					<< options_.target << "'";
@@ -122,7 +118,7 @@ public:
 	}
 
 	void getDependentDialects(DialectRegistry &registry) const override {
-		registry.insert<IREE::Codegen::IREECodegenDialect, spirv::SPIRVDialect, gpu::GPUDialect, IREE::GPU::IREEGPUDialect>();
+		registry.insert<IREE::Codegen::IREECodegenDialect, IREE::Encoding::IREEEncodingDialect, spirv::SPIRVDialect, gpu::GPUDialect, IREE::GPU::IREEGPUDialect>();
 	}
 
 	void buildConfigurationPassPipeline(IREE::HAL::ExecutableTargetAttr targetAttr, OpPassManager &passManager) override {
@@ -257,10 +253,13 @@ public:
 		iree_hal_unreal_ExecutableDef_end_as_root(builder);
 
 		// Add the binary data to the target executable.
-		auto binaryOp = executableBuilder.create<IREE::HAL::ExecutableBinaryOp>(
-				variantOp.getLoc(), variantOp.getSymName(),
+		auto binaryOp = IREE::HAL::ExecutableBinaryOp::create(
+				executableBuilder, variantOp.getLoc(), variantOp.getSymName(),
 				variantOp.getTarget().getFormat(),
-				builder.getBufferAttr(executableBuilder.getContext()));
+				builder.getHeaderPrefixedBufferAttr(
+						executableBuilder.getContext(),
+						/*magic=*/iree_hal_unreal_ExecutableDef_file_identifier,
+						/*version=*/0));
 		binaryOp.setMimeTypeAttr(executableBuilder.getStringAttr("application/x-flatbuffers"));
 
 		return success();

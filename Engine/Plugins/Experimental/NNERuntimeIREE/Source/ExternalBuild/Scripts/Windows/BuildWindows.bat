@@ -15,7 +15,7 @@ IF NOT DEFINED ARGS_PARSED (
 IF NOT EXIST "%WORKING_DIR%" (
 	ECHO:
 	ECHO Warning: Working directory "%WORKING_DIR%" does not exist, creating...
-	EHCO:
+	ECHO:
 
 	MKDIR "%WORKING_DIR%" 2>NUL
 )
@@ -89,8 +89,8 @@ ECHO Source dir: "%UE_SOURCE_DIR%"
 ECHO Additional runtime platform argument list: %PLATFORM_LIST%
 
 SET IREE_GIT_REPOSITORY=https://github.com/iree-org/iree.git
-SET IREE_GIT_COMMIT=v3.5.0
-SET IREE_THIRD_PARTY_LIBRARIES=flatcc,llvm-project,stablehlo,torch-mlir,benchmark,spirv_cross
+SET IREE_GIT_COMMIT=v3.11.0
+SET IREE_THIRD_PARTY_LIBRARIES=flatcc,llvm-project,stablehlo,torch-mlir,benchmark,spirv_cross,printf
 SET IREE_COMPILER_VERSION_STRING="IREE-for-UE"
 
 SET BUILD_TYPE=Release
@@ -101,7 +101,7 @@ SET "IREE_CMAKE_PLUGIN_PATH=..\..\Iree\Compiler\Plugins\Target\UnrealShader"
 
 SET "SPIRV_CROSS_DIR=%BUILD_DIR%\iree\third_party\spirv_cross"
 
-SET VC_TOOLSET=14.38
+SET VC_TOOLSET=14.44.35207
 SET WIN_SDK_FOR_IREE=10.0.22621.0
 SET WIN_SDK_FOR_RUNTIME=10.0.22621.0
 
@@ -143,19 +143,22 @@ IF NOT EXIST "%BUILD_DIR%\iree" (
 			DEL ".\third_party\%%L\CMakeLists.txt"
 			git submodule update --init -- ""./third_party/%%L"
 			IF ERRORLEVEL 1 GOTO :fail
-			IF EXIST "third_party\%%L\third-party" RMDIR /S /Q "third_party\%%L\third-party"
+			IF /I NOT "%%L"=="llvm-project" IF EXIST "third_party\%%L\third-party" RMDIR /S /Q "third_party\%%L\third-party"
 		)
 	)
 
 	CD ../..
 
 	:: Patch IREE
-	ECHO Apply git patch to IREE
+	ECHO Apply git patches to IREE
 	CD "%BUILD_DIR%\iree"
-	
-	git apply "%UE_PATCHES_DIR%\user_provided_tracing_fix.patch"
+
+	git apply "%UE_PATCHES_DIR%\Windows\iree_device_generic_fma_msvc_fix.patch"
 	IF ERRORLEVEL 1 GOTO :fail
-	
+
+	git apply "%UE_PATCHES_DIR%\Windows\flatcc_host_binary_suffix_fix.patch"
+	IF ERRORLEVEL 1 GOTO :fail
+
 	CD ..\..
 	ECHO Done.
 
@@ -163,13 +166,12 @@ IF NOT EXIST "%BUILD_DIR%\iree" (
 	:: Patch llvm-project
 	ECHO Apply git patch to llvm-project
 	CD "%BUILD_DIR%\iree\third_party\llvm-project"
-	
+
 	git apply "%UE_PATCHES_DIR%\Windows\llvm-project_compiler-rt_for_msvc_fix.patch"
 	IF ERRORLEVEL 1 GOTO :fail
-	
+
 	CD ..\..\..\..
 	ECHO Done.
-
 
 	:: Patch SPIRV-Cross
 	ECHO Check for "%SPIRV_CROSS_DIR%"
@@ -259,7 +261,7 @@ ECHO =========================================
 SET "UCRT_DLL_PATH=C:\Program Files (x86)\Windows Kits\10\Redist\%WIN_SDK_FOR_IREE%\ucrt\DLLs\x64\ucrtbase.dll"
 SET "UCRT_LIB_PATH=%BUILD_DIR%\implib\ucrtbase_applocal.lib"
 
-IF NOT EXIST "UCRT_LIB_PATH" (
+IF NOT EXIST "%UCRT_LIB_PATH%" (
 	IF NOT EXIST "%BUILD_DIR%\implib" (
 		MKDIR "%BUILD_DIR%\implib" 2>NUL
 	)

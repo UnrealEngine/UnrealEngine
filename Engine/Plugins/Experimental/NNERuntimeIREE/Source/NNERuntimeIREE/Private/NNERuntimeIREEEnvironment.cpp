@@ -103,7 +103,7 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 
 		const iree_host_size_t MaxCoreCount = 64;
 		iree_task_topology_t TaskTopology;
-		iree_status_t Status = iree_task_topology_initialize_from_physical_cores(IREE_TASK_TOPOLOGY_NODE_ID_ANY, IREE_TASK_TOPOLOGY_PERFORMANCE_LEVEL_ANY, MaxCoreCount, &TaskTopology);
+		iree_status_t Status = iree_task_topology_initialize_from_physical_cores(IREE_TASK_TOPOLOGY_NODE_ID_ANY, IREE_TASK_TOPOLOGY_PERFORMANCE_LEVEL_ANY, IREE_TASK_TOPOLOGY_DISTRIBUTION_SCATTER, MaxCoreCount, &TaskTopology);
 		if (!iree_status_is_ok(Status))
 		{
 			Private::PrintIREEError("Failed to initialize task topology", Status);
@@ -150,7 +150,7 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 				CurrentNode : IREE_TASK_TOPOLOGY_NODE_ID_ANY;
 
 		iree_task_topology_t TaskTopology;
-		iree_status_t Status = iree_task_topology_initialize_from_physical_cores(NodeId, IREE_TASK_TOPOLOGY_PERFORMANCE_LEVEL_ANY, MaxCoreCount, &TaskTopology);
+		iree_status_t Status = iree_task_topology_initialize_from_physical_cores(NodeId, IREE_TASK_TOPOLOGY_PERFORMANCE_LEVEL_ANY, IREE_TASK_TOPOLOGY_DISTRIBUTION_SCATTER, MaxCoreCount, &TaskTopology);
 		if (!iree_status_is_ok(Status))
 		{
 			Private::PrintIREEError("Failed to initialize task topology", Status);
@@ -189,10 +189,11 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 
 				ThreadAffinities.Add(iree_thread_affinity_t
 					{
-						.specified = 1u,
-						.smt = 1,
-						.group = Nodes[n],
-						.id = static_cast<uint32>(Group.CoreIndex)
+						.group_any = 0,
+						.group = (uint32_t)Nodes[n],
+						.id_assigned = 1,
+						.id = static_cast<uint32>(Group.CoreIndex),
+						.smt = 1
 					});
 			}
 		}
@@ -247,13 +248,13 @@ static void DumpTaskTopology(iree_host_size_t TopologyId, const iree_task_topolo
 		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("# group[%d]: '%s'"), Group->group_index, UTF8_TO_TCHAR(Group->name));
 		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#      processor: %u"), Group->processor_index);
 
-		if (Group->ideal_thread_affinity.specified)
+		if (Group->ideal_thread_affinity.id_assigned)
 		{
 			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#       affinity: group=%u, id=%u, smt=%u"), Group->ideal_thread_affinity.group, Group->ideal_thread_affinity.id, Group->ideal_thread_affinity.smt);
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#       affinity: (unspecified)"));
+			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#       affinity: (unassigned)"));
 		}
 
 		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#  caches: l1d=%u, l2d=%u"), Group->caches.l1_data, Group->caches.l2_data);

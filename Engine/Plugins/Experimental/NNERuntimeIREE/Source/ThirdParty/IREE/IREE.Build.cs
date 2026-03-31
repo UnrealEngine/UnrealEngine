@@ -80,5 +80,7 @@ public class IREE : ModuleRules
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "torch-mlir-import-onnx"));
 			}
 		}
+
+		PublicDefinitions.Add("IREE_SYNCHRONIZATION_DISABLE_UNSAFE=1");
 	}
 }

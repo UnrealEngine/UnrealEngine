@@ -272,7 +272,7 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t Dispatch(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, int32 EntryPoint, const uint32 WorkgroupCount[3], iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
+	static iree_status_t Dispatch(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, iree_hal_executable_export_ordinal_t ExportOrdinal, const iree_hal_dispatch_config_t Config, iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
@@ -287,7 +287,7 @@ private:
 		FRDGBuilder& GraphBuilder = DeviceAllocatorGetGraphBuilder(DirectCommandBuffer->DeviceAllocator);
 
 		const FNNERuntimeIREEResource* KernelResource;
-		IREE_RETURN_IF_ERROR(ExecutableGetResource(Executable, EntryPoint, &KernelResource));
+		IREE_RETURN_IF_ERROR(ExecutableGetResource(Executable, ExportOrdinal, &KernelResource));
 
 		const FString& KernelName = KernelResource->GetFriendlyName();
 		const FShaderParametersMetadata* ShaderParameterMetadata = KernelResource->GetShaderParamMetadata();
@@ -388,7 +388,7 @@ private:
 				Shader,
 				ShaderParameterMetadata,
 				ShaderParameters,
-				FIntVector(WorkgroupCount[0], WorkgroupCount[1], WorkgroupCount[2]));
+				FIntVector(Config.workgroup_count[0], Config.workgroup_count[1], Config.workgroup_count[2]));
 		}
 		else
 		{
@@ -403,14 +403,6 @@ private:
 		return iree_ok_status();
 	}
 
-	static iree_status_t DispatchIndirect(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, int32 EntryPoint, iree_hal_buffer_ref_t WorkgroupsRef, iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
-	{
-#if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-#endif
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
-	
 	 static const iree_hal_command_buffer_vtable_t VTable;
 
 	iree_hal_command_buffer_t Base;
@@ -434,8 +426,7 @@ const iree_hal_command_buffer_vtable_t FDirectCommandBuffer::VTable =
 	.update_buffer = FDirectCommandBuffer::UpdateBuffer,
 	.copy_buffer = FDirectCommandBuffer::CopyBuffer,
 	.collective = FDirectCommandBuffer::Collective,
-	.dispatch = FDirectCommandBuffer::Dispatch,
-	.dispatch_indirect = FDirectCommandBuffer::DispatchIndirect
+	.dispatch = FDirectCommandBuffer::Dispatch
 };
 
 } // namespace Private

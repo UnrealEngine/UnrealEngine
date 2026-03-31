@@ -326,7 +326,19 @@ const iree_hal_allocator_vtable_t FDeviceAllocator::VTable =
 	.allocate_buffer = FDeviceAllocator::AllocateBuffer,
 	.deallocate_buffer = FDeviceAllocator::DeallocateBuffer,
 	.import_buffer = FDeviceAllocator::ImportBuffer,
-	.export_buffer = FDeviceAllocator::ExportBuffer
+	.export_buffer = FDeviceAllocator::ExportBuffer,
+	// Virtual memory management operations (optional).
+	// Not supported — all entries set to NULL.
+	.supports_virtual_memory = NULL,
+	.virtual_memory_query_granularity = NULL,
+	.virtual_memory_reserve = NULL,
+	.virtual_memory_release = NULL,
+	.physical_memory_allocate = NULL,
+	.physical_memory_free = NULL,
+	.virtual_memory_map = NULL,
+	.virtual_memory_unmap = NULL,
+	.virtual_memory_protect = NULL,
+	.virtual_memory_advise = NULL
 };
 
 } // namespace Private

@@ -145,6 +145,7 @@ typedef struct iree_vm_wait_result_t {
 // The pointer will contain at least as many bytes as requested by frame_size.
 static inline void* iree_vm_stack_frame_storage(iree_vm_stack_frame_t* frame) {
   IREE_ASSERT(frame);
+  IREE_ASSERT_ALIGNED(frame, sizeof(iree_max_align_t));
   return (void*)((uintptr_t)frame + sizeof(iree_vm_stack_frame_t));
 }
 
@@ -303,7 +304,7 @@ IREE_API_EXPORT iree_status_t iree_vm_stack_function_enter(
     iree_vm_stack_t* stack, const iree_vm_function_t* function,
     iree_vm_stack_frame_type_t frame_type, iree_host_size_t frame_size,
     iree_vm_stack_frame_cleanup_fn_t frame_cleanup_fn,
-    iree_vm_stack_frame_t* IREE_RESTRICT* out_callee_frame);
+    iree_vm_stack_frame_t * IREE_RESTRICT * out_callee_frame);
 
 // Leaves the current stack frame.
 IREE_API_EXPORT iree_status_t
