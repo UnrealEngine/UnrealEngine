@@ -19,6 +19,7 @@ public:
 
     //! Set target landmarks - in case of 2D landmarks, input is a vector of 2D LandmarkInstance paired with a corresponding camera
     void SetTargetLandmarks(const std::vector<std::pair<LandmarkInstance<T, 2>, Camera<T>>>& landmarks) { m_targetLandmarks = landmarks; }
+    const std::vector<std::pair<LandmarkInstance<T, 2>, Camera<T>>>& GetTargetLandmarks() const { return m_targetLandmarks; }
 
     /**
      * Evaluates landmarks, curves, and inner lips according to the configuration parameters.

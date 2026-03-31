@@ -158,7 +158,6 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::Initialize(TObjectPtr<UMeta
 	
 	ImportMeshFaceMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Head.MI_M2M_Head'"));
 	ImportMeshBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Body.MI_M2M_Body'"));
-	CharacterGuideMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Guides_Body.M_GrayTexture_Guides_Body'"));
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::Shutdown()
@@ -243,13 +242,11 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes
 		{
 			DebugBodyModelDynamicMeshComponent->GetDynamicMesh()->Reset();
 		}
-		else if (CharacterGuideMaterial)
+		else
 		{
 			UE::Geometry::FDynamicMesh3 DebugBodyModelMesh = *CharacterBodyDynamicMesh; 
 			DebugBodyModelDynamicMeshComponent->SetMesh(MoveTemp(DebugBodyModelMesh));
 			DebugBodyModelDynamicMeshComponent->SetVisibility(bShowCharacterMesh);
-			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(CharacterGuideMaterial, DebugBodyModelDynamicMeshComponent);
-			DebugBodyModelDynamicMeshComponent->SetMaterial(0, MID);
 		}
 	}
 }

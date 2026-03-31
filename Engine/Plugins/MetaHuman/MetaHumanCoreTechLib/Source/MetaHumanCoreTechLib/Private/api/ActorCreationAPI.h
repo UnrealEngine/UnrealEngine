@@ -7,6 +7,7 @@
 #include <MeshInputData.h>
 #include <LandmarkData.h>
 #include <OpenCVCamera.h>
+#include <nrr/rt/PCARig.h>
 
 #include <map>
 #include <memory>
@@ -490,6 +491,9 @@ public:
 
     //! Resets all input data
     bool ResetInputData();
+
+    //! Returns the PCA rig loaded during Init(). Requires FitPcaRig or Init to have been called with a valid PCA rig config.
+    TITAN_NAMESPACE::rt::PCARig GetPCARig() const;
 
 private:
     struct Private;

@@ -176,6 +176,7 @@ void ICPConstraints<T>::FindCorrespondences(const Eigen::Matrix<T, 3, -1>& verti
 {
     if ((m->correspondenceSearchWeights.NumVertices() > 0) && (m->correspondenceSearchWeights.NumVertices() != int(vertices.cols())))
     {
+        LOG_ERROR("ICP mask mismatch: weights={} vertices={}", m->correspondenceSearchWeights.NumVertices(), int(vertices.cols()));
         CARBON_CRITICAL("correspondence search weights do not have the right size");
     }
 

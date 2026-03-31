@@ -414,6 +414,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),
 		LOCTEXT("MeshImportResetHeadChange", "Reset Head"));
+	
+	constexpr bool bRebuildKeyPoints = true;
+	OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints);
 }
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const

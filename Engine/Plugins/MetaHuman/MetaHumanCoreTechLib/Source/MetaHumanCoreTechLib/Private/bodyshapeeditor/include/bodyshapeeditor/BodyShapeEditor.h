@@ -17,6 +17,7 @@
 #include <nls/geometry/LodGeneration.h>
 #include <nrr/VertexWeights.h>
 #include <nrr/PatchBlendModel.h>
+#include <nls/utils/ConfigurationParameter.h>
 #include <dna/Reader.h>
 #include <dna/Writer.h>
 
@@ -127,8 +128,6 @@ public:
     void Solve(State& State, float priorWeight = 1.0f, const int iterations = 2) const;
 
     struct FitToTargetOptions {
-        bool enforceAnatomicalPose{false};
-        bool solveForPose{true};
         int iterations = 20;
         float epsilon1 = 1e-3;
         float epsilon2 = 1e-3;
@@ -143,66 +142,46 @@ public:
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
     struct SolveConfiguration {
-        struct {
-            float icp = 0.001f;
-            float keypoint = 0.0f;
-            float joint = 10.0f;
-            float constraint2D = 8.67f;
-            float landmark2D = 0.01f;
-        	float innerLip = 0.01f;
-            float collision = 0.0f;
-            struct {
-                float globalControls = 0.086f;
-                float shapeControls = 0.155f;
-                float proportionsControls = 0.155f;
-                float pose = 0.301f;
-            } regularization;
-        } weights;
-
-        struct RefinementSettings {
-            float laplacian = 0.0f;
-            float bending = 0.0f;
-            float strain = 0.053f;
-            float vertexWeight = 0.5f;
-
-            int vertexIterations = 2;
-            float vertexReg = 1e-4f;
-            float vertexEpsilon = 1e-4f;
-        };
-
-        RefinementSettings refinement;
-
-        bool useICP = true;
-        bool usePoint2Point = false;
-        bool usePoint2Surface = true;
-        float icpSearchTolerance = 20.0f;
-        float icpNormalCompatibility = 0.92f;
-    	int curveResampling = 5;
-
-        int iterations = 9;
-        int innerIterations = 1;
-        int minIterations = 3;
-        float epsilon1 = 1e-3f;
-        float epsilon2 = 1e-3f;
-
-        bool enforceAnatomicalPose = false;
-        bool solveForPose = true;
-        bool useSymmetry = true;
-        bool applyScale = true;
-
-        struct FaceSettings {
-            float modelRegularization = 0.01f;
-            float patchSmoothness = 0.001f;
-            float laplacian = 0.0f;
-            float bending = 0.0f;
-            float seamLaplacian = 0.0f;
-            int iterations = 3;
-        } face;
-
+        Configuration body;
+        Configuration face;
+        Configuration refinement;
         Eigen::VectorXf vertexMask;
         Eigen::VectorXf jointMask;
+        Eigen::VectorXf faceIcpMask;
+
+        SolveConfiguration();
+        SolveConfiguration(Configuration body, Configuration face, Configuration refinement);
     };
 
+
+    static Configuration CreateBodySolveConfig();
+    static Configuration CreateFaceSolveConfig();
+    static Configuration CreateRefinementConfig();
+
+	CARBON_SUPRESS_MS_WARNING(4324)
+    struct FacePlaneResult
+    {
+        Camera<float> camera;
+        Eigen::Vector3f centroid = Eigen::Vector3f::Zero();
+        Eigen::Vector3f normal = Eigen::Vector3f::Zero();
+        float radius = 0;
+        std::vector<Eigen::Vector3f> positions;
+        bool valid = false;
+    };
+	CARBON_REENABLE_MS_WARNING
+
+    static Camera<float> ComputeCameraFromLandmarks(const std::vector<Eigen::Vector3f>& positions, int imageWidth = 1024, int imageHeight = 1024);
+    static FacePlaneResult ComputeCameraFromLandmarksEx(const std::vector<Eigen::Vector3f>& positions, int imageWidth = 1024, int imageHeight = 1024);
+    static Camera<float> ComputeOptimalLandmarkCamera(
+        const LandmarkConstraints2D<float>& landmarks,
+        const Mesh<float>& targetMesh,
+        const Eigen::Vector3f& targetOffset = Eigen::Vector3f::Zero());
+    static FacePlaneResult ComputeOptimalLandmarkCameraEx(
+        const LandmarkConstraints2D<float>& landmarks,
+        const Mesh<float>& targetMesh,
+        const Eigen::Vector3f& targetOffset = Eigen::Vector3f::Zero(),
+        const AABBTree<float>* aabbTree = nullptr);
+    int GetNumFaceVertices() const;
 
     void SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel);
 
@@ -235,6 +214,7 @@ public:
                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
     struct SolveStep {
+        std::string name;
         std::string configPreset;
         std::vector<std::string> maskNames;
         std::vector<std::string> controlGroupNames;
@@ -246,12 +226,8 @@ public:
         bool enabled = true;
     };
 
-    static bool SaveSolverConfiguration(const SolveConfiguration& config, const std::string& filePath);
-    static bool LoadSolverConfiguration(SolveConfiguration& config, const JsonElement& json);
-    static bool LoadSolverConfiguration(SolveConfiguration& config, const std::string& jsonString);
-
-    static JsonElement ConfigPresetsToJson(const std::map<std::string, SolveConfiguration>& presets);
-    static bool ConfigPresetsFromJson(std::map<std::string, SolveConfiguration>& presets, const JsonElement& json);
+    static JsonElement SolveConfigurationToJson(const SolveConfiguration& cfg);
+    static bool SolveConfigurationFromJson(SolveConfiguration& cfg, const JsonElement& json);
 
     static JsonElement ControlGroupsToJson(const std::map<std::string, std::vector<int>>& groups);
     static bool ControlGroupsFromJson(std::map<std::string, std::vector<int>>& groups, const JsonElement& json);

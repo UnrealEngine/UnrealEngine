@@ -137,6 +137,8 @@ static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJ
     return false;
 }
 	
+static bool LoadConfigPresetsFromJson(std::map<std::string, BodyShapeEditor::SolveConfiguration>& presets, const JsonElement& json);
+
 static bool LoadPipelinePresetsJson(
 	const JsonElement& pipelinePresetsJson, 
 	const std::vector<std::string>& partsNames,
@@ -158,7 +160,7 @@ static bool LoadPipelinePresetsJson(
 
 	if (pipelinePresetsJson.Contains("presets") && pipelinePresetsJson["presets"].IsObject())
 	{
-		BodyShapeEditor::ConfigPresetsFromJson(solverConfigPresets, pipelinePresetsJson["presets"]);
+		LoadConfigPresetsFromJson(solverConfigPresets, pipelinePresetsJson["presets"]);
 		bPresetsLoaded = true;
 	}
 
@@ -615,6 +617,8 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
         for (size_t i = 0; i < numVertexExtents; i++)
         {
             int VertexIndex = physicsVolumeDefinition.vertexIndices[i];
+            if (VertexIndex < 0 || VertexIndex >= Vertices.cols())
+                return false;
             BodyVertexExtents.col(i) = jointTransform.inverse() * Vertices.col(VertexIndex);
         }
 
@@ -894,9 +898,19 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         BodyShapeEditor::FitToTargetOptions bseOptions;
-        bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseOptions.iterations = options.iterations;
-        bseOptions.solveForPose = !options.isAPose;
+
+        if (options.isAPose)
+        {
+            const auto& controlNames = m->ptr.GetGuiControlNames();
+            std::vector<int> poseIndices;
+            for (int i = 0; i < static_cast<int>(controlNames.size()); ++i)
+            {
+                if (controlNames[i].find("pose_driver") == 0)
+                    poseIndices.push_back(i);
+            }
+            newState->SetLockedControlIndices(poseIndices);
+        }
 
         auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
         {
@@ -1002,33 +1016,78 @@ static void AutoAlignTargetMesh(const Eigen::Vector3f& modelExtents, std::shared
     targetMesh->CalculateVertexNormals();
 }
 
+// Loads config presets. New format uses BSE serialization; legacy format maps old field names.
+static bool LoadConfigPresetsFromJson(std::map<std::string, BodyShapeEditor::SolveConfiguration>& presets, const JsonElement& json)
+{
+    if (!json.IsObject()) return false;
+    for (const auto& [name, j] : json.Map())
+    {
+        if (!j.IsObject()) continue;
+        BodyShapeEditor::SolveConfiguration c;
+        // New format written by BodyShapeEditor::SolveConfigurationToJson
+        if (j.Contains("body") || j.Contains("face") || j.Contains("refinement"))
+        {
+            BodyShapeEditor::SolveConfigurationFromJson(c, j);
+        }
+        else
+        {
+            // Legacy format
+            if (j.Contains("weights") && j["weights"].IsObject())
+            {
+                const auto& w = j["weights"];
+                if (w.Contains("icp")) c.body["icp"].Set(w["icp"].Get<float>());
+                if (w.Contains("keypoint")) c.body["keypoint"].Set(w["keypoint"].Get<float>());
+                if (w.Contains("landmark2D")) c.body["landmark2D"].Set(w["landmark2D"].Get<float>());
+                if (w.Contains("regularization") && w["regularization"].IsObject())
+                {
+                    const auto& r = w["regularization"];
+                    if (r.Contains("globalControls")) c.body["regGlobal"].Set(r["globalControls"].Get<float>());
+                    if (r.Contains("shapeControls")) c.body["regLocal"].Set(r["shapeControls"].Get<float>());
+                    if (r.Contains("proportionsControls")) c.body["regProportions"].Set(r["proportionsControls"].Get<float>());
+                    if (r.Contains("pose")) c.body["regPose"].Set(r["pose"].Get<float>());
+                }
+            }
+            if (j.Contains("iterations")) c.body["iterations"].Set(j["iterations"].Get<int>());
+            if (j.Contains("useSymmetry")) c.body["symmetry"].Set(j["useSymmetry"].Boolean());
+            if (j.Contains("icpSearchTolerance"))
+            {
+                const float tol = j["icpSearchTolerance"].Get<float>();
+                c.body["icpTol"].Set(tol);
+                c.body["icpTolEnd"].Set(tol);
+            }
+            if (j.Contains("icpNormalCompatibility")) c.body["normalCompat"].Set(j["icpNormalCompatibility"].Get<float>());
+            if (j.Contains("face") && j["face"].IsObject())
+            {
+                const auto& f = j["face"];
+                if (f.Contains("iterations")) c.face["iterations"].Set(f["iterations"].Get<int>());
+                if (f.Contains("modelRegularization")) c.face["modelRegularization"].Set(f["modelRegularization"].Get<float>());
+                if (f.Contains("patchSmoothness")) c.face["patchSmoothness"].Set(f["patchSmoothness"].Get<float>());
+            }
+        }
+        presets[name] = std::move(c);
+    }
+    return true;
+}
+
 BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions& options)
 {
-    BodyShapeEditor::SolveConfiguration bseSolveConfiguration;
-    
-    bseSolveConfiguration.icpSearchTolerance = options.icpSearchTolerance;
-    bseSolveConfiguration.icpNormalCompatibility = options.icpNormalCompatibility;
-    bseSolveConfiguration.weights.icp = options.icpGeometryWeight;
-    bseSolveConfiguration.weights.keypoint = options.icpKeyPointWeight;
-    bseSolveConfiguration.weights.regularization.globalControls = options.regularizationGlobalControls;
-    bseSolveConfiguration.weights.regularization.shapeControls = options.regularizationLocalControls;
-    bseSolveConfiguration.weights.regularization.proportionsControls = options.regularizationLocalControls;
-    bseSolveConfiguration.weights.regularization.pose = options.regularizationPose;
-	bseSolveConfiguration.weights.landmark2D = options.icpLandmarksWeight;
-    bseSolveConfiguration.iterations = options.iterations;
-    bseSolveConfiguration.innerIterations = options.innerIterations;
-    bseSolveConfiguration.minIterations = options.minIterations;
-    bseSolveConfiguration.epsilon1 = options.epsilon1;
-    bseSolveConfiguration.epsilon2 = options.epsilon2;
-    bseSolveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
-    bseSolveConfiguration.solveForPose = options.solveForPose;
-    bseSolveConfiguration.useSymmetry = options.solveSymmetry;
-    bseSolveConfiguration.applyScale = options.applyScale;
-    bseSolveConfiguration.face.iterations = options.faceIterations;
-    bseSolveConfiguration.face.modelRegularization = options.faceModelRegularization;
-    bseSolveConfiguration.face.patchSmoothness = options.facePatchSmoothness;
-
-    return bseSolveConfiguration;
+    BodyShapeEditor::SolveConfiguration c(BodyShapeEditor::CreateBodySolveConfig(), BodyShapeEditor::CreateFaceSolveConfig(), BodyShapeEditor::CreateRefinementConfig());
+    c.body["icpTol"].Set(options.icpSearchTolerance);
+    c.body["icpTolEnd"].Set(options.icpSearchTolerance);
+    c.body["normalCompat"].Set(options.icpNormalCompatibility);
+    c.body["icp"].Set(options.icpGeometryWeight);
+    c.body["keypoint"].Set(options.icpKeyPointWeight);
+    c.body["regGlobal"].Set(options.regularizationGlobalControls);
+    c.body["regLocal"].Set(options.regularizationLocalControls);
+    c.body["regProportions"].Set(options.regularizationLocalControls);
+    c.body["regPose"].Set(options.regularizationPose);
+    c.body["landmark2D"].Set(options.icpLandmarksWeight);
+    c.body["iterations"].Set(options.iterations);
+    c.body["symmetry"].Set(options.solveSymmetry);
+    c.face["iterations"].Set(options.faceIterations);
+    c.face["modelRegularization"].Set(options.faceModelRegularization);
+    c.face["patchSmoothness"].Set(options.facePatchSmoothness);
+    return c;
 }
 
 std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks, const MetaShapeCamera<float>& camera, const MeshLandmarks<float>* meshLandmarks)
@@ -1059,8 +1118,17 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
         TITAN_RESET_ERROR;
 
         BodyShapeEditor::SolveConfiguration solveConfig = SolveOptionToBSESolveConfig(options);
+        if (!options.solveForPose)
+        {
+            const auto& cn = m->ptr.GetGuiControlNames();
+            std::vector<int> pi;
+            for (int i = 0; i < static_cast<int>(cn.size()); ++i)
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+            auto ex = state.m->ptr->GetLockedControlIndices();
+            ex.insert(ex.end(), pi.begin(), pi.end());
+            state.m->ptr->SetLockedControlIndices(ex);
+        }
 
-        // Override vertex mask if provided
         if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
         {
             solveConfig.vertexMask = maskItr->second.Weights();
@@ -1115,6 +1183,16 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
+        if (!options.solveForPose)
+        {
+            const auto& cn = m->ptr.GetGuiControlNames();
+            std::vector<int> pi;
+            for (int i = 0; i < static_cast<int>(cn.size()); ++i)
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+            auto ex = state.m->ptr->GetLockedControlIndices();
+            ex.insert(ex.end(), pi.begin(), pi.end());
+            state.m->ptr->SetLockedControlIndices(ex);
+        }
 
     	if (options.bReloadSolveConfigurations)
     	{
@@ -1190,6 +1268,16 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
+        if (!options.solveForPose)
+        {
+            const auto& cn = m->ptr.GetGuiControlNames();
+            std::vector<int> pi;
+            for (int i = 0; i < static_cast<int>(cn.size()); ++i)
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+            auto ex = state.m->ptr->GetLockedControlIndices();
+            ex.insert(ex.end(), pi.begin(), pi.end());
+            state.m->ptr->SetLockedControlIndices(ex);
+        }
 
     	if (options.bReloadSolveConfigurations)
     	{
@@ -1240,12 +1328,12 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
         TITAN_RESET_ERROR;
 
         BodyShapeEditor::SolveConfiguration solveConfig;
-        solveConfig.refinement.laplacian = refinementSettings.laplacian;
-        solveConfig.refinement.bending = refinementSettings.bending;
-        solveConfig.refinement.strain = refinementSettings.strain;
-        solveConfig.refinement.vertexIterations = refinementSettings.vertexIterations;
-        solveConfig.refinement.vertexReg = refinementSettings.vertexReg;
-        solveConfig.refinement.vertexEpsilon = refinementSettings.vertexEpsilon;
+        solveConfig.refinement = BodyShapeEditor::CreateRefinementConfig();
+        solveConfig.refinement["laplacian"].Set(refinementSettings.laplacian);
+        solveConfig.refinement["bending"].Set(refinementSettings.bending);
+        solveConfig.refinement["strain"].Set(refinementSettings.strain);
+        solveConfig.refinement["iterations"].Set(refinementSettings.vertexIterations);
+        solveConfig.refinement["vertexReg"].Set(refinementSettings.vertexReg);
         solveConfig.vertexMask = refinementSettings.vertexMask;
 
         auto TargetMesh = std::make_shared<Mesh<float>>();
@@ -1315,6 +1403,16 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
+        if (!options.solveForPose)
+        {
+            const auto& cn = m->ptr.GetGuiControlNames();
+            std::vector<int> pi;
+            for (int i = 0; i < static_cast<int>(cn.size()); ++i)
+                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+            auto ex = state.m->ptr->GetLockedControlIndices();
+            ex.insert(ex.end(), pi.begin(), pi.end());
+            state.m->ptr->SetLockedControlIndices(ex);
+        }
 
     	if (options.bReloadSolveConfigurations)
     	{

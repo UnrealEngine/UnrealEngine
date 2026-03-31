@@ -61,9 +61,6 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ImportMeshBodyMaterial;
 	
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> CharacterGuideMaterial;
-	
 private:
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshComponent> BodyDynamicMeshComponent;
