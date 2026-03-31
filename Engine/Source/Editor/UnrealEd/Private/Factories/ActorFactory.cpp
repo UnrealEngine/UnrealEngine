@@ -1599,6 +1599,19 @@ bool UActorFactoryBlueprint::PreSpawnActor( UObject* Asset, FTransform& InOutLoc
 	return true;
 }
 
+void UActorFactoryBlueprint::PostSpawnActor(UObject* Asset, AActor* NewActor)
+{
+	Super::PostSpawnActor(Asset, NewActor);
+
+	AVolume* VolumeActor = Cast<AVolume>(NewActor);
+	if ( VolumeActor != nullptr )
+	{
+		const UBrushBuilder* ActorBrushBuilder = VolumeActor->GetBrushBuilder();
+		UBrushBuilder* BrushBuilder = ActorBrushBuilder ? DuplicateObject<UBrushBuilder>(ActorBrushBuilder, this) : NewObject<UCubeBuilder>();
+		CreateBrushForVolumeActor( VolumeActor, BrushBuilder );
+	}
+}
+
 /*-----------------------------------------------------------------------------
 UActorFactoryDirectionalLight
 -----------------------------------------------------------------------------*/
