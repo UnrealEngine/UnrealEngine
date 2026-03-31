@@ -221,6 +221,7 @@ void UNiagaraGeometryCacheRendererProperties::InitCDOPropertiesAfterModuleStartu
 	InitDefaultAttributes();
 	
 	UNiagaraGeometryCacheRendererProperties* CDO = CastChecked<UNiagaraGeometryCacheRendererProperties>(StaticClass()->GetDefaultObject());
+	CDO->InitRendererBaseBindings();
 	CDO->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
 	CDO->ScaleBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_SCALE);
 	CDO->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
@@ -231,35 +232,36 @@ void UNiagaraGeometryCacheRendererProperties::InitCDOPropertiesAfterModuleStartu
 
 	for (TWeakObjectPtr<UNiagaraGeometryCacheRendererProperties>& WeakGeometryCacheRendererProperties : GeometryCacheRendererPropertiesToDeferredInit)
 	{
-		if (WeakGeometryCacheRendererProperties.Get())
+		if (UNiagaraGeometryCacheRendererProperties* RedererProperties = WeakGeometryCacheRendererProperties.Get())
 		{
-			if (!WeakGeometryCacheRendererProperties->PositionBinding.IsValid())
+			RedererProperties->InitRendererBaseBindings();
+			if (!RedererProperties->PositionBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
+				RedererProperties->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
 			}
-			if (!WeakGeometryCacheRendererProperties->ScaleBinding.IsValid())
+			if (!RedererProperties->ScaleBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->ScaleBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_SCALE);
+				RedererProperties->ScaleBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_SCALE);
 			}
-			if (!WeakGeometryCacheRendererProperties->RendererVisibilityTagBinding.IsValid())
+			if (!RedererProperties->RendererVisibilityTagBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
+				RedererProperties->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 			}
-			if (!WeakGeometryCacheRendererProperties->RotationBinding.IsValid())
+			if (!RedererProperties->RotationBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->RotationBinding = CreateDefaultBinding(Particles_GeoCacheRotation, FVector3f(0, 0, 0));
+				RedererProperties->RotationBinding = CreateDefaultBinding(Particles_GeoCacheRotation, FVector3f(0, 0, 0));
 			}
-			if (!WeakGeometryCacheRendererProperties->ElapsedTimeBinding.IsValid())
+			if (!RedererProperties->ElapsedTimeBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->ElapsedTimeBinding = CreateDefaultBinding(Particles_Age, 0.0f);
+				RedererProperties->ElapsedTimeBinding = CreateDefaultBinding(Particles_Age, 0.0f);
 			}
-			if (!WeakGeometryCacheRendererProperties->EnabledBinding.IsValid())
+			if (!RedererProperties->EnabledBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->EnabledBinding = CreateDefaultBinding(Particles_GeoCacheIsEnabled, false);
+				RedererProperties->EnabledBinding = CreateDefaultBinding(Particles_GeoCacheIsEnabled, false);
 			}
-			if (!WeakGeometryCacheRendererProperties->ArrayIndexBinding.IsValid())
+			if (!RedererProperties->ArrayIndexBinding.IsValid())
 			{
-				WeakGeometryCacheRendererProperties->ArrayIndexBinding = CreateDefaultBinding(Particles_ArrayIndex, 0);
+				RedererProperties->ArrayIndexBinding = CreateDefaultBinding(Particles_ArrayIndex, 0);
 			}
 		}
 	}

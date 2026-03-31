@@ -275,13 +275,15 @@ void UNiagaraSpriteRendererProperties::GetResourceSizeEx(FResourceSizeEx& Cumula
 void UNiagaraSpriteRendererProperties::InitCDOPropertiesAfterModuleStartup()
 {
 	UNiagaraSpriteRendererProperties* CDO = CastChecked<UNiagaraSpriteRendererProperties>(UNiagaraSpriteRendererProperties::StaticClass()->GetDefaultObject());
+	CDO->InitRendererBaseBindings();
 	CDO->InitBindings();
 
 	for (TWeakObjectPtr<UNiagaraSpriteRendererProperties>& WeakSpriteRendererProperties : SpriteRendererPropertiesToDeferredInit)
 	{
-		if (WeakSpriteRendererProperties.Get())
+		if (UNiagaraSpriteRendererProperties* RendererProperties = WeakSpriteRendererProperties.Get())
 		{
-			WeakSpriteRendererProperties->InitBindings();
+			RendererProperties->InitRendererBaseBindings();
+			RendererProperties->InitBindings();
 		}
 	}
 }

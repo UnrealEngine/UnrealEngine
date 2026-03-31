@@ -1258,8 +1258,7 @@ void UNiagaraRendererProperties::PostInitProperties()
 	{
 		SetFlags(RF_Transactional);
 
-		FNiagaraVariableBase EnabledDefaultVariable(FNiagaraTypeDefinition::GetBoolDef(), NAME_None);
-		RendererEnabledBinding.Setup(EnabledDefaultVariable, EnabledDefaultVariable, ENiagaraRendererSourceDataMode::Emitter);
+		InitRendererBaseBindings();
 	}
 #endif
 }
@@ -1423,6 +1422,15 @@ bool UNiagaraRendererProperties::IsContainedInEmitterRendererArray() const
 	return false;
 }
 #endif
+
+void UNiagaraRendererProperties::InitRendererBaseBindings()
+{
+	if (!RendererEnabledBinding.IsValid())
+	{
+		FNiagaraVariableBase EnabledDefaultVariable(FNiagaraTypeDefinition::GetBoolDef(), NAME_None);
+		RendererEnabledBinding.Setup(EnabledDefaultVariable, EnabledDefaultVariable, ENiagaraRendererSourceDataMode::Emitter);
+	}
+}
 
 bool UNiagaraRendererProperties::NeedsPreciseMotionVectors() const
 {

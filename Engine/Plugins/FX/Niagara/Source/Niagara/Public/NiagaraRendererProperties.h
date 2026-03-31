@@ -464,6 +464,8 @@ public:
 	[[nodiscard]] bool IsContainedInEmitterRendererArray() const;
 #endif
 
+	NIAGARA_API void InitRendererBaseBindings();
+
 	/** Platforms on which this renderer is enabled. */
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta=(DisplayInScalabilityContext))
 	FNiagaraPlatformSet Platforms;

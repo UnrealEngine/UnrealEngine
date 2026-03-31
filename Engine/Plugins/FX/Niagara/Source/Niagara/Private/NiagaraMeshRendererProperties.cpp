@@ -623,13 +623,15 @@ void UNiagaraMeshRendererProperties::GetResourceSizeEx(FResourceSizeEx& Cumulati
 void UNiagaraMeshRendererProperties::InitCDOPropertiesAfterModuleStartup()
 {
 	UNiagaraMeshRendererProperties* CDO = CastChecked<UNiagaraMeshRendererProperties>(UNiagaraMeshRendererProperties::StaticClass()->GetDefaultObject());
+	CDO->InitRendererBaseBindings();
 	CDO->InitBindings();
 
 	for (TWeakObjectPtr<UNiagaraMeshRendererProperties>& WeakMeshRendererProperties : MeshRendererPropertiesToDeferredInit)
 	{
-		if (WeakMeshRendererProperties.Get())
+		if (UNiagaraMeshRendererProperties* RendererProperties = WeakMeshRendererProperties.Get())
 		{
-			WeakMeshRendererProperties->InitBindings();
+			RendererProperties->InitRendererBaseBindings();
+			RendererProperties->InitBindings();
 		}
 	}
 }

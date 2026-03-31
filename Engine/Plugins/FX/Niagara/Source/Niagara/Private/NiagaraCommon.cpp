@@ -688,6 +688,7 @@ void FNiagaraVariableAttributeBinding::Setup(const FNiagaraVariableBase& InRootV
 	ParamMapVariable.SetType(InRootVar.GetType());
 #if WITH_EDITORONLY_DATA
 	DefaultValue = InDefaultValue;
+	BoundVariable = FNiagaraVariable();
 #endif
 	SetValue(InRootVar.GetName(), FVersionedNiagaraEmitterBase(), InSourceMode);
 }
