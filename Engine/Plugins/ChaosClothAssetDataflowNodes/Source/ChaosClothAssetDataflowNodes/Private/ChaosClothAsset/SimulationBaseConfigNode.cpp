@@ -543,18 +543,18 @@ void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverPropert
 	SetPropertyWeighted(PropertyName, PropertyValue, SimilarPropertyNames, PropertyFlags);
 }
 
-template void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedVectorValue>(const FName& PropertyName,
-	const FChaosClothAssetImportedVectorValue& PropertyValue, 
+template CHAOSCLOTHASSETDATAFLOWNODES_API void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedVectorValue>(const FName& PropertyName,
+	const FChaosClothAssetImportedVectorValue& PropertyValue,
 	const TFunction<FChaosClothAssetImportedVectorValue::ImportedType(UE::Chaos::ClothAsset::FCollectionClothFacade&)>& SolverValueFunction,
 	const TArray<FName>& SimilarPropertyNames, ECollectionPropertyFlags PropertyFlags);
 
-template void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedFloatValue>(const FName& PropertyName,
-	const FChaosClothAssetImportedFloatValue& PropertyValue, 
+template CHAOSCLOTHASSETDATAFLOWNODES_API void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedFloatValue>(const FName& PropertyName,
+	const FChaosClothAssetImportedFloatValue& PropertyValue,
 	const TFunction<FChaosClothAssetImportedFloatValue::ImportedType(UE::Chaos::ClothAsset::FCollectionClothFacade&)>& SolverValueFunction,
 	const TArray<FName>& SimilarPropertyNames, ECollectionPropertyFlags PropertyFlags);
 
-template void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedIntValue>(const FName& PropertyName,
-	const FChaosClothAssetImportedIntValue& PropertyValue, 
+template CHAOSCLOTHASSETDATAFLOWNODES_API void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetSolverProperty<FChaosClothAssetImportedIntValue>(const FName& PropertyName,
+	const FChaosClothAssetImportedIntValue& PropertyValue,
 	const TFunction<FChaosClothAssetImportedIntValue::ImportedType(UE::Chaos::ClothAsset::FCollectionClothFacade&)>& SolverValueFunction,
 	const TArray<FName>& SimilarPropertyNames, ECollectionPropertyFlags PropertyFlags);
 	
