@@ -80,6 +80,8 @@ public:
 	UE_API void PuppetInitializationPending();
 	UE_API void PuppetInitializationDone();
 	UE_API void PuppetInitializationAborted();
+	/** Called when a puppet actor is destroyed before its NetID was replicated (e.g., Iris relevancy). */
+	UE_API void PuppetReplicationAborted();
 	UE_API void PuppetUnregistrationDone();
 	bool IsPuppetPendingInitialization() const { return (State == EAgentComponentState::PuppetPendingInitialization); }
 	bool IsPuppetReplicationPending() const { return (State == EAgentComponentState::PuppetPendingReplication); }

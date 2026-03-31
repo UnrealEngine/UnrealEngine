@@ -172,7 +172,14 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 		return;
 	}
 
-	if (AgentComp.IsPuppet())
+	if (AgentComp.IsPuppetReplicationPending())
+	{
+		// The actor was destroyed (e.g., by Iris relevancy) before its NetID was replicated
+		// via the old bubble system. No Mass entity exists yet, no cleanup needed —
+		// just transition to None.
+		AgentComp.PuppetReplicationAborted();
+	}
+	else if (AgentComp.IsPuppet())
 	{
 		if (AgentComp.IsPuppetPendingInitialization())
 		{

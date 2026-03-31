@@ -309,6 +309,14 @@ void UMassAgentComponent::PuppetInitializationAborted()
 	SwitchToState(EAgentComponentState::PuppetPaused);
 }
 
+void UMassAgentComponent::PuppetReplicationAborted()
+{
+	MASSAGENT_CHECK(State == EAgentComponentState::PuppetPendingReplication,
+		TEXT("%s is expecting to be in state[PuppetPendingReplication] but is in %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
+	// No Mass entity exists yet in this state (no handle, no NetID). Just reset.
+	SwitchToState(EAgentComponentState::None);
+}
+
 void UMassAgentComponent::ClearEntityHandle()
 {
 	MASSAGENT_CHECK(State == EAgentComponentState::EntityCreated,
