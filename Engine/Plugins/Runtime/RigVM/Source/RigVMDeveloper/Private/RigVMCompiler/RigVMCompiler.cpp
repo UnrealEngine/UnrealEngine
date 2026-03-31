@@ -16,6 +16,8 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMFunctions/RigVMDispatch_Array.h"
+#include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h" // FRigVMFunction_BreakFromLoop — used for Break node detection in TraverseCallExtern
+#include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h" // FRigVMFunction_ContinueLoop — used for Continue node detection in TraverseCallExtern
 #include "Algo/Sort.h"
 #include "String/Join.h"
 #include "RigVMDeveloperTypeUtils.h"
@@ -3070,6 +3072,55 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 	return TraverseChildren(InExpr, WorkData);
 }
 
+/**
+ * Walks the AST parent chain from InExpr to find the nearest enclosing loop
+ * that has at least one sliced control-flow block. Stops (returns nullptr) if
+ * an InlineFunction boundary is encountered before a matching loop is found.
+ *
+ * This is shared by Break (SetupMemory + BuildInstructions phases) and Continue
+ * (SetupMemory + BuildInstructions phases) to avoid duplicating the walk logic.
+ *
+ * @param InExpr  The expression whose parents are walked (typically a Break/Continue CallExternExprAST).
+ * @return        The nearest enclosing sliced-loop CallExternExprAST, or nullptr if not found.
+ */
+static const FRigVMCallExternExprAST* FindEnclosingSlicedLoopExpr(const FRigVMExprAST* InExpr)
+{
+	for (const FRigVMExprAST* ParentExpr = InExpr->GetParent();
+		 ParentExpr != nullptr;
+		 ParentExpr = ParentExpr->GetParent())
+	{
+		// Stop at inline-function boundaries — Break/Continue must not jump across function scope.
+		// In the current AST topology this is unreachable (inlined function bodies are pre-compiled
+		// separately), but guards against future AST changes.
+		if (ParentExpr->IsA(FRigVMExprAST::EType::InlineFunction))
+		{
+			break;
+		}
+
+		if (!ParentExpr->IsA(FRigVMExprAST::EType::CallExtern))
+		{
+			continue;
+		}
+
+		const FRigVMCallExternExprAST* ParentCallExtern = ParentExpr->To<FRigVMCallExternExprAST>();
+		URigVMNode* ParentNode = ParentCallExtern->GetNode();
+
+		if (ParentNode->IsLoopNode())
+		{
+			// IsLoopNode() does not imply slicing — verify that at least one block is sliced.
+			// A non-sliced loop (if one existed) would have no per-iteration BlockToRun memory.
+			for (const FName& BlockName : ParentNode->GetControlFlowBlocks())
+			{
+				if (ParentNode->IsControlFlowBlockSliced(BlockName))
+				{
+					return ParentCallExtern;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
 bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
 {
 	URigVMNode* Node = InExpr->GetNode();
@@ -3140,6 +3191,131 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 	const FRigVMCallExternExprAST* CallExternExpr = InExpr->To<FRigVMCallExternExprAST>();
 	int32 CallExternInstructionIndex = INDEX_NONE;
 	const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
+
+	// When a Break or Continue node is detected during the BuildInstructions phase,
+	// this is set to the enclosing loop's expression so a JumpForward can be emitted
+	// after the CallExtern op for the Break/Continue node.
+	const FRigVMCallExternExprAST* EnclosingLoopExprForJump = nullptr;
+
+	// ── Break-from-loop special case ──────────────────────────────────
+	// When the current node is FRigVMFunction_BreakFromLoop, its BlockToRun
+	// pin must alias the enclosing loop's BlockToRun memory slot instead of
+	// allocating a new register. We walk the AST parent chain to locate the
+	// nearest enclosing sliced loop, retrieve its already-registered
+	// BlockToRun operand, and pre-insert it into ExprToOperand for the
+	// Break's own BlockToRun var expr. FindOrAddRegister will then find the
+	// entry and reuse the operand — no new memory is allocated.
+	if (UnitNode && UnitNode->GetScriptStruct() == FRigVMFunction_BreakFromLoop::StaticStruct())
+	{
+		// Only alias during the SetupMemory phase — that is when
+		// FindOrAddRegister is called and would otherwise allocate.
+		if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+		{
+			// Walk the AST parent chain to find the nearest enclosing sliced loop.
+			// See FindEnclosingSlicedLoopExpr (above TraverseCallExtern) for the walk
+			// logic and cross-scope safety rationale.
+			const FRigVMCallExternExprAST* EnclosingLoopExpr = FindEnclosingSlicedLoopExpr(InExpr);
+
+			// Error: Break used outside any loop scope.
+			if (EnclosingLoopExpr == nullptr)
+			{
+				static const FString BreakOutsideLoopMessage = TEXT("Break From Loop node @@ is not inside a loop.");
+				WorkData.Settings.Report(EMessageSeverity::Error, UnitNode, BreakOutsideLoopMessage);
+				return false;
+			}
+
+			// Retrieve the loop's BlockToRun var expr.
+			const FRigVMVarExprAST* LoopBlockToRunVarExpr =
+				EnclosingLoopExpr->FindVarWithPinName(FRigVMStruct::ControlFlowBlockToRunName);
+			if (!LoopBlockToRunVarExpr)
+			{
+				static const FString MissingBlockToRunMessage = TEXT("Break From Loop node @@ could not find BlockToRun on enclosing loop.");
+				WorkData.Settings.Report(EMessageSeverity::Error, UnitNode, MissingBlockToRunMessage);
+				return false;
+			}
+
+			// The Break node lives inside the loop's body block, which may be
+			// traversed before the loop's BlockToRun var expr has been registered
+			// in ExprToOperand (child ordering is not guaranteed). Force-traverse
+			// the loop's BlockToRun now so FindOrAddRegister allocates its operand.
+			const FRigVMVarExprAST* LoopBlockToRunSourceExpr = GetSourceVarExpr(LoopBlockToRunVarExpr);
+			if (LoopBlockToRunSourceExpr == nullptr)
+			{
+				LoopBlockToRunSourceExpr = LoopBlockToRunVarExpr;
+			}
+
+			if (!WorkData.ExprToOperand.Contains(LoopBlockToRunSourceExpr))
+			{
+				if (!TraverseExpression(const_cast<FRigVMExprAST*>(static_cast<const FRigVMExprAST*>(LoopBlockToRunVarExpr)), WorkData))
+				{
+					return false;
+				}
+			}
+
+			const FRigVMOperand* LoopOperandPtr = WorkData.ExprToOperand.Find(LoopBlockToRunSourceExpr);
+			if (!LoopOperandPtr)
+			{
+				static const FString UnregisteredOperandMessage = TEXT("Break From Loop node @@ found enclosing loop but its BlockToRun operand is not yet registered.");
+				WorkData.Settings.Report(EMessageSeverity::Error, UnitNode, UnregisteredOperandMessage);
+				return false;
+			}
+
+			// Pre-insert the Break's BlockToRun var expr with the loop's operand so
+			// FindOrAddRegister reuses it during TraverseChildren below.
+			const FRigVMVarExprAST* BreakBlockToRunVarExpr =
+				InExpr->FindVarWithPinName(FRigVMStruct::ControlFlowBlockToRunName);
+			if (!BreakBlockToRunVarExpr)
+			{
+				static const FString MissingBreakBlockToRunMessage = TEXT("Break From Loop node @@ has no BlockToRun pin expression.");
+				WorkData.Settings.Report(EMessageSeverity::Error, UnitNode, MissingBreakBlockToRunMessage);
+				return false;
+			}
+
+			const FRigVMVarExprAST* BreakBlockToRunSourceExpr = GetSourceVarExpr(BreakBlockToRunVarExpr);
+			if (!WorkData.ExprToOperand.Contains(BreakBlockToRunSourceExpr))
+			{
+				WorkData.ExprToOperand.Add(BreakBlockToRunSourceExpr, *LoopOperandPtr);
+			}
+		}
+		// ── Break: BuildInstructions phase — locate enclosing loop for JumpForward ──
+		// The CallExtern op for the Break node is emitted by the standard path below.
+		// We find the enclosing loop here and store it in EnclosingLoopExprForJump so
+		// that a JumpForward placeholder can be emitted immediately after the CallExtern.
+		// If nullptr, SetupMemory already reported an error and returned false, so we
+		// will not reach this point for an out-of-loop Break.
+		else if (WorkData.CompilerPhase == ERigVMCompilerPhase_BuildInstructions)
+		{
+			EnclosingLoopExprForJump = FindEnclosingSlicedLoopExpr(InExpr);
+		}
+		// In other phases, fall through to the normal CallExtern path —
+		// the aliased operand is already in ExprToOperand from the SetupMemory pass.
+	}
+
+	// ── Continue-loop special case ──────────────────────────────────
+	// When the current node is FRigVMFunction_ContinueLoop, the compiler emits a
+	// JumpForward after its CallExtern op to skip the remaining loop body nodes.
+	// Unlike Break, Continue has no BlockToRun pin and needs no operand aliasing.
+	if (UnitNode && UnitNode->GetScriptStruct() == FRigVMFunction_ContinueLoop::StaticStruct())
+	{
+		// ── Continue: SetupMemory phase — validate that we're inside a loop ──
+		if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+		{
+			// Error: Continue used outside any loop scope.
+			if (FindEnclosingSlicedLoopExpr(InExpr) == nullptr)
+			{
+				static const FString ContinueOutsideLoopMessage = TEXT("Continue Loop node @@ is not inside a loop.");
+				WorkData.Settings.Report(EMessageSeverity::Error, UnitNode, ContinueOutsideLoopMessage);
+				return false;
+			}
+			// No operand aliasing needed — Continue has no BlockToRun pin.
+		}
+		// ── Continue: BuildInstructions phase — locate enclosing loop for JumpForward ──
+		// If nullptr, SetupMemory already reported an error for an out-of-loop Continue.
+		else if (WorkData.CompilerPhase == ERigVMCompilerPhase_BuildInstructions)
+		{
+			EnclosingLoopExprForJump = FindEnclosingSlicedLoopExpr(InExpr);
+		}
+	}
 
 	if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
 	{
@@ -3587,6 +3763,23 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 			WorkData.VM->GetByteCode().SetSubject(CallExternInstructionIndex, Callstack.GetCallPath(), Callstack.GetStack());
 		}
 
+		// ── Emit JumpForward for Break / Continue nodes ──────────────────
+		// If EnclosingLoopExprForJump was set during the Break or Continue
+		// detection above, the CallExtern for the Break/Continue has now been
+		// emitted. Emit a JumpForward placeholder (with INDEX_NONE) that will
+		// be patched to jump to the loop's EndBlock instruction once it is emitted.
+		if (EnclosingLoopExprForJump != nullptr)
+		{
+			const int32 JumpByteOffset = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
+			const int32 JumpInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+
+			// Register the pending jump so it can be patched when EndBlock is emitted for the loop.
+			FRigVMCompilerWorkData::FPendingLoopJump PendingJump;
+			PendingJump.ByteOffset = JumpByteOffset;
+			PendingJump.InstructionIndex = JumpInstructionIndex;
+			WorkData.PendingLoopJumps.FindOrAdd(EnclosingLoopExprForJump).Add(PendingJump);
+		}
+
 		if(Node->IsControlFlowNode())
 		{
 			// add an operator to jump to the right branch
@@ -3646,6 +3839,25 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 				if(Node->IsControlFlowBlockSliced(BlockName))
 				{
 					WorkData.VM->GetByteCode().AddEndBlockOp();
+
+					// ── Patch pending Break/Continue JumpForward ops for this loop ──
+					// Any Break or Continue nodes inside this loop body will have emitted
+					// JumpForward placeholders that need their relative offsets set to land
+					// on the EndBlock instruction (so EndBlock still executes and unwinds
+					// BeginLoopSlice/EndLoopSlice state). Now that EndBlock has been emitted,
+					// we know its instruction index and can patch all pending jumps.
+					if (TArray<FRigVMCompilerWorkData::FPendingLoopJump>* Jumps = WorkData.PendingLoopJumps.Find(InExpr))
+					{
+						// EndBlock was just emitted — its instruction index is the last one.
+						const int32 EndBlockInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+						for (const FRigVMCompilerWorkData::FPendingLoopJump& PendingJump : *Jumps)
+						{
+							// Relative forward distance from the JumpForward to the EndBlock.
+							WorkData.VM->GetByteCode().GetOpAt<FRigVMJumpOp>(PendingJump.ByteOffset).InstructionIndex =
+								EndBlockInstructionIndex - PendingJump.InstructionIndex;
+						}
+						WorkData.PendingLoopJumps.Remove(InExpr);
+					}
 				}
 
 				// if this is not the completed block - we need to jump back to the control flow instruction

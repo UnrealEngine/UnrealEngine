@@ -1371,11 +1371,12 @@ bool URigVMNode::IsLoopNode() const
 {
 	if(IsControlFlowNode())
 	{
-		static const TArray<FName> ExpectedLoopBlocks = {FRigVMStruct::ExecuteContextName, FRigVMStruct::ForLoopCompletedPinName};
 		const TArray<FName>& Blocks = GetControlFlowBlocks();
-		if(Blocks.Num() == ExpectedLoopBlocks.Num())
+		if(Blocks.Num() == 2 && Blocks[1] == FRigVMStruct::ForLoopCompletedPinName)
 		{
-			return Blocks[0] == ExpectedLoopBlocks[0] && Blocks[1] == ExpectedLoopBlocks[1];
+			// The body block is named "ExecuteContext" for FRigVMStruct-based loops
+			// and "ExecutePin" for FRigVMStructMutable-based loops (e.g. ForLoopCount).
+			return Blocks[0] == FRigVMStruct::ExecuteContextName || Blocks[0] == FRigVMStruct::ExecutePinName;
 		}
 	}
 

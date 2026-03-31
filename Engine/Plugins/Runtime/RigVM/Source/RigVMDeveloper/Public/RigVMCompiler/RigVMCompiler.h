@@ -265,6 +265,23 @@ public:
 	TArray<uint32> LazyBlocksToProcess;
 	TOptional<uint32> CurrentBlockHash;
 
+	/**
+	 * Tracks a JumpForward op emitted for a Break or Continue node that needs
+	 * its relative offset patched once the enclosing loop's EndBlock is emitted.
+	 */
+	struct FPendingLoopJump
+	{
+		int32 ByteOffset;       // Byte offset of the JumpForward op in the bytecode stream (returned by AddJumpOp)
+		int32 InstructionIndex; // Instruction index of the JumpForward op (for relative offset calculation)
+	};
+
+	/**
+	 * Maps each enclosing loop's CallExtern expression to the list of Break/Continue
+	 * JumpForward ops that must be patched to jump to that loop's EndBlock.
+	 * Entries are consumed (removed) when the loop's EndBlock is emitted.
+	 */
+	TMap<const FRigVMCallExternExprAST*, TArray<FPendingLoopJump>> PendingLoopJumps;
+
 	UE_API void ReportInfo(const FString& InMessage) const;
 	UE_API void ReportWarning(const FString& InMessage) const;
 	UE_API void ReportError(const FString& InMessage) const;
@@ -322,6 +339,7 @@ public:
 		PropertyDescriptions.Reset();
 		PropertyPathDescriptions.Reset();
 		DeferredCopyOps.Reset();
+		PendingLoopJumps.Reset();
 	}
 };
 
