@@ -2575,6 +2575,12 @@ void FConstructionDuringUpgradeTracker::OnObjectConstructed(UObject* Constructed
 {
 	using namespace UE::EditorDomain;
 
+	if (LogCore.GetVerbosity() < ELogVerbosity::Verbose)
+	{
+		// We only log if LogCore is set to >= Verbose, so skip everything otherwise
+		return;
+	}
+
 	check(Constructed);
 	const PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData =
 		PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
