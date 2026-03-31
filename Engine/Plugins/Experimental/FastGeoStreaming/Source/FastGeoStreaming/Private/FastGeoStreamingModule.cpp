@@ -38,13 +38,6 @@ bool FFastGeoStreamingModule::IsAsyncRenderWorkAllowed()
 
 void FFastGeoStreamingModule::StartupModule()
 {
-#if !WITH_EDITOR
-	if (IConsoleVariable* SSAMCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager")))
-	{
-		ensureMsgf(SSAMCVar->GetBool(), TEXT("FSimpleStreamableAssetManager must be enabled for FastGeo. Set s.StreamableAssets.UseSimpleStreamableAssetManager=1"));
-	}
-#endif
-
 	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
 		return CastChecked<UFastGeoContainer>(Obj)->GetPrimitiveComponents();

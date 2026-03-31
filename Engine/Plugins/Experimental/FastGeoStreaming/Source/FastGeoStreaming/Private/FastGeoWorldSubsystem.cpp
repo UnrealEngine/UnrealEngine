@@ -2,6 +2,7 @@
 
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoContainer.h"
+#include "FastGeoLog.h"
 #include "FastGeoPrimitiveComponent.h"
 #include "FastGeoStreamingModule.h"
 #include "FastGeoSurrogateActor.h"
@@ -17,6 +18,7 @@
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "Engine/GameViewportClient.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #define LOCTEXT_NAMESPACE "FastGeoWorldSubsystem"
 
@@ -752,6 +754,13 @@ void UFastGeoWorldSubsystem::PushAsyncCreateRenderStateJob(UFastGeoContainer* Fa
 {
 	check(IsInGameThread());
 	check(FastGeo->GetWorld() == GetWorld());
+
+	if (!bHasWarnedAboutSSAM && !FSimpleStreamableAssetManager::IsEnabled())
+	{
+		bHasWarnedAboutSSAM = true;
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("FSimpleStreamableAssetManager must be enabled for FastGeo. Set s.StreamableAssets.UseSimpleStreamableAssetManager=1"));
+	}
+
 	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::CreateRenderState });
 }
 

@@ -140,6 +140,7 @@ private:
 	int32 UsedNumComponentsToProcessBudget = 0;
 	bool bWaitingForCompletion = false;
 	bool bIsReregistering = false;
+	bool bHasWarnedAboutSSAM = false;
 
 	TUniquePtr<FFastGeoAsyncRenderStateJobQueue> AsyncRenderStateJobQueue;
 	TArray<TWeakObjectPtr<UFastGeoContainer>> ReregisteringFastGeoContainers;
