@@ -8,10 +8,7 @@
 struct FInstancedStruct;
 struct FWorldConditionQueryDefinition;
 
-/**
- * Toolset for inspecting WorldCondition queries.
- * Exposes human-readable descriptions of WorldCondition queries and individual conditions.
- */
+/** Inspect WorldCondition (FWorldConditionQueryDefinition, FWorldConditionBase) structs. */
 UCLASS(Blueprintable)
 class UWorldConditionTools : public UToolsetDefinition
 {
