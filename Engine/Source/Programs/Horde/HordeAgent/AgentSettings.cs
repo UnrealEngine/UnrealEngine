@@ -279,6 +279,12 @@ namespace HordeAgent
 		public int? TempStorageMaxBatchSize { get; set; } = null;
 
 		/// <summary>
+		/// Whether to log optional input retrieval failures as warnings instead of information messages.
+		/// Defaults to false (information level).
+		/// </summary>
+		public bool LogOptionalInputFailureAsWarning { get; set; } = false;
+
+		/// <summary>
 		/// Gets the current server settings
 		/// </summary>
 		/// <returns>The current server settings</returns>

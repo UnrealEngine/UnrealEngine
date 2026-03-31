@@ -147,6 +147,7 @@ namespace HordeAgent.Leases.Handlers
 				{
 					environment["UE_HORDE_TEMP_STORAGE_MAX_BATCH_SIZE"] = Convert.ToString(_settings.CurrentValue.TempStorageMaxBatchSize.Value, CultureInfo.InvariantCulture);
 				}
+				environment["UE_HORDE_LOG_OPTIONAL_INPUT_FAILURE_AS_WARNING"] = _settings.CurrentValue.LogOptionalInputFailureAsWarning ? "1" : "0";
 
 				if (_driverCancelEventName != null)
 				{

@@ -1472,7 +1472,14 @@ namespace JobDriver.Execution
 				}
 				catch (Exception ex) when (ex is not OperationCanceledException)
 				{
-					logger.LogWarning(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					if (Environment.GetEnvironmentVariable("UE_HORDE_LOG_OPTIONAL_INPUT_FAILURE_AS_WARNING") == "1")
+					{
+						logger.LogWarning(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					}
+					else
+					{
+						logger.LogInformation(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					}
 					continue;
 				}
 				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
