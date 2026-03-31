@@ -193,6 +193,11 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 					{
 						Components.ConnectCloseVertices(DynMesh, ConnectVerticesThreshold, 2);
 					}
+					if (VertexToSurfaceBridgeDistance > 0)
+					{
+						TMeshAABBTree3<FDynamicMesh3> Spatial(&DynMesh);
+						Components.ConnectVerticesToNearestDifferentComponent(Spatial, (double)VertexToSurfaceBridgeDistance);
+					}
 					FDynamicMeshEditor::SplitMesh(&DynMesh, SplitMeshes, false, [&Components, &DynMesh](int32 TID)
 						{
 							return Components.GetComponent(DynMesh.GetTriangle(TID).A);

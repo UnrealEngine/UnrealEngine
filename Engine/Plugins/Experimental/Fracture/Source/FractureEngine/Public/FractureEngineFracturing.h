@@ -57,6 +57,8 @@ struct FUniformFractureSettings
 	float ChanceToFracture;
 	bool GroupFracture;
 	bool SplitIslands;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 	float Grout;
 	FNoiseSettings NoiseSettings;
 	bool AddSamplesForCollision;
@@ -72,6 +74,8 @@ struct FUniformFractureProcSettings
 	int32 InternalMaterialID;
 	int32 RandomSeed;
 	bool SplitIslands;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 	float Grout;
 	FNoiseSettings NoiseSettings;
 	bool AddSamplesForCollision;
@@ -94,7 +98,7 @@ public:
 		const FTransform& InTransform,
 		int32 InRandomSeed,
 		float InChanceToFracture,
-		bool InSplitIslands,
+		FIslandSplitSettings IslandSplitSettings,
 		float InGrout,
 		float InAmplitude,
 		float InFrequency,
@@ -118,7 +122,7 @@ public:
 		int32 InNumPlanes,
 		int32 InRandomSeed,
 		float InChanceToFracture,
-		bool InSplitIslands,
+		FIslandSplitSettings IslandSplitSettings,
 		float InGrout,
 		float InAmplitude,
 		float InFrequency,
@@ -149,7 +153,7 @@ public:
 		float InSliceOffsetVariation,
 		int32 InRandomSeed,
 		float InChanceToFracture,
-		bool InSplitIslands,
+		FIslandSplitSettings IslandSplitSettings,
 		float InGrout,
 		float InAmplitude,
 		float InFrequency,
@@ -182,7 +186,7 @@ public:
 		float InBrickDepth,
 		int32 InRandomSeed,
 		float InChanceToFracture,
-		bool InSplitIslands,
+		FIslandSplitSettings IslandSplitSettings,
 		float InGrout,
 		float InAmplitude,
 		float InFrequency,
@@ -215,7 +219,7 @@ public:
 		const UE::Geometry::FDynamicMesh3& InDynCuttingMesh,
 		const int32 InRandomSeed,
 		const float InChanceToFracture,
-		const bool InSplitIslands,
+		const FIslandSplitSettings IslandSplitSettings,
 		const float InCollisionSampleSpacing);
 
 	static UE_API int32 MeshArrayCutter(TArray<FTransform>& MeshTransforms,
@@ -225,7 +229,7 @@ public:
 		const EMeshCutterPerCutMeshSelection PerCutMeshSelection,
 		const int32 InRandomSeed,
 		const float InChanceToFracture,
-		const bool InSplitIslands,
+		const FIslandSplitSettings IslandSplitSettings,
 		const float InCollisionSampleSpacing);
 
 	static UE_API int32 UniformFracture(

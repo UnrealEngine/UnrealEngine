@@ -150,7 +150,7 @@ namespace UE::Private::FractureHelpers
 			true, 
 			nullptr, 
 			Origin, 
-			InUniformFractureProcSettings.SplitIslands);
+			FIslandSplitSettings(InUniformFractureProcSettings.SplitIslands, InUniformFractureProcSettings.CloseVertexDistance, InUniformFractureProcSettings.VertexToSurfaceBridgeDistance));
 
 		// failed to cut
 		if (FirstNewGeometryIndex == INDEX_NONE)
@@ -386,7 +386,7 @@ int32 FFractureEngineFracturing::VoronoiFracture(FManagedArrayCollection& InOutC
 	const FTransform& InTransform,
 	int32 InRandomSeed,
 	float InChanceToFracture,
-	bool InSplitIslands,
+	FIslandSplitSettings IslandSplitSettings,
 	float InGrout,
 	float InAmplitude,
 	float InFrequency,
@@ -468,7 +468,7 @@ int32 FFractureEngineFracturing::VoronoiFracture(FManagedArrayCollection& InOutC
 					return INDEX_NONE;
 				}
 				
-				int ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *GeomCollection, TransformSelectionArr, InGrout, InCollisionSampleSpacing, InRandomSeed, InTransform, true, true, nullptr, Origin, InSplitIslands);
+				int ResultGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, *GeomCollection, TransformSelectionArr, InGrout, InCollisionSampleSpacing, InRandomSeed, InTransform, true, true, nullptr, Origin, IslandSplitSettings);
 
 				UE::Private::FractureHelpers::ProcessNewlyFracturedBones(*GeomCollection, ResultGeometryIndex);
 
@@ -508,7 +508,7 @@ int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutColle
 	int32 InNumPlanes,
 	int32 InRandomSeed,
 	float InChanceToFracture,
-	bool InSplitIslands,
+	FIslandSplitSettings IslandSplitSettings,
 	float InGrout,
 	float InAmplitude,
 	float InFrequency,
@@ -560,7 +560,7 @@ int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutColle
 			return INDEX_NONE;
 		}
 
-		int ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, GroutVal, CollisionSampleSpacingVal, InRandomSeed, InTransform, true, nullptr, InSplitIslands);
+		int ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, GroutVal, CollisionSampleSpacingVal, InRandomSeed, InTransform, true, nullptr, IslandSplitSettings);
 
 		UE::Private::FractureHelpers::ProcessNewlyFracturedBones(*GeomCollection, ResultGeometryIndex);
 
@@ -654,7 +654,7 @@ int32 FFractureEngineFracturing::SliceCutter(FManagedArrayCollection& InOutColle
 	float InSliceOffsetVariation,
 	int32 InRandomSeed,
 	float InChanceToFracture,
-	bool InSplitIslands,
+	FIslandSplitSettings IslandSplitSettings,
 	float InGrout,
 	float InAmplitude,
 	float InFrequency,
@@ -715,7 +715,7 @@ int32 FFractureEngineFracturing::SliceCutter(FManagedArrayCollection& InOutColle
 		// Proximity is invalidated.
 		ClearProximity(GeomCollection.Get());
 
-		int ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, GroutVal, CollisionSampleSpacingVal, InRandomSeed, FTransform::Identity, true, nullptr, InSplitIslands);
+		int ResultGeometryIndex = CutMultipleWithMultiplePlanes(CuttingPlanes, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, GroutVal, CollisionSampleSpacingVal, InRandomSeed, FTransform::Identity, true, nullptr, IslandSplitSettings);
 
 		UE::Private::FractureHelpers::ProcessNewlyFracturedBones(*GeomCollection, ResultGeometryIndex);
 
@@ -1020,7 +1020,7 @@ int32 FFractureEngineFracturing::BrickCutter(FManagedArrayCollection& InOutColle
 	float InBrickDepth,
 	int32 InRandomSeed,
 	float InChanceToFracture,
-	bool InSplitIslands,
+	FIslandSplitSettings IslandSplitSettings,
 	float InGrout,
 	float InAmplitude,
 	float InFrequency,
@@ -1102,7 +1102,7 @@ int32 FFractureEngineFracturing::BrickCutter(FManagedArrayCollection& InOutColle
 		const bool bBricksAreTouching = InGrout <= UE_KINDA_SMALL_NUMBER;
 		FPlanarCells Cells = FPlanarCells(BricksToCut, bBricksAreTouching);
 
-		int32 ResultGeometryIndex = CutMultipleWithPlanarCells(Cells, *GeomCollection, TransformSelectionArr, GroutVal, InPointSpacing, InRandomSeed, InTransform, true, true, nullptr, Origin, InSplitIslands);
+		int32 ResultGeometryIndex = CutMultipleWithPlanarCells(Cells, *GeomCollection, TransformSelectionArr, GroutVal, InPointSpacing, InRandomSeed, InTransform, true, true, nullptr, Origin, IslandSplitSettings);
 
 		UE::Private::FractureHelpers::ProcessNewlyFracturedBones(*GeomCollection, ResultGeometryIndex);
 
@@ -1195,7 +1195,7 @@ int32 FFractureEngineFracturing::MeshArrayCutter(TArray<FTransform>& MeshTransfo
 	const EMeshCutterPerCutMeshSelection PerCutMeshSelection,
 	const int32 InRandomSeed,
 	const float InChanceToFracture,
-	const bool InSplitIslands,
+	const FIslandSplitSettings IslandSplitSettings,
 	const float InCollisionSampleSpacing)
 {
 
@@ -1225,11 +1225,11 @@ int32 FFractureEngineFracturing::MeshArrayCutter(TArray<FTransform>& MeshTransfo
 		for (const FTransform& ScatterTransform : MeshTransforms)
 		{
 			auto ApplyCut = 
-				[&ScatterTransform, &InternalSurfaceMaterials, &GeomCollection, &TransformSelectionArr, InCollisionSampleSpacing, InSplitIslands, &ResultGeometryIndex]
+				[&ScatterTransform, &InternalSurfaceMaterials, &GeomCollection, &TransformSelectionArr, InCollisionSampleSpacing, IslandSplitSettings, &ResultGeometryIndex]
 				(const UE::Geometry::FDynamicMesh3& CuttingMesh)
 			{
 				constexpr bool bSetDefaultInternalMaterialsFromCollection = true;
-				int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, InCollisionSampleSpacing, FTransform::Identity, bSetDefaultInternalMaterialsFromCollection, nullptr, InSplitIslands);
+				int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, InCollisionSampleSpacing, FTransform::Identity, bSetDefaultInternalMaterialsFromCollection, nullptr, IslandSplitSettings);
 
 				UE::Private::FractureHelpers::ProcessNewlyFracturedBones(*GeomCollection, Index);
 
@@ -1314,13 +1314,13 @@ int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
 	const UE::Geometry::FDynamicMesh3& InDynCuttingMesh,
 	const int32 InRandomSeed,
 	const float InChanceToFracture,
-	const bool InSplitIslands,
+	const FIslandSplitSettings IslandSplitSettings,
 	const float InCollisionSampleSpacing)
 {
 	const UE::Geometry::FDynamicMesh3* LocalCutterPtr = &InDynCuttingMesh;
 	return MeshArrayCutter(MeshTransforms, InOutCollection, InTransformSelection, 
 		TArrayView<const UE::Geometry::FDynamicMesh3*>(&LocalCutterPtr, 1), EMeshCutterPerCutMeshSelection::All,
-		InRandomSeed, InChanceToFracture, InSplitIslands, InCollisionSampleSpacing);
+		InRandomSeed, InChanceToFracture, IslandSplitSettings, InCollisionSampleSpacing);
 }
 
 int32 FFractureEngineFracturing::UniformFracture(
@@ -1381,6 +1381,8 @@ int32 FFractureEngineFracturing::UniformFracture(
 			UniformFractureProcSettings.InternalMaterialID = InUniformFractureSettings.InternalMaterialID;
 			UniformFractureProcSettings.RandomSeed = InUniformFractureSettings.RandomSeed;
 			UniformFractureProcSettings.SplitIslands = InUniformFractureSettings.SplitIslands;
+			UniformFractureProcSettings.CloseVertexDistance = InUniformFractureSettings.CloseVertexDistance;
+			UniformFractureProcSettings.VertexToSurfaceBridgeDistance = InUniformFractureSettings.VertexToSurfaceBridgeDistance;
 			UniformFractureProcSettings.Grout = InUniformFractureSettings.Grout;
 			UniformFractureProcSettings.NoiseSettings = InUniformFractureSettings.NoiseSettings;
 			UniformFractureProcSettings.AddSamplesForCollision = InUniformFractureSettings.AddSamplesForCollision;
@@ -1419,6 +1421,8 @@ int32 FFractureEngineFracturing::UniformFracture(
 					UniformFractureProcSettings.InternalMaterialID = InUniformFractureSettings.InternalMaterialID;
 					UniformFractureProcSettings.RandomSeed = Seed;
 					UniformFractureProcSettings.SplitIslands = InUniformFractureSettings.SplitIslands;
+					UniformFractureProcSettings.CloseVertexDistance = InUniformFractureSettings.CloseVertexDistance;
+					UniformFractureProcSettings.VertexToSurfaceBridgeDistance = InUniformFractureSettings.VertexToSurfaceBridgeDistance;
 					UniformFractureProcSettings.Grout = InUniformFractureSettings.Grout;
 					UniformFractureProcSettings.NoiseSettings = InUniformFractureSettings.NoiseSettings;
 					UniformFractureProcSettings.AddSamplesForCollision = InUniformFractureSettings.AddSamplesForCollision;

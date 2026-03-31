@@ -529,7 +529,7 @@ void FVoronoiFractureDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, 
 				GetValue<FTransform>(Context, &Transform),
 				0, // RandomSeed is not used in Voronoi fracture, it is used in the source point generation
 				GetValue<float>(Context, &ChanceToFracture),
-				SplitIslands,
+				FIslandSplitSettings(SplitIslands, (double)CloseVertexDistance, (double)VertexToSurfaceBridgeDistance),
 				GetValue<float>(Context, &Grout),
 				GetValue<float>(Context, &Amplitude),
 				GetValue<float>(Context, &Frequency),
@@ -685,7 +685,7 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 				InNumPlanes,
 				GetValue(Context, &RandomSeed),
 				GetValue(Context, &ChanceToFracture),
-				SplitIslands,
+				FIslandSplitSettings(SplitIslands, (double)CloseVertexDistance, (double)VertexToSurfaceBridgeDistance),
 				GetValue(Context, &Grout),
 				GetValue(Context, &Amplitude),
 				GetValue(Context, &Frequency),
@@ -910,7 +910,7 @@ void FSliceCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 				GetValue<float>(Context, &SliceOffsetVariation),
 				GetValue<int32>(Context, &RandomSeed),
 				GetValue<float>(Context, &ChanceToFracture),
-				SplitIslands,
+				FIslandSplitSettings(SplitIslands, (double)CloseVertexDistance, (double)VertexToSurfaceBridgeDistance),
 				GetValue<float>(Context, &Grout),
 				GetValue<float>(Context, &Amplitude),
 				GetValue<float>(Context, &Frequency),
@@ -1015,7 +1015,7 @@ void FBrickCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 				GetValue<float>(Context, &BrickDepth),
 				GetValue<int32>(Context, &RandomSeed),
 				GetValue<float>(Context, &ChanceToFracture),
-				SplitIslands,
+				FIslandSplitSettings(SplitIslands, (double)CloseVertexDistance, (double)VertexToSurfaceBridgeDistance),
 				GetValue<float>(Context, &Grout),
 				GetValue<float>(Context, &Amplitude),
 				GetValue<float>(Context, &Frequency),
@@ -1199,7 +1199,7 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 					InPerCutMeshSelection,
 					InRandomSeed,
 					InChanceToFracture,
-					SplitIslands,
+					FIslandSplitSettings(SplitIslands, (double)CloseVertexDistance, (double)VertexToSurfaceBridgeDistance),
 					InCollisionSampleSpacing);
 
 				FDataflowTransformSelection NewSelection;
@@ -1331,6 +1331,8 @@ void FUniformFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 			UniformFractureSettings.ChanceToFracture = GetValue(Context, &ChanceToFracture);
 			UniformFractureSettings.GroupFracture = GroupFracture;
 			UniformFractureSettings.SplitIslands = SplitIslands;
+			UniformFractureSettings.CloseVertexDistance = (double)CloseVertexDistance;
+			UniformFractureSettings.VertexToSurfaceBridgeDistance = (double)VertexToSurfaceBridgeDistance;
 			UniformFractureSettings.Grout = GetValue(Context, &Grout);
 			UniformFractureSettings.NoiseSettings.Amplitude = GetValue(Context, &Amplitude);
 			UniformFractureSettings.NoiseSettings.Frequency = GetValue(Context, &Frequency);
