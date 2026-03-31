@@ -1617,7 +1617,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 					if (bVisualizeLightShape)
 					{
-						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[VisualizeLightShapeSortKeys.AddUninitialized()];
+						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[SortedIndex];
 						SortKey.LightData.ForwardLightIndex = IndexInBuffer;
 						SortKey.LightData.LightType = LightType_Point;
 						SortKey.Distance = FVector3f(ViewSpacePosAndRadius).SizeSquared();
