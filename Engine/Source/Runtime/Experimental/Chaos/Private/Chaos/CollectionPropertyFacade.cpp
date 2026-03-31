@@ -14,6 +14,8 @@ namespace Chaos::Softs
 		static const FName HighValueName("HighValue");  // Boolean, 24 bit integer (max 16777215), float, or vector value of the highest weight on the weight map if any
 		static const FName StringValueName("StringValue");  // String value, or weight map name, ...etc.
 		static const FName FlagsName("Flags");  // Whether this property is enabled, animatable, ...etc.
+		static const FName PropertyGlobalGroup("PropertyGlobal");  // Contains all single elements of this facade
+		static const FName DirtyName("Dirty");  // Dirty flags for this facade at the collection level
 
 		// Previous name for String-based Key
 		static const FName KeyName("Key");
@@ -42,7 +44,18 @@ namespace Chaos::Softs
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup) &&
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup) &&
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup) &&
-			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup);
+			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup) &&
+			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+	}
+
+	bool FCollectionPropertyConstFacade::IsDirty() const
+	{
+		if (const TManagedArray<bool>* const DirtyAttribute = ManagedArrayCollection->FindAttributeTyped<bool>(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+			DirtyAttribute && DirtyAttribute->Num())
+		{
+			return (*DirtyAttribute)[0];
+		}
+		return false;
 	}
 
 	void FCollectionPropertyConstFacade::UpdateArrays()
@@ -117,41 +130,97 @@ namespace Chaos::Softs
 	{
 	}
 
+	TArrayView<FName> FCollectionPropertyFacade::ModifyKeyNameArray()
+	{
+		MakeDirty();
+		TManagedArray<FName>& KeyNames = GetManagedArrayCollection()->ModifyAttribute<FName>(
+			PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
+		return TArrayView<FName>(KeyNames.GetData(), KeyNames.Num());
+	}
+
+	TArrayView<FVector3f> FCollectionPropertyFacade::ModifyLowValueArray()
+	{
+		MakeDirty();
+		TManagedArray<FVector3f>& LowValues = GetManagedArrayCollection()->ModifyAttribute<FVector3f>(
+			PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup);
+		return TArrayView<FVector3f>(LowValues.GetData(), LowValues.Num());
+	}
+
+	TArrayView<FVector3f> FCollectionPropertyFacade::ModifyHighValueArray()
+	{
+		MakeDirty();
+		TManagedArray<FVector3f>& HighValues = GetManagedArrayCollection()->ModifyAttribute<FVector3f>(
+			PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup);
+		return TArrayView<FVector3f>(HighValues.GetData(), HighValues.Num());
+	}
+
+	TArrayView<FString> FCollectionPropertyFacade::ModifyStringValueArray()
+	{
+		MakeDirty();
+		TManagedArray<FString>& StringValues = GetManagedArrayCollection()->ModifyAttribute<FString>(
+			PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup);
+		return TArrayView<FString>(StringValues.GetData(), StringValues.Num());
+	}
+
+	TArrayView<ECollectionPropertyFlags> FCollectionPropertyFacade::ModifyFlagsArray()
+	{
+		MakeDirty();
+		TManagedArray<uint8>& FlagBytes = GetManagedArrayCollection()->ModifyAttribute<uint8>(
+			PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup);
+		return TArrayView<ECollectionPropertyFlags>(
+			reinterpret_cast<ECollectionPropertyFlags*>(FlagBytes.GetData()), FlagBytes.Num());
+	}
+
 	void FCollectionPropertyFacade::SetFlags(int32 KeyIndex, ECollectionPropertyFlags Flags)
 	{
 		// Cannot set string dirty without also dirtying the property
 		Flags |= EnumHasAnyFlags(Flags, ECollectionPropertyFlags::StringDirty) ? ECollectionPropertyFlags::Dirty : ECollectionPropertyFlags::None;
 		// Cannot remove the Dirty, StringDirty, and Intrinsic flags
-		Flags |= GetFlagsArray()[KeyIndex] & (ECollectionPropertyFlags::Dirty | ECollectionPropertyFlags::StringDirty | ECollectionPropertyFlags::Intrinsic | ECollectionPropertyFlags::Interpolable);
+		Flags |= (ECollectionPropertyFlags)FlagsArray[KeyIndex] & (ECollectionPropertyFlags::Dirty | ECollectionPropertyFlags::StringDirty | ECollectionPropertyFlags::Intrinsic | ECollectionPropertyFlags::Interpolable);
 
-		SetValue(KeyIndex, GetFlagsArray(), Flags);
+		SetValue(KeyIndex, ModifyFlagsArray(), Flags);
 	}
 
 	void FCollectionPropertyFacade::ClearDirtyFlags()
 	{
-		for (ECollectionPropertyFlags& Flags : GetFlagsArray())
+		for (ECollectionPropertyFlags& Flags : ModifyFlagsArray())
 		{
 			EnumRemoveFlags(Flags, ECollectionPropertyFlags::StringDirty | ECollectionPropertyFlags::Dirty);
+		}
+		if (TManagedArray<bool>* const DirtyAttribute = GetManagedArrayCollection()->FindAttributeTyped<bool>(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+			DirtyAttribute && DirtyAttribute->Num())
+		{
+			(*DirtyAttribute)[0] = false;
+		}
+	}
+
+	void FCollectionPropertyFacade::MakeDirty()
+	{
+		if (TManagedArray<bool>* const DirtyAttribute = GetManagedArrayCollection()->FindAttributeTyped<bool>(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+			DirtyAttribute && DirtyAttribute->Num())
+		{
+			(*DirtyAttribute)[0] = true;
 		}
 	}
 
 	void FCollectionPropertyFacade::EnableFlags(int32 KeyIndex, ECollectionPropertyFlags Flags, bool bEnable)
 	{
-		const ECollectionPropertyFlags CurrentFlags = GetFlagsArray()[KeyIndex];
+		const ECollectionPropertyFlags CurrentFlags = (ECollectionPropertyFlags)FlagsArray[KeyIndex];
 
 		if (bEnable)
 		{
 			if (!EnumHasAllFlags(CurrentFlags, Flags))
 			{
-				EnumAddFlags(GetFlagsArray()[KeyIndex], Flags | ECollectionPropertyFlags::Dirty);  // Changing any flags adds the dirty flag
+				EnumAddFlags(ModifyFlagsArray()[KeyIndex], Flags | ECollectionPropertyFlags::Dirty);  // Changing any flags adds the dirty flag
 			}
 		}
 		else
 		{
 			if (EnumHasAnyFlags(CurrentFlags, Flags))
 			{
-				EnumRemoveFlags(GetFlagsArray()[KeyIndex], Flags);
-				EnumAddFlags(GetFlagsArray()[KeyIndex], ECollectionPropertyFlags::Dirty);  // Changing any flags adds the dirty flag, dirty flags can only be removed from the ClearDirtyFlags function
+				TArrayView<ECollectionPropertyFlags> MutableFlagsArray = ModifyFlagsArray();
+				EnumRemoveFlags(MutableFlagsArray[KeyIndex], Flags);
+				EnumAddFlags(MutableFlagsArray[KeyIndex], ECollectionPropertyFlags::Dirty);  // Changing any flags adds the dirty flag, dirty flags can only be removed from the ClearDirtyFlags function
 			}
 		}
 	}
@@ -195,6 +264,14 @@ namespace Chaos::Softs
 		GetManagedArrayCollection()->AddAttribute<FString>(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup);
 		GetManagedArrayCollection()->AddAttribute<uint8>(PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup);
 
+		// Add the global group and check whether it has one single element, otherwise add it and make the property collection dirty
+		TManagedArray<bool>& DirtyAttribute = GetManagedArrayCollection()->AddAttribute<bool>(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+		if (!GetManagedArrayCollection()->NumElements(PropertyFacadeNames::PropertyGlobalGroup))
+		{
+			GetManagedArrayCollection()->AddElements(1, PropertyFacadeNames::PropertyGlobalGroup);
+			DirtyAttribute.Fill(true);
+		}
+
 		UpdateArrays();
 		RebuildKeyIndices();
 	}
@@ -216,9 +293,9 @@ namespace Chaos::Softs
 		UpdateArrays();
 
 		// Setup the new element's default value and enable the property by default
-		GetKeyNameArray()[Index] = Key;
-		GetLowValueArray()[Index] = GetHighValueArray()[Index] = FVector3f::ZeroVector;
-		GetFlagsArray()[Index] = Flags;
+		ModifyKeyNameArray()[Index] = Key;
+		ModifyLowValueArray()[Index] = ModifyHighValueArray()[Index] = FVector3f::ZeroVector;
+		ModifyFlagsArray()[Index] = Flags;
 
 		// Update search map
 		KeyNameIndices.Emplace(KeyNameArray[Index], Index);
@@ -248,9 +325,9 @@ namespace Chaos::Softs
 			for (int32 Index = StartIndex; Index < NumProperties + StartIndex; ++Index)
 			{
 				// Setup the new elements' default value and enable the property by default
-				GetKeyNameArray()[Index] = Keys[Index - StartIndex];
-				GetLowValueArray()[Index] = GetHighValueArray()[Index] = FVector3f::ZeroVector;
-				GetFlagsArray()[Index] = Flags;
+				ModifyKeyNameArray()[Index] = Keys[Index - StartIndex];
+				ModifyLowValueArray()[Index] = ModifyHighValueArray()[Index] = FVector3f::ZeroVector;
+				ModifyFlagsArray()[Index] = Flags;
 
 				// Update search map
 				KeyNameIndices.Emplace(KeyNameArray[Index], Index);
@@ -274,7 +351,8 @@ namespace Chaos::Softs
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup) &&
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup) &&
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup) &&
-			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup))
+			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::FlagsName, PropertyFacadeNames::PropertyGroup) &&
+			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup))
 		{
 			// Compare keys
 			bool bKeyIndicesMatch = false;
@@ -306,6 +384,7 @@ namespace Chaos::Softs
 			{
 				RebuildKeyIndices();
 			}
+			GetManagedArrayCollection()->CopyAttribute(InManagedArrayCollection, PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
 		}
 		else
 		{
@@ -441,12 +520,19 @@ namespace Chaos::Softs
 					check(InKeyArray->Num() == KeyNameArray.Num());
 					for (int32 Index = 0; Index < KeyNameArray.Num(); ++Index)
 					{
-						GetKeyNameArray()[Index] = FName((*InKeyArray)[Index]);
+						ModifyKeyNameArray()[Index] = FName((*InKeyArray)[Index]);
 					}
 					RebuildKeyIndices();
 				}
 
 				GetManagedArrayCollection()->RemoveAttribute(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
+			}
+			// Add Dirty attribute if missing
+			TManagedArray<bool>& DirtyAttribute = GetManagedArrayCollection()->AddAttribute<bool>(PropertyFacadeNames::DirtyName, PropertyFacadeNames::PropertyGlobalGroup);
+			if (!GetManagedArrayCollection()->NumElements(PropertyFacadeNames::PropertyGlobalGroup))
+			{
+				GetManagedArrayCollection()->AddElements(1, PropertyFacadeNames::PropertyGlobalGroup);
+				DirtyAttribute.Fill(true);
 			}
 		}
 	}

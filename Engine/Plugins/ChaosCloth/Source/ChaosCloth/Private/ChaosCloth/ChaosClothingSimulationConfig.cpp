@@ -25,7 +25,8 @@ namespace Chaos
 
 	FClothingSimulationConfig::FClothingSimulationConfig(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
 	{
-		Initialize(InPropertyCollections);
+		constexpr bool bForceDirty = true;
+		Initialize(InPropertyCollections, bForceDirty);
 	}
 
 	FClothingSimulationConfig::~FClothingSimulationConfig() = default;
@@ -258,28 +259,41 @@ namespace Chaos
 		Property->AddValue(UseLegacyConfigName, bUseLegacyConfig, NonAnimatablePropertyFlags);
 	}
 
-	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
+	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections, bool bForceDirty, int32 LODIndex)
 	{
+		if (LODIndex != INDEX_NONE && !InPropertyCollections.IsValidIndex(LODIndex))
+		{
+			return;
+		}
 		PropertyCollections.SetNum(InPropertyCollections.Num());
 		Properties.SetNum(InPropertyCollections.Num());
 
-		for (int32 Index = 0; Index < InPropertyCollections.Num(); ++Index)
+		const int32 StartIndex = (LODIndex != INDEX_NONE) ? LODIndex : 0;
+		const int32 EndIndex = (LODIndex != INDEX_NONE) ? LODIndex : InPropertyCollections.Num() - 1;
+
+		for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
 		{
 			const TSharedPtr<const FManagedArrayCollection>& InPropertyCollection = InPropertyCollections[Index];
-			TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections[Index];
-			TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties[Index];
-			if (!PropertyCollection || !Property)
+			::Chaos::Softs::FCollectionPropertyConstFacade InPropertyFacade(InPropertyCollection);
+			if (bForceDirty || InPropertyFacade.IsDirty())
 			{
-				PropertyCollection = MakeShared<FManagedArrayCollection>();
-				Property = MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection);
+				TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections[Index];
+				TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties[Index];
+				if (!PropertyCollection || !Property)
+				{
+					PropertyCollection = MakeShared<FManagedArrayCollection>();
+					Property = MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection);
+				}
+				Property->Copy(*InPropertyCollection);
 			}
-			Property->Copy(*InPropertyCollection);
 		}
 	}
+
 	const Softs::FCollectionPropertyConstFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex) const
 	{
 		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];
 	}
+
 	Softs::FCollectionPropertyFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex)
 	{
 		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];

@@ -134,6 +134,7 @@ namespace UE::Chaos::ClothAsset
 		virtual float GetClothGeometryScale() const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override;
+		virtual void ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const override;
 		virtual bool HasAnySimulationMeshData(int32 LodIndex) const override;
 		//~ End IClothComponentAdapter Interface
 

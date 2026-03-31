@@ -704,20 +704,22 @@ void UChaosClothComponent::SetSimulateInEditor(const bool bNewSimulateState)
 
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 {
-	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
 		CSV_SCOPED_TIMING_STAT(Animation, Cloth);
-		const bool bIsSimulating = ClothSimulationProxy->Tick_GameThread(DeltaTime);
-		const int32 CurrentLOD = GetPredictedLODLevel();
+		ClothSimulationProxy->Tick_GameThread(DeltaTime);
+	}
+}
 
-		for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+void UChaosClothComponent::ClearPropertyCollectionsDirtyFlags(int32 LODIndex) const
+{
+	using namespace ::Chaos::Softs;
+	for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+	{
+		const TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+		if (CollectionPropertyFacades.IsValidIndex(LODIndex) && CollectionPropertyFacades[LODIndex].IsValid())
 		{
-			TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-			if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
-			{
-				CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
-			}
+			CollectionPropertyFacades[LODIndex]->ClearDirtyFlags();
 		}
 	}
 }
@@ -826,23 +828,7 @@ void UChaosClothComponent::WriteToSimulation(const float DeltaTime, const bool b
 	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
-		const bool bIsSimulating = ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
-
-		if (bIsSimulating)
-		{
-			// Clear property dirty flags
-			const int32 CurrentLOD = GetPredictedLODLevel();
-
-			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
-			{
-				TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-
-				if (CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
-				{
-					CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
-				}
-			}
-		}
+		ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
 	}
 }
 

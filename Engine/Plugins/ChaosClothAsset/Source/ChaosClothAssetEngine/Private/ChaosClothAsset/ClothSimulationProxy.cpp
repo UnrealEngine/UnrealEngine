@@ -413,9 +413,7 @@ namespace UE::Chaos::ClothAsset
 
 		// Fill a new context, note the context is also needed when the simulation is suspended or playing back the cache
 		constexpr bool bIsInitializationFalse = false;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FillSimulationContext(DeltaTime, bIsInitializationFalse);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Check whether the solver should be enabled for caching purpose
 		const bool bShouldEnableSolver = ShouldEnableSolver(Solver->GetEnableSolver());  // Note: needs to be called after filling the context
@@ -495,6 +493,17 @@ namespace UE::Chaos::ClothAsset
 		if (bIsSimulating)
 		{
 			WriteSimulationData(ExternalClothSimulData);
+
+			// Clean properties dirty flags to avoid re-updating the constraints at the next tick when properties have not changed
+			// Note this does not clear the source collection whose dirty flags are cleared after the copy in InitializeConfigs()
+			for (TUniquePtr<::Chaos::FClothingSimulationConfig>& Config : Configs)
+			{
+				const int32 LODIndex = Solver->GetSolverLOD();
+				if (LODIndex < Config->GetNumLODs())
+				{
+					Config->GetProperties(LODIndex).ClearDirtyFlags();
+				}
+			}
 		}
 	}
 
@@ -507,7 +516,6 @@ namespace UE::Chaos::ClothAsset
 		}
 		if (!bIsSimulating)
 		{
-
 			// If the simulation is enabled, then it is suspended or reading from cache and the simulation data still needs updating (transforms and LODs)
 			if (ClothComponentAdapter.IsSimulationEnabled())
 			{
@@ -1043,12 +1051,16 @@ namespace UE::Chaos::ClothAsset
 	void FClothSimulationProxy::InitializeConfigs()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FClothSimulationProxy_InitializeConfigs);
-		
+
+		const int32 LodIndex = ClothSimulationContext->LodIndex;
+		Solver->SetSolverLOD(LodIndex);
+
 		if (Configs.Num())
 		{
 			// Replace physics thread's configs with the game thread's configs
+			constexpr bool bForceDirty = false;  // Do not force the copy of the collection if it isn't dirty
 			int32 ConfigIndex = 0;
-			Configs[ConfigIndex++]->Initialize(ClothComponentAdapter.GetSolverPropertyCollections());
+			Configs[ConfigIndex++]->Initialize(ClothComponentAdapter.GetSolverPropertyCollections(), bForceDirty, LodIndex);
 
 			for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 			{
@@ -1060,13 +1072,13 @@ namespace UE::Chaos::ClothAsset
 						if (SimulationGroupId != INDEX_NONE &&  // INDEX_NONE means this model hasn't been added to the simulation
 							ensure(Configs.IsValidIndex(ConfigIndex)))
 						{
-							Configs[ConfigIndex++]->Initialize(ClothComponentAdapter.GetPropertyCollections(Asset, ModelIndex));
+							Configs[ConfigIndex++]->Initialize(ClothComponentAdapter.GetPropertyCollections(Asset, ModelIndex), bForceDirty, LodIndex);
 						}
 					}
 				}
 			}
+			ClothComponentAdapter.ClearPropertyCollectionsDirtyFlags(LodIndex);
 		}
-		Solver->SetSolverLOD(ClothSimulationContext->LodIndex);
 	}
 
 	void FClothSimulationProxy::FillSimulationContext(float DeltaTime, bool bIsInitialization)

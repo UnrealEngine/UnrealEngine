@@ -61,6 +61,9 @@ namespace Chaos::Softs
 		/** Return whether the facade is defined on the collection. */
 		CHAOS_API bool IsValid() const;
 
+		/** Return whether this collection facade is dirty (does not rely on individual property flags). */
+		CHAOS_API bool IsDirty() const;
+
 		/** Return the number of properties in this collection. */
 		int32 Num() const { return KeyNameIndices.Num(); }
 
@@ -353,14 +356,6 @@ namespace Chaos::Softs
 
 		bool HasAnyFlags(int32 KeyIndex, ECollectionPropertyFlags Flags) const { return EnumHasAnyFlags(GetValue<ECollectionPropertyFlags, uint8>(KeyIndex, FlagsArray), Flags); }
 
-		// Attribute groups, predefined data member of the collection
-		static CHAOS_API const FName PropertyGroup;
-		static CHAOS_API const FName KeyNameName;  // Property key, name to look for
-		static CHAOS_API const FName LowValueName;  // Boolean, 24 bit integer (max 16777215), float, or vector value, or value of the lowest weight on the weight map if any
-		static CHAOS_API const FName HighValueName;  // Boolean, 24 bit integer (max 16777215), float, or vector value of the highest weight on the weight map if any
-		static CHAOS_API const FName StringValueName;  // String value, or weight map name, ...etc.
-		static CHAOS_API const FName FlagsName;  // Whether this property is enabled, animatable, ...etc.
-
 		// Property Group array views
 		TConstArrayView<FName> KeyNameArray;
 		TConstArrayView<FVector3f> LowValueArray;
@@ -404,10 +399,10 @@ namespace Chaos::Softs
 
 		//~ Values set per index
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		void SetLowValue(int32 KeyIndex, const T& Value) { SetValue(KeyIndex, GetLowValueArray(), FVector3f(Value)); }
+		void SetLowValue(int32 KeyIndex, const T& Value) { SetValue(KeyIndex, ModifyLowValueArray(), FVector3f(Value)); }
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		void SetHighValue(int32 KeyIndex, const T& Value) { SetValue(KeyIndex, GetHighValueArray(), FVector3f(Value)); }
+		void SetHighValue(int32 KeyIndex, const T& Value) { SetValue(KeyIndex, ModifyHighValueArray(), FVector3f(Value)); }
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
 		void SetWeightedValue(int32 KeyIndex, const T& LowValue, const T& HighValue) { SetLowValue(KeyIndex, LowValue); SetHighValue(KeyIndex, HighValue); }
@@ -417,7 +412,7 @@ namespace Chaos::Softs
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
 		void SetValue(int32 KeyIndex, const T& Value) { SetWeightedValue(KeyIndex, Value, Value); }
 
-		void SetStringValue(int32 KeyIndex, const FString& Value) { if (GetStringValueArray()[KeyIndex] != Value) { GetStringValueArray()[KeyIndex] = Value; SetStringDirty(KeyIndex); } }
+		void SetStringValue(int32 KeyIndex, const FString& Value) { if (StringValueArray[KeyIndex] != Value) { ModifyStringValueArray()[KeyIndex] = Value; SetStringDirty(KeyIndex); } }
 
 		/** SetFlags cannot be used to remove Dirty, StringDirty, Interpolable or Intrinsic flags. Use ClearDirtyFlags to remove dirty flags. */
 		CHAOS_API void SetFlags(int32 KeyIndex, ECollectionPropertyFlags Flags);
@@ -608,7 +603,12 @@ namespace Chaos::Softs
 			return SafeSet(FName(Key), [this](int32 KeyIndex) { SetInterpolable(KeyIndex); });
 		}
 
+		/** Clear all individual properties' dirty flags and this collection facade dirty flag. */
 		CHAOS_API void ClearDirtyFlags();
+
+		/** Make this collection facade dirty (does not change individual property flags). */
+		CHAOS_API void MakeDirty();
+
 		CHAOS_API void UpdateProperties(const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection);
 
 	protected:
@@ -617,10 +617,23 @@ namespace Chaos::Softs
 
 		// Access to a writeable ManagedArrayCollection is protected, use an FPropertyCollectionMutableAdapter if needed to get a non const pointer
 		TSharedPtr<FManagedArrayCollection> GetManagedArrayCollection() { return ConstCastSharedPtr<FManagedArrayCollection>(ManagedArrayCollection); }
+
+		// Mutable array accessors via ModifyAttribute (marks collection dirty)
+		CHAOS_API TArrayView<FName> ModifyKeyNameArray();
+		CHAOS_API TArrayView<FVector3f> ModifyLowValueArray();
+		CHAOS_API TArrayView<FVector3f> ModifyHighValueArray();
+		CHAOS_API TArrayView<FString> ModifyStringValueArray();
+		CHAOS_API TArrayView<ECollectionPropertyFlags> ModifyFlagsArray();
+
+		UE_DEPRECATED(5.8, "Use ModifyKeyNameArray instead.")
 		const TArrayView<FName>& GetKeyNameArray() { return reinterpret_cast<TArrayView<FName>&>(KeyNameArray); }
+		UE_DEPRECATED(5.8, "Use ModifyLowValueArray instead.")
 		const TArrayView<FVector3f>& GetLowValueArray() { return reinterpret_cast<TArrayView<FVector3f>&>(LowValueArray); }
+		UE_DEPRECATED(5.8, "Use ModifyHighValueArray instead.")
 		const TArrayView<FVector3f>& GetHighValueArray() { return reinterpret_cast<TArrayView<FVector3f>&>(HighValueArray); }
+		UE_DEPRECATED(5.8, "Use ModifyStringValueArray instead.")
 		const TArrayView<FString>& GetStringValueArray() { return reinterpret_cast<TArrayView<FString>&>(StringValueArray); }
+		UE_DEPRECATED(5.8, "Use ModifyFlagsArray instead.")
 		const TArrayView<ECollectionPropertyFlags>& GetFlagsArray() { return reinterpret_cast<const TArrayView<ECollectionPropertyFlags>&>(FlagsArray); }
 
 		UE_DEPRECATED(5.7, "Use GetKeyNameArray instead")

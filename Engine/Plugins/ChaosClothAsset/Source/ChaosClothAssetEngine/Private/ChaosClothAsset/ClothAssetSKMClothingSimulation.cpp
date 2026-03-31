@@ -391,6 +391,24 @@ namespace UE::Chaos::ClothAsset
 		return EmptyManagedArrayCollectionArray;
 	}
 
+	void FSKMClothingSimulation::ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const
+	{
+		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		{
+			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			{
+				if (Properties.Value.CollectionPropertyFacades.IsValidIndex(LodIndex))
+				{
+					const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& CollectionPropertyFacade = Properties.Value.CollectionPropertyFacades[LodIndex];
+					if (CollectionPropertyFacade.IsValid())
+					{
+						CollectionPropertyFacade->ClearDirtyFlags();
+					}
+				}
+			}
+		}
+	}
+
 	bool FSKMClothingSimulation::HasAnySimulationMeshData(int32 LodIndex) const
 	{
 		// Note that for ClothAsset-based simulation, OwnerLODIndex == ClothAssetLODIndex

@@ -69,6 +69,9 @@ namespace UE::Chaos::ClothAsset
 		/** Return the runtime solver property collections. */
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const = 0;
 
+		/** Clear all property collections dirty flags. This is handled by the simulation proxy once the collections have been copied. */
+		virtual void ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const {}
+
 		/** Return true when any of the simulated assets LOD models have valid simulation data, or false otherwise. */
 		virtual bool HasAnySimulationMeshData(int32 LodIndex) const = 0;
 
