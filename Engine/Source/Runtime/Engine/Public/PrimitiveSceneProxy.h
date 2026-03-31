@@ -1192,6 +1192,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const { return 0; }
 
+#if !UE_BUILD_SHIPPING
+	/** Returns max(0, WantedLODs - ResidentLODs) for streaming deficit debug visualization. */
+	virtual uint8 GetStreamingLODWantedDeficit() const { return 0; }
+#endif
+
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const { return FDesiredLODLevel::CreateFirst(0); }
 
 	/** Returns a scale to apply to ScreenSize used in LOD calculation. */

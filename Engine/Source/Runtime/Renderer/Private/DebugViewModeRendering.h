@@ -43,6 +43,11 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 #if WITH_DEBUG_VIEW_MODES
 
 void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDebugViewModeUniformParameters& Parameters);
+
+#if !UE_BUILD_SHIPPING
+/** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
+int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips);
+#endif
 TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture);
 
 /** Returns the RT index where the QuadOverdrawUAV will be bound. */
@@ -181,6 +186,12 @@ private:
 	FName ViewModeParamName;
 
 	const FDebugViewModeInterface* DebugViewModeInterface;
+
+#if !UE_BUILD_SHIPPING
+	/** Per-proxy cache for texture streaming deficit. Keyed on proxy (not FMaterial*) because
+	    material instances sharing the same compiled material can have different texture overrides. */
+	TMap<const FMaterialRenderProxy*, int32> TextureStreamingDeficitCache;
+#endif
 };
 
 class FDebugViewModeImplementation : public FDebugViewModeInterface

@@ -562,7 +562,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 {
 	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
 	LevelContext.SetForceNoUseBuiltData(true);
-	
+
 	for (const FLODInfo& LOD : LODs)
 	{
 		for (const FLODInfo::FSectionInfo Section : LOD.Sections)
@@ -570,14 +570,14 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 			if (const UMaterialInterface* ShadingMaterial = Section.Material)
 			{
 				const static FMeshUVChannelInfo Fallback(1.0f);
-				// If no material assigned to mesh it will return null - lets use fallback in those cases 
+				// If no material assigned to mesh it will return null - lets use fallback in those cases
 				const FMeshUVChannelInfo* UVChannelData = StaticMesh->GetUVChannelData(Section.MaterialIndex);
 
 				FPrimitiveMaterialInfo MaterialData;
 				MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 				MaterialData.UVChannelData = UVChannelData ? UVChannelData : &Fallback;
 				MaterialData.Material = ShadingMaterial;
-		
+
 				LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets);
 			}
 		}
@@ -1650,6 +1650,22 @@ uint8 FStaticMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
 {
 	return RenderData->CurrentFirstLODIdx;
 }
+
+#if !UE_BUILD_SHIPPING
+uint8 FStaticMeshSceneProxy::GetStreamingLODWantedDeficit() const
+{
+	if (StaticMesh)
+	{
+		const FStreamableRenderResourceState State = StaticMesh->GetStreamableResourceState();
+		const uint8 WantedLODs = StaticMesh->GetCachedNumWantedLODs();
+		if (WantedLODs > 0 && State.NumResidentLODs > 0)
+		{
+			return static_cast<uint8>(FMath::Max(0, (int32)WantedLODs - (int32)State.NumResidentLODs));
+		}
+	}
+	return 0;
+}
+#endif
 
 void FStaticMeshSceneProxy::OnEvaluateWorldPositionOffsetChanged_RenderThread()
 {

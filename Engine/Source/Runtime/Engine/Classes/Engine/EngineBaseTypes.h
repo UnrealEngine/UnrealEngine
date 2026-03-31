@@ -1062,6 +1062,12 @@ enum EViewModeIndex : int
 	/** Visualize MegaLights debug views */
 	VMI_VisualizeMegaLights = 44 UMETA(DisplayName = "MegaLights Visualization"),
 
+	/** Streaming deficit viewmodes: color primitives by how far behind the streaming target they are */
+	VMI_StreamingTextureDeficit = 45 UMETA(DisplayName = "Streaming Texture Deficit"),
+	VMI_StreamingTextureResidency = 46 UMETA(DisplayName = "Streaming Texture Residency"),
+	VMI_StreamingMeshLODDeficit = 47 UMETA(DisplayName = "Streaming Mesh LOD Deficit"),
+	VMI_StreamingMeshLODResidency = 48 UMETA(DisplayName = "Streaming Mesh LOD Residency"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault

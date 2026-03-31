@@ -13,6 +13,8 @@
 #include "PrimitiveDrawingUtils.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "DebugViewModeHelpers.h"
+#include "DebugViewModeRendering.h"
+#include "Engine/StreamableRenderAsset.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshPaintVisualize.h"
@@ -316,6 +318,8 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, MaterialHitProxyTable)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, EditorSelectedHitProxyIds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, StreamingDeficitData)
+		SHADER_PARAMETER_ARRAY(FLinearColor, StreamingDeficitColors, [NumLODColorationColors])
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -345,8 +349,10 @@ public:
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_LIGHTMAP_DENSITY"),	(uint32)Nanite::EDebugViewMode::LightmapDensity);
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_PRIMITIVE_COLOR"),	(uint32)Nanite::EDebugViewMode::PrimitiveColor);
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_LWC_COMPLEXITY"),		(uint32)Nanite::EDebugViewMode::LWCComplexity);
+		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_STREAMING_DEFICIT"),	(uint32)Nanite::EDebugViewMode::StreamingDeficit);
 
 		OutEnvironment.SetDefine(TEXT("MATERIAL_DEBUG_VIEW_INFO_STRIDE"), (uint32)sizeof(FNaniteMaterialDebugViewInfo::FPacked));
+		OutEnvironment.SetDefine(TEXT("NUM_LOD_COLORATION_COLORS"),		(uint32)NumLODColorationColors);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FExportDebugViewPS, "/Engine/Private/Nanite/NaniteDebugViews.usf", "ExportDebugViewPS", SF_Pixel);
@@ -946,6 +952,114 @@ void AddVisualizationPasses(
 
 #if WITH_DEBUG_VIEW_MODES
 
+#if !UE_BUILD_SHIPPING
+/** Build a per-primitive buffer of streaming deficit indices (0-7) for the Nanite debug view shader. */
+static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite_BuildStreamingDeficitBuffer);
+
+	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
+	const bool bTextureDeficit = ShowFlags.StreamingTextureDeficit;
+	const bool bTextureResidency = ShowFlags.StreamingTextureResidency;
+	const bool bMeshDeficit = ShowFlags.StreamingMeshLODDeficit;
+	const bool bMeshResidency = ShowFlags.StreamingMeshLODResidency;
+	const bool bIsTexture = bTextureDeficit || bTextureResidency;
+	const bool bUseWantedMips = bTextureDeficit || bMeshDeficit;
+
+	const int32 MaxPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
+	if (MaxPrimitiveIndex <= 0)
+	{
+		return GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u);
+	}
+
+	TArray<uint32> DeficitData;
+	DeficitData.SetNumZeroed(MaxPrimitiveIndex);
+
+	TMap<const FMaterialRenderProxy*, int32> MaterialCache;
+
+	TConstArrayView<FPrimitiveSceneProxy*> Proxies = Scene.GetPrimitiveSceneProxies();
+	for (int32 PackedIdx = 0; PackedIdx < Proxies.Num(); ++PackedIdx)
+	{
+		const FPrimitiveSceneProxy* Proxy = Proxies[PackedIdx];
+		if (!Proxy)
+		{
+			continue;
+		}
+
+		const FPrimitiveSceneInfo* SceneInfo = Proxy->GetPrimitiveSceneInfo();
+		if (!SceneInfo)
+		{
+			continue;
+		}
+
+		const int32 PersistentIdx = SceneInfo->GetPersistentIndex().Index;
+		if (PersistentIdx < 0 || PersistentIdx >= MaxPrimitiveIndex)
+		{
+			continue;
+		}
+
+		int32 Deficit = 0;
+		if (bIsTexture)
+		{
+			// Helper to accumulate deficit from a material render proxy
+			auto AccumulateMaterialDeficit = [&](const FMaterialRenderProxy* MatProxy)
+			{
+				if (!MatProxy)
+				{
+					return;
+				}
+				if (int32* Cached = MaterialCache.Find(MatProxy))
+				{
+					Deficit = FMath::Max(Deficit, *Cached);
+				}
+				else
+				{
+					const FMaterial* Material = MatProxy->GetMaterialNoFallback(View.GetFeatureLevel());
+					if (!Material)
+					{
+						return;
+					}
+					int32 MatDeficit = ComputeTextureStreamingDeficitForMaterial(*MatProxy, *Material, bUseWantedMips);
+					MaterialCache.Add(MatProxy, MatDeficit);
+					Deficit = FMath::Max(Deficit, MatDeficit);
+				}
+			};
+
+			// Nanite proxies store materials in MaterialSections, not in StaticMeshes
+			if (Proxy->IsNaniteMesh())
+			{
+				const Nanite::FSceneProxyBase* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(Proxy);
+				for (const Nanite::FSceneProxyBase::FMaterialSection& Section : NaniteProxy->GetMaterialSections())
+				{
+					AccumulateMaterialDeficit(Section.ShadingMaterialProxy);
+				}
+			}
+			else
+			{
+				for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
+				{
+					AccumulateMaterialDeficit(Mesh.MaterialRenderProxy);
+				}
+			}
+		}
+		else if (bMeshDeficit)
+		{
+			Deficit = Proxy->GetStreamingLODWantedDeficit();
+		}
+		else if (bMeshResidency)
+		{
+			Deficit = Proxy->GetCurrentFirstLODIdx_RenderThread();
+		}
+
+		DeficitData[PersistentIdx] = static_cast<uint32>(FMath::Clamp(Deficit, 0, NumLODColorationColors - 1));
+	}
+
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(MaxPrimitiveIndex * sizeof(uint32)), TEXT("Nanite.StreamingDeficitData"));
+	GraphBuilder.QueueBufferUpload(Buffer, DeficitData.GetData(), MaxPrimitiveIndex * sizeof(uint32));
+	return Buffer;
+}
+#endif // !UE_BUILD_SHIPPING
+
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	EDebugViewMode DebugViewMode,
@@ -1003,6 +1117,24 @@ void RenderDebugViewMode(
 	PassParameters->DebugViewData = GraphBuilder.CreateSRV(Scene.GetExtension<Nanite::FMaterialsSceneExtension>().CreateDebugViewModeBuffer(GraphBuilder));
 	PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, View);
 	PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
+
+#if !UE_BUILD_SHIPPING
+	if (DebugViewMode == EDebugViewMode::StreamingDeficit)
+	{
+		PassParameters->StreamingDeficitData = GraphBuilder.CreateSRV(BuildStreamingDeficitBuffer(GraphBuilder, Scene, View));
+		const TArray<FLinearColor>& Colors = GEngine->StreamingDeficitColors;
+		for (int32 i = 0; i < NumLODColorationColors; ++i)
+		{
+			PassParameters->StreamingDeficitColors[i] = (i < Colors.Num()) ? Colors[i] : FLinearColor::Black;
+		}
+	}
+	else
+#endif
+	{
+		PassParameters->StreamingDeficitData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+		FMemory::Memzero(PassParameters->StreamingDeficitColors);
+	}
+
 	PassParameters->MaterialHitProxyTable = GraphBuilder.CreateSRV(
 	#if WITH_EDITOR
 		Scene.GetExtension<Nanite::FMaterialsSceneExtension>().CreateHitProxyIDBuffer(GraphBuilder)

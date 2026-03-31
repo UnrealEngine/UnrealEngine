@@ -1508,6 +1508,9 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 		case DVSM_LWCComplexity:							// Show LWC function usage in materials
 			NaniteDebugViewMode = Nanite::EDebugViewMode::LWCComplexity;
 			break;
+		case DVSM_StreamingDeficit:
+			NaniteDebugViewMode = Nanite::EDebugViewMode::StreamingDeficit;
+			break;
 	    default:
 		    break;
 	    }
