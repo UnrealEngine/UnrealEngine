@@ -415,7 +415,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 			Boot = BootAssociations.Find(NAME_BootGlobal);
 			if (Boot)
 			{
-				Destination->DefaultVerbosity = *Boot;
+				Destination->DefaultVerbosity = FMath::Min<uint8>(*Boot, Destination->GetCompileTimeVerbosity());
 				Destination->ResetFromDefault();
 			}
 		}
