@@ -93,7 +93,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 		float OpaqueDepth;
 		float4 WeightsDummy;
 		float4 RefractionMaskDummy;
-		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
+		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, SceneNoWaterInvTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
 
 		float DeltaDepth = CameraIsUnderWater ? WaterDepth : OpaqueDepth - WaterDepth;	// Inverted depth
 		if (DeltaDepth > 0.0)
@@ -180,7 +180,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 		float OpaqueDepth;
 		float4 WeightsDummy;
 		float4 RefractionMaskDummy;
-		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
+		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, SceneNoWaterInvTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
 
 		float DeltaDepth = CameraIsUnderWater ? WaterDepth : OpaqueDepth - WaterDepth;	// Inverted depth
 		if (DeltaDepth > 0.0)

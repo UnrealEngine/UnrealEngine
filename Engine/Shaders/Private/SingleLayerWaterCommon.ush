@@ -96,12 +96,15 @@ void UnpackWaterRefractionMask(float4 PackedRefractionMask, out bool4 bOutIsWate
 #undef SLW_MASK_IS_WATER_BITMASK
 #undef SLW_MASK_REFRACTION_BITMASK
 
-void SampleSceneDepthWithoutWaterBilateral(Texture2D Tex, SamplerState TexSampler, float2 UV, float2 TexSize, float WaterSurfaceSceneDepth,
+void SampleSceneDepthWithoutWaterBilateral(Texture2D Tex, SamplerState TexSampler, float2 UV, float2 TexSize, float2 InvTexSize, float WaterSurfaceSceneDepth,
 #if SINGLE_LAYER_WATER_REFRACTION_MASK_AVAILABLE
 	Texture2D RefractionMaskTex,
 #endif
 	out float OutDeviceZ, out float OutSceneDepth, out float4 OutWeights, out float4 OutRefractionMask)
 {
+	// Bias UV by ~1/512 of a texel to avoid sitting exactly on Gather block boundaries,
+	// where GPU fixed-point and shader float32 arithmetic can disagree on block selection.
+	UV += (0.5f / 256.0f) * InvTexSize;
 	// Gather deviceZ depth values and convert to scene depth
 	const float4 DeviceZ4 = Tex.Gather(TexSampler, UV);
 	const float4 SceneDepth4 = float4(ConvertFromDeviceZ(DeviceZ4.x), ConvertFromDeviceZ(DeviceZ4.y), ConvertFromDeviceZ(DeviceZ4.z), ConvertFromDeviceZ(DeviceZ4.w));

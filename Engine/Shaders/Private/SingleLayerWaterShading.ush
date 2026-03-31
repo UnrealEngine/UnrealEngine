@@ -89,7 +89,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		float BehindWaterSceneDepth;
 		float4 BehindWaterSceneColorWeights;
 		float4 DummyRefractionMask;
-		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, ViewportUV, SceneDepthWithoutSingleLayerWaterTextureSize,
+		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, ViewportUV, SceneDepthWithoutSingleLayerWaterTextureSize, SceneDepthWithoutSingleLayerWaterTextureInvSize,
 			WaterSurfaceSceneDepth,
 			BehindWaterSceneDeviceZ, BehindWaterSceneDepth, BehindWaterSceneColorWeights, DummyRefractionMask);
 #else
@@ -110,7 +110,8 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		float PixelBehindWaterSceneDepth;
 		float4 PixelSceneColorWeights;
 		float4 PixelRefractionMask;
-		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, ViewportUV, SceneDepthWithoutSingleLayerWaterTextureSize, WaterSurfaceSceneDepth,
+		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, ViewportUV, SceneDepthWithoutSingleLayerWaterTextureSize, SceneDepthWithoutSingleLayerWaterTextureInvSize,
+			WaterSurfaceSceneDepth,
 		#if SINGLE_LAYER_WATER_REFRACTION_MASK_AVAILABLE
 			RefractionMaskTexture,
 		#endif
@@ -132,7 +133,8 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		float DistortedSceneDepth;
 		float4 DistortedSceneColorWeights;
 		float4 DistortedRefractionMask;
-		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, DistortedUV, SceneDepthWithoutSingleLayerWaterTextureSize, WaterSurfaceSceneDepth,
+		SampleSceneDepthWithoutWaterBilateral(SceneDepthWithoutSingleLayerWaterTexture, SceneDepthWithoutSingleLayerWaterSampler, DistortedUV, SceneDepthWithoutSingleLayerWaterTextureSize, SceneDepthWithoutSingleLayerWaterTextureInvSize,
+			WaterSurfaceSceneDepth,
 #if SINGLE_LAYER_WATER_REFRACTION_MASK_AVAILABLE
 			RefractionMaskTexture,
 #endif
