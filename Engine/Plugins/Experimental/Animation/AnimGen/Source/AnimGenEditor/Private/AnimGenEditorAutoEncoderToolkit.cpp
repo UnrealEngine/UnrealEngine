@@ -1193,15 +1193,15 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetStringField(TEXT("Device"), AutoEncoder->TrainingSettings->Device == EAnimGenTrainingDevice::GPU ? TEXT("GPU") : TEXT("CPU"));
 				ConfigObject->SetBoolField(TEXT("EnableTensorboard"), AutoEncoder->TrainingSettings->bEnableTensorboard);
 
-				ConfigObject->SetStringField(TEXT("ControlGuid"), *TrainProcessControls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-				ConfigObject->SetStringField(TEXT("EncoderGuid"), *EncoderNetworkData.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-				ConfigObject->SetStringField(TEXT("DecoderGuid"), *DecoderNetworkData.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+				ConfigObject->SetStringField(TEXT("ControlGuid"), *TrainProcessControls.GetPlatformGuidString());
+				ConfigObject->SetStringField(TEXT("EncoderGuid"), *EncoderNetworkData.GetPlatformGuidString());
+				ConfigObject->SetStringField(TEXT("DecoderGuid"), *DecoderNetworkData.GetPlatformGuidString());
 
-				ConfigObject->SetStringField(TEXT("RangeStartsGuid"), *RangeStarts.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-				ConfigObject->SetStringField(TEXT("RangeLengthsGuid"), *RangeLengths.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+				ConfigObject->SetStringField(TEXT("RangeStartsGuid"), *RangeStarts.GetPlatformGuidString());
+				ConfigObject->SetStringField(TEXT("RangeLengthsGuid"), *RangeLengths.GetPlatformGuidString());
 
-				ConfigObject->SetStringField(TEXT("PoseVectorsGuid"), *PoseVectors.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-				ConfigObject->SetStringField(TEXT("PoseVectorWeightsGuid"), *PoseVectorWeights.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+				ConfigObject->SetStringField(TEXT("PoseVectorsGuid"), *PoseVectors.GetPlatformGuidString());
+				ConfigObject->SetStringField(TEXT("PoseVectorWeightsGuid"), *PoseVectorWeights.GetPlatformGuidString());
 
 				FString JsonString;
 				TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString, 0);
