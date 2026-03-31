@@ -597,7 +597,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		virtual protected void StartProcessesForProxyServer(string[] LocalProxyServerAddresses, string[] AllGameServerAddresses, string AdditionalProxyArguments)
 		{
 			string CommonProxyServerArgs = AdditionalProxyArguments;
-			CommonProxyServerArgs += " -NetDriverOverrides=/Script/MultiServerReplication.ProxyNetDriver";
+			CommonProxyServerArgs += " -ini:Engine:[ConsoleVariables]:net.proxy.Enabled=1";
 			CommonProxyServerArgs += NoTimeouts ? " -notimeouts" : "";
 			CommonProxyServerArgs += IsAttachingDebugger(ProcessLaunchType.ProxyServer) ? " -WaitForDebuggerNoBreak" : "";
 			CommonProxyServerArgs += " -port={ProxyServerPort}"; // will be Replaced() below.
