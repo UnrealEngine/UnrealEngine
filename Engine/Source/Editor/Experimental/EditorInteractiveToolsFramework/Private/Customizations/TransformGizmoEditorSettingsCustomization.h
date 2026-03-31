@@ -7,6 +7,7 @@
 #include "IDetailCustomization.h"
 #include "Misc/Attribute.h"
 
+class IToolTip;
 class IPropertyHandle;
 
 class FTransformGizmoEditorSettingsCustomization
@@ -30,8 +31,8 @@ private:
 	/** Returns the current display name for the active preset (or "Custom"). */
 	FText GetActivePresetDisplayName() const;
 
-	/** Applies a preset by name after user confirmation. */
-	void RequestApplyPreset(FName InPresetName);
+	/** Generates a rich tooltip widget showing a comparison table between current settings and a preset. */
+	TSharedRef<IToolTip> GeneratePresetTooltip(const FTransformGizmoPreset& InPreset);
 
 	/** Apply the given preset values to the settings objects. */
 	static void ApplyPreset(const FTransformGizmoPreset& InPreset);

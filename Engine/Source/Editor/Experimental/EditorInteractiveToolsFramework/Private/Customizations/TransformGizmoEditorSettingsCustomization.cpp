@@ -5,7 +5,9 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Dialog/SCustomDialog.h"
+#include "Widgets/SToolTip.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorTRSCustomizationUtils.h"
 #include "EditorTRSGizmoPresets.h"
@@ -18,6 +20,7 @@
 #include "Settings/EditorProjectSettings.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/StyleColors.h"
 #include "TransformGizmoEditorSettings.h"
 #include "UnrealWidgetFwd.h"
 #include "Widgets/Images/SImage.h"
@@ -32,6 +35,73 @@
 
 namespace TransformGizmoEditorSettingsCustomizationLocals
 {
+	static constexpr FLazyName ColumnId_Setting("Setting");
+	static constexpr FLazyName ColumnId_Current("Current");
+	static constexpr FLazyName ColumnId_Preset("Preset");
+
+	using namespace UE::Editor::InteractiveToolsFramework;
+
+	/** Table row for the preset comparison tooltip. */
+	class SPresetComparisonRow : public SMultiColumnTableRow<TSharedPtr<FPresetSettingComparison>>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SPresetComparisonRow) {}
+			SLATE_ARGUMENT(TSharedPtr<FPresetSettingComparison>, Item)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable)
+		{
+			Item = InArgs._Item;
+			SMultiColumnTableRow<TSharedPtr<FPresetSettingComparison>>::Construct(
+				FSuperRowType::FArguments()
+				.Style(&FAppStyle::GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow")), 
+				InOwnerTable);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
+		{
+			if (!Item.IsValid())
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			const FSlateFontInfo RowFont = FCoreStyle::GetDefaultFontStyle("Regular", 9);
+
+			if (InColumnName == ColumnId_Setting)
+			{
+				return SNew(STextBlock)
+					.Text(Item->SettingName)
+					.Font(RowFont)
+					.IsEnabled(Item->bCurrentValueDiffersToPresetValue)
+					.Margin(FMargin(4.0f, 2.0f));
+			}
+
+			if (Item->bIsBool)
+			{
+				const bool bValue = (InColumnName == ColumnId_Current) ? Item->bCurrentValue : Item->bPresetValue;
+				return SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(4.0f, 1.0f))
+					[
+						SNew(SCheckBox)
+						.IsChecked(bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+						.IsEnabled(Item->bCurrentValueDiffersToPresetValue)
+					];
+			}
+
+			const FText& ValueText = (InColumnName == ColumnId_Current) ? Item->CurrentValue : Item->PresetValue;
+			return SNew(STextBlock)
+				.Text(ValueText)
+				.Font(RowFont)
+				.IsEnabled(Item->bCurrentValueDiffersToPresetValue)
+				.Margin(FMargin(4.0f, 2.0f));
+		}
+
+	private:
+		TSharedPtr<FPresetSettingComparison> Item;
+	};
+
 	/** Recursively searches for a nested property handle given an initial parent handle and a list of property names representing the path. */
 	TSharedPtr<IPropertyHandle> GetNestedPropertyHandle(const TSharedPtr<IPropertyHandle>& InParentHandle, const std::initializer_list<FName> InPropertyPath)
 	{
@@ -626,43 +696,76 @@ void FTransformGizmoEditorSettingsCustomization::SaveConfigs()
 	GetMutableDefault<UTransformGizmoEditorSettings>()->SaveConfig();
 }
 
-void FTransformGizmoEditorSettingsCustomization::RequestApplyPreset(FName InPresetName)
+TSharedRef<IToolTip> FTransformGizmoEditorSettingsCustomization::GeneratePresetTooltip(const FTransformGizmoPreset& InPreset)
 {
-	const FTransformGizmoPreset* Preset = FTransformGizmoPreset::FindPresetByName(InPresetName);
-	if (!Preset)
+	using namespace UE::Editor::InteractiveToolsFramework;
+	using namespace TransformGizmoEditorSettingsCustomizationLocals;
+
+	constexpr FTransformGizmoPresetAccessor PresetAccessor;
+	TArray<FPresetSettingComparison> RawComparisons = PresetAccessor.BuildComparisonWithPreset(InPreset);
+
+	TSharedRef<TArray<TSharedPtr<FPresetSettingComparison>>> Items = MakeShared<TArray<TSharedPtr<FPresetSettingComparison>>>();
+	Items->Reserve(RawComparisons.Num());
+	for (FPresetSettingComparison& Comparison : RawComparisons)
 	{
-		return;
+		Items->Add(MakeShared<FPresetSettingComparison>(MoveTemp(Comparison)));
 	}
 
-	const FText Title = FText::Format(
-		LOCTEXT("ApplyPresetDialogTitle", "Apply \"{0}\" Preset"),
-		Preset->DisplayName);
-	const FText Description = Preset->BuildDescription();
+	const FSlateFontInfo HeaderFont = FCoreStyle::GetDefaultFontStyle("Bold", 9);
 
-	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
-		.Title(Title)
-		.Content()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(16.0f)
-			[
-				SNew(STextBlock)
-				.Text(Description)
-				.AutoWrapText(true)
-			]
-		]
-		.Buttons({
-			SCustomDialog::FButton(LOCTEXT("ApplyPresetOK", "Apply"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm),
-			SCustomDialog::FButton(LOCTEXT("ApplyPresetCancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
+	const TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow)
+		+ SHeaderRow::Column(ColumnId_Setting)
+		.DefaultLabel(LOCTEXT("TooltipHeaderSetting", "Setting"))
+		.FillWidth(0.5f)
+		.HAlignHeader(HAlign_Left)
+		.HAlignCell(HAlign_Left)
+		+ SHeaderRow::Column(ColumnId_Current)
+		.DefaultLabel(LOCTEXT("TooltipHeaderCurrent", "Current"))
+		.FillWidth(0.25f)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Center)
+		+ SHeaderRow::Column(ColumnId_Preset)
+		.DefaultLabel(LOCTEXT("TooltipHeaderPreset", "Preset"))
+		.FillWidth(0.25f)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Center);
+
+	const TSharedRef<SListView<TSharedPtr<FPresetSettingComparison>>> ListView =
+		SNew(SListView<TSharedPtr<FPresetSettingComparison>>)
+		.ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView"))
+		.ListItemsSource(&Items.Get())
+		.HeaderRow(HeaderRow)
+		.SelectionMode(ESelectionMode::None)
+		.OnGenerateRow_Lambda([Items](TSharedPtr<FPresetSettingComparison> InItem, const TSharedRef<STableViewBase>& InOwnerTable) -> TSharedRef<ITableRow>
+		{
+			return SNew(SPresetComparisonRow, InOwnerTable)
+				.Item(InItem);
 		});
 
-	const int32 ButtonPressed = Dialog->ShowModal();
-	if (ButtonPressed == 0) // Apply
-	{
-		ApplyPreset(*Preset);
-	}
+	return SNew(SToolTip)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.0f)
+		[
+			SNew(STextBlock)
+			.Text(InPreset.ToolTipText)
+			.Font(FCoreStyle::GetDefaultFontStyle("Italic", 9)) 
+			.ColorAndOpacity(FStyleColors::ForegroundHeader)
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.MaxHeight(300.0f)
+		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+		[
+			SNew(SBox)
+			.MinDesiredWidth(350.0f)
+			[
+				ListView
+			]
+		]
+	];
 }
 
 TSharedRef<SWidget> FTransformGizmoEditorSettingsCustomization::GeneratePresetComboBoxContent()
@@ -677,12 +780,18 @@ TSharedRef<SWidget> FTransformGizmoEditorSettingsCustomization::GeneratePresetCo
 			{
 				for (const FTransformGizmoPreset& Preset : FTransformGizmoPreset::GetBuiltInPresets())
 				{
-					FName PresetName = Preset.Name;
+					const TSharedRef<SWidget> EntryWidget =
+						SNew(STextBlock)
+						.Text(Preset.DisplayName)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.ToolTip(StrongThis->GeneratePresetTooltip(Preset));
+
 					MenuBuilder.AddMenuEntry(
-						Preset.DisplayName,
-						FText::GetEmpty(),
-						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateSP(StrongThis.ToSharedRef(), &FTransformGizmoEditorSettingsCustomization::RequestApplyPreset, PresetName)));
+						FUIAction(FExecuteAction::CreateLambda([PresetCopy = Preset]()
+						{
+							FTransformGizmoEditorSettingsCustomization::ApplyPreset(PresetCopy);
+						})),
+						EntryWidget);
 				}
 			}
 

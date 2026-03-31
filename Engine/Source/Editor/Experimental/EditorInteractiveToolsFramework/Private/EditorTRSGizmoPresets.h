@@ -78,13 +78,37 @@ struct FTransformGizmoPreset
 
 	/** Finds a preset by name. Returns nullptr if not found. */
 	 static const FTransformGizmoPreset* FindPresetByName(FName InName);
-
-	/** Builds a text description of this preset's settings. */
-	FText BuildDescription() const;
 };
 
 namespace UE::Editor::InteractiveToolsFramework
 {
+	/**
+	 * A single row of comparison data between current settings and a preset.
+	 */
+	struct FPresetSettingComparison
+	{
+		/** The display name of the setting (e.g. "Rotate Mode"). */
+		FText SettingName;
+
+		/** The current value of this setting, formatted for display (used for non-bool settings). */
+		FText CurrentValue;
+
+		/** The value this setting will be changed to if the preset is applied (used for non-bool settings). */
+		FText PresetValue;
+
+		/** True if the current value differs from the preset value. */
+		bool bCurrentValueDiffersToPresetValue = false;
+
+		/** True if this setting is a boolean and should be rendered as checkboxes. */
+		bool bIsBool = false;
+
+		/** The current boolean state (only valid when bIsBool is true). */
+		bool bCurrentValue = false;
+
+		/** The preset boolean state (only valid when bIsBool is true). */
+		bool bPresetValue = false;
+	};
+
 	/** Provides getters/setters to get current settings, and apply them. */
 	struct FTransformGizmoPresetAccessor
 	{
@@ -93,6 +117,9 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		/** Applies the given preset to the current settings. */
 		void ApplyPreset(const FTransformGizmoPreset& InPreset) const;
+
+		/** Builds a per-setting comparison between the current settings and the given preset. */
+		TArray<FPresetSettingComparison> BuildComparisonWithPreset(const FTransformGizmoPreset& InPreset) const;
 
 		/** Returns the current value of bDragDuplicateOnRotation. */
 		bool GetDragDuplicateOnRotation() const;

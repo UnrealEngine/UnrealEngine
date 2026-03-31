@@ -77,35 +77,6 @@ const FTransformGizmoPreset* FTransformGizmoPreset::FindPresetByName(FName InNam
 	return Presets.FindByPredicate([InName](const FTransformGizmoPreset& P) { return P.Name == InName; });
 }
 
-FText FTransformGizmoPreset::BuildDescription() const
-{
-	const FText CheckedText = FText::FromString(TEXT("✔"));
-	const FText UncheckedText = FText::FromString(TEXT("✘"));
-
-	return FText::Format(
-		LOCTEXT("PresetDescriptionFormat",
-			"Rotate Mode: {0}\n"
-			"Additive Indirect Manipulation: {1}\n"
-			"Sequential Indirect Axes Buttons: {2}\n"
-			"Indirect Scale is always Uniform: {3}\n"
-			"Persist Handle Selection: {4}\n"
-			"Include Explicit Rotation: {5}\n"
-			"Drag Duplicate on Rotation: {6}\n"
-			"Scale Type: {7}"),
-		RotateMode == EAxisRotateMode::Pull 
-		? LOCTEXT("RotateModePull", "Pull") 
-		: RotateMode == EAxisRotateMode::Arc 
-		? LOCTEXT("RotateModeArc", "Arc")
-		: LOCTEXT("RotateModeScreenArc", "Screen Arc"),
-		bAdditiveIndirectAxes ? CheckedText : UncheckedText,
-		bSequentialIndirectAxesButtons ? CheckedText : UncheckedText,
-		bUniformIndirectScale ? CheckedText : UncheckedText,
-		bPersistHandleSelection ? CheckedText : UncheckedText,
-		bIncludeExplicitRotation ? CheckedText : UncheckedText,
-		bDragDuplicateOnRotation ? CheckedText : UncheckedText,
-		ScaleType == EGizmoTransformScaleType::PercentageBased ? LOCTEXT("ScaleTypePercentageBased", "Percentage Based") : LOCTEXT("ScaleTypeDefault", "Default"));
-}
-
 namespace UE::Editor::InteractiveToolsFramework
 {
 	bool FTransformGizmoPresetAccessor::CurrentSettingsMatchPreset(const FTransformGizmoPreset& InPreset) const
@@ -118,6 +89,84 @@ namespace UE::Editor::InteractiveToolsFramework
 			&& GetAdditiveIndirectAxes() == InPreset.bAdditiveIndirectAxes
 			&& GetRotateMode() == InPreset.RotateMode
 			&& GetScaleType() == InPreset.ScaleType;
+	}
+
+	TArray<FPresetSettingComparison> FTransformGizmoPresetAccessor::BuildComparisonWithPreset(const FTransformGizmoPreset& InPreset) const
+	{
+		TArray<FPresetSettingComparison> Comparisons;
+		Comparisons.Reserve(8);
+
+		auto AddBoolComparison = [&](const FText& InSettingName, const bool bInCurrentValue, const bool bInPresetValue)
+		{
+			FPresetSettingComparison Comparison;
+			Comparison.SettingName = InSettingName;
+			Comparison.bCurrentValueDiffersToPresetValue = bInCurrentValue != bInPresetValue;
+			Comparison.bIsBool = true;
+			Comparison.bCurrentValue = bInCurrentValue;
+			Comparison.bPresetValue = bInPresetValue;
+			Comparisons.Add(MoveTemp(Comparison));
+		};
+
+		AddBoolComparison(LOCTEXT("CompareRotateDuplicate", "Drag Duplicate on Rotation"), GetDragDuplicateOnRotation(), InPreset.bDragDuplicateOnRotation);
+		AddBoolComparison(LOCTEXT("CompareExplicitRotation", "Include Explicit Rotation"), GetIncludeExplicitRotation(), InPreset.bIncludeExplicitRotation);
+		AddBoolComparison(LOCTEXT("CompareUniformScale", "Uniform Indirect Scale"), GetUniformIndirectScale(), InPreset.bUniformIndirectScale);
+		AddBoolComparison(LOCTEXT("ComparePersistHandle", "Persist Handle Selection"), GetPersistHandleSelection(), InPreset.bPersistHandleSelection);
+		AddBoolComparison(LOCTEXT("CompareSequentialAxes", "Sequential Indirect Axes"), GetSequentialIndirectAxesButtons(), InPreset.bSequentialIndirectAxesButtons);
+		AddBoolComparison(LOCTEXT("CompareAdditiveAxes", "Additive Indirect Axes"), GetAdditiveIndirectAxes(), InPreset.bAdditiveIndirectAxes);
+
+		{
+			auto RotateModeToText = [](const EAxisRotateMode::Type InMode) -> FText
+			{
+				switch (InMode)
+				{
+				case EAxisRotateMode::Pull: 
+					return LOCTEXT("CompareRotateModePull", "Pull");
+
+				case EAxisRotateMode::Arc: 
+					return LOCTEXT("CompareRotateModeArc", "Arc");
+
+				case EAxisRotateMode::ScreenArc:
+				default:
+					return LOCTEXT("CompareRotateModeScreenArc", "Screen Arc");
+				}
+			};
+			
+			const EAxisRotateMode::Type CurrentRotateMode = GetRotateMode();
+			Comparisons.Add({
+				LOCTEXT("CompareRotateMode", "Rotate Mode"),
+				RotateModeToText(CurrentRotateMode),
+				RotateModeToText(InPreset.RotateMode),
+				CurrentRotateMode != InPreset.RotateMode
+			});
+		}
+
+		{
+			auto ScaleTypeToText = [](const EGizmoTransformScaleType InType) -> FText
+			{
+				switch (InType)
+				{
+				case EGizmoTransformScaleType::Default: 
+					return LOCTEXT("CompareScaleTypeDefault", "Default");
+
+				case EGizmoTransformScaleType::Legacy: 
+					return LOCTEXT("CompareScaleTypeLegacy", "Legacy");
+
+				case EGizmoTransformScaleType::PercentageBased:
+				default:
+					return LOCTEXT("CompareScaleTypePercentage", "Percentage Based");
+				}
+			};
+
+			const EGizmoTransformScaleType CurrentScaleType = GetScaleType();
+			Comparisons.Add({
+				LOCTEXT("CompareScaleType", "Scale Type"),
+				ScaleTypeToText(CurrentScaleType),
+				ScaleTypeToText(InPreset.ScaleType),
+				CurrentScaleType != InPreset.ScaleType
+			});
+		}
+
+		return Comparisons;
 	}
 
 	void FTransformGizmoPresetAccessor::ApplyPreset(const FTransformGizmoPreset& InPreset) const
@@ -235,13 +284,13 @@ namespace UE::Editor::InteractiveToolsFramework
 	EGizmoTransformScaleType FTransformGizmoPresetAccessor::GetScaleType() const
 	{
 		const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
-		return Settings->GizmosParameters.Interaction.ScaleInteraction.ScaleType.Get(EGizmoTransformScaleType::Default);
+		return Settings->GizmosParameters.ScaleType;
 	}
 
 	void FTransformGizmoPresetAccessor::SetScaleType(EGizmoTransformScaleType InScaleType) const
 	{
 		UTransformGizmoEditorSettings* Settings = GetMutableDefault<UTransformGizmoEditorSettings>();
-		Settings->GizmosParameters.Interaction.ScaleInteraction.ScaleType = InScaleType;
+		Settings->GizmosParameters.ScaleType = InScaleType;
 
 		BroadcastPropertyChanged<UTransformGizmoEditorSettings>(Settings, "GizmosParameters");
 	}
