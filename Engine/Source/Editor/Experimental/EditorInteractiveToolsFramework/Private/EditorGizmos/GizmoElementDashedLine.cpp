@@ -55,9 +55,10 @@ void UGizmoElementDashedLine::Render(IToolsContextRenderAPI* RenderAPI, const FR
 			// Get screen-space endpoints (used for visibility and for reparameterization, both world and screen-space)
 			FVector ScreenStartPoint, ScreenEndPoint;
 			double LineFractionInView = 1.0;
+			double WorldStartFraction = 0.0;
 
 			GizmoMath::GetScreenSpaceLineStartEnd(
-				RenderAPI->GetSceneView(), WorldOrigin, WorldDirection, WorldLength, ScreenStartPoint, ScreenEndPoint, LineFractionInView
+				RenderAPI->GetSceneView(), WorldOrigin, WorldDirection, WorldLength, ScreenStartPoint, ScreenEndPoint, LineFractionInView, WorldStartFraction
 			);
 
 			GizmoMath::FDashLineSettings DashLineSettings;
@@ -71,6 +72,7 @@ void UGizmoElementDashedLine::Render(IToolsContextRenderAPI* RenderAPI, const FR
 			DashLineSettings.ScreenEndPoint = ScreenEndPoint;
 			DashLineSettings.ScaledLength = ScaledLength;
 			DashLineSettings.LineFractionInView = LineFractionInView;
+			DashLineSettings.WorldStartFraction = WorldStartFraction;
 			DashLineSettings.NumSides = 3;
 
 			if (bScreenSpaceLine)

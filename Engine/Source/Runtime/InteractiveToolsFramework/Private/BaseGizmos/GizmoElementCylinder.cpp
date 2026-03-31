@@ -90,7 +90,8 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 			// Get screen-space endpoints (used for visibility and for reparameterization, both world and screen-space)
             FVector ScreenStartPoint, ScreenEndPoint;
             double LineFractionInView = 1.0;
-           GizmoMath::GetScreenSpaceLineStartEnd(RenderAPI->GetSceneView(), WorldOrigin, WorldDirection, WorldHeight, ScreenStartPoint, ScreenEndPoint, LineFractionInView);
+            double WorldStartFraction = 0.0;
+			GizmoMath::GetScreenSpaceLineStartEnd(RenderAPI->GetSceneView(), WorldOrigin, WorldDirection, WorldHeight, ScreenStartPoint, ScreenEndPoint, LineFractionInView, WorldStartFraction);
 
 			const float HeightInView = Height * LineFractionInView;
 
@@ -110,6 +111,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 				DashLineSettings.ScreenEndPoint = ScreenEndPoint;
 				DashLineSettings.ScaledLength = Height;
 				DashLineSettings.LineFractionInView = LineFractionInView;
+				DashLineSettings.WorldStartFraction = WorldStartFraction;
 
 				if (bScreenSpace)
 				{
@@ -125,9 +127,16 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 						return (ClampedParam * StartDepth) / (((1.0 - ClampedParam) * EndDepth) + (ClampedParam * StartDepth));
 					};
 
-					DashLineSettings.ParamToRadiusScaleFunction = [StartDepth = ScreenStartPoint.Z, EndDepth = ScreenEndPoint.Z](const double& InParam)
+					double DepthGapCorrection = 1.0;
+					const double ReferencePointDepth = RenderState.DepthAtPixelToWorldReferencePoint;
+					if (ReferencePointDepth > 0)
 					{
-						return GizmoMath::GetPixelToWorldScaleAtScreenFraction(StartDepth, EndDepth, InParam);
+						// When PixelToWorldScale is not sampled at StartState, StartDepth and ReferencePointDepth are not the same (see UGizmoElementTranslateGroup::UpdateDeltaRenderState)
+						DepthGapCorrection = ScreenStartPoint.Z / ReferencePointDepth;
+					}
+					DashLineSettings.ParamToRadiusScaleFunction = [DepthGapCorrection, StartDepth = ScreenStartPoint.Z, EndDepth = ScreenEndPoint.Z](const double& InParam)
+					{
+						return DepthGapCorrection * GizmoMath::GetPixelToWorldScaleAtScreenFraction(StartDepth, EndDepth, InParam);
 					};
 
 					GizmoMath::BuildDashedLine(RenderAPI->GetPrimitiveDrawInterface(), DashLineSettings);

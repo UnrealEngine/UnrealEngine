@@ -203,6 +203,9 @@ namespace GizmoMath
 		/** Reflects the fraction of the line (in world space) that's visible - e.g. 0.5 means half of the line is visible */
 		double LineFractionInView = 1.0;
 
+		/** World-space fraction offset - non-zero only when the line origin is clamped */
+		double WorldStartFraction = 0.0;
+
 		/** Radius of the line */
 		float Radius = 1.0f;
 
@@ -221,6 +224,8 @@ namespace GizmoMath
 	 * are in pixel space. OutClampedWorldFraction is used when one or more of the end points is beyond the view bounds,
 	 * and reflects the fraction of the line (in world space) that's visible, ie. if only 50% of the line is within the
 	 * viewport, this will return 0.5.
+	 * OutClampedWorldStartFraction reflects the world-space offset from the line origin to the visible segment start -
+	 * non-zero when the origin end of the line is clipped (e.g. camera-follow mode where the origin leaves the viewport).
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API void GetScreenSpaceLineStartEnd(
 		const FSceneView* InSceneView,
@@ -229,7 +234,8 @@ namespace GizmoMath
 		const double& InLineLength,
 		FVector& OutScreenStartPoint,
 		FVector& OutScreenEndPoint,
-		double& OutClampedWorldFraction
+		double& OutClampedWorldFraction,
+		double& OutClampedWorldStartFraction
 	);
 
 	INTERACTIVETOOLSFRAMEWORK_API double GetPixelToWorldScaleAtScreenFraction(

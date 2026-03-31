@@ -2789,7 +2789,6 @@ UGizmoElementTranslateGroup* UEditorTRSGizmo::MakeTranslateGroup(const EAxisList
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	UGizmoElementTranslateGroup* Element = NewObject<UGizmoElementTranslateGroup>();
-	Element->SetGizmoViewContext(GizmoViewContext);
 
 	Element->Setup(
 		static_cast<uint32>(ETransformGizmoPartIdentifier::TranslateAll),
@@ -2852,7 +2851,6 @@ UGizmoElementScaleGroup* UEditorTRSGizmo::MakeScaleGroup(const EAxisList::Type I
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	UGizmoElementScaleGroup* Element = NewObject<UGizmoElementScaleGroup>();
-	Element->SetGizmoViewContext(GizmoViewContext);
 
 	Element->Setup(
 		static_cast<uint32>(ETransformGizmoPartIdentifier::ScaleAll),
@@ -2963,7 +2961,6 @@ UGizmoElementRotateAxisSet* UEditorTRSGizmo::MakeRotateAxisSet(const EAxisList::
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	UGizmoElementRotateAxisSet* Element = NewObject<UGizmoElementRotateAxisSet>();
-	Element->SetGizmoViewContext(GizmoViewContext);
 
 	Element->Setup(
 		InAxisList,
@@ -3494,21 +3491,6 @@ void UEditorTRSGizmo::UpdateMaterials()
 void UEditorTRSGizmo::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
 {
 	GizmoViewContext = InGizmoViewContext;
-
-	if (TranslateGroupElement)
-	{
-		TranslateGroupElement->SetGizmoViewContext(GizmoViewContext);
-	}
-
-	if (RotateAxisSetElement)
-	{
-		RotateAxisSetElement->SetGizmoViewContext(GizmoViewContext);
-	}
-
-	if (ScaleGroupElement)
-	{
-		ScaleGroupElement->SetGizmoViewContext(GizmoViewContext);
-	}
 }
 
 void UEditorTRSGizmo::SetupOnHoverFunctions()

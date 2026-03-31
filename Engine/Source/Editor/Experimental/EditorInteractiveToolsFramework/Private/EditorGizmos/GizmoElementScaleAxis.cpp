@@ -50,7 +50,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 		return;
 	}
 
-	const float DPIScale = static_cast<float>(FMath::Max(UE_DOUBLE_KINDA_SMALL_NUMBER, RenderAPI->GetCameraState().DPIScale));
+	CurrentState.DPIScale = static_cast<float>(FMath::Max(UE_DOUBLE_KINDA_SMALL_NUMBER, RenderAPI->GetCameraState().DPIScale));
 
 	// To subtract from the regular line element - calculated here to account for PixelToWorldScale
 	float DeltaLineLength = 0.0f;
@@ -74,7 +74,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 			DeltaLineLength = GetDeltaAxisLength(DeltaRenderState.LocalToWorldTransform);
 
 			// Adjust so that the delta line only appears for positive scale - for negative scale, it only appears when the handle is on the opposing side of the axis.
-			const float DeltaLineLengthChop = CurrentState.AxisSign < 0 ? GetTotalAxisLength() * DPIScale : 0.0f;
+			const float DeltaLineLengthChop = CurrentState.AxisSign < 0 ? GetTotalAxisLength() * CurrentState.DPIScale  : 0.0f;
 			const float DeltaLineLengthMultiplier = (CurrentState.DeltaSign == 1 || (CurrentState.DeltaSign == -1 && CurrentState.AxisSign == -1)) ? 1.0f : 0.0f;
 			const float AppliedDeltaLineLength = FMath::Abs((DeltaLineLength - DeltaLineLengthChop) * DeltaLineLengthMultiplier);
 
@@ -98,7 +98,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 				// We only care about negative lengths, then invert to subtract from the body length
 				const float DeltaLineLengthToSubtract =
 					FMath::Abs(
-						FMath::Min(0.0f, (DeltaLineLength / DPIScale) * CurrentState.DeltaSign));
+						FMath::Min(0.0f, (DeltaLineLength / CurrentState.DPIScale) * CurrentState.DeltaSign));
 
 				ArrowBodyElement->SetHeight(FMath::Max(0.0f, GetAxisLength() - DeltaLineLengthToSubtract));	
 			}
@@ -111,7 +111,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 
 		if (ArrowHeadElement)
 		{
-			ArrowHeadElement->SetCenter(GetHeadCenter(DPIScale));
+			ArrowHeadElement->SetCenter(GetHeadCenter(CurrentState.DPIScale));
 
 			ArrowHeadElement->Render(RenderAPI, CurrentRenderState);
 		}
@@ -151,11 +151,6 @@ void UGizmoElementScaleAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const 
 
 		Draw.EndFrame();
 	}
-}
-
-void UGizmoElementScaleAxis::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
-{
-	GizmoViewContext = InGizmoViewContext;
 }
 
 void UGizmoElementScaleAxis::SetWidgetHost(IToolkitHost* const InWidgetHost)
@@ -516,8 +511,7 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		}
 		else
 		{
-			const double DPIScale = GizmoViewContext ? GizmoViewContext->GetDPIScale() : 1.0;
-			DeltaLineElement->SetBase(NormalDirection * GetTotalAxisLength() * DPIScale);
+			DeltaLineElement->SetBase(NormalDirection * GetTotalAxisLength() * CurrentState.DPIScale );
 		}
 
 		DeltaLineElement->SetDirection(GetSignedDeltaDirection());
@@ -636,7 +630,13 @@ FVector UGizmoElementScaleAxis::GetSignedDeltaDirection() const
 
 bool UGizmoElementScaleAxis::UpdateDeltaRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalOrigin, FRenderTraversalState& InOutRenderState)
 {
-	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, StartState.Transform.GetLocation());
+	const FSceneView* SceneView = RenderAPI->GetSceneView();
+	check(SceneView);
+	const UE::GizmoRenderingUtil::FSceneViewWrapper SceneViewInterface(*SceneView);
+
+	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(&SceneViewInterface, StartState.Transform.GetLocation());
+	const FVector4 ScreenSpaceStart = SceneView->WorldToScreen(StartState.Transform.GetLocation());
+	InOutRenderState.DepthAtPixelToWorldReferencePoint = ScreenSpaceStart.W;
 	InOutRenderState.LocalToWorldTransform.SetLocation(StartState.Transform.GetLocation());
 	InOutRenderState.LocalToWorldTransform.SetScale3D(FVector::OneVector);
 

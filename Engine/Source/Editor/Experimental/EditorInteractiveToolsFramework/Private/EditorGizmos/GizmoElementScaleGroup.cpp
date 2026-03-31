@@ -145,21 +145,6 @@ void UGizmoElementScaleGroup::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 	}
 }
 
-void UGizmoElementScaleGroup::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
-{
-	GizmoViewContext = InGizmoViewContext;
-
-	if (!bIsValid)
-	{
-		return;
-	}
-
-	ForEachAxisElement([&](UGizmoElementScaleAxis* InAxisElement)
-	{
-		InAxisElement->SetGizmoViewContext(GizmoViewContext);
-	});
-}
-
 void UGizmoElementScaleGroup::SetWidgetHost(IToolkitHost* const InWidgetHost)
 {
 	if (!bIsValid)
@@ -315,8 +300,6 @@ void UGizmoElementScaleGroup::Setup(
 				InParameters.PartId,
 				InParameters.Axis,
 				AxisStyle);
-
-			AxisElement->SetGizmoViewContext(GizmoViewContext);
 
 			return AxisElement;
 		};

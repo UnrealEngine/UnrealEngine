@@ -61,6 +61,9 @@ public:
 		// Pixel to world scale. Also accounts for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
 		double PixelToWorldScale = 1.0;
 
+		// The screen space depth of the reference point used to compute PixelToWorldScale. Defaults to -1.0 (unset). Should not be used if negative.
+		double DepthAtPixelToWorldReferencePoint = -1.0;
+
 		// Interact state, if not equal to none, overrides the element's interact state 
 		EGizmoElementInteractionState InteractionState = EGizmoElementInteractionState::None;
 

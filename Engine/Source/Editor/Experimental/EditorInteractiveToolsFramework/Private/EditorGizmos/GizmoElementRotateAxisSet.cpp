@@ -66,21 +66,6 @@ void UGizmoElementRotateAxisSet::DrawDebug(IToolsContextRenderAPI* RenderAPI, co
 	}
 }
 
-void UGizmoElementRotateAxisSet::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
-{
-	GizmoViewContext = InGizmoViewContext;
-
-	if (!bIsValid)
-	{
-		return;
-	}
-
-	ForEachAxisElement([&](UGizmoElementRotateAxis* InAxisElement)
-	{
-		InAxisElement->SetGizmoViewContext(GizmoViewContext);
-	});
-}
-
 void UGizmoElementRotateAxisSet::SetWidgetHost(IToolkitHost* const InWidgetHost)
 {
 	if (!bIsValid)
@@ -183,8 +168,6 @@ void UGizmoElementRotateAxisSet::Setup(
 			InParameters.PartId,
 			InParameters.Axis,
 			AxisStyle);
-
-		AxisElement->SetGizmoViewContext(GizmoViewContext);
 
 		return AxisElement;
 	};

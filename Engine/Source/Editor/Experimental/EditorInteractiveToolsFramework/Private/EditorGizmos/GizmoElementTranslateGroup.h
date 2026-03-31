@@ -130,9 +130,6 @@ public:
 	/** Renders various debug visualizations, if enabled. */
 	void DrawDebug(IToolsContextRenderAPI* RenderAPI, const FGizmoDebugSettings& InSettings, const uint32 InPartId = 0);
 
-	/** Sets the Gizmo view context, needed for screen space interactions */
-	void SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext);
-
 	/** Sets the host to add/remove a widget to.
 	* Currently, this is a Toolkit host, but it could be abstracted to an ISlateWidgetHost (see IEditorViewportClientProxy). */
 	void SetWidgetHost(IToolkitHost* const InWidgetHost);
@@ -304,10 +301,6 @@ private:
 	/** Line element visualizing the delta distance during translation. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementCylinder> DeltaLineElement;
-
-    /** Gizmo view context, needed for screen space interactions */
-    UPROPERTY(Setter)
-    TObjectPtr<UGizmoViewContext> GizmoViewContext;
 
 	/** Callback that provides the current snapping configuration for interaction. */
 	TFunction<FToolContextSnappingConfiguration()> GetCurrentSnappingSettingsFunction = nullptr;

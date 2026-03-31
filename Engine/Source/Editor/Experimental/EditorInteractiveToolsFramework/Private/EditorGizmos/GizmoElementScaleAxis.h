@@ -92,9 +92,6 @@ public:
 	/** Renders various debug visualizations, if enabled. */
 	void DrawDebug(IToolsContextRenderAPI* RenderAPI, const FGizmoDebugSettings& InSettings);
 
-	/** Sets the Gizmo view context, needed for screen space interactions */
-	void SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext);
-
 	/** Sets the host to add/remove a widget to.
 	* Currently, this is a Toolkit host, but it could be abstracted to an ISlateWidgetHost (see IEditorViewportClientProxy). */
 	void SetWidgetHost(IToolkitHost* const InWidgetHost);
@@ -195,10 +192,6 @@ private:
 private:
 	/** Flag indicating element validity - generally true after Setup is called. */
 	std::atomic_bool bIsValid = false;
-	
-	/** Gizmo view context, needed for screen space interactions */
-	UPROPERTY(Setter)
-	TObjectPtr<UGizmoViewContext> GizmoViewContext;
 
 	/** The axis this element represents (e.g. EAxisList::X). */
 	EAxisList::Type Axis = EAxisList::None;
@@ -235,6 +228,9 @@ private:
 
 		/** Whether the interaction is constrained to a single axis (as opposed to uniform/planar scale). */
 		bool bIsSingleAxis = false;
+
+		/** The current DPI Scale */
+		float DPIScale = 1.0f;
 
 		/** World-space point where the interaction ray intersects the drag plane. */
 		FVector PlaneIntersectionPoint = FVector::ZeroVector;

@@ -310,21 +310,6 @@ void UGizmoElementTranslateGroup::DrawDebug(IToolsContextRenderAPI* RenderAPI, c
 	}
 }
 
-void UGizmoElementTranslateGroup::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
-{
-	GizmoViewContext = InGizmoViewContext;
-
-	if (!bIsValid)
-	{
-		return;
-	}
-
-	ForEachAxisElement([&](UGizmoElementTranslateAxis* InAxisElement)
-	{
-		InAxisElement->SetGizmoViewContext(GizmoViewContext);
-	});
-}
-
 void UGizmoElementTranslateGroup::SetWidgetHost(IToolkitHost* const InWidgetHost)
 {
 	if (!bIsValid)
@@ -482,8 +467,6 @@ void UGizmoElementTranslateGroup::Setup(
 				InParameters.PartId,
 				InParameters.Axis,
 				AxisStyle);
-
-			AxisElement->SetGizmoViewContext(GizmoViewContext);
 
 			return AxisElement;
 		};
@@ -1076,7 +1059,22 @@ void UGizmoElementTranslateGroup::ForEachAxisElementByList(
 
 bool UGizmoElementTranslateGroup::UpdateDeltaRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalOrigin, FRenderTraversalState& InOutRenderState)
 {
-	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(GizmoViewContext, StartState.Translation);
+	// Use the SceneView from the RenderAPI which represents the current viewport.
+	// Not using GizmoViewContext, which might not have the right viewport info for the current viewport, in case of split views
+	const FSceneView* SceneView = RenderAPI->GetSceneView();
+	check(SceneView);
+	const UE::GizmoRenderingUtil::FSceneViewWrapper SceneViewInterface(*SceneView);
+
+	const FVector4 ScreenSpaceStart = SceneView->WorldToScreen(StartState.Translation);
+
+	// If StartState.Translation is behind the camera we need to use CurrentState information
+	// This might happen e.g. for Shift + Drag, camera moves while translating
+	const bool bIsBehindCamera = ScreenSpaceStart.W <= 0.0;
+	const FVector& ReferencePoint = bIsBehindCamera ? CurrentState.Translation : StartState.Translation;
+	const double ScreenSpaceDepth = bIsBehindCamera ? SceneView->WorldToScreen(CurrentState.Translation).W : ScreenSpaceStart.W;
+
+	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(&SceneViewInterface, ReferencePoint);
+	InOutRenderState.DepthAtPixelToWorldReferencePoint = ScreenSpaceDepth;
 	InOutRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
 	InOutRenderState.LocalToWorldTransform.SetTranslation(StartState.Translation);
 	InOutRenderState.LocalToWorldTransform.SetScale3D(FVector::OneVector);

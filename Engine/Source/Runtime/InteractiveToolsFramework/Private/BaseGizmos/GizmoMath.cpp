@@ -771,42 +771,44 @@ namespace GizmoMath
 		const double& InLineLength,
 		FVector& OutScreenStartPoint,
 		FVector& OutScreenEndPoint,
-		double& OutClampedWorldFraction
+		double& OutClampedWorldFraction,
+		double& OutClampedWorldStartFraction
 	)
 	{
-		const FIntRect ViewRect = InSceneView->UnscaledViewRect;
-
-		FVector LineStart = InLineOrigin;
-		FVector LineEnd = InLineOrigin + InLineDirection * InLineLength;
-
-		FVector4 ScreenStartPoint = InSceneView->WorldToScreen(LineStart);
-		FVector4 ScreenEndPoint = InSceneView->WorldToScreen(LineEnd);
-
-		FVector2D UnclampedPixelStartPoint = FVector2D::ZeroVector;
-		InSceneView->ScreenToPixel(ScreenStartPoint, UnclampedPixelStartPoint);
-
-		FVector2D UnclampedPixelEndPoint = FVector2D::ZeroVector;
-		InSceneView->ScreenToPixel(ScreenEndPoint, UnclampedPixelEndPoint);
-
-		auto ClampToViewRect = [&](const FVector2D& InPoint)
+		// Facilitator method to quickly return the result of InSceneView->ScreenToPixel
+		auto ScreenToPixel = [&](const FVector4& InScreenPoint)
 		{
-			// @see: FSceneView::CursorToScreen
-			return FVector2D::Clamp(
-				InPoint, FVector2D(ViewRect.Min.X, ViewRect.Min.Y), FVector2D(ViewRect.Max.X, ViewRect.Max.Y)
-			);
+			FVector2D OutPoint = FVector2D::ZeroVector;
+			InSceneView->ScreenToPixel(InScreenPoint, OutPoint);
+			return OutPoint;
 		};
 
-		const FVector2D ClampedPixelStartPoint = ClampToViewRect(UnclampedPixelStartPoint);
-		const FVector2D ClampedPixelEndPoint = ClampToViewRect(UnclampedPixelEndPoint);
+		const FIntRect& ViewRect = InSceneView->UnscaledViewRect;
 
-		const double UnclampedLineLength = FVector2D::Distance(UnclampedPixelStartPoint, UnclampedPixelEndPoint);
-		const double ClampedLineLength = FVector2D::Distance(ClampedPixelStartPoint, ClampedPixelEndPoint);
+		const FVector& LineStart = InLineOrigin;
+		const FVector LineEnd = InLineOrigin + InLineDirection * InLineLength;
 
-		const bool bIsClamped = !FMath::IsNearlyEqual(UnclampedLineLength, ClampedLineLength);
+		const FVector4 ScreenStartPoint = InSceneView->WorldToScreen(LineStart);
+		const FVector4 ScreenEndPoint = InSceneView->WorldToScreen(LineEnd);
 
-		// If clamped, we need to adjust the Z values to be at the clamped position along the line
-		if (bIsClamped)
+		// Pixel coordinates of line Start and End. These could be outside the viewport
+		const FVector2D PixelStartPoint = ScreenToPixel(ScreenStartPoint);
+		const FVector2D PixelEndPoint = ScreenToPixel(ScreenEndPoint);
+
+		// Checks if the provided point is within the viewport or not
+		auto IsOutsideViewRect = [&](const FVector2D& InPoint)
 		{
+			return InPoint.X < ViewRect.Min.X || InPoint.X > ViewRect.Max.X || InPoint.Y < ViewRect.Min.Y
+				|| InPoint.Y > ViewRect.Max.Y;
+		};
+
+		const bool bNeedsClamping = IsOutsideViewRect(PixelStartPoint) || IsOutsideViewRect(PixelEndPoint);
+
+		// If clamping is needed, we need to find their position, and re-compute screen and pixel coordinates
+		if (bNeedsClamping)
+		{
+			FVector ClampedLineStart = LineStart;
+			FVector ClampedLineEnd = LineEnd;
 			// @note: the frustum clipping code below could be cached, with start and end intersection world points
 			// which are then used if the corresponding point is out of bounds
 			// @see: LevelEditorViewport.cpp TrimLineToFrustum
@@ -817,23 +819,34 @@ namespace GizmoMath
 				{
 					if ((FrustumPlane.Dot(IntersectionPoint - LineEnd) > UE_DOUBLE_SMALL_NUMBER))
 					{
-						LineStart = IntersectionPoint;
+						ClampedLineStart = IntersectionPoint;
 					}
 					else
 					{
-						LineEnd = IntersectionPoint;
+						ClampedLineEnd = IntersectionPoint;
 					}
 				}
 			}
 
-			OutClampedWorldFraction = FVector::Distance(LineStart, LineEnd) / InLineLength;
+			OutClampedWorldFraction = FVector::Distance(ClampedLineStart, ClampedLineEnd) / InLineLength;
+			OutClampedWorldStartFraction = FVector::Distance(LineStart, ClampedLineStart) / InLineLength;
 
-			ScreenStartPoint = InSceneView->WorldToScreen(LineStart);
-			ScreenEndPoint = InSceneView->WorldToScreen(LineEnd);
+			// We have new Clamped Start and End of line: screen and pixel space points have to be re-computed
+			const FVector4 ClampedScreenStartPoint = InSceneView->WorldToScreen(ClampedLineStart);
+			const FVector4 ClampedScreenEndPoint = InSceneView->WorldToScreen(ClampedLineEnd);
+
+			const FVector2D ClampedPixelStartPoint = ScreenToPixel(ClampedScreenStartPoint);
+			const FVector2D ClampedPixelEndPoint = ScreenToPixel(ClampedScreenEndPoint);
+
+			OutScreenStartPoint = FVector(ClampedPixelStartPoint.X, ClampedPixelStartPoint.Y, ClampedScreenStartPoint.W);
+			OutScreenEndPoint = FVector(ClampedPixelEndPoint.X, ClampedPixelEndPoint.Y, ClampedScreenEndPoint.W);
 		}
-
-		OutScreenStartPoint = FVector(ClampedPixelStartPoint.X, ClampedPixelStartPoint.Y, ScreenStartPoint.W);
-		OutScreenEndPoint = FVector(ClampedPixelEndPoint.X, ClampedPixelEndPoint.Y, ScreenEndPoint.W);
+		else
+		{
+			OutScreenStartPoint = FVector(PixelStartPoint.X, PixelStartPoint.Y, ScreenStartPoint.W);
+			OutScreenEndPoint = FVector(PixelEndPoint.X, PixelEndPoint.Y, ScreenEndPoint.W);
+			OutClampedWorldStartFraction = 0.0;
+		}
 
 		// Clip to near plane if needed
 		OutScreenStartPoint.Z = FMath::Max(OutScreenStartPoint.Z, UE_DOUBLE_SMALL_NUMBER);
@@ -908,8 +921,14 @@ namespace GizmoMath
 			const double WorldDashMid = 0.5 * (InWorldStart + InWorldEnd);
 			const double HalfDashLength = 0.5 * (InWorldEnd - InWorldStart) * HeightInView;
 
+			// WorldVisibleStart "offsets" the base location according to the cut portion of the dash
+			// This happens when the line origin sits outside the viewport (e.g. Gizmo Shift + Drag translate which moves the camera during translation)
+			const float WorldVisibleStart = InDashSettings.ScaledLength * InDashSettings.WorldStartFraction;
+
+			const FVector Base = (HeightInView * WorldDashMid + WorldVisibleStart - HalfLength) * FVector::UpVector;
+
 			BuildTaperedCylinderVerts(
-				(-FVector::UpVector * HalfLength) + FVector::UpVector * (HeightInView * WorldDashMid),
+				Base,
 				FVector::XAxisVector,
 				FVector::YAxisVector,
 				FVector::ZAxisVector,
@@ -920,8 +939,6 @@ namespace GizmoMath
 				OutVertices,
 				OutTriangleIndices
 			);
-
-			
 		};
 
 		auto AppendDash = [&](const double& InStart, const double& InEnd)
