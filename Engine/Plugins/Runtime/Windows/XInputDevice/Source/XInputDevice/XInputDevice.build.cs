@@ -8,6 +8,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public XInputDevice(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// Uncomment this line to make for easier debugging
+			//OptimizeCode = CodeOptimization.Never;
+						
 			// Enable cast warnings as errors
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 			
