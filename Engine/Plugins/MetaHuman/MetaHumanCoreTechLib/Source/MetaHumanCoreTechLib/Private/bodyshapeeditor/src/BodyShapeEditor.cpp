@@ -1714,7 +1714,6 @@ BodyShapeEditor::FacePlaneResult BodyShapeEditor::ComputeOptimalLandmarkCameraEx
 
         const bool isEyeOrBrow = name.find("eye") != std::string::npos ||
                                   name.find("brow") != std::string::npos ||
-                                  name.find("eyelid") != std::string::npos ||
                                   name.find("pupil") != std::string::npos ||
                                   name.find("iris") != std::string::npos;
 
