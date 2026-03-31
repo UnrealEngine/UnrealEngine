@@ -139,13 +139,33 @@ class Cook(_Cook):
 
 #-------------------------------------------------------------------------------
 class _Runtime(_Cook):
+    """ If the given platform is known the environment for the platform will be
+    derived and details printed. Otherwise the runtime target will be used for a
+    best-effort guess. """
+
     platform = unrealcmd.Arg("", "The platform to cook data for")
+
+    def _main_unplatformed(self, target):
+        cook_form = self.args.platform
+        if target == unreal.TargetType.CLIENT:
+            cook_form += "Client"
+
+        self.print_info("Platform")
+        print("Given:", self.args.platform)
+        print("Form:", cook_form)
+
+        exec_context = super().get_exec_context()
+        return self._cook(cook_form, exec_context)
 
     def main(self, target):
         platform = self.args.platform
         if not platform:
             platform = unreal.Platform.get_host()
-        platform = self.get_platform(platform)
+
+        try:
+            platform = self.get_platform(platform)
+        except ValueError:
+            return self._main_unplatformed(target)
 
         exec_context = super().get_exec_context()
         exec_env = exec_context.get_env()
