@@ -83,15 +83,18 @@ public:
 	UE_API FString GetSolverConfigData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverHierarchicalDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverHierarchicalDefinitionsPlusChinCompressData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverPCAFromDNAData(class UCaptureData* InCaptureData = nullptr) const;
 
 	UE_API FOnInternalsChanged& OnInternalsChanged();
+
+	static UE_API FString SetEasyToEditControlConstraints(const FString& InSolverConfigData);
 
 private:
 
 	UE_API class UMetaHumanConfig* GetEffectiveConfig(class UCaptureData* InCaptureData) const;
 
-	UE_API FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject) const;
+	static UE_API FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject);
 
 	FOnInternalsChanged OnInternalsChangedDelegate;
 

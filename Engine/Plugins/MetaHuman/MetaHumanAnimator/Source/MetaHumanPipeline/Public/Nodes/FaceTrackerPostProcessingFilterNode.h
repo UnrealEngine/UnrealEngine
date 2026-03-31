@@ -6,6 +6,7 @@
 #include "UObject/ObjectPtr.h"
 #include "DNAAsset.h"
 #include "FrameAnimationData.h"
+#include "MeshSolverDefinitionsType.h"
 
 #define UE_API METAHUMANPIPELINE_API
 
@@ -28,12 +29,15 @@ public:
 	FString ConfigData;
 	FString DefinitionsData;
 	FString HierarchicalDefinitionsData;
+	FString HierarchicalDefinitionsPlusChinCompressData;
 	FString DNAFile;
 	UE_DEPRECATED(5.8, "Use DNAReader instead, DNAAsset has been deprecated in favor of DNA Reader.")
 	TWeakObjectPtr<UDNAAsset> DNAAsset;
 	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FFrameAnimationData> FrameData;
 	FString DebuggingFolder;
+	EMeshSolverDefinitionsType MeshSolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+	UE_DEPRECATED(5.8, "bSolveForTweakers has been deprecated. Use MeshSolverDefinitionsType instead.")
 	bool bSolveForTweakers = false;
 
 	enum ErrorCode

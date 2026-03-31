@@ -1631,6 +1631,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessing->ConfigData = DeviceConfig->GetSolverConfigData();
 					PostProcessing->DefinitionsData = DeviceConfig->GetSolverDefinitionsData();
 					PostProcessing->HierarchicalDefinitionsData = DeviceConfig->GetSolverHierarchicalDefinitionsData();
+					PostProcessing->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
 					PostProcessing->PredictiveWithoutTeethSolver = PredictiveWithoutTeethSolver;
 					PostProcessing->TrackingData = TrackingData;
@@ -1665,6 +1666,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessingFilter->ConfigData = DeviceConfig->GetSolverConfigData();
 					PostProcessingFilter->DefinitionsData = DeviceConfig->GetSolverDefinitionsData();
 					PostProcessingFilter->HierarchicalDefinitionsData = DeviceConfig->GetSolverHierarchicalDefinitionsData();
+					PostProcessingFilter->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
 					PostProcessingFilter->FrameData = FrameData;
 

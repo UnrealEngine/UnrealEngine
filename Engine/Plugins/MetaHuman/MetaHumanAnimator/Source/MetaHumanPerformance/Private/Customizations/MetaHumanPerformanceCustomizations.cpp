@@ -18,6 +18,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Misc/MessageDialog.h"
+#include "PropertyRestriction.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformance"
 
@@ -63,6 +64,32 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		[
 			CameraCombo
 		];
+
+	TSharedRef<IPropertyHandle> SolveTypeHandle =
+		InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SolveType));
+
+	// disable chin compress if there is no config for this
+	const bool bDisableChinCompress = !Performance->HasSolverHierarchicalDefinitionsPlusChinCompressConfig();
+	if (bDisableChinCompress)
+	{
+		uint8 SolveTypeValue = 0;
+		if (SolveTypeHandle->GetValue(SolveTypeValue) == FPropertyAccess::Success)
+		{
+			const UEnum* Enum = StaticEnum<ESolveType>();
+			if (static_cast<ESolveType>(SolveTypeValue) == ESolveType::AdditionalTweakersPlusChinCompress)
+			{
+				SolveTypeHandle->SetValue(static_cast<uint8>(ESolveType::AdditionalTweakers));
+			}
+		}
+
+		TSharedRef<FPropertyRestriction> Restriction =
+			MakeShared<FPropertyRestriction>(
+				NSLOCTEXT("MetaHumanPerformance", "SolveTypeRestriction", "Additional Tweakers plus Chin Compress is not a valid option for this config")
+			);
+
+		Restriction->AddDisabledValue(TEXT("AdditionalTweakersPlusChinCompress"));
+		SolveTypeHandle->AddRestriction(Restriction);
+	}
 
 	TSharedRef<IPropertyHandle> SkipPreviewProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipPreview));
 	IDetailPropertyRow* SkipPreviewRow = InDetailBuilder.EditDefaultProperty(SkipPreviewProperty);

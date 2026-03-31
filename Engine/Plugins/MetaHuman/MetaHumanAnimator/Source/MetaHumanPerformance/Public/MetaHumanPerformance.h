@@ -44,6 +44,7 @@ enum class ESolveType : uint8
 	Preview				UMETA(DisplayName = "Preview"),
 	Standard			UMETA(DisplayName = "Standard"),
 	AdditionalTweakers	UMETA(DisplayName = "Additional Tweakers"),
+	AdditionalTweakersPlusChinCompress	UMETA(DisplayName = "Additional Tweakers plus Chin Compress"),
 };
 
 UENUM()
@@ -268,6 +269,10 @@ public:
 	/* Enum to indicate which type of solve to perform */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	ESolveType SolveType = ESolveType::AdditionalTweakers;
+
+	/* Flag indicating whether we want to produce curves containing combinations of controls which are more easily editable than the normal solve result*/
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	bool bEasyToEditControlCurves = false;
 
 	/* Flag indicating if performance predictive solver preview should be skipped */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -499,6 +504,11 @@ public:
 	UE_INTERNAL METAHUMANPERFORMANCE_API FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
 	UE_INTERNAL METAHUMANPERFORMANCE_API FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
 
+#if WITH_EDITOR
+	/** returns true if we have a valid SolverHierarchicalDefinitionsPlusChinCompressConfig, false otherwise (needed for back-compatibility with old configs)*/
+	METAHUMANPERFORMANCE_API bool HasSolverHierarchicalDefinitionsPlusChinCompressConfig() const;
+#endif
+
 private:
 #if WITH_EDITOR
 	FOnDataInputTypeChanged OnDataInputTypeChangedDelegate;
@@ -531,6 +541,7 @@ private:
 	FString SolverTemplateData;
 	FString SolverDefinitionsData;
 	FString SolverHierarchicalDefinitionsData;
+	FString SolverHierarchicalDefinitionsPlusChinCompressData;
 	TSharedPtr<UE::MetaHuman::Pipeline::FTongueTrackerNode> TongueSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> SpeechToAnimSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;

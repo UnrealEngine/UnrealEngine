@@ -817,9 +817,17 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	// and while asset saving and garbage collection is not running. Doing it once here
 	// prevents problems.
 	SolverConfigData = DefaultSolver->GetSolverConfigData(FootageCaptureData);
+
+	// set the animator friendly curve constraints if needed
+	if (bEasyToEditControlCurves)
+	{
+		SolverConfigData = UMetaHumanFaceAnimationSolver::SetEasyToEditControlConstraints(SolverConfigData);
+	}
+
 	SolverTemplateData = DefaultSolver->GetSolverTemplateData(FootageCaptureData);
 	SolverDefinitionsData = DefaultSolver->GetSolverDefinitionsData(FootageCaptureData);
 	SolverHierarchicalDefinitionsData = DefaultSolver->GetSolverHierarchicalDefinitionsData(FootageCaptureData);
+	SolverHierarchicalDefinitionsPlusChinCompressData = DefaultSolver->GetSolverHierarchicalDefinitionsPlusChinCompressData(FootageCaptureData);
 
 	// Setup speech to anim or tongue solver node here since, like the above, it does a LoadObject so we need to
 	// avoid doing it in later, when the node is actually required, since asset saving and garbage
@@ -1457,7 +1465,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PostProcessing->ConfigData = SolverConfigData;
 		PostProcessing->DefinitionsData = SolverDefinitionsData;
 		PostProcessing->HierarchicalDefinitionsData = SolverHierarchicalDefinitionsData;
-		PostProcessing->bSolveForTweakers = SolveType == ESolveType::AdditionalTweakers;
+		PostProcessing->HierarchicalDefinitionsPlusChinCompressData = SolverHierarchicalDefinitionsPlusChinCompressData;
+
+		EMeshSolverDefinitionsType SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+		switch (SolveType)
+		{
+		case ESolveType::Standard:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakers:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Hierarchical;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakersPlusChinCompress:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::HierarchicalPlusChinCompress;
+			break;
+		}
+
+		default:
+		{
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unhandled Solver value"));
+			break;
+		}
+		}
+
+		PostProcessing->MeshSolverDefinitionsType = SolverDefinitionsType;
 
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
@@ -1542,7 +1580,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PostProcessingFilter->ConfigData = SolverConfigData;
 		PostProcessingFilter->DefinitionsData = SolverDefinitionsData;
 		PostProcessingFilter->HierarchicalDefinitionsData = SolverHierarchicalDefinitionsData;
-		PostProcessingFilter->bSolveForTweakers = SolveType == ESolveType::AdditionalTweakers;
+		PostProcessingFilter->HierarchicalDefinitionsPlusChinCompressData = SolverHierarchicalDefinitionsPlusChinCompressData;
+		EMeshSolverDefinitionsType SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+		switch (SolveType)
+		{
+		case ESolveType::Standard:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakers:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::Hierarchical;
+			break;
+		}
+
+		case ESolveType::AdditionalTweakersPlusChinCompress:
+		{
+			SolverDefinitionsType = EMeshSolverDefinitionsType::HierarchicalPlusChinCompress;
+			break;
+		}
+
+		default:
+		{
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unhandled Solver value"));
+			break;
+		}
+		}
+
+		PostProcessingFilter->MeshSolverDefinitionsType = SolverDefinitionsType;
 
 		if (CVarEnableExportTrackingDataSolverPass2.GetValueOnAnyThread())
 		{
@@ -2499,6 +2566,7 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		SolverTemplateData.Reset();
 		SolverDefinitionsData.Reset();
 		SolverHierarchicalDefinitionsData.Reset();
+		SolverHierarchicalDefinitionsPlusChinCompressData.Reset();
 		TongueSolver.Reset();
 
 		CurrentlyProcessedPerformance.Reset();
@@ -3262,5 +3330,20 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 	return true;
 }
+
+#if WITH_EDITOR
+bool UMetaHumanPerformance::HasSolverHierarchicalDefinitionsPlusChinCompressConfig() const
+{
+	if (DefaultSolver)
+	{
+		return DefaultSolver->GetSolverHierarchicalDefinitionsPlusChinCompressData(FootageCaptureData).Len() > 0;
+	}
+	else
+	{
+		return false;
+	}
+}
+#endif
+
 
 #undef LOCTEXT_NAMESPACE
