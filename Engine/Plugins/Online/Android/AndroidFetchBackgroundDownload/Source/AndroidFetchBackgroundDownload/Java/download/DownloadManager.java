@@ -671,6 +671,9 @@ public class DownloadManager
 	{
 		CallbackToFutureAdapter.Completer<ListenableWorker.Result> Completer;
 
+		long StartTimeMs;
+		static final long MaxRuntimeMs = TimeUnit.HOURS.toMillis(5) + TimeUnit.MINUTES.toMillis(30); // 5.5 hrs, before Android's 6hr foreground service limit
+
 		DownloadNotificationDescription NotificationDescription;
 		
 		PendingIntent PendingCancelIntent;
@@ -944,6 +947,8 @@ public class DownloadManager
 		@Override
 		public @NonNull ListenableFuture<Result> startWork()
 		{
+			StartTimeMs = System.currentTimeMillis();
+
 			ListenableFuture<ListenableWorker.Result> future = CallbackToFutureAdapter.getFuture(this);
 
 			final Context context = getApplicationContext();
@@ -1017,6 +1022,13 @@ public class DownloadManager
 		{
 			if (Task != null && Task.Worker == this)
 			{
+				if (System.currentTimeMillis() - StartTimeMs > MaxRuntimeMs)
+				{
+					Log.error("Worker exceeded maximum runtime of 5.5 hours. Forcing retry to avoid foreground service timeout.");
+					Task.AllComplete();
+					return;
+				}
+
 				@SuppressLint("InlinedApi")
 				ListenableFuture<Void> future = setForegroundAsync(new ForegroundInfo(NotificationDescription.NotificationID, CreateNotification(getApplicationContext()), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC));
 				future.addListener(() ->

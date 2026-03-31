@@ -224,10 +224,19 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 
 		//Enter actual loop until work is finished
 		Log.verbose("Entering OnWorkerStart Loop");
-		try 
+		final long startTimeMs = System.currentTimeMillis();
+		final long maxRuntimeMs = TimeUnit.HOURS.toMillis(5) + TimeUnit.MINUTES.toMillis(30); // 5.5 hrs, before Android's 6hr foreground service limit
+		try
 		{
-			while (bReceivedResult == false)
+			while (bReceivedResult == false && !isStopped())
 			{
+				if (System.currentTimeMillis() - startTimeMs > maxRuntimeMs)
+				{
+					Log.error("OnWorkerStart exceeded maximum runtime of 5.5 hours. Forcing retry to avoid foreground service timeout.");
+					SetWorkResult_Retry();
+					break;
+				}
+
 				// check if taskfile has been changed
 				String RequestedTaskFilename = preferencesBackground.getString("TaskFilename", CurrentTaskFilename);
 				if (RequestedTaskFilename.equals(CurrentTaskFilename))
@@ -996,7 +1005,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	private boolean bLostNetwork = false;
 	private boolean bAirplaneMode = false;
 	private MeteredType meteredType = MeteredType.UNMETERED;
-	private boolean bForceStopped = false;
+	private volatile boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;
 	private volatile boolean bHasEnqueueHappened = false;
 	static volatile FetchManagerInterface mFetchManager;

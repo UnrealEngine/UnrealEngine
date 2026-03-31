@@ -37,7 +37,7 @@ public class AsyncDownloader {
 				.dispatcher(Dispatcher)
 				.callTimeout(Duration.ofMinutes(30))
 				.connectTimeout(Duration.ofSeconds(20))
-				.readTimeout(Duration.ofMinutes(30))
+				.readTimeout(Duration.ofMinutes(5))
 				.protocols(AllowHTTP2 ? List.of(Protocol.HTTP_2, Protocol.HTTP_1_1) : List.of(Protocol.HTTP_1_1))
 				.build();
 	}
