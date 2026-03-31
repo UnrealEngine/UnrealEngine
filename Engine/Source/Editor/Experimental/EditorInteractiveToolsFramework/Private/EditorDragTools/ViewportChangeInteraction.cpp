@@ -35,13 +35,8 @@ void UViewportChangeInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI*
 	{
 		return;
 	}
-	
-	if (!IsDragging())
-	{
-		return;
-	}
 
-	if (InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!ShouldDraw(InRenderAPI->GetViewInteractionState()))
 	{
 		return;
 	}

@@ -25,7 +25,7 @@ void UMarqueeSelectInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* 
 		return;
 	}
 
-	if (!IsDragging() || InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!ShouldDraw(InRenderAPI->GetViewInteractionState()))
 	{
 		return;
 	}

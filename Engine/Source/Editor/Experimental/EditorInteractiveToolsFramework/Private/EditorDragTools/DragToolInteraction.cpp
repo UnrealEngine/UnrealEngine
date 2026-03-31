@@ -126,6 +126,11 @@ void UDragToolInteraction::OnStateUpdated(const FInputDeviceState& InInputDevice
 	InputState = InInputDeviceState;
 }
 
+bool UDragToolInteraction::ShouldDraw(const EViewInteractionState InInteractionState)
+{
+	return IsDragging() && EnumHasAllFlags(InInteractionState, EViewInteractionState::Focused);
+}
+
 void UDragToolInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())

@@ -90,6 +90,8 @@ public:
 	}
 
 protected:
+	UE_API virtual bool ShouldDraw(const EViewInteractionState InInteractionState);
+
 	/** The start/end location of the current drag. */
 	FVector Start, End;
 

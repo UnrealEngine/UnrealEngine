@@ -39,12 +39,7 @@ void UMeasureToolInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* In
 		return;
 	}
 
-	if (!IsDragging())
-	{
-		return;
-	}
-
-	if (InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!ShouldDraw(InRenderAPI->GetViewInteractionState()))
 	{
 		return;
 	}
