@@ -14,6 +14,7 @@
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
 #include "Retargeter/RetargetOps/RetargetCurvesOp.h"
+#include "Retargeter/RetargetOps/RetargetPoseOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
@@ -2097,17 +2098,44 @@ void FIKRetargetProcessor::UpdateSettingsAtRuntime(
 
 	// apply stored property overrides
 	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply, InVariables, InBoundCurveValues);
-	
+
+	// apply flag to force IK off
 	if (InProfile)
 	{
-		// apply flag to force IK off
 		bIKForcedOff = InProfile->bForceAllIKOff;
+	}
+
+	// update retarget poses
+	{
+		FName SourcePoseToApply = NAME_None;
+		FName TargetPoseToApply = NAME_None;
+
+		// allow profile to override retarget poses
+		if (InProfile)
+		{
+			SourcePoseToApply = InProfile->SourceRetargetPoseName;
+			TargetPoseToApply = InProfile->TargetRetargetPoseName;
+		}
+
+		// allow retarget pose op to override
+		if (const FIKRetargetPoseOp* RetargetPoseOp = GetFirstRetargetOpOfType<FIKRetargetPoseOp>())
+		{
+			const FIKRetargetPoseOpSettings* Settings = reinterpret_cast<const FIKRetargetPoseOpSettings*>(RetargetPoseOp->GetSettingsConst());
+			if (Settings->bOverrideSourcePose && !Settings->SourcePoseToUse.IsNone())
+			{
+				SourcePoseToApply = Settings->SourcePoseToUse;
+			}
+			if (Settings->bOverrideTargetPose && !Settings->TargetPoseToUse.IsNone())
+			{
+				TargetPoseToApply = Settings->TargetPoseToUse;
+			}
+		}
 	
 		// apply retarget poses specified in the profile
 		// NOTE: must be done AFTER applying op settings because it uses the SourceScaleFactor in the ScaleSourceOp settings
-		UpdateRetargetPoseAtRuntime(InProfile->SourceRetargetPoseName, ERetargetSourceOrTarget::Source);
-		UpdateRetargetPoseAtRuntime(InProfile->TargetRetargetPoseName, ERetargetSourceOrTarget::Target);
-	}
+		UpdateRetargetPoseAtRuntime(SourcePoseToApply, ERetargetSourceOrTarget::Source);
+		UpdateRetargetPoseAtRuntime(TargetPoseToApply, ERetargetSourceOrTarget::Target);
+	}	
 }
 
 void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
