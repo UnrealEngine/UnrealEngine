@@ -452,8 +452,12 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 
 	// Create the binding mappings
 	{
+		HeapOnlyBindingMappings.SetNum(2);
+		VkDescriptorSetAndBindingMappingEXT& SamplerHeapMapping = HeapOnlyBindingMappings[VulkanBindless::BindlessSamplerSet];
+		VkDescriptorSetAndBindingMappingEXT& ResourceHeapMapping = HeapOnlyBindingMappings[VulkanBindless::BindlessResourceSet];
+
 		// Setup a common mapping for our sampler and resources heaps (will be inserted in all arrays)
-		const VkDescriptorSetAndBindingMappingEXT SamplerHeapMapping = {
+		SamplerHeapMapping = {
 			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
 			.pNext = nullptr,
 			.descriptorSet = VulkanBindless::BindlessSamplerSet,
@@ -476,7 +480,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 			VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT |
 			(bHasRaytracingExtensions ? VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT : 0);
 
-		const VkDescriptorSetAndBindingMappingEXT ResourceHeapMapping = {
+		ResourceHeapMapping = {
 			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
 			.pNext = nullptr,
 			.descriptorSet = VulkanBindless::BindlessResourceSet,
@@ -1301,8 +1305,12 @@ TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorMa
 	{
 		return GraphicsBindingMappings[Frequency];
 	}
-	else
+	else if ((Frequency == SF_Compute) || (Frequency == SF_RayGen))
 	{
 		return ComputeBindingMappings;
+	}
+	else
+	{
+		return HeapOnlyBindingMappings;
 	}
 }

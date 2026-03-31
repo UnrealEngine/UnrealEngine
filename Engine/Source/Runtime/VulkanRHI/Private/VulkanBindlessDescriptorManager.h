@@ -95,12 +95,12 @@ public:
 	// Returns descriptor set layouts for a single stage
 	TConstArrayView<VkDescriptorSetLayout> GetDescriptorSetLayouts() const
 	{
-		return BindlessDescriptorSetLayouts;
+		return UseDescriptorBuffers() ? BindlessDescriptorSetLayouts : TConstArrayView<VkDescriptorSetLayout>();
 	}
 
 	TConstArrayView<VkPushConstantRange> GetPushConstantRanges() const
 	{
-		return UseDescriptorHeaps() ? TConstArrayView<VkPushConstantRange>() : PushConstantRanges;
+		return UseDescriptorBuffers() ? PushConstantRanges : TConstArrayView<VkPushConstantRange>();
 	}
 
 	bool UseDescriptorHeaps() const
@@ -172,6 +172,7 @@ private:
 	VkBindHeapInfoEXT ResourceBindHeapInfo;
 	TArray<VkDescriptorSetAndBindingMappingEXT> GraphicsBindingMappings[SF_NumGraphicsFrequencies];
 	TArray<VkDescriptorSetAndBindingMappingEXT> ComputeBindingMappings;
+	TArray<VkDescriptorSetAndBindingMappingEXT> HeapOnlyBindingMappings;
 
 	// Descriptor Heap functions
 	void InitDescriptorHeaps();
