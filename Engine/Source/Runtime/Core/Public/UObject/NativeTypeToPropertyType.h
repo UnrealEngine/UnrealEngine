@@ -4,7 +4,7 @@
 #include "CoreTypes.h"
 
 #include "Concepts/UObject.h"
-#include "Concepts/UStruct.h"
+#include "Concepts/UScriptStruct.h"
 #include "Concepts/DynamicDelegate.h"
 #include "Concepts/DynamicMulticastDelegate.h"
 #include "Concepts/SparseDynamicMulticastDelegate.h"
@@ -77,7 +77,7 @@ template <>                                         struct TNativeTypeToProperty
 template <typename T>                               struct TNativeTypeToPropertyType<TSoftObjectPtr<T>>                     { using Type = FSoftObjectProperty; };
 template <typename T>                               struct TNativeTypeToPropertyType<TSoftClassPtr<T>>                      { using Type = FSoftClassProperty; };
 template <>                                         struct TNativeTypeToPropertyType<FName>                                 { using Type = FNameProperty; };
-template <UE::CUStruct T>                           struct TNativeTypeToPropertyType<T>                                     { using Type = FStructProperty; };
+template <UE::CUScriptStruct T>                     struct TNativeTypeToPropertyType<T>                                     { using Type = FStructProperty; };
 template <>                                         struct TNativeTypeToPropertyType<FString>                               { using Type = FStrProperty; };
 template <>                                         struct TNativeTypeToPropertyType<FText>                                 { using Type = FTextProperty; };
 template <typename T>                               struct TNativeTypeToPropertyType<TArray<T, FDefaultAllocator>>          { using Type = FArrayProperty; };
