@@ -174,7 +174,7 @@ public:
 	 * Initializes the instance for the given resource.
 	 * @param TextureSize - The resource texture size to be used.
 	 */
-	void InitInstance(const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap);
+	void InitInstance(const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap, const bool bNeedsResource);
 
 	/**
 	 * Release the resource of the instance.

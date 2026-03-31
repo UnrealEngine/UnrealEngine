@@ -188,7 +188,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return !IsMobilePlatform(Parameters.Platform) && IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -302,7 +302,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return !IsMobilePlatform(Parameters.Platform) && IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -609,7 +609,7 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 *	FPhysicsFieldInstance
 */
 
-void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap)
+void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap, const bool bNeedsResource)
 {
 	FPhysicsFieldInfos::BufferOffsets VectorTargets(InPlace, -1), ScalarTargets(InPlace, -1), IntegerTargets(InPlace, -1), PhysicsTargets(InPlace, -1);
 	TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> PhysicsBounds(InPlace, FIntVector4(-1));
@@ -644,7 +644,7 @@ void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& Targe
 		}
 	}
 	
-	if (!FieldResource)
+	if (!FieldResource && bNeedsResource)
 	{
 		FieldResource = new FPhysicsFieldResource(TargetCount, TargetTypes, VectorTargets, ScalarTargets, IntegerTargets, PhysicsTargets, PhysicsBounds, bBuildClipmap);
 
@@ -902,6 +902,13 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 void UPhysicsFieldComponent::OnRegister()
 {
 	Super::OnRegister();
+	
+	bool bNeedsResource = false;
+	if (GetWorld() && GetWorld()->Scene )
+	{
+		const EShaderPlatform ShaderPlatfom = GetWorld()->Scene->GetShaderPlatform();
+		bNeedsResource = !IsMobilePlatform(ShaderPlatfom) && IsFeatureLevelSupported(ShaderPlatfom, ERHIFeatureLevel::SM5);
+	}
 
 	TArray<bool> bBuildClipmaps = { GPhysicsFieldBuildClipmap == 1, false };
 	for (uint32 FieldIndex = 0; FieldIndex < 2; ++FieldIndex)
@@ -914,7 +921,7 @@ void UPhysicsFieldComponent::OnRegister()
 			if (GPhysicsFieldSingleTarget == 1)
 			{
 				TArray<EFieldPhysicsType> TargetTypes = { EFieldPhysicsType::Field_LinearForce };
-				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex]);
+				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex], bNeedsResource);
 			}
 			else
 			{
@@ -932,7 +939,7 @@ void UPhysicsFieldComponent::OnRegister()
 															EFieldPhysicsType::Field_ActivateDisabled };
 				TargetTypes.Sort();
 
-				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex]);
+				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex], bNeedsResource);
 			}
 		}
 	}
