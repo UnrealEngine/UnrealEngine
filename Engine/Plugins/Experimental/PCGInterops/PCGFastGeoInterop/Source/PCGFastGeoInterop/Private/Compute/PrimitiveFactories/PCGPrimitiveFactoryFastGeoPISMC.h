@@ -40,4 +40,8 @@ protected:
 	TArray<FWeakFastGeoComponent> Components;
 	TArray<int32> InstanceCounts;
 	TArray<FBox> MeshBounds;
+
+	// Shared so the OnRegistered lambda can safely write to it even if this factory is destroyed
+	// before the container finishes registration.
+	TSharedRef<bool> bFastGeoRegistered = MakeShared<bool>(false);
 };

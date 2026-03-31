@@ -32,6 +32,16 @@ class FFastGeoComponentCluster;
 class FChaosUserDefinedEntity;
 class AFastGeoSurrogateActor;
 
+/** Result of UFastGeoContainer::CreateRuntime. */
+struct FFastGeoCreateRuntimeResult
+{
+	/** The created container, or null on failure. */
+	UFastGeoContainer* Container = nullptr;
+
+	/** Component pointers built from the container's internal component iteration order. */
+	TArray<FFastGeoComponent*> Components;
+};
+
 /**
  * Cached world/scene/subsystem/physics pointers.
  * Populated on GT before workers run.
@@ -186,14 +196,29 @@ class FASTGEOSTREAMING_API UFastGeoContainer : public UAssetUserData, public IAs
 public:
 
 	/**
-	 * Creates a transient FastGeoContainer for a specific world (used for runtime).
+	 * Creates a runtime FastGeoContainer and starts async registration.
+	 * The subsystem drives registration ticks automatically.
+	 * Subscribe to GetOnRegistered() for completion notification, or check IsFullyRegistered().
+	 *
+	 * @param InWorld				World in which to create the container.
+	 * @param InDebugName			Debug name for the container and its component cluster.
+	 * @param InInitCluster			Callback to populate the component cluster with components.
+	 * @param bInCollectReferences	Whether to collect asset references via serialization archive. Pass false if the caller manages asset lifetimes externally.
+	 *								
+	 * @return Result containing the container and an ordered array of component pointers matching the components added in InInitCluster. Container is null on failure.
 	 */
-	static UFastGeoContainer* CreateTransient(UWorld* InWorld);
+	static FFastGeoCreateRuntimeResult CreateRuntime(UWorld* InWorld, FName InDebugName, TFunctionRef<void(FFastGeoComponentCluster&)> InInitCluster, bool bInCollectReferences = true);
 
 	/**
-	 * Destroys a transient FastGeoContainer.
+	 * Destroys a runtime FastGeoContainer created by CreateRuntime.
+	 * Initiates async unregistration; the subsystem drives completion.
+	 *
+	 * @param InFastGeo		The runtime container to destroy. Must satisfy IsRuntime().
 	 */
-	static void DestroyTransient(UFastGeoContainer* InFastGeo);
+	static void DestroyRuntime(UFastGeoContainer* InFastGeo);
+
+	/** Returns true if this is a runtime (transient) container. Only CreateRuntime sets RF_Transient on FastGeo containers. */
+	bool IsRuntime() const { return HasAnyFlags(RF_Transient); }
 
 	void Register();
 	void Unregister();
@@ -231,7 +256,6 @@ public:
 	bool IsUsingSurrogateComponents() const;
 	AFastGeoSurrogateActor* GetSurrogateActor() const;
 
-	void OnCreated(bool bCollectReferences = true);
 	void AddComponentCluster(FFastGeoComponentCluster* ComponentCluster);
 
 	void InitializeDynamicProperties(bool bInitForPlay = false);
@@ -289,6 +313,9 @@ public:
 		return ForEachComponentClusterBreakable<UFastGeoContainer, TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
 	}
 
+	DECLARE_MULTICAST_DELEGATE(FOnRegistered);
+	FOnRegistered& GetOnRegistered() { return OnRegistered; }
+
 	DECLARE_MULTICAST_DELEGATE(FOnUnregistered);
 	FOnUnregistered& GetOnUnregistered() { return OnUnregistered; }
 
@@ -304,6 +331,7 @@ private:
 	FPhysScene* GetPhysicsScene() const;
 	float GetWorldTimeSeconds() const;
 
+	void OnCreated(bool bCollectReferences = true);
 	void InitializePrerequisites();
 	void ForEachMaterialAsset(TFunctionRef<void(UMaterialInterface*)> Func);
 	void BuildMaterialAssets();
@@ -490,6 +518,7 @@ private:
 
 	FRenderCommandFence DestroyFence;
 
+	FOnRegistered OnRegistered;
 	FOnUnregistered OnUnregistered;
 
 	friend class UFastGeoWorldSubsystem;

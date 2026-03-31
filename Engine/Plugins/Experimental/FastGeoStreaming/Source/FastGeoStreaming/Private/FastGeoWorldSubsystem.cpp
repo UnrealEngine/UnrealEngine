@@ -313,19 +313,38 @@ void UFastGeoWorldSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, b
 {
 	if (World == GetWorld())
 	{
-		DrainPendingDestroyContainers();
+		DrainPendingRuntimeContainers();
 	}
 }
 
-void UFastGeoWorldSubsystem::DrainPendingDestroyContainers()
+void UFastGeoWorldSubsystem::DrainPendingRuntimeContainers()
 {
 	check(IsInGameThread());
 
 	static constexpr bool bWaitForCompletion = true;
 
-	while (!PendingDestroyContainers.IsEmpty())
+	// Force-complete registering containers, then unregister them.
+	// Note: Unregister() is safe to call even if an OnRegistered callback already called
+	// DestroyRuntime -> Unregister; the state machine handles redundant calls as no-ops.
+	while (!PendingRuntimeRegisterContainers.IsEmpty())
 	{
-		TSet<TObjectPtr<UFastGeoContainer>> Containers = MoveTemp(PendingDestroyContainers);
+		TSet<TObjectPtr<UFastGeoContainer>> Containers = MoveTemp(PendingRuntimeRegisterContainers);
+		for (const TObjectPtr<UFastGeoContainer>& Container : Containers)
+		{
+			if (IsValid(Container))
+			{
+				Container->Tick(bWaitForCompletion);
+				Container->Unregister();
+				Container->Tick(bWaitForCompletion);
+				check(Container->IsFullyUnregistered());
+			}
+		}
+	}
+
+	// Force-complete destroying containers.
+	while (!PendingRuntimeDestroyContainers.IsEmpty())
+	{
+		TSet<TObjectPtr<UFastGeoContainer>> Containers = MoveTemp(PendingRuntimeDestroyContainers);
 		for (const TObjectPtr<UFastGeoContainer>& Container : Containers)
 		{
 			if (IsValid(Container))
@@ -335,7 +354,9 @@ void UFastGeoWorldSubsystem::DrainPendingDestroyContainers()
 			}
 		}
 	}
-	check(PendingDestroyContainers.IsEmpty());
+
+	check(PendingRuntimeRegisterContainers.IsEmpty());
+	check(PendingRuntimeDestroyContainers.IsEmpty());
 }
 
 void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
@@ -531,13 +552,18 @@ void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 #endif
 	}
 
-	DrainPendingDestroyContainers();
+	// The TObjectIterator loop above already ticked all containers to completion.
+	// Clear the register set before draining -- don't force-unregister, as this may be called
+	// during FGlobalComponentReregisterContext where containers must survive.
+	PendingRuntimeRegisterContainers.Empty();
+	DrainPendingRuntimeContainers();
 
 	FPhysScene* PhysScene = World ? World->GetPhysicsScene() : nullptr;
 	check(!PhysScene || !PhysScene->HasAsyncPhysicsStateJobs());
 	check(!AsyncRenderStateJobQueue.IsValid() || AsyncRenderStateJobQueue->IsCompleted());
 	check(ComponentsPendingRecreate.IsEmpty());
-	check(PendingDestroyContainers.IsEmpty());
+	check(PendingRuntimeRegisterContainers.IsEmpty());
+	check(PendingRuntimeDestroyContainers.IsEmpty());
 }
 
 void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate)
@@ -654,21 +680,33 @@ void UFastGeoWorldSubsystem::Tick(float DeltaTime)
 		UsedAsyncRenderStateTasksTimeBudgetMS = 0;
 		UsedNumComponentsToProcessBudget = 0;
 	}
-	
-	for (auto It = PendingDestroyContainers.CreateIterator(); It; ++It)
+
+	// Tick runtime containers and remove completed ones.
+	auto TickAndDrainCompleted = [](TSet<TObjectPtr<UFastGeoContainer>>& Containers, auto IsCompletedFunc)
 	{
-		UFastGeoContainer* Container = *It;
-		bool bShouldRemove = !IsValid(Container) || Container->IsFullyUnregistered();
-		if (!bShouldRemove)
+		for (auto It = Containers.CreateIterator(); It; ++It)
 		{
-			Container->Tick();
-			bShouldRemove = Container->IsFullyUnregistered();
+			UFastGeoContainer* Container = *It;
+			bool bShouldRemove = !IsValid(Container) || IsCompletedFunc(Container);
+			if (!bShouldRemove)
+			{
+				Container->Tick();
+				bShouldRemove = IsCompletedFunc(Container);
+			}
+			if (bShouldRemove)
+			{
+				It.RemoveCurrent();
+			}
 		}
-		if (bShouldRemove)
-		{
-			It.RemoveCurrent();
-		}
-	}
+	};
+
+	// Level-streamed containers are driven by OnAddLevelToWorldExtension/OnRemoveLevelFromWorldExtension instead.
+	// Also evict containers marked for destruction (e.g., DestroyRuntime called from an OnRegistered callback).
+	// These are tracked by PendingRuntimeDestroyContainers and should not be ticked from both sets.
+	TickAndDrainCompleted(PendingRuntimeRegisterContainers, [](const UFastGeoContainer* Container) { return Container->IsFullyRegistered() || Container->bIsBeingAsyncDestroyed; });
+
+	// Containers complete destruction when fully unregistered.
+	TickAndDrainCompleted(PendingRuntimeDestroyContainers, [](const UFastGeoContainer* Container) { return Container->IsFullyUnregistered(); });
 }
 
 TStatId UFastGeoWorldSubsystem::GetStatId() const
@@ -721,16 +759,31 @@ void UFastGeoWorldSubsystem::CommitAsyncRenderStateTasksBudget_Concurrent(float 
 	}
 }
 
-void UFastGeoWorldSubsystem::PushAsyncDestroyContainer(UFastGeoContainer* FastGeo)
+void UFastGeoWorldSubsystem::PushRuntimeContainerForRegistration(UFastGeoContainer* FastGeo)
 {
 	check(IsInGameThread());
+	check(FastGeo->IsRuntime());
+	check(!FastGeo->bIsBeingAsyncDestroyed);
+
+	if (!FastGeo->IsFullyRegistered())
+	{
+		PendingRuntimeRegisterContainers.Add(FastGeo);
+	}
+}
+
+void UFastGeoWorldSubsystem::PushRuntimeContainerForDestruction(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	check(FastGeo->IsRuntime());
 	check(FastGeo->bIsBeingAsyncDestroyed);
 
-	FastGeo->Unregister();
+	// Don't remove from PendingRuntimeRegisterContainers here -- the register
+	// tick loop checks bIsBeingAsyncDestroyed and removes it. This avoids
+	// invalidating iterators if DestroyRuntime is called from an OnRegistered callback.
 
 	if (!FastGeo->IsFullyUnregistered())
 	{
-		PendingDestroyContainers.Add(FastGeo);
+		PendingRuntimeDestroyContainers.Add(FastGeo);
 	}
 }
 

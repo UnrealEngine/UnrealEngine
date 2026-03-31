@@ -370,6 +370,13 @@ void UFastGeoContainer::OnRegisterCompleted()
 	check(!HasAnyPendingCreateTasks());
 	check(RegistrationState == ERegistrationState::Registering);
 	RegistrationState = ERegistrationState::Registered;
+
+	// Only broadcast if we're not about to immediately unregister (e.g., DestroyRuntime called during registration).
+	if (RegistrationTargetState == ERegistrationTargetState::Registered)
+	{
+		OnRegistered.Broadcast();
+	}
+
 	ApplyRegistrationTargetState();
 }
 
@@ -388,60 +395,92 @@ void UFastGeoContainer::OnUnregisterCompleted()
 	ApplyRegistrationTargetState();
 }
 
-UFastGeoContainer* UFastGeoContainer::CreateTransient(UWorld* InWorld)
+FFastGeoCreateRuntimeResult UFastGeoContainer::CreateRuntime(UWorld* InWorld, FName InDebugName, TFunctionRef<void(FFastGeoComponentCluster&)> InInitCluster, bool bInCollectReferences)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::CreateRuntime);
 	check(IsInGameThread());
+
+	FFastGeoCreateRuntimeResult Result;
+
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+	{
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::CreateRuntime() ignored because FastGeo is disabled."));
+		return Result;
+	}
 
 	if (!IsValid(InWorld))
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::CreateTransient() called with an invalid world."));
-		return nullptr;
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::CreateRuntime() called with an invalid world."));
+		return Result;
 	}
 
 	ULevel* PersistentLevel = InWorld->PersistentLevel;
 	check(PersistentLevel && PersistentLevel->IsPersistentLevel());
 
-	return NewObject<UFastGeoContainer>(PersistentLevel, NAME_None, RF_Transient);
+	const FName UniqueName = MakeUniqueObjectName(PersistentLevel, UFastGeoContainer::StaticClass(), InDebugName);
+	UFastGeoContainer* Container = NewObject<UFastGeoContainer>(PersistentLevel, UniqueName, RF_Transient);
+
+	// Create the cluster, let the caller populate it with components, then add to container.
+	FFastGeoComponentCluster TempCluster(Container, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *InDebugName.ToString()));
+	InInitCluster(TempCluster);
+	Container->AddComponentCluster(&TempCluster);
+
+	Container->OnCreated(bInCollectReferences);
+	Container->PrecachePSOs();
+	Container->Register();
+	Container->GetWorldSubsystem()->PushRuntimeContainerForRegistration(Container);
+
+	// Populate result.
+	Result.Container = Container;
+	Result.Container->ForEachComponentCluster([&Result](FFastGeoComponentCluster& InComponentCluster)
+	{
+		InComponentCluster.ForEachComponent([&Result](FFastGeoComponent& InComponent)
+		{
+			Result.Components.Add(&InComponent);
+		});
+	});
+
+	return Result;
 }
 
-void UFastGeoContainer::DestroyTransient(UFastGeoContainer* InFastGeo)
+void UFastGeoContainer::DestroyRuntime(UFastGeoContainer* InFastGeo)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::DestroyRuntime);
 	check(IsInGameThread());
 
 	if (!IsValid(InFastGeo))
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on an invalid container."));
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on an invalid container."));
 		return;
 	}
 
 	if (!InFastGeo->GetWorld())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on a container with an invalid world."));
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on a container with an invalid world."));
 		return;
 	}
 
-	if (!InFastGeo->HasAnyFlags(RF_Transient))
+	if (!InFastGeo->IsRuntime())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() is meant to be called on a transient container."));
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() is meant to be called on a runtime container."));
 		return;
 	}
 
 	if (!InFastGeo->GetLevel()->IsPersistentLevel())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() expects the transient container to be outered to the persistent level."));
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() expects the runtime container to be outered to the persistent level."));
 		return;
 	}
 
 	if (InFastGeo->bIsBeingAsyncDestroyed)
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on a container that is already being destroyed."));
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on a container that is already being destroyed."));
 		return;
 	}
 
 	InFastGeo->bIsBeingAsyncDestroyed = true;
-
-	UFastGeoWorldSubsystem* WorldSubsystem = InFastGeo->GetWorldSubsystem();
-	WorldSubsystem->PushAsyncDestroyContainer(InFastGeo);
+	InFastGeo->Unregister();
+	InFastGeo->GetWorldSubsystem()->PushRuntimeContainerForDestruction(InFastGeo);
 }
 
 void UFastGeoContainer::Unregister()

@@ -10,7 +10,7 @@ bool UPCGManagedFastGeoContainer::Release(bool bHardRelease, TSet<TSoftObjectPtr
 
 	if (FastGeo)
 	{
-		UFastGeoContainer::DestroyTransient(FastGeo);
+		UFastGeoContainer::DestroyRuntime(FastGeo);
 		FastGeo = nullptr;
 	}
 

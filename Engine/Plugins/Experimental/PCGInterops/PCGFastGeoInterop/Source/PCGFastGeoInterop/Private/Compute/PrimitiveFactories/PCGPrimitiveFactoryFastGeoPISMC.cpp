@@ -21,23 +21,10 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
 		return true;
 	}
 
-	// Use first component to get to container.
-	FFastGeoComponent* Component = Components[0].Get();
-	UFastGeoContainer* Container = Component ? Component->GetOwnerContainer() : nullptr;
-
-	if (!Container)
+	// Registration is driven by the subsystem; wait for the OnRegistered callback.
+	if (!*bFastGeoRegistered)
 	{
-		return true;
-	}
-
-	if (Container->HasAnyPendingTasks())
-	{
-		Container->Tick();
-
-		if (Container->HasAnyPendingTasks())
-		{
-			return false;
-		}
+		return false;
 	}
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < GetNumPrimitives(); ++PrimitiveIndex)
@@ -103,12 +90,6 @@ void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 {
-	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
-	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGPrimitiveFactoryFastGeoPISMC: FastGeoStreaming plugin is not enabled, no primitives will be spawned."));
-		return true;
-	}
-
 	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
 	if (!ExecutionSource)
 	{
@@ -117,9 +98,9 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
 
+	AActor* HitProxyTargetActor = nullptr;
 #if WITH_EDITOR
-	AActor* HitProxyTargetActor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
-
+	HitProxyTargetActor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
 	// For actor-component-less generation the local execution source has no target actor.
 	// The original source (e.g. the UPCGComponent on the user's actor) typically does.
 	if (!HitProxyTargetActor)
@@ -131,77 +112,62 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	}
 #endif // WITH_EDITOR
 
-	UFastGeoContainer* FastGeo = UFastGeoContainer::CreateTransient(World);
-	if (!FastGeo)
-	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to create a transient FastGeoContainer, geometry will not be created."));
-		return true;
-	}
-
 	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();
-	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));
-
 	const int32 NumToCreate = FMath::Min(PrimitiveInfos.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
 	MeshBounds.SetNumUninitialized(NumToCreate);
 
-	for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
+	FFastGeoCreateRuntimeResult Result = UFastGeoContainer::CreateRuntime(World, *FString::Printf(TEXT("PCG_%s"), *DebugName), [this, NumToCreate, HitProxyTargetActor](FFastGeoComponentCluster& InCluster)
 	{
-		FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos[DescIndex];
-		FPCGProceduralISMComponentDescriptor& Desc = PrimitiveInfo.Descriptor;
-
-		TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
-		FBox BoundsOfAllCells(EForceInit::ForceInit);
-
-		PopulateHashes(PrimitiveInfo, SpatialHashes, BoundsOfAllCells);
-
-		if (BoundsOfAllCells.IsValid)
+		for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
 		{
-			Desc.WorldBounds = Desc.WorldBounds.Overlap(BoundsOfAllCells);
+			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos[DescIndex];
+			FPCGProceduralISMComponentDescriptor& Desc = PrimitiveInfo.Descriptor;
+
+			TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
+			FBox BoundsOfAllCells(EForceInit::ForceInit);
+
+			PopulateHashes(PrimitiveInfo, SpatialHashes, BoundsOfAllCells);
+
+			if (BoundsOfAllCells.IsValid)
+			{
+				Desc.WorldBounds = Desc.WorldBounds.Overlap(BoundsOfAllCells);
+			}
+
+			FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(InCluster.AddComponent(FFastGeoProceduralISMComponent::Type));
+			FastGeoComponent.InitializeFromComponentDescriptor(Desc);
+			FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
+			FastGeoComponent.SetSpatialHashes(MoveTemp(SpatialHashes));
+#if WITH_EDITOR
+			FastGeoComponent.SetHitProxyTargetActor(HitProxyTargetActor);
+#endif
+			MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
 		}
 
-		FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(ComponentCluster->AddComponent(FFastGeoProceduralISMComponent::Type));
-		FastGeoComponent.InitializeFromComponentDescriptor(Desc);
-		FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
-		FastGeoComponent.SetSpatialHashes(MoveTemp(SpatialHashes));
-#if WITH_EDITOR
-		FastGeoComponent.SetHitProxyTargetActor(HitProxyTargetActor);
-#endif
+		ensure(InCluster.HasComponents());
+	}, /*bCollectReferences=*/false); // Disable the default reference collection path as it is currently too costly for runtime use. Instead manually collect references specific to the PISMC below.
 
-		MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
+	if (!Result.Container)
+	{
+		UE_LOG(LogPCG, Error, TEXT("Failed to create a runtime FastGeoContainer, geometry will not be created."));
+		return true;
 	}
 
-	ensure(ComponentCluster->HasComponents());
-
-	FastGeo->AddComponentCluster(ComponentCluster.Get());
-
-	// Disable the default reference collection path as it is currently too costly for runtime use. Instead manually collect references specific to the PISMC below.
-	FastGeo->OnCreated(/*bCollectReferences=*/false);
-
-	FastGeo->PrecachePSOs();
-
-	FastGeo->Register();
-
-	int32 ComponentIndex = 0;
-	FastGeo->ForEachComponentCluster([This=this, &ComponentIndex](FFastGeoComponentCluster& InComponentCluster)
+	*bFastGeoRegistered = Result.Container->IsFullyRegistered();
+	if (!*bFastGeoRegistered)
 	{
-		InComponentCluster.ForEachComponent([This, &ComponentIndex](FFastGeoComponent& InComponent)
-		{
-			check(This->PrimitiveInfos.IsValidIndex(ComponentIndex));
-			const FPCGProceduralISMComponentDescriptor& Desc = This->PrimitiveInfos[ComponentIndex].Descriptor;
+		Result.Container->GetOnRegistered().AddLambda([Flag = bFastGeoRegistered]() { *Flag = true; });
+	}
 
-			// If not true, weakptr assignment below will fail.
-			check(InComponent.GetOwnerComponentCluster());
-
-			This->Components.Add(&InComponent);
-			This->InstanceCounts.Add(Desc.NumInstances);
-
-			++ComponentIndex;
-		});
-	});
+	for (int32 Index = 0; Index < Result.Components.Num(); ++Index)
+	{
+		check(PrimitiveInfos.IsValidIndex(Index));
+		Components.Add(Result.Components[Index]);
+		InstanceCounts.Add(PrimitiveInfos[Index].Descriptor.NumInstances);
+	}
 
 	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Cast<UObject>(ExecutionSource));
-	ManagedPrimitives->SetFastGeoContainer(FastGeo);
+	ManagedPrimitives->SetFastGeoContainer(Result.Container);
 	ManagedPrimitives->SetObjectReferences(CollectObjectReferences());
 
 	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);

@@ -118,13 +118,17 @@ private:
 	void ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell*, TFunction<void(IWorldPartitionHLODObject*)>);
 	void RequestAsyncRenderStateTasksBudget_Concurrent(float& OutAvailableTimeBudgetMS, int32& OutAvaiableComponentsBudget, int32& OutTimeEpoch);
 	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
-	void PushAsyncDestroyContainer(UFastGeoContainer* FastGeo);
 	FFastGeoAsyncRenderStateJobQueue* GetOrCreateJobQueue();
 	void WaitForAllPendingWorkCompletion();
-	void DrainPendingDestroyContainers();
+	void PushRuntimeContainerForRegistration(UFastGeoContainer* FastGeo);
+	void PushRuntimeContainerForDestruction(UFastGeoContainer* FastGeo);
+	void DrainPendingRuntimeContainers();
 
 	UPROPERTY()
-	TSet<TObjectPtr<UFastGeoContainer>> PendingDestroyContainers;
+	TSet<TObjectPtr<UFastGeoContainer>> PendingRuntimeRegisterContainers;
+
+	UPROPERTY()
+	TSet<TObjectPtr<UFastGeoContainer>> PendingRuntimeDestroyContainers;
 
 	FDelegateHandle Handle_OnLevelStreamingStateChanged;
 	FDelegateHandle Handle_OnLevelBeginAddToWorld;
