@@ -245,7 +245,7 @@ namespace UnrealBuildTool
 		{
 			if (TargetPlatform == UnrealTargetPlatform.Linux)
 			{
-				return GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
+				return base.GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
 			}
 			else
 			{
