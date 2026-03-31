@@ -302,7 +302,21 @@ bool UMassProcessor::DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager&
 
 void UMassProcessor::PostInitProperties()
 {
+	// Capture constructor-set hard deps before Super::PostInitProperties calls LoadConfig
+	TArray<FName> HardcodedExecuteAfter = ExecutionOrder.ExecuteAfter;
+	TArray<FName> HardcodedExecuteBefore = ExecutionOrder.ExecuteBefore;
+
 	Super::PostInitProperties();
+
+	// Re-merge hardcoded deps
+	for (const FName& Name : HardcodedExecuteAfter)
+	{
+		ExecutionOrder.ExecuteAfter.AddUnique(Name);
+	}
+	for (const FName& Name : HardcodedExecuteBefore)
+	{
+		ExecutionOrder.ExecuteBefore.AddUnique(Name);
+	}
 
 #if CPUPROFILERTRACE_ENABLED
 	StatId = GetProcessorName();
