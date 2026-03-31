@@ -187,7 +187,7 @@ void FValidatorBase::StartValidation()
 				UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
 			}
 
-			UE_LOG(LogValidators, Log, TEXT("[%s] CorrelationId: %s"), *GetValidatorName(), *CorrelationId.ToString());
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] CorrelationId: %s"), *GetValidatorName(), *CorrelationId.ToString());
 			if (!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
 			{
 				if(FailureReason == EFailureReason::None)

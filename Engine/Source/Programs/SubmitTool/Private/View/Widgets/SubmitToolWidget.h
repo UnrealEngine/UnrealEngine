@@ -67,9 +67,11 @@ private:
 	SSplitter::FSlot* LogSectionSlot;
 
 	FDelegateHandle OnValidatorFinishedHandle;
+	FDelegateHandle OnValidationQueueFinishedHandle;
 	FDelegateHandle OnValidationUpdateHandle;
 	FDelegateHandle OnCLDescriptionUpdatedHandle;
 	void OnSingleValidatorFinished(const FValidatorBase& InValidator);
+	void OnValidationQueueFinished(const bool bInSuccess);
 	void OnValidationUpdated(bool bValid);
 
 #if PLATFORM_WINDOWS

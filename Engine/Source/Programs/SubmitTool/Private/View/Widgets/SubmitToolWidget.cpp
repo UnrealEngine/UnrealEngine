@@ -86,6 +86,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 
 	FSlateApplication::Get().OnApplicationActivationStateChanged().AddRaw(this, &SubmitToolWidget::HandleApplicationActivationStateChanged);
 	OnValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnSingleValidatorFinished));
+	OnValidationQueueFinishedHandle = ModelInterface->AddValidationFinishedCallback(FOnTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationQueueFinished));
 	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskRunStateChanged::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
 	OnCLDescriptionUpdatedHandle = ModelInterface->GetCLDescriptionUpdatedDelegate().Add(FOnCLDescriptionUpdated::FDelegate::CreateRaw(this, &SubmitToolWidget::OnCLDescriptionUpdated));
 
@@ -444,7 +445,8 @@ SubmitToolWidget::~SubmitToolWidget()
 		UserPrefs->ValidatorSectionSize = ValidatorSectionSlot->GetSizeValue();
 		UserPrefs->LogSectionSize = LogSectionSlot->GetSizeValue();
 
-		ModelInterface->RemoveValidationFinishedCallback(OnValidatorFinishedHandle);
+		ModelInterface->RemoveValidationFinishedCallback(OnValidationQueueFinishedHandle);
+		ModelInterface->RemoveSingleValidatorFinishedCallback(OnValidatorFinishedHandle);
 		ModelInterface->RemoveValidationUpdatedCallback(OnValidationUpdateHandle);
 		ModelInterface->GetCLDescriptionUpdatedDelegate().Remove(OnCLDescriptionUpdatedHandle);
 		ModelInterface = nullptr;
@@ -1022,6 +1024,14 @@ void SubmitToolWidget::OnSingleValidatorFinished(const FValidatorBase& InValidat
 	{
 		ValidatorLogTab->FlashTab();
 		ValidatorLogWidget->ScrollToEnd();
+	}
+}
+
+void SubmitToolWidget::OnValidationQueueFinished(const bool bInSuccess)
+{
+	if (!bInSuccess)
+	{
+		SummaryLogWidget->ScrollToEnd();
 	}
 }
 
