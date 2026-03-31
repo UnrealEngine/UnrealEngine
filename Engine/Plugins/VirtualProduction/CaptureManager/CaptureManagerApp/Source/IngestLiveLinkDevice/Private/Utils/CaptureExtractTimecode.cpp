@@ -319,7 +319,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 {
 	using namespace UE::CaptureManager;
 
-	FString CommandArgs = FString::Format(TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation -of json \"{0}\""), { InFilePath });
+	FString CommandArgs = FString::Format(TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:stream_tags=timecode:format_tags=timecode:stream_side_data=rotation -of json \"{0}\""), { InFilePath });
 
 	FProcessRunnerResult RunnerResult = FProcessRunner::Run(InFFProbePath, CommandArgs, nullptr, TimeoutPeriod);
 	
@@ -337,6 +337,8 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse ffprobe output for file \"%ls\". Ensure ffprobe is up to date.", *FPaths::GetCleanFilename(InFilePath));
 		return MakeError(ECaptureExtractInfoError::FailedToParseJson);
 	}
+
+	bool bTimecodeFoundInStreamTags = false;
 
 	// Streams
 	const TArray<TSharedPtr<FJsonValue>>* StreamsArray;
@@ -380,6 +382,30 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 						}
 					}
 
+					// Stream-level timecode tag (e.g. MOV video track written by ffmpeg -metadata timecode=)
+					// Only use the first stream that has a parseable timecode tag.
+					if (!bTimecodeFoundInStreamTags)
+					{
+						const TSharedPtr<FJsonObject>* StreamTagsObject;
+						if (StreamObject->TryGetObjectField(TEXT("tags"), StreamTagsObject))
+						{
+							FString StreamTimecodeString;
+							if ((*StreamTagsObject)->TryGetStringField(TEXT("timecode"), StreamTimecodeString))
+							{
+								TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(*StreamTimecodeString);
+								if (TimecodeOpt)
+								{
+									TimecodeInfo.Timecode = TimecodeOpt.GetValue();
+									bTimecodeFoundInStreamTags = true;
+								}
+								else
+								{
+									UE_LOGF(LogCaptureExtractTimecode, Verbose, "Failed to parse stream timecode string %ls, will attempt format-level fallback", *StreamTimecodeString);
+								}
+							}
+						}
+					}
+
 					// Video Orientation
 					int32 Rotation = 0;
 					const TArray<TSharedPtr<FJsonValue>>* SideDataArrayPointer;
@@ -414,25 +440,28 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		}
 	}
 
-	// Timecode
-	const TSharedPtr<FJsonObject>* FormatObject;
-	if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
+	// Timecode - fall back to format-level tags if not found in stream tags
+	if (!bTimecodeFoundInStreamTags)
 	{
-		const TSharedPtr<FJsonObject>* TagsObject;
-		if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
+		const TSharedPtr<FJsonObject>* FormatObject;
+		if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
 		{
-			FString TimecodeString;
-			if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
+			const TSharedPtr<FJsonObject>* TagsObject;
+			if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
 			{
-				TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(*TimecodeString);
-				if (TimecodeOpt)
+				FString TimecodeString;
+				if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
 				{
-					TimecodeInfo.Timecode = TimecodeOpt.GetValue();
-				}
-				else
-				{
-					UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse timecode string %ls", *TimecodeString);
-					return MakeError(ECaptureExtractInfoError::UnableToParseTimecode);
+					TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(*TimecodeString);
+					if (TimecodeOpt)
+					{
+						TimecodeInfo.Timecode = TimecodeOpt.GetValue();
+					}
+					else
+					{
+						UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse timecode string %ls", *TimecodeString);
+						return MakeError(ECaptureExtractInfoError::UnableToParseTimecode);
+					}
 				}
 			}
 		}
@@ -460,7 +489,7 @@ TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> FCapture
 		FString Right;
 		TimecodeRateString.Split(" ", &Left, &Right);
 
-		double Number = FCString::Atoi(*Left);
+		double Number = FCString::Atof(*Left);
 		uint32 IntNumber;
 		uint32 Multiplier = 1;
 

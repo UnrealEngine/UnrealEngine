@@ -30,6 +30,12 @@ FFrameRate EstimateSmpteTimecodeRate(const FFrameRate InMediaFrameRate)
 		return FFrameRate(24'000, 1'000);
 	}
 
+	if (FMath::IsNearlyEqual(InMediaFrameRate.AsDecimal(), 47.952, Tolerance))
+	{
+		// 23.976 = 24000/1001 (canonical NTSC pulldown rate)
+		return FFrameRate(24'000, 1'001);
+	}
+
 	return InMediaFrameRate;
 }
 
