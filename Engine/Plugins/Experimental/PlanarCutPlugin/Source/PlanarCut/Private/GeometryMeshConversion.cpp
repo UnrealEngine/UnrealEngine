@@ -2725,7 +2725,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 	const TArrayView<const FPlane>& Planes,
 	double Grout,
 	double CollisionSampleSpacing,
-	bool bSplitIslands,
+	const FIslandSplitSettings& IslandSplitSettings,
 	int32 RandomSeed,
 	FGeometryCollection* Collection,
 	FInternalSurfaceMaterials& InternalSurfaceMaterials,
@@ -2787,7 +2787,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 		TArray<TPair<int32, int32>> CellConnectivity;
 		CellConnectivity.Add(TPair<int32, int32>(0, -1));
 
-		return CutWithCellMeshes(InternalSurfaceMaterials, CellConnectivity, GroutCells, bSplitIslands, Collection, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
+		return CutWithCellMeshes(InternalSurfaceMaterials, CellConnectivity, GroutCells, IslandSplitSettings, Collection, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
 	}
 
 	TArray<TUniquePtr<FMeshData>> ToCut;
@@ -2877,7 +2877,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 				TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 				for (int UnsplitIdx = 0; UnsplitIdx < 2; UnsplitIdx++)
 				{
-					if (bSplitIslands && SplitIslands(ToCut[ResultIndices[UnsplitIdx]]->AugMesh, SplitMeshes))
+					if (IslandSplitSettings.bSplitIslands && SplitIslands(ToCut[ResultIndices[UnsplitIdx]]->AugMesh, SplitMeshes, IslandSplitSettings))
 					{
 						// TODO: Add a SetMesh(FDynamicMesh3&&) method so we can MoveTemp here
 						ToCut[ResultIndices[UnsplitIdx]]->SetMesh(*SplitMeshes[0]);
@@ -2969,7 +2969,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 }
 
 
-int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing)
+int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing, const FIslandSplitSettings& IslandSplitSettings)
 {
 	int32 FirstIdx = -1;
 	TArray<int32> GeometryForRemoval;
@@ -2980,7 +2980,7 @@ int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, d
 		
 		int32 CreatedGeometryIdx = -1;
 		TArray<TUniquePtr<FDynamicMesh3>> Islands;
-		if (SplitIslands(Surface.AugMesh, Islands))
+		if (SplitIslands(Surface.AugMesh, Islands, IslandSplitSettings))
 		{
 			for (int32 i = 0; i < Islands.Num(); i++)
 			{
@@ -3027,7 +3027,7 @@ int32 FDynamicMeshCollection::SplitAllIslands(FGeometryCollection* Collection, d
 
 
 
-int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, bool bSplitIslands, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing)
+int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, const FIslandSplitSettings& IslandSplitSettings, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing)
 {
 	// TODO: should we do these cuts in parallel, and the appends sequentially below?
 	int32 FirstIdx = -1;
@@ -3108,7 +3108,7 @@ int32 FDynamicMeshCollection::CutWithCellMeshes(const FInternalSurfaceMaterials&
 					}
 					int32 CreatedGeometryIdx = -1;
 					TArray<TUniquePtr<FDynamicMesh3>> Islands;
-					if (bSplitIslands && SplitIslands(AugBoolResult, Islands))
+					if (IslandSplitSettings.bSplitIslands && SplitIslands(AugBoolResult, Islands, IslandSplitSettings))
 					{
 						for (int32 i = 0; i < Islands.Num(); i++)
 						{
@@ -3226,32 +3226,28 @@ bool FDynamicMeshCollection::IsNeighboring(
 }
 
 // Split mesh into connected components, including implicit connections by co-located vertices
-bool FDynamicMeshCollection::SplitIslands(FDynamicMesh3& Source, TArray<TUniquePtr<FDynamicMesh3>>& SeparatedMeshes, double SnapDistance)
+bool FDynamicMeshCollection::SplitIslands(FDynamicMesh3& Source, TArray<TUniquePtr<FDynamicMesh3>>& SeparatedMeshes, const FIslandSplitSettings& Settings)
 {
 	SeparatedMeshes.Reset();
 
-	TPointHashGrid3d<int> VertHash(SnapDistance * 10, -1);
-	FDisjointSet VertComponents(Source.MaxVertexID());
-	// Add Source vertices to hash & disjoint sets
-	for (int VID : Source.VertexIndicesItr())
+	FVertexConnectedComponents VertComponents;
+	VertComponents.Init(Source);
+	VertComponents.ConnectTriangles(Source);
+
+	if (Settings.CloseVertexDistance > 0)
 	{
-		FVector3d Pt = Source.GetVertex(VID);
-		VertHash.EnumeratePointsInBall(Pt, SnapDistance, [&Source, Pt](int OtherVID) {return DistanceSquared(Pt, Source.GetVertex(OtherVID)); }, [&](int32 NbrVID, double DSq) -> bool
-			{
-				VertComponents.UnionSequential(VID, NbrVID);
-				return true;
-			});
-		VertHash.InsertPointUnsafe(VID, Pt);
+		VertComponents.ConnectCloseVertices(Source, Settings.CloseVertexDistance);
 	}
-	for (FIndex3i Tri : Source.TrianglesItr())
+
+	if (Settings.VertexToSurfaceBridgeDistance > 0)
 	{
-		VertComponents.Union(Tri.A, Tri.B);
-		VertComponents.Union(Tri.B, Tri.C);
+		TMeshAABBTree3<FDynamicMesh3> Spatial(&Source);
+		VertComponents.ConnectVerticesToNearestDifferentComponent(Spatial, Settings.VertexToSurfaceBridgeDistance);
 	}
 
 	bool bWasSplit = FDynamicMeshEditor::SplitMesh(&Source, SeparatedMeshes, false, [&Source, &VertComponents](int TID)
 		{
-			return (int)VertComponents.Find(Source.GetTriangle(TID).A);
+			return VertComponents.GetComponent(Source.GetTriangle(TID).A);
 		});
 
 	if (bWasSplit)

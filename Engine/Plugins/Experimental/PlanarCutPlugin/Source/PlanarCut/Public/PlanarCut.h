@@ -68,6 +68,25 @@ struct FNoiseSettings
 	}
 };
 
+/** Settings controlling how disconnected islands are detected and split after a cut */
+struct FIslandSplitSettings
+{
+
+	FIslandSplitSettings(bool bInSplitIslands = true, double InCloseVertexDistance = 1e-3, double InVertexToSurfaceBridgeDistance = 0)
+		: bSplitIslands(bInSplitIslands), CloseVertexDistance(InCloseVertexDistance),
+		  VertexToSurfaceBridgeDistance(InVertexToSurfaceBridgeDistance) {}
+
+	/** Whether to detect and split disconnected islands */
+	bool bSplitIslands = true;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	double CloseVertexDistance = 1e-3;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance */
+	double VertexToSurfaceBridgeDistance = 0;
+
+};
+
 // auxiliary structure for FPlanarCells to carry material info
 struct FInternalSurfaceMaterials
 {
@@ -204,7 +223,7 @@ struct FPlanarCells
  * @param bIncludeOutsideCellInOutput	If true, geometry that was not inside any of the cells (e.g. was outside of the bounds of all cutting geometry) will still be included in the output; if false, it will be discarded.
  * @param Progress						Optionally tracks progress and supports early-cancel
  * @param CellsOrigin					Optionally provide a local origin of the cutting Cells
- * @param bSplitIslands					Whether to detect connected components and split them apart after the cut
+ * @param IslandSplitSettings			Controls detection and splitting of disconnected components after the cut
  * @return	index of first new geometry in the Output GeometryCollection, or -1 if no geometry was added
  */
 int32 PLANARCUT_API CutWithPlanarCells(
@@ -219,7 +238,7 @@ int32 PLANARCUT_API CutWithPlanarCells(
 	bool bSetDefaultInternalMaterialsFromCollection = true,
 	FProgressCancel* Progress = nullptr,
 	FVector CellsOrigin = FVector::ZeroVector,
-	bool bSplitIslands = true
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 );
 
 /**
@@ -260,7 +279,7 @@ void PLANARCUT_API CreateCuttingSurfacePreview(
  * @param bIncludeOutsideCellInOutput	If true, geometry that was not inside any of the cells (e.g. was outside of the bounds of all cutting geometry) will still be included in the output; if false, it will be discarded.
  * @param Progress						Optionally tracks progress and supports early-cancel
  * @param CellsOrigin					Optionally provide a local origin of the cutting Cells
- * @param bSplitIslands					Whether to detect connected components and split them apart after the cut
+ * @param IslandSplitSettings			Controls detection and splitting of disconnected components after the cut
  * @return	index of first new geometry in the Output GeometryCollection, or -1 if no geometry was added
  */
 int32 PLANARCUT_API CutMultipleWithPlanarCells(
@@ -275,7 +294,7 @@ int32 PLANARCUT_API CutMultipleWithPlanarCells(
 	bool bSetDefaultInternalMaterialsFromCollection = true,
 	FProgressCancel* Progress = nullptr,
 	FVector CellsOrigin = FVector::ZeroVector,
-	bool bSplitIslands = true
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 );
 
 /**
@@ -291,7 +310,8 @@ int32 PLANARCUT_API SplitIslands(
 	FGeometryCollection& Collection,
 	const TArrayView<const int32>& TransformIndices,
 	double CollisionSampleSpacing,
-	FProgressCancel* Progress = nullptr
+	FProgressCancel* Progress = nullptr,
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 );
 
 /**
@@ -306,7 +326,7 @@ int32 PLANARCUT_API SplitIslands(
  * @param RandomSeed				Seed to be used for random noise displacement
  * @param TransformCollection		Optional transform of the whole geometry collection; if unset, defaults to Identity
  * @param Progress					Optionally tracks progress and supports early-cancel
- * @param bSplitIslands					Whether to detect connected components and split them apart after the cut
+ * @param IslandSplitSettings			Controls detection and splitting of disconnected components after the cut
  * @return	index of first new geometry in the Output GeometryCollection, or -1 if no geometry was added
  */
 int32 PLANARCUT_API CutMultipleWithMultiplePlanes(
@@ -320,7 +340,7 @@ int32 PLANARCUT_API CutMultipleWithMultiplePlanes(
 	const TOptional<FTransform>& TransformCollection = TOptional<FTransform>(),
 	bool bSetDefaultInternalMaterialsFromCollection = true,
 	FProgressCancel* Progress = nullptr,
-	bool bSplitIslands = true
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 );
 
 
@@ -488,7 +508,7 @@ int32 PLANARCUT_API AddCollisionSampleVertices(double TargetSpacing, FGeometryCo
  * @param CollisionSampleSpacing	Target spacing between collision sample vertices
  * @param TransformCollection		Optional transform of the collection; if unset, defaults to Identity
  * @param Progress					Optionally tracks progress and supports early-cancel
- * @param bSplitIslands				Whether to detect connected components and split them apart after the cut
+ * @param IslandSplitSettings			Controls detection and splitting of disconnected components after the cut
  * @return index of first new geometry in the Output GeometryCollection, or -1 if no geometry was added
  */
 int32 PLANARCUT_API CutWithMesh(
@@ -501,7 +521,7 @@ int32 PLANARCUT_API CutWithMesh(
 	const TOptional<FTransform>& TransformCollection = TOptional<FTransform>(),
 	bool bSetDefaultInternalMaterialsFromCollection = true,
 	FProgressCancel* Progress = nullptr,
-	bool bSplitIslands = true
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 );
 
 /// Convert a mesh description to a dynamic mesh *specifically* augmented / designed for cutting geometry collections, to be passed to CutWithMesh
@@ -517,7 +537,7 @@ inline int32 CutWithMesh(
 	const TOptional<FTransform>& TransformCollection = TOptional<FTransform>(),
 	bool bSetDefaultInternalMaterialsFromCollection = true,
 	FProgressCancel* Progress = nullptr,
-	bool bSplitIslands = true
+	FIslandSplitSettings IslandSplitSettings = FIslandSplitSettings()
 )
 {
 	int32 NumUVLayers = Collection.NumUVLayers();
@@ -530,7 +550,7 @@ inline int32 CutWithMesh(
 		TransformCollection,
 		bSetDefaultInternalMaterialsFromCollection,
 		Progress,
-		bSplitIslands
+		IslandSplitSettings
 		);
 }
 
