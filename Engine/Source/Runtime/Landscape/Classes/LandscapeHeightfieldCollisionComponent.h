@@ -86,8 +86,10 @@ class ULandscapeHeightfieldCollisionComponent : public UPrimitiveComponent
 
 #if WITH_EDITORONLY_DATA
 	/** Reference to render component */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TLazyObjectPtr<ULandscapeComponent> RenderComponent_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // !WITH_EDITORONLY_DATA
 
 private:

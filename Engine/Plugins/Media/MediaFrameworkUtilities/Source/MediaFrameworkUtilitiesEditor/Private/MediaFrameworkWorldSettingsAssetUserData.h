@@ -51,11 +51,11 @@ struct FMediaFrameworkCaptureCameraViewportCameraOutputInfo
 	FMediaFrameworkCaptureCameraViewportCameraOutputInfo(FMediaFrameworkCaptureCameraViewportCameraOutputInfo&&) = default;
 	FMediaFrameworkCaptureCameraViewportCameraOutputInfo& operator=(const FMediaFrameworkCaptureCameraViewportCameraOutputInfo&) = default;
 	FMediaFrameworkCaptureCameraViewportCameraOutputInfo& operator=(FMediaFrameworkCaptureCameraViewportCameraOutputInfo&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	UE_DEPRECATED(5.7, "Use Cameras instead")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "This property is no longer supported. Use Cameras instead"))
 	TArray<TLazyObjectPtr<AActor>> LockedActors_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	UPROPERTY(EditAnywhere, Category="MediaViewportCapture")
 	TArray<TSoftObjectPtr<AActor>> Cameras;

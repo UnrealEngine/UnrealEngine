@@ -25,8 +25,10 @@ public:
 	ALandscapeStreamingProxy(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TLazyObjectPtr<ALandscape> LandscapeActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 private:

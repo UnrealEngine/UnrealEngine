@@ -4745,8 +4745,10 @@ void AInstancedFoliageActor::PostLoad()
 			{
 				TPair<FFoliageInstanceBaseId, FFoliageInstanceBaseInfo>& Pair = *Iter;
 				FFoliageInstanceBaseInfo& BaseInfo = Pair.Value;
-				UActorComponent* Component = BaseInfo.BasePtr_DEPRECATED.Get();
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			UActorComponent* Component = BaseInfo.BasePtr_DEPRECATED.Get();
 				BaseInfo.BasePtr_DEPRECATED.Reset();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (Component != nullptr)
 				{
@@ -4778,10 +4780,12 @@ void AInstancedFoliageActor::PostLoad()
 				TArray<FFoliageInstanceBasePtr_DEPRECATED>& BaseInfo_DEPRECATED = Pair.Value;
 				TArray<FFoliageInstanceBasePtr> BaseInfo;
 
-				for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
 				{
 					UActorComponent* Component = BasePtr_DEPRECATED.Get();
 					BasePtr_DEPRECATED.Reset();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (Component != nullptr)
 					{

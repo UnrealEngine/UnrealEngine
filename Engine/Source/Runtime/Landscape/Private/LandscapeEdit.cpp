@@ -6334,6 +6334,7 @@ void ALandscapeStreamingProxy::PostRegisterAllComponents()
 
 #if WITH_EDITORONLY_DATA
 	// If the landscape actor is not set yet and we're transferring the property from the lazy object pointer it was previously stored as to the soft object ptr it is now stored as :
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!LandscapeActorRef)
 	{
 		// Because of how lazy object pointers were made, the only way we can deprecate them is if the object they're pointing to is currently loaded :
@@ -6358,6 +6359,7 @@ void ALandscapeStreamingProxy::PostRegisterAllComponents()
 			FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 	if (LandscapeGuid.IsValid())

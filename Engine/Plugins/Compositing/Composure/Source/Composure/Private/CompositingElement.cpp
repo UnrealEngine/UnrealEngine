@@ -902,11 +902,13 @@ void ACompositingElement::PostLoad()
 #if WITH_EDITORONLY_DATA
 	// Re-assign the value of deprecated pointer to the new one.
 	// This will continue until user re-saves the level.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (TargetCameraActor_DEPRECATED.IsValid())
 	{
 		TargetCameraActorPtr = TargetCameraActor_DEPRECATED.Get();
 		TargetCameraActor_DEPRECATED = nullptr;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	// Note that RefreshAllInternalPassLists is not called here because the refresh can call Reset, which is not allowed in PostLoad.

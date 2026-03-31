@@ -10,7 +10,9 @@ class UActorComponent;
 
 typedef int32 FFoliageInstanceBaseId;
 typedef TSoftObjectPtr<UActorComponent> FFoliageInstanceBasePtr;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 typedef TLazyObjectPtr<UActorComponent> FFoliageInstanceBasePtr_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
 /**
@@ -34,9 +36,10 @@ struct FFoliageInstanceBaseInfo
 	FVector		CachedLocation;
 	FRotator	CachedRotation;
 	FVector		CachedDrawScale;
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Deprecated data stored for deserializaton done in PostLoad
 	FFoliageInstanceBasePtr_DEPRECATED BasePtr_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FFoliageInstanceBaseCache

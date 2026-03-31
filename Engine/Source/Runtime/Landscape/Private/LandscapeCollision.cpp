@@ -2001,11 +2001,13 @@ void ULandscapeHeightfieldCollisionComponent::PostLoad()
 
 #if WITH_EDITORONLY_DATA
 	// If the RenderComponent is not set yet and we're transferring the property from the lazy object pointer it was previously stored as to the object ptr it is now stored as :
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!RenderComponentRef && RenderComponent_DEPRECATED.IsValid())
 	{
 		RenderComponentRef = RenderComponent_DEPRECATED.Get();
 		RenderComponent_DEPRECATED = nullptr;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // !WITH_EDITORONLY_DATA
 
 #endif // WITH_EDITOR
