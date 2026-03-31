@@ -16,7 +16,7 @@
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"Installed": false,
-	"EnabledByDefault": true,
+	"EnabledByDefault": false,
 	"Modules": [
 		{
 			"Name": "GASToolsets",
