@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SArchetypeDetails.h"
 
@@ -8,8 +8,8 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
-#include "MassInsightsAnalysis/Model/MassInsights.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassTraceTypes.h"
 #include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "MassInsightsUI::SArchetypeDetails"
@@ -24,13 +24,13 @@ namespace MassInsightsUI
 		using Super = SMultiColumnTableRow< TSharedPtr<SArchetypeDetails::FFragmentListEntry> >;
 	public:
 		SLATE_BEGIN_ARGS(SFragmentListRow) {}
-			SLATE_ARGUMENT(const MassInsightsAnalysis::FMassFragmentInfo*, FragmentInfo)
+			SLATE_ARGUMENT(const UE::Mass::Trace::FFragmentInfo*, FragmentInfo)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
 		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
 	private:
-		const MassInsightsAnalysis::FMassFragmentInfo* FragmentInfo = nullptr;
+		const UE::Mass::Trace::FFragmentInfo* FragmentInfo = nullptr;
 	};
 
 	void SFragmentListRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -42,6 +42,8 @@ namespace MassInsightsUI
 
 	TSharedRef<SWidget> SFragmentListRow::GenerateWidgetForColumn(const FName& InColumnName)
 	{
+		using namespace UE::Mass::Trace;
+
 		if (InColumnName == NAME_COLUMN_FragmentName)
 		{
 			return SNew( STextBlock )
@@ -55,13 +57,13 @@ namespace MassInsightsUI
 					{
 						switch (FragmentInfo->Type)
 						{
-						case MassInsightsAnalysis::EFragmentType::Fragment: return LOCTEXT("Fragment", "Fragment");
-						case MassInsightsAnalysis::EFragmentType::Tag: return LOCTEXT("Tag", "Tag");
-						case MassInsightsAnalysis::EFragmentType::Shared: return LOCTEXT("Shared", "Shared");
-						case MassInsightsAnalysis::EFragmentType::Sparse: return LOCTEXT("Sparse", "Sparse");
-						case MassInsightsAnalysis::EFragmentType::ConstShared: return LOCTEXT("ConstShared", "Const Shared");
-						case MassInsightsAnalysis::EFragmentType::SparseTag: return LOCTEXT("SparseTag", "Sparse Tag");
-						case MassInsightsAnalysis::EFragmentType::Unknown: // Fallthrough
+						case EFragmentType::Fragment: return LOCTEXT("Fragment", "Fragment");
+						case EFragmentType::Tag: return LOCTEXT("Tag", "Tag");
+						case EFragmentType::Shared: return LOCTEXT("Shared", "Shared");
+						case EFragmentType::Sparse: return LOCTEXT("Sparse", "Sparse");
+						case EFragmentType::ConstShared: return LOCTEXT("ConstShared", "Const Shared");
+						case EFragmentType::SparseTag: return LOCTEXT("SparseTag", "Sparse Tag");
+						case EFragmentType::Unknown: // Fallthrough
 						default:
 							return LOCTEXT("Unknown", "Unknown");
 						}
@@ -71,13 +73,13 @@ namespace MassInsightsUI
 				{
 					switch (FragmentInfo->Type)
 					{
-						case MassInsightsAnalysis::EFragmentType::Fragment: return FColor(10, 120, 180);
-						case MassInsightsAnalysis::EFragmentType::Sparse: return FColor(10, 160, 140);
-						case MassInsightsAnalysis::EFragmentType::ConstShared: return FColor(140, 80, 180);
-						case MassInsightsAnalysis::EFragmentType::SparseTag: return FColor(120, 140, 10);
-						case MassInsightsAnalysis::EFragmentType::Tag: // Fallthrough
-						case MassInsightsAnalysis::EFragmentType::Shared: // Fallthrough
-						case MassInsightsAnalysis::EFragmentType::Unknown: // Fallthrough
+						case EFragmentType::Fragment: return FColor(10, 120, 180);
+						case EFragmentType::Sparse: return FColor(10, 160, 140);
+						case EFragmentType::ConstShared: return FColor(140, 80, 180);
+						case EFragmentType::SparseTag: return FColor(120, 140, 10);
+						case EFragmentType::Tag: // Fallthrough
+						case EFragmentType::Shared: // Fallthrough
+						case EFragmentType::Unknown: // Fallthrough
 						default:
 							return FColor(90, 120, 10);
 					}
@@ -181,18 +183,19 @@ namespace MassInsightsUI
 	{
 		SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-		if (bArchetypeDirty)
+		using namespace UE::Mass::Trace;
+		if (bArchetypeDirty
+			&& Session.IsValid())
 		{
 			bArchetypeDirty = false;
 			bSortingDirty = true;
 			FragmentListData.Reset();
-			
 
-			const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*Session);
+			const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
 			{
 				TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
 
-				const MassInsightsAnalysis::FMassArchetypeInfo* ArchetypeInfo = Provider.FindArchetypeById(ArchetypeID);
+				const FArchetypeInfo* ArchetypeInfo = Provider.FindArchetypeById(ArchetypeID);
 				if (ArchetypeInfo != nullptr)
 				{
 					for (int32 Index = 0; Index < ArchetypeInfo->Fragments.Num(); Index++)

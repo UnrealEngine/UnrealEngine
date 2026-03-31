@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SEntityEventAggregationTableView.h"
 
@@ -10,6 +10,7 @@
 #include "InsightsCore/Table/ViewModels/TableCellValueSorter.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassTraceTypes.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -426,6 +427,8 @@ namespace MassInsights
 
 	void SEntityEventAggregationTableView::IncrementalUpdate()
 	{
+		using namespace UE::Mass::Trace;
+
 		if (Session.IsValid())
 		{
 			uint64 PostUpdate_NextIncrementalEventIndex = EventsProcessed;
@@ -433,7 +436,7 @@ namespace MassInsights
 			const int32 PreUpdateRecordCount = EventAggregationRecords.Num();
 
 			// @TODO: Would be better if this were async instead of on Tick
-			const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*Session);
+			const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
 			{
 				TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
 
@@ -444,13 +447,13 @@ namespace MassInsights
 				Provider.EnumerateEntityEvents(
 					EventsProcessed,
 					MaximumEventsToCheck,
-					[this, &PostUpdate_NextIncrementalEventIndex](const MassInsightsAnalysis::FMassEntityEventRecord& Event, uint64 EventIndex)
+					[this, &PostUpdate_NextIncrementalEventIndex](const FEntityEventRecord& Event, uint64 EventIndex)
 					{
 						++PostUpdate_NextIncrementalEventIndex;
 						
 						switch (Event.Operation)
 						{
-						case MassInsightsAnalysis::EMassEntityEventType::Created:
+						case EEntityEventType::Created:
 							{
 								const int32 RecordIndex = EventAggregationRecords.Num();
 								EntityToRecordIndexMap.Add(Event.Entity, EventAggregationRecords.Num());
@@ -466,7 +469,7 @@ namespace MassInsights
 									});
 							}
 							break;
-						case MassInsightsAnalysis::EMassEntityEventType::ArchetypeChange:
+						case EEntityEventType::ArchetypeChange:
 							{
 								int32* IndexPtr = EntityToRecordIndexMap.Find(Event.Entity);
 								if (IndexPtr != nullptr)
@@ -494,7 +497,7 @@ namespace MassInsights
 								}							
 							}
 							break;
-						case MassInsightsAnalysis::EMassEntityEventType::Destroyed:
+						case EEntityEventType::Destroyed:
 							{
 								int32* IndexPtr = EntityToRecordIndexMap.Find(Event.Entity);
 								if (IndexPtr != nullptr)

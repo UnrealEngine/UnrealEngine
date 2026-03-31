@@ -2,27 +2,28 @@
 
 #pragma once
 
+#if UE_MASS_TRACE_ANALYSIS_ENABLED
+
+#include "Templates/SharedPointer.h"
 #include "Trace/Analyzer.h"
 
 namespace TraceServices
 {
-	class IAnalysisSession;
+class IAnalysisSession;
 }
 
-namespace MassInsightsAnalysis
+namespace UE::Mass::Trace
 {
-	
-class FMassInsightsProvider;
+class FMassTraceProvider;
 
-/*
- *  Analyzer for Timing Regions, parses the TimingRegionBegin and TimingRegionEnd events from the 'Misc' Logger 
+/**
+ * Analyzer for Mass trace events, parses the trace events from the 'MassTrace' Logger.
  */
-class FMassInsightsTraceAnalyzer
+class FMassTraceAnalyzer
 	: public UE::Trace::IAnalyzer
 {
 public:
-	FMassInsightsTraceAnalyzer(TraceServices::IAnalysisSession& Session,
-	                            FMassInsightsProvider& RegionProvider);
+	FMassTraceAnalyzer(TraceServices::IAnalysisSession& InSession, TSharedRef<FMassTraceProvider> InProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
@@ -40,7 +41,9 @@ private:
 	};
 
 	TraceServices::IAnalysisSession& Session;
-	FMassInsightsProvider& MassInsightsProvider;
+	TSharedRef<FMassTraceProvider> MassTraceProvider;
 };
 
-} // namespace MassInsightsAnalysis
+} // namespace UE::Mass::Trace
+
+#endif // UE_MASS_TRACE_ANALYSIS_ENABLED

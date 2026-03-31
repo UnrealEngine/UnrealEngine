@@ -18,6 +18,7 @@
 #include "Insights/ViewModels/TimingEvent.h"
 #include "MassInsightsUI/Widgets/SMassInsightsAnalysisTab.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassTraceTypes.h"
 
 #define LOCTEXT_NAMESPACE "RegionsTimingTrack"
 
@@ -32,7 +33,7 @@ namespace MassInsightsUI
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FMassInsightsViewCommands::FMassInsightsViewCommands()
-: ::TCommands<FMassInsightsViewCommands>(
+: TCommands<FMassInsightsViewCommands>(
 	TEXT("FMassInsightsViewCommands"),
 	NSLOCTEXT("Contexts", "FMassInsightsViewCommands", "Insights - Timing View - Mass Processor"),
 	NAME_None,
@@ -167,7 +168,7 @@ void FMassInsightsTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITim
 			double InFoundStartTime,
 			double InFoundEndTime,
 			uint32 InFoundDepth,
-			const MassInsightsAnalysis::FMassInsights& InRegion)
+			const UE::Mass::Trace::FRegion& InRegion)
 		{
 			InOutTooltip.Reset();
 			InOutTooltip.AddTitle(InRegion.Text, FLinearColor::White);
@@ -181,31 +182,38 @@ void FMassInsightsTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITim
 void FMassInsightsTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder,
 	const ITimingTrackUpdateContext& Context)
 {
-	const FTimingTrackViewport& Viewport = Context.GetViewport();
+	using namespace UE::Mass::Trace;
 
-	const MassInsightsAnalysis::IMassInsightsProvider& RegionProvider = MassInsightsAnalysis::ReadMassInsightsProvider(*AnalysisSession);
-	TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
-
-	// whe're counting only non-empty lanes, so we can collapse empty ones in the visualization.
-	int32 CurDepth = 0;
-	RegionProvider.EnumerateLanes([this, Viewport, &CurDepth, &Builder](const MassInsightsAnalysis::FMassInsightsLane& Lane, const int32 Depth)
+	if (AnalysisSession.IsValid())
 	{
-		bool RegionHadEvents = false;
-		Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth](const MassInsightsAnalysis::FMassInsights& Region) -> bool
-		{
-			RegionHadEvents = true;
-			Builder.AddEvent(Region.BeginTime, Region.EndTime,CurDepth, Region.Text);
-			return true;
-		});
+		const FTimingTrackViewport& Viewport = Context.GetViewport();
 
-		if (RegionHadEvents) CurDepth++;
-	});
+		const IMassTraceProvider& RegionProvider = ReadMassTraceProvider(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
+
+		// we're counting only non-empty lanes, so we can collapse empty ones in the visualization.
+		int32 CurDepth = 0;
+		RegionProvider.EnumerateLanes([this, Viewport, &CurDepth, &Builder](const FRegionLane& Lane, const int32 Depth)
+		{
+			bool RegionHadEvents = false;
+			Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth](const FRegion& Region) -> bool
+			{
+				RegionHadEvents = true;
+				Builder.AddEvent(Region.BeginTime, Region.EndTime,CurDepth, Region.Text);
+				return true;
+			});
+
+			if (RegionHadEvents) CurDepth++;
+		});
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
 
 void FMassInsightsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
+	using namespace UE::Mass::Trace;
+
 	const TSharedPtr<ITimingEventFilter> EventFilterPtr = Context.GetEventFilter();
 	if (EventFilterPtr.IsValid() && EventFilterPtr->FilterTrack(*this))
 	{
@@ -220,7 +228,7 @@ void FMassInsightsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuild
 
 		if (AnalysisSession.IsValid())
 		{
-			const MassInsightsAnalysis::IMassInsightsProvider& RegionProvider = MassInsightsAnalysis::ReadMassInsightsProvider(*AnalysisSession);
+			const IMassTraceProvider& RegionProvider = ReadMassTraceProvider(*AnalysisSession);
 			TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
 			const FTimingTrackViewport& Viewport = Context.GetViewport();
@@ -228,10 +236,10 @@ void FMassInsightsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuild
 			if (bFilterOnlyByEventType)
 			{
 				int32 CurDepth = 0;
-				RegionProvider.EnumerateLanes([this, Viewport, &CurDepth, &Builder, FilterEventType](const MassInsightsAnalysis::FMassInsightsLane& Lane, const int32 Depth)
+				RegionProvider.EnumerateLanes([this, Viewport, &CurDepth, &Builder, FilterEventType](const FRegionLane& Lane, const int32 Depth)
 					{
 						bool RegionHadEvents = false;
-						Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth, FilterEventType](const MassInsightsAnalysis::FMassInsights& Region) -> bool
+						Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth, FilterEventType](const FRegion& Region) -> bool
 							{
 								RegionHadEvents = true;
 								if (Region.Text == FilterEventType)
@@ -260,7 +268,7 @@ const TSharedPtr<const ITimingEvent> FMassInsightsTrack::SearchEvent(
 {
 	TSharedPtr<const ITimingEvent> FoundEvent;
 
-	FindRegionEvent(InSearchParameters, [this, &FoundEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const MassInsightsAnalysis::FMassInsights& InEvent)
+	FindRegionEvent(InSearchParameters, [this, &FoundEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const UE::Mass::Trace::FRegion& InEvent)
 	{
 		FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, reinterpret_cast<uint64>(InEvent.Text));
 	});
@@ -271,25 +279,32 @@ const TSharedPtr<const ITimingEvent> FMassInsightsTrack::SearchEvent(
 //////////////////////////////////////////////////////////////////////////
 
 bool FMassInsightsTrack::FindRegionEvent(const FTimingEventSearchParameters& InParameters,
-	TFunctionRef<void(double, double, uint32, const MassInsightsAnalysis::FMassInsights&)> InFoundPredicate) const
+	TFunctionRef<void(double, double, uint32, const UE::Mass::Trace::FRegion&)> InFoundPredicate) const
 {
+	using namespace UE::Mass::Trace;
+
+	if (!AnalysisSession.IsValid())
+	{
+		return false;
+	}
+
 	// If the query start time is larger than the end of the session return false.
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession.Get());
-		if (AnalysisSession.IsValid() && InParameters.StartTime > AnalysisSession->GetDurationSeconds())
+		if (InParameters.StartTime > AnalysisSession->GetDurationSeconds())
 		{
 			return false;
 		}
 	}
 
-	return TTimingEventSearch<MassInsightsAnalysis::FMassInsights>::Search(
+	return TTimingEventSearch<FRegion>::Search(
 		InParameters,
-		[this](TTimingEventSearch<MassInsightsAnalysis::FMassInsights>::FContext& InContext)
+		[this](TTimingEventSearch<FRegion>::FContext& InContext)
 		{
-			const MassInsightsAnalysis::IMassInsightsProvider& RegionProvider = MassInsightsAnalysis::ReadMassInsightsProvider(*AnalysisSession);
+			const IMassTraceProvider& RegionProvider = ReadMassTraceProvider(*AnalysisSession);
 			TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
-			RegionProvider.EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, [&InContext](const MassInsightsAnalysis::FMassInsights& Region)
+			RegionProvider.EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, [&InContext](const FRegion& Region)
 			{
 				InContext.Check(Region.BeginTime, Region.EndTime, Region.Depth, Region);
 
@@ -301,7 +316,7 @@ bool FMassInsightsTrack::FindRegionEvent(const FTimingEventSearchParameters& InP
 				return true;
 			});
 		},
-		TTimingEventSearch<MassInsightsAnalysis::FMassInsights>::NoMatch);
+		TTimingEventSearch<FRegion>::NoMatch);
 }
 
 //////////////////////////////////////////////////////////////////////////

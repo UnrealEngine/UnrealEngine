@@ -1,10 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "InsightsCore/Table/ViewModels/Table.h"
-#include "MassInsightsAnalysis/Model/MassInsights.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
+
+namespace UE::Mass::Trace
+{
+enum class EFragmentType : uint8;
+}
 
 namespace MassInsights
 {
@@ -13,7 +18,7 @@ namespace MassInsights
 		uint64 Id;
 		FString Name;
 		uint32 Size;
-		MassInsightsAnalysis::EFragmentType Type;
+		UE::Mass::Trace::EFragmentType Type;
 	};
 	using MassFragmentInfoPtr = TSharedPtr<FMassFragmentRowNodeData>;
 	class SFragmentTableRow : public SMultiColumnTableRow< MassFragmentInfoPtr >

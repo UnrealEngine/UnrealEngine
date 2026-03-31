@@ -1,10 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "SFragmentTableRow.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
+
+namespace TraceServices
+{
+class IAnalysisSession;
+}
 
 namespace MassInsights
 {

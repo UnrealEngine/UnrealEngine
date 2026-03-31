@@ -2,26 +2,27 @@
 
 #include "MassInsightsAnalysisModule.h"
 
-#include "Model/MassInsightsPrivate.h"
-#include "Analyzers/MassInsightsTraceAnalysis.h"
 #include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
+#include "Trace/MassTraceTypes.h"
 
 namespace MassInsightsAnalysis
 {
 
 void FMassInsightsAnalysisModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 {
-	TSharedPtr<FMassInsightsProvider> MassInsightsProvider = MakeShared<FMassInsightsProvider>(InSession);
-	InSession.AddProvider(GetMassInsightsProviderName(), MassInsightsProvider);
-
-	InSession.AddAnalyzer(new FMassInsightsTraceAnalyzer(InSession, *MassInsightsProvider));
+	UE::Mass::Trace::SetupMassTraceAnalysis(InSession);
 }
 
 void FMassInsightsAnalysisModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
 {
 	OutModuleInfo.Name = TEXT("MassInsightsProvider");
 	OutModuleInfo.DisplayName = TEXT("MassInsights");
+}
+
+void FMassInsightsAnalysisModule::GetLoggers(TArray<const TCHAR*>& OutLoggers)
+{
+	OutLoggers.Add(TEXT("MassTrace"));
 }
 
 void FMassInsightsAnalysisModule::StartupModule()

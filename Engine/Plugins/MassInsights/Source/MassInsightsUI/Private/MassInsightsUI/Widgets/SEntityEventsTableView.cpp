@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SEntityEventsTableView.h"
 
@@ -12,10 +12,11 @@
 #include "InsightsCore/Table/ViewModels/TableCellValueGetter.h"
 #include "InsightsCore/Table/ViewModels/TableCellValueSorter.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
+#include "MassInsightsUI/Widgets/Common.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassTraceTypes.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
-#include "MassInsightsUI/Widgets/Common.h"
 
 #define LOCTEXT_NAMESPACE "MassInsights::SEntityTimelineTableView"
 
@@ -67,10 +68,12 @@ namespace MassInsightsUI
 	
 	TSharedRef<SWidget> SEntityEventsTableRow::GenerateWidgetForColumn(const FName& InColumnName)
 	{
-		const uint64 ProviderEventIndex = EventNode->GetProviderEventIndex();
-		const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*AnalysisSession);
+		using namespace UE::Mass::Trace;
 
-		TValueOrError<MassInsightsAnalysis::FMassEntityEventRecord, void> Event = MakeError();
+		const uint64 ProviderEventIndex = EventNode->GetProviderEventIndex();
+		const IMassTraceProvider& Provider = ReadMassTraceProvider(*AnalysisSession);
+
+		TValueOrError<FEntityEventRecord, void> Event = MakeError();
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
 
@@ -95,11 +98,11 @@ namespace MassInsightsUI
 			{
 				switch (EventType)
 				{
-				case MassInsightsAnalysis::EMassEntityEventType::Created:
+				case EEntityEventType::Created:
 					return FAppStyle::GetBrush("Icons.Plus");
-				case MassInsightsAnalysis::EMassEntityEventType::ArchetypeChange:
+				case EEntityEventType::ArchetypeChange:
 					return FAppStyle::GetBrush("Icons.ArrowRight");
-				case MassInsightsAnalysis::EMassEntityEventType::Destroyed:
+				case EEntityEventType::Destroyed:
 					return FAppStyle::GetBrush("Icons.X");
 				default:
 					return FAppStyle::GetBrush("Icons.Warning");
@@ -117,11 +120,11 @@ namespace MassInsightsUI
 					{
 						switch (EventType)
 						{
-						case MassInsightsAnalysis::EMassEntityEventType::Created:
+						case EEntityEventType::Created:
 							return FSlateColor(FColor(30.0f, 200.0f, 20.0f));
-						case MassInsightsAnalysis::EMassEntityEventType::ArchetypeChange:
+						case EEntityEventType::ArchetypeChange:
 							return FSlateColor(FColor(200.0f, 200.0f, 200.0f));
-						case MassInsightsAnalysis::EMassEntityEventType::Destroyed:
+						case EEntityEventType::Destroyed:
 							return FSlateColor(FColor(160.0f, 20.0f, 30.0f));
 						default:
 							return FSlateColor(FColor(255,255,255));
@@ -170,6 +173,8 @@ namespace MassInsightsUI
 
 	void SEntityEventsTableView::Construct(const FArguments& InArgs)
 	{
+		using namespace UE::Mass::Trace;
+
 		OnEntityEventSelected = InArgs._OnEntityEventSelected;
 		ChildSlot
 		[
@@ -211,7 +216,7 @@ namespace MassInsightsUI
 		];
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-		TSharedPtr<::Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
+		TSharedPtr<Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
 		if (InsightsManager.IsValid())
 		{
 			InsightsManager->GetSessionChangedEvent().AddSP(this, &SEntityEventsTableView::InsightsManager_OnSessionChanged);
@@ -244,17 +249,17 @@ namespace MassInsightsUI
 					const uint64 ProviderEventIndex = EventNode.GetProviderEventIndex();
 
 					IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-					TSharedPtr<::Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
+					TSharedPtr<Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
 					if (InsightsManager.IsValid())
 					{
 						TSharedPtr<const TraceServices::IAnalysisSession> CurrentSession = UnrealInsightsModule.GetAnalysisSession();
 						if (CurrentSession.IsValid())
 						{
-							const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*CurrentSession);
+							const IMassTraceProvider& Provider = ReadMassTraceProvider(*CurrentSession);
 			
 							{
 								TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
-								TValueOrError<MassInsightsAnalysis::FMassEntityEventRecord, void> EventData = Provider.GetEntityEvent(ProviderEventIndex);
+								TValueOrError<FEntityEventRecord, void> EventData = Provider.GetEntityEvent(ProviderEventIndex);
 								if (EventData.HasValue())
 								{
 									return FTableCellValue(EventData.GetValue().Time);
@@ -332,9 +337,11 @@ namespace MassInsightsUI
 
 	void SEntityEventsTableView::IncrementalUpdate()
 	{
+		using namespace UE::Mass::Trace;
+
 		if (Session.IsValid())
 		{
-			const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*Session);
+			const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
 
 			// Note: Would be better if this were async instead of on Tick
 			{
@@ -345,7 +352,7 @@ namespace MassInsightsUI
 				const int32 PreviousEventNodeCount = Events.Num();
 
 				uint64 NewNextEventIndex = NextEventIndex;
-				Provider.EnumerateEntityEvents(NextEventIndex, MaximumEventsToProcess, [this, &NewNextEventIndex](const MassInsightsAnalysis::FMassEntityEventRecord& Event, uint64 ProviderEventIndex)
+				Provider.EnumerateEntityEvents(NextEventIndex, MaximumEventsToProcess, [this, &NewNextEventIndex](const FEntityEventRecord& Event, uint64 ProviderEventIndex)
 				{
 					++NewNextEventIndex;
 

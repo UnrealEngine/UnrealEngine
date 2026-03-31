@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Common.h"
@@ -10,6 +10,11 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
+
+namespace TraceServices
+{
+class IAnalysisSession;
+}
 
 namespace MassInsightsUI
 {

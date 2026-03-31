@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SFragmentTableView.h"
 
@@ -9,6 +9,7 @@
 #include "InsightsCore/Table/ViewModels/TableCellValueSorter.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassTraceTypes.h"
 
 #define LOCTEXT_NAMESPACE "MassInsights::SFragmentTableView"
 
@@ -144,6 +145,8 @@ namespace MassInsights
 
 	void SFragmentTableView::RebuildTree(bool bResync)
 	{
+		using namespace UE::Mass::Trace;
+
 		if (bResync)
 		{
 			FragmentInfos.Reset();
@@ -152,7 +155,7 @@ namespace MassInsights
 		
 		if (Session.IsValid())
 		{
-			const MassInsightsAnalysis::IMassInsightsProvider& Provider = MassInsightsAnalysis::ReadMassInsightsProvider(*Session);
+			const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
 
 			TraceServices::FProviderReadScopeLock ProviderReadScopeLock(Provider);
 			const uint32 FragmentCount = static_cast<uint32>(Provider.GetFragmentCount());
@@ -160,7 +163,7 @@ namespace MassInsights
 			if (FragmentCount != PreviousFragmentCount)
 			{
 				FragmentInfos.SetNum(FragmentCount);
-				Provider.EnumerateFragments([this](const MassInsightsAnalysis::FMassFragmentInfo& FragmentInfo, int32 Index)
+				Provider.EnumerateFragments([this](const FFragmentInfo& FragmentInfo, int32 Index)
 				{
 					MassFragmentInfoPtr InfoPtr = MakeShared<MassFragmentInfoPtr::ElementType>();
 					InfoPtr->Id = FragmentInfo.Id;

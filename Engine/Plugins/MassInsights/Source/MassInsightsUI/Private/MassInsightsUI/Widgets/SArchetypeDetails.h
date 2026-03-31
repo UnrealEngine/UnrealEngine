@@ -1,9 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "MassInsightsAnalysis/Model/MassInsights.h"
+
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
+
+namespace UE::Mass::Trace
+{
+struct FFragmentInfo;
+}
 
 namespace UE::Insights
 {
@@ -13,11 +18,6 @@ namespace UE::Insights
 namespace TraceServices
 {
 	class IAnalysisSession;
-}
-
-namespace MassInsightsAnalysis
-{
-	struct FMassFragmentInfo;
 }
 
 namespace MassInsightsUI
@@ -36,7 +36,7 @@ namespace MassInsightsUI
 		friend class SFragmentListRow;
 		struct FFragmentListEntry
 		{
-			const MassInsightsAnalysis::FMassFragmentInfo* Fragment = nullptr;
+			const UE::Mass::Trace::FFragmentInfo* Fragment = nullptr;
 		};
 
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FFragmentListEntry> NodePtr, const TSharedRef<STableViewBase>& OwnerTable);

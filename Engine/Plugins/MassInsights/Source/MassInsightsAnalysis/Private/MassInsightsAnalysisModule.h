@@ -22,6 +22,7 @@ public:
 	public:
 	//~ Begin TraceServices::IModule interface
 	virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
+	virtual void GetLoggers(TArray<const TCHAR*>& OutLoggers) override;
 	virtual void OnAnalysisBegin(TraceServices::IAnalysisSession& Session) override;
 	//~ End TraceServices::IModule interface
 };
