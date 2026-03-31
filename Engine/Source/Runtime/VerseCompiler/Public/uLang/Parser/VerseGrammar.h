@@ -450,27 +450,27 @@ uint64_t EncodedLength(const char8_t* const S)
 
 			if constexpr (Place != EPlace::Space && Place != EPlace::String)
 			{
-				JumpTable['"'] = ReturnOne;
+				JumpTable[static_cast<int>('"')] = ReturnOne;
 			}
 
 			if constexpr (Place == EPlace::UTF8)
 			{
-				JumpTable['<'] = ReturnOne;
+				JumpTable[static_cast<int>('<')] = ReturnOne;
 			}
 			else if constexpr (Place != EPlace::Space && Place != EPlace::Content)
 			{
-				JumpTable['<'] = [](const char8_t* const S) -> uint64_t {
+				JumpTable[static_cast<int>('<')] = [](const char8_t* const S) -> uint64_t {
 					return S[1] != '#' ? 1 : 0;
 				};
 			}
 
 			if constexpr (Place == EPlace::UTF8)
 			{
-				JumpTable['#'] = ReturnOne;
+				JumpTable[static_cast<int>('#')] = ReturnOne;
 			}
 			else if constexpr (Place != EPlace::Space)
 			{
-				JumpTable['#'] = [](const char8_t* const S) -> uint64_t {
+				JumpTable[static_cast<int>('#')] = [](const char8_t* const S) -> uint64_t {
 					return S[1] != '>' ? 1 : 0;
 				};
 			}
