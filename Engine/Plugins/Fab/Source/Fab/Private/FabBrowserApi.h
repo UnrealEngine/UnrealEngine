@@ -9,13 +9,27 @@
 #include "FabBrowserApi.generated.h"
 
 USTRUCT()
+struct FFabSupportedFeatures
+{
+	GENERATED_BODY()
+
+	// These uproperties need to be in this case (NOT PascalCase)
+	// otherwise we will break compatibility with the engine plugin
+	// Fab's JS on the macOS WebKit WebBrowser plugin backend.
+
+	UPROPERTY()
+	bool banners = false;
+};
+
+USTRUCT()
 struct FFabApiVersion
 {
 	GENERATED_BODY()
 
-	// These three uproperties need to be in this case (NOT PascalCase)
+	// These uproperties need to be in this case (NOT PascalCase)
 	// otherwise we will break compatibility with the engine plugin 
 	// Fab's JS on the macOS WebKit WebBrowser plugin backend.
+
 	UPROPERTY()
 	FString ue;
 
@@ -27,6 +41,9 @@ struct FFabApiVersion
 
 	UPROPERTY()
 	FString platform;
+	
+	UPROPERTY()
+	FFabSupportedFeatures supportedfeatures;
 };
 
 USTRUCT()
@@ -60,6 +77,12 @@ public:
 public:
 	UFUNCTION()
 	void AddToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata);
+
+	UFUNCTION()
+	void InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata);
+
+	UFUNCTION()
+	void InstallToEngine(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata);
 
 	UFUNCTION()
 	void DragStart(const FFabAssetMetadata& AssetMetadata);

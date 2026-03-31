@@ -33,8 +33,8 @@ void FGenericImportWorkflow::DownloadContent()
 	const FString DownloadLocation = FFabAssetsCache::GetCacheLocation() / AssetId;
 
 	DownloadRequest = MakeShared<FFabDownloadRequest>(AssetId, DownloadUrl, DownloadLocation, EFabDownloadType::HTTP);
-	DownloadRequest->OnDownloadProgress().AddRaw(this, &FGenericImportWorkflow::OnContentDownloadProgress);
-	DownloadRequest->OnDownloadComplete().AddRaw(this, &FGenericImportWorkflow::OnContentDownloadComplete);
+	DownloadRequest->OnDownloadProgress().AddSP(this, &FGenericImportWorkflow::OnContentDownloadProgress);
+	DownloadRequest->OnDownloadComplete().AddSP(this, &FGenericImportWorkflow::OnContentDownloadComplete);
 	DownloadRequest->ExecuteRequest();
 }
 

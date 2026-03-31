@@ -16,6 +16,7 @@
 #include "Workflows/QuixelImportWorkflow.h"
 #include "Workflows/GenericDragDropWorkflow.h"
 #include "Workflows/MetaHumanImportWorkflow.h"
+#include "Workflows/PluginInstallWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
@@ -55,8 +56,14 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
 		FAB_LOG("Base Url %s", *BaseUrls);
 
+		FString FinalDownloadUrl = DownloadUrl;
+		if (DownloadUrl.StartsWith(TEXT("\\\\")))
+		{
+			FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+		}
+
 		const TSharedPtr<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl, BaseUrls);
+			AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls);
 		PackImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -163,6 +170,82 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 	}
 
 	FAB_LOG_ERROR("Asset type not handled %s", *AssetMetadata.AssetType);
+}
+
+void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+{
+	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
+	{
+		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
+		{
+			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			return;
+		}
+	}
+
+	FAB_LOG("Install plugin to project - %s", *AssetMetadata.AssetId);
+
+	FString FinalDownloadUrl = DownloadUrl;
+	if (DownloadUrl.StartsWith(TEXT("\\\\")))
+	{
+		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+	}
+
+	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
+	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, false);
+	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+
+	PluginInstallWorkflow->Execute();
+	this->ActiveWorkflows.Add(PluginInstallWorkflow);
+}
+
+void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+{
+	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
+	{
+		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
+		{
+			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			return;
+		}
+	}
+
+	FAB_LOG("Install plugin to engine - %s", *AssetMetadata.AssetId);
+
+	FString FinalDownloadUrl = DownloadUrl;
+	if (DownloadUrl.StartsWith(TEXT("\\\\")))
+	{
+		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+	}
+
+	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
+	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, true);
+	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+
+	PluginInstallWorkflow->Execute();
+	this->ActiveWorkflows.Add(PluginInstallWorkflow);
 }
 
 void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
@@ -337,11 +420,18 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 
 	ApiVersion.platform = UGameplayStatics::GetPlatformName();
 
+	// Supported features
+	FFabSupportedFeatures SupportedFeatures;
+	SupportedFeatures.banners = true;
+
+	ApiVersion.supportedfeatures = SupportedFeatures;
+
 	return ApiVersion;
 }
 
 void UFabBrowserApi::OpenUrlInBrowser(const FString& Url)
 {
+	FAB_LOG("OpenUrlInBrowser %s", *Url);
 	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 }
 

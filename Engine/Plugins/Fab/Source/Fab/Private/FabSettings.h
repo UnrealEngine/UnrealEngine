@@ -64,7 +64,7 @@ public:
 	/** Cache directory */
 	UPROPERTY(config, VisibleAnywhere, Category = General)
 	FString CacheDirectorySize;
-	
+
 	/** Preferred default format */
 	/* The preferred format will always be selected, if not available, the best available format for the product will be chosen. */
 	UPROPERTY(config, VisibleAnywhere, Category = ProductFormats, meta=(DevOnly=true))

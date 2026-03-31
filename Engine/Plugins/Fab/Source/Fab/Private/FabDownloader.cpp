@@ -197,6 +197,12 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 		DownloadStats.bIsSuccess = false; // false unless we can download and rename
 		if (bFileInDisk && bRequestComplete && ResponseCode >= 200 && ResponseCode < 300)
 		{
+			// Remove existing file at destination — MoveFile fails if it already exists on Windows
+			if (PlatformFile.FileExists(*SaveFilename))
+			{
+				PlatformFile.DeleteFile(*SaveFilename);
+			}
+
 			// Download OK: let's rename the download to the actual final filename
 			if (PlatformFile.MoveFile(*SaveFilename, *DownloadFile))
 			{
@@ -206,7 +212,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 			}
 			else
 			{
-				FAB_LOG_ERROR("Failed to rename downloaded file");
+				FAB_LOG_ERROR("Failed to rename downloaded file from '%s' to '%s'", *DownloadFile, *SaveFilename);
 			}
 		}
 
@@ -214,7 +220,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 		{
 			PlatformFile.DeleteFile(*DownloadFile);
 		}
-
+	
 		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
 	});
 
@@ -242,10 +248,10 @@ void FFabDownloadRequest::ExecuteBuildPatchRequest()
 	DownloadRequest->OnProcessRequestComplete().BindLambda(
 		[this, BaseURL](FHttpRequestPtr Request, FHttpResponsePtr Response, const bool bRequestComplete)
 		{
-			if (bRequestComplete)
+			if (bRequestComplete && Response.IsValid() && Response->GetResponseCode() >= 200 && Response->GetResponseCode() < 300)
 			{
 				ManifestData = Response->GetContent();
-				OnManifestDownloaded(BaseURL);
+				OnPackManifestDownloaded(BaseURL);
 			}
 			else
 			{
@@ -258,7 +264,43 @@ void FFabDownloadRequest::ExecuteBuildPatchRequest()
 	DownloadRequest->ProcessRequest();
 }
 
-void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
+void FFabDownloadRequest::ExecuteBuildPatchInstallRequest()
+{
+	DownloadStats.DownloadStartedAt = FDateTime::Now().ToUnixTimestamp();
+	if (!LoadBuildPatchServices())
+	{
+		FAB_LOG_ERROR("Failed to load BuildPatchServicesModule");
+		DownloadStats.bIsSuccess = false;
+		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		return;
+	}
+
+	FString ManifestURL, BaseURL;
+	DownloadURL.Split(",", &ManifestURL, &BaseURL, ESearchCase::CaseSensitive);
+	FHttpModule& HTTPModule = FHttpModule::Get();
+
+	DownloadRequest = HTTPModule.CreateRequest().ToSharedPtr();
+	DownloadRequest->SetURL(ManifestURL);
+	DownloadRequest->OnProcessRequestComplete().BindLambda(
+		[this, BaseURL](FHttpRequestPtr Request, FHttpResponsePtr Response, const bool bRequestComplete)
+		{
+			if (bRequestComplete && Response.IsValid() && Response->GetResponseCode() >= 200 && Response->GetResponseCode() < 300)
+			{
+				ManifestData = Response->GetContent();
+				OnPluginManifestDownloaded(BaseURL);
+			}
+			else
+			{
+				DownloadStats.bIsSuccess = false;
+				OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+			}
+		}
+	);
+
+	DownloadRequest->ProcessRequest();
+}
+
+void FFabDownloadRequest::OnPackManifestDownloaded(const FString& BaseURL)
 {
 	if (bPendingCancel)
 	{
@@ -303,7 +345,7 @@ void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
 		{
 			DownloadStats.DownloadCompletedAt = FDateTime::Now().ToUnixTimestamp();
 			DownloadStats.PercentComplete     = 100.0f;
-			DownloadStats.bIsSuccess          = true;
+			DownloadStats.bIsSuccess          = !Installer->IsCanceled();
 			if (BpsProgressTickerHandle.IsValid())
 			{
 				FTSTicker::RemoveTicker(BpsProgressTickerHandle);
@@ -312,7 +354,6 @@ void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
 		}
 	);
 	BpsInstaller = BuildPatchServices->CreateInstaller(Manifest, MoveTemp(BuildInstallerConfiguration), MoveTemp(OnComplete)).ToSharedPtr();
-	BpsInstaller->StartInstallation();
 
 	auto OnProgress = FTickerDelegate::CreateLambda(
 		[this, Installer = BpsInstaller.ToSharedRef()](const float Delta)
@@ -320,6 +361,12 @@ void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
 			const int64 TotalDownloaded = BuildPatchServices->GetTotalDownloaded(Installer);
 			// const float UpdateProgress        = BuildPatchServices->GetUpdateProgress(Installer);
 			const int64 TotalDownloadRequired = BuildPatchServices->GetTotalDownloadRequired(Installer);
+
+			if (TotalDownloadRequired == 0)
+			{
+				return true;
+			}
+
 			DownloadStats.CompletedBytes      = TotalDownloaded;
 			DownloadStats.TotalBytes          = TotalDownloadRequired;
 			DownloadStats.PercentComplete     = (static_cast<float>(DownloadStats.CompletedBytes) / DownloadStats.TotalBytes) * 100.0f;
@@ -330,6 +377,85 @@ void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
 		}
 	);
 	BpsProgressTickerHandle = FTSTicker::GetCoreTicker().AddTicker(MoveTemp(OnProgress), 1.0f);
+
+	BpsInstaller->StartInstallation();
+}
+
+void FFabDownloadRequest::OnPluginManifestDownloaded(const FString& BaseURL)
+{
+	if (bPendingCancel)
+	{
+		DownloadStats.bIsSuccess = false;
+		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		return;
+	}
+
+	BuildPatchServices::FBuildInstallerConfiguration BuildInstallerConfiguration({});
+	BuildInstallerConfiguration.InstallDirectory = DownloadLocation;
+	BuildInstallerConfiguration.StagingDirectory = FFabAssetsCache::GetCacheLocation() / AssetID;
+	BuildInstallerConfiguration.InstallMode      = BuildPatchServices::EInstallMode::NonDestructiveInstall;
+	BaseURL.ParseIntoArray(BuildInstallerConfiguration.CloudDirectories, TEXT(","));
+
+	auto Manifest = BuildPatchServices->MakeManifestFromData(ManifestData);
+	if (!Manifest.IsValid())
+	{
+		FAB_LOG_ERROR("Invalid Manifest");
+		DownloadStats.bIsSuccess = false;
+		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		return;
+	}
+
+	DownloadStats.DownloadedFiles = Manifest.GetBuildFileList();
+
+	if (!DownloadStats.DownloadedFiles.ContainsByPredicate(
+		[](const FString& File) { return FPaths::GetExtension(File) == TEXT("uplugin"); }))
+	{
+		FAB_LOG_ERROR("Invalid plugin manifest - does not contain a .uplugin file");
+		DownloadStats.bIsSuccess = false;
+		DownloadStats.DownloadedFiles.Empty();
+		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		return;
+	}
+
+	auto OnComplete = FBuildPatchInstallerDelegate::CreateLambda(
+		[this](const IBuildInstallerRef& Installer)
+		{
+			DownloadStats.DownloadCompletedAt = FDateTime::Now().ToUnixTimestamp();
+			DownloadStats.PercentComplete     = 100.0f;
+			DownloadStats.bIsSuccess          = !Installer->IsCanceled();
+			if (BpsProgressTickerHandle.IsValid())
+			{
+				FTSTicker::RemoveTicker(BpsProgressTickerHandle);
+			}
+			OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		}
+	);
+	BpsInstaller = BuildPatchServices->CreateInstaller(Manifest, MoveTemp(BuildInstallerConfiguration), MoveTemp(OnComplete)).ToSharedPtr();
+
+	auto OnProgress = FTickerDelegate::CreateLambda(
+		[this, Installer = BpsInstaller.ToSharedRef()](const float Delta)
+		{
+			const int64 TotalDownloaded = BuildPatchServices->GetTotalDownloaded(Installer);
+			// const float UpdateProgress        = BuildPatchServices->GetUpdateProgress(Installer);
+			const int64 TotalDownloadRequired = BuildPatchServices->GetTotalDownloadRequired(Installer);
+
+			if (TotalDownloadRequired == 0)
+			{
+				return true;
+			}
+
+			DownloadStats.CompletedBytes      = TotalDownloaded;
+			DownloadStats.TotalBytes          = TotalDownloadRequired;
+			DownloadStats.PercentComplete     = (static_cast<float>(DownloadStats.CompletedBytes) / DownloadStats.TotalBytes) * 100.0f;
+
+
+			OnDownloadProgressDelegate.Broadcast(this, DownloadStats);
+			return true;
+		}
+	);
+	BpsProgressTickerHandle = FTSTicker::GetCoreTicker().AddTicker(MoveTemp(OnProgress), 1.0f);
+
+	BpsInstaller->StartInstallation();
 }
 
 FString FFabDownloadRequest::GetFilenameFromURL(const FString& URL)
@@ -363,6 +489,10 @@ void FFabDownloadRequest::StartDownload()
 	else if (DownloadType == EFabDownloadType::BuildPatchRequest)
 	{
 		ExecuteBuildPatchRequest();
+	}
+	else if (DownloadType == EFabDownloadType::BuildPatchInstallRequest)
+	{
+		ExecuteBuildPatchInstallRequest();
 	}
 }
 

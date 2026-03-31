@@ -68,8 +68,8 @@ void FQuixelImportWorkflow::DownloadContent()
 	const FString DownloadLocation = FFabAssetsCache::GetCacheLocation() / AssetId;
 
 	DownloadRequest = MakeShared<FFabDownloadRequest>(AssetId, DownloadUrl, DownloadLocation, EFabDownloadType::HTTP);
-	DownloadRequest->OnDownloadProgress().AddRaw(this, &FQuixelImportWorkflow::OnContentDownloadProgress);
-	DownloadRequest->OnDownloadComplete().AddRaw(this, &FQuixelImportWorkflow::OnContentDownloadComplete);
+	DownloadRequest->OnDownloadProgress().AddSP(this, &FQuixelImportWorkflow::OnContentDownloadProgress);
+	DownloadRequest->OnDownloadComplete().AddSP(this, &FQuixelImportWorkflow::OnContentDownloadComplete);
 	DownloadRequest->ExecuteRequest();
 
 	CreateDownloadNotification();

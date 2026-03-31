@@ -64,7 +64,7 @@ FString UFabSettings::GetUrlFromEnvironment() const
 	default:
 		// fall through
 	case EFabEnvironment::Prod:
-		return TEXT("https://www.fab.com");
+		return TEXT("https://fab.com");
 	case EFabEnvironment::Gamedev:
 		return TEXT("https://fab.cceb.dev.use1a.on.epicgames.com");
 	case EFabEnvironment::Test:

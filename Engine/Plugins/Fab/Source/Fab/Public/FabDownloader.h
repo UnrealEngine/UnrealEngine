@@ -24,7 +24,10 @@ enum class FAB_API EFabDownloadType
 	HTTP,
 
 	// Download asset using BuildPatchServices (for Unreal Engine Marketplace Assets)
-	BuildPatchRequest
+	BuildPatchRequest,
+	
+	// Install plugin using BuildPatchServices (for Unreal Engine Marketplace Plugins)
+	BuildPatchInstallRequest
 };
 
 struct FFabDownloadStats
@@ -41,7 +44,7 @@ struct FFabDownloadStats
 
 	bool bIsSuccess = false;
 	bool bIsCached = false;
-
+	
 	TArray<FString> DownloadedFiles;
 };
 
@@ -57,7 +60,9 @@ private:
 
 	static UE_API bool LoadBuildPatchServices();
 	UE_API void ExecuteBuildPatchRequest();
-	UE_API void OnManifestDownloaded(const FString& BaseURL);
+	UE_API void ExecuteBuildPatchInstallRequest();
+	UE_API void OnPackManifestDownloaded(const FString& BaseURL);
+	UE_API void OnPluginManifestDownloaded(const FString& BaseURL);
 
 	UE_API void StartDownload();
 

@@ -64,7 +64,11 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 		{
 			FabSettings->Environment = EFabEnvironment::Test;
 		}
-		
+		else if (Environment == "custom-url")
+		{
+			FabSettings->Environment = EFabEnvironment::CustomUrl;
+		}
+
 		FabAuthentication::DeletePersistentAuth();
 		FabSettings->SaveConfig();
 	})

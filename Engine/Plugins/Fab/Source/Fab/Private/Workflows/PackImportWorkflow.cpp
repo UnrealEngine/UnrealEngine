@@ -5,17 +5,19 @@
 #include "FabDownloader.h"
 #include "FabLog.h"
 #include "NotificationProgressWidget.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
+#include "Framework/Docking/TabManager.h" 
 #include "Framework/Notifications/NotificationManager.h"
 
-#include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
 
-#include "Misc/FileHelper.h"
+#include "UnrealEdMisc.h"
 
 #include "Utilities/AssetUtils.h"
 #include "Utilities/FabLocalAssets.h"
 
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 FPackImportWorkflow::FPackImportWorkflow(const FString& InAssetId, const FString& InAssetName, const FString& InManifestDownloadUrl, const FString& InBaseUrls)
@@ -34,8 +36,8 @@ void FPackImportWorkflow::DownloadContent()
 	const FString DownloadLocation = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
 	DownloadRequest = MakeShared<FFabDownloadRequest>(AssetId, DownloadURL, DownloadLocation, EFabDownloadType::BuildPatchRequest);
-	DownloadRequest->OnDownloadComplete().AddRaw(this, &FPackImportWorkflow::OnContentDownloadComplete);
-	DownloadRequest->OnDownloadProgress().AddRaw(this, &FPackImportWorkflow::OnContentDownloadProgress);
+	DownloadRequest->OnDownloadComplete().AddSP(this, &FPackImportWorkflow::OnContentDownloadComplete);
+	DownloadRequest->OnDownloadProgress().AddSP(this, &FPackImportWorkflow::OnContentDownloadProgress);
 	DownloadRequest->ExecuteRequest();
 
 	CreateDownloadNotification();
@@ -44,6 +46,239 @@ void FPackImportWorkflow::DownloadContent()
 void FPackImportWorkflow::OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats)
 {
 	SetDownloadNotificationProgress(DownloadStats.PercentComplete);
+}
+
+TSharedPtr<IPlugin> FindPluginOwningModule(const FString& ModuleName)
+{
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+	{
+		const FPluginDescriptor& Desc = Plugin->GetDescriptor();
+		for (const FModuleDescriptor& Mod : Desc.Modules)
+		{
+			if (Mod.Name.ToString().Equals(ModuleName, ESearchCase::IgnoreCase))
+			{
+				return Plugin;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+void PromptToEnablePlugins(const TArray<FString>& PluginNames, const TMap<FString, TArray<FString>>& PluginToAffectedAssets)
+{
+	if (PluginNames.IsEmpty())
+	{
+		return;
+	}
+
+	FString PluginList;
+	for (const FString& PluginName : PluginNames)
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		PluginList += (Plugin.IsValid() ? Plugin->GetFriendlyName() : PluginName) + TEXT("\n");
+	}
+
+	FString AssetList;
+	for (const FString& PluginName : PluginNames)
+	{
+		if (const TArray<FString>* Assets = PluginToAffectedAssets.Find(PluginName))
+		{
+			for (const FString& AssetPath : *Assets)
+			{
+				AssetList += AssetPath + TEXT("\n");
+			}
+		}
+	}
+
+	const FText TitleText = NSLOCTEXT("Fab", "MissingPluginsTitle", "Missing Plugins!");
+	const FText SubText = FText::Format(
+		NSLOCTEXT("Fab", "MissingPluginsSubText", "Needed Plugins:\n{0}\nAffected Assets:\n{1}\nThe imported assets need the plugins listed above. Related assets may not display properly.\nAttempting to save these assets may result in irreversible modification due to missing plugins."),
+		FText::AsCultureInvariant(PluginList),
+		FText::AsCultureInvariant(AssetList));
+
+	TSharedPtr<TWeakPtr<SNotificationItem>> NotificationWeak = MakeShared<TWeakPtr<SNotificationItem>>();
+
+	FNotificationInfo Info(TitleText);
+	Info.bFireAndForget = false;
+	Info.FadeOutDuration = 0.0f;
+	Info.ExpireDuration = 0.0f;
+	Info.WidthOverride = FOptionalSize();
+	Info.SubText = SubText;
+
+	Info.HyperlinkText = NSLOCTEXT("Fab", "OpenPluginBrowser", "Open Plugin Browser");
+	Info.Hyperlink = FSimpleDelegate::CreateLambda([]()
+	{
+		FGlobalTabmanager::Get()->TryInvokeTab(FName("PluginsEditor"));
+	});
+
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		NSLOCTEXT("Fab", "EnableMissingAndRestart", "Enable Missing and Restart"),
+		NSLOCTEXT("Fab", "EnableMissingAndRestartTT", "Enable missing plugins and restart the editor"),
+		FSimpleDelegate::CreateLambda([PluginNames, NotificationWeak]()
+		{
+			TArray<FString> EnabledPlugins;
+			bool bEnableSuccess = true;
+			for (const FString& PluginName : PluginNames)
+			{
+				FText FailReason;
+				if (!IProjectManager::Get().SetPluginEnabled(PluginName, true, FailReason))
+				{
+					UE_LOG(LogFab, Error, TEXT("Failed to enable plugin '%s': %s"), *PluginName, *FailReason.ToString());
+					bEnableSuccess = false;
+					break;
+				}
+				EnabledPlugins.Add(PluginName);
+			}
+
+			if (!bEnableSuccess)
+			{
+				// Rollback successfully enabled plugins to restore consistent state
+				for (int32 i = EnabledPlugins.Num() - 1; i >= 0; --i)
+				{
+					FText RollbackReason;
+					if (!IProjectManager::Get().SetPluginEnabled(EnabledPlugins[i], false, RollbackReason))
+					{
+						UE_LOG(LogFab, Error, TEXT("Failed to rollback plugin '%s': %s"), *EnabledPlugins[i], *RollbackReason.ToString());
+					}
+				}
+
+				if (const TSharedPtr<SNotificationItem> Notification = NotificationWeak->Pin())
+				{
+					Notification->SetCompletionState(SNotificationItem::CS_Fail);
+					Notification->ExpireAndFadeout();
+				}
+				return;
+			}
+
+			if (IProjectManager::Get().IsCurrentProjectDirty())
+			{
+				FText FailReason;
+				if (!IProjectManager::Get().SaveCurrentProjectToDisk(FailReason))
+				{
+					UE_LOG(LogFab, Error, TEXT("Failed to save project: %s. Restarting to reconcile state."), *FailReason.ToString());
+				}
+			}
+
+			if (const TSharedPtr<SNotificationItem> Notification = NotificationWeak->Pin())
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_Success);
+				Notification->ExpireAndFadeout();
+			}
+
+			FUnrealEdMisc::Get().RestartEditor(false);
+		}),
+		SNotificationItem::CS_None
+	));
+
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		NSLOCTEXT("Fab", "DismissPluginPrompt", "Dismiss"),
+		NSLOCTEXT("Fab", "DismissPluginPromptTT", "Dismiss this notification"),
+		FSimpleDelegate::CreateLambda([NotificationWeak]()
+		{
+			if (const TSharedPtr<SNotificationItem> Notification = NotificationWeak->Pin())
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_None);
+				Notification->ExpireAndFadeout();
+			}
+		}),
+		SNotificationItem::CS_None
+	));
+
+	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+	*NotificationWeak = Notification;
+
+	if (Notification.IsValid())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_None);
+	}
+}
+
+void CheckForDependencies(const TArray<FString>& ImportedFiles)
+{
+	if (ImportedFiles.Num() == 0)
+	{
+		UE_LOG(LogFab, Warning, TEXT("No files imported"));
+		return;
+	}
+
+	// Gather all .uasset files
+	TArray<FString> FoundFiles;
+	for (const FString& File : ImportedFiles)
+	{
+		if (File.EndsWith(TEXT(".uasset")))
+		{
+			const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / File);
+			FoundFiles.AddUnique(FullPath);
+			UE_LOG(LogFab, Log, TEXT("Found %s"), *FullPath);
+		}
+	}
+
+	// Load Asset Registry
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	const IAssetRegistry& Registry = AssetRegistryModule.Get();
+
+	UE_LOG(LogFab, Display, TEXT("Scanning %d assets for plugin dependencies...\n"), FoundFiles.Num());
+
+	TArray<FString> PluginsToEnable;
+	TMap<FString, TArray<FString>> PluginToAffectedAssets;
+
+	for (const FString& FilePath : FoundFiles)
+	{
+		FString LongPackageName;
+		if (!FPackageName::TryConvertFilenameToLongPackageName(FilePath, LongPackageName))
+		{
+			UE_LOG(LogFab, Warning, TEXT("Failed to convert to package name: %s"), *FilePath);
+			continue;
+		}
+
+		const FName PackageName(*LongPackageName);
+
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByPackageName(PackageName, Assets);
+
+		for (const FAssetData& AssetData : Assets)
+		{
+			const FString ClassPath = AssetData.AssetClassPath.ToString();
+			if (!ClassPath.StartsWith(TEXT("/Script/")))
+			{
+				continue;
+			}
+
+			// Extract module name from /Script/Module.Class
+			FString Remainder = ClassPath.RightChop(8); // remove "/Script/"
+
+			FString ModuleName;
+			Remainder.Split(TEXT("."), &ModuleName, nullptr);
+
+			if (FModuleManager::Get().IsModuleLoaded(*ModuleName))
+			{
+				continue;
+			}
+
+			const TSharedPtr<IPlugin> Plugin = FindPluginOwningModule(ModuleName);
+
+			if (!Plugin.IsValid())
+			{
+				continue;
+			}
+
+			if (Plugin->IsEnabled())
+			{
+				// Already enabled — nothing to do
+				continue;
+			}
+
+			const FString PluginName = Plugin->GetName();
+			PluginsToEnable.AddUnique(PluginName);
+			PluginToAffectedAssets.FindOrAdd(PluginName).AddUnique(LongPackageName);
+		}
+	}
+
+	if (PluginsToEnable.Num() > 0)
+	{
+		PromptToEnablePlugins(PluginsToEnable, PluginToAffectedAssets);
+	}
 }
 
 void FPackImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats)
@@ -67,6 +302,9 @@ void FPackImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest* R
 		FAssetUtils::ScanForAssets(ImportLocation);
 		FAssetUtils::SyncContentBrowserToFolder(ImportLocation);
 	}
+
+	// Check for dependencies
+	CheckForDependencies(DownloadStats.DownloadedFiles);
 
 	CompleteWorkflow();
 }

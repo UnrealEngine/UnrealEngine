@@ -74,6 +74,8 @@ private:
 	static void ExtendContextMenuInContentBrowser();
 	static void SetupEntryPoints();
 	static void ExecuteJavascript(const FString& InSrcScript);
+	static void PreventCaptchaFailure();
+	static bool InterceptNavigation(const FString& CurrentUrl, const FString& FabBaseUrl, const FString& FallbackUrl);
 	static TSharedRef<SDockTab> OpenTab(const FSpawnTabArgs& InArgs);
 	static void OnPluginTabClosed(TSharedRef<class SDockTab> InParentTab);
 	static TSharedRef<FExtender> OnExtendContentBrowserAssetSelectionMenu(const TArray<FAssetData>& SelectedAssets);

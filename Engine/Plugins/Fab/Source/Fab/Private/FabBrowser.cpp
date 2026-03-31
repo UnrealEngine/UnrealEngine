@@ -307,12 +307,16 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 			];
 	}
 
+	PreventCaptchaFailure();
+
 	FCreateBrowserWindowSettings WindowSettings;
 
 	FString PluginPath              = IPluginManager::Get().FindPlugin(TEXT("Fab"))->GetBaseDir();
 	FString IndexUrl                = FPaths::ConvertRelativePathToFull(FPaths::Combine(PluginPath, TEXT("ThirdParty"), TEXT("index.html")));
 	FString FinalUrl                = FPaths::Combine(TEXT("file:///"), IndexUrl);
+
 	WindowSettings.InitialURL       = FinalUrl;
+
 	WindowSettings.BrowserFrameRate = 60;
 #if PLATFORM_MAC
 	WindowSettings.bMobileJSReturnInDict = false;
@@ -350,34 +354,25 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 
 	WebBrowserWindow->OnUnhandledKeyUp().BindLambda([](const FKeyEvent&) { return true; });
 	WebBrowserWindow->OnUnhandledKeyDown().BindLambda([](const FKeyEvent&) { return true; });
-	WebBrowserWindow->OnUrlChanged().AddLambda(
-		[](const FString& Url)
+	WebBrowserWindow->OnUrlChanged().AddLambda([](const FString& Url)
+	{
+		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
 		{
-			if (FabPluginSettings->Environment != EFabEnvironment::Prod)
-				return;
-
-			FString Domain, Protocol;
-			Url.Split("://", &Protocol, &Domain);
-			if (!Protocol.Contains("http"))
-			{
-				return;
-			}
-
-			if (int32 PathIndex; Domain.FindChar('/', PathIndex))
-			{
-				Domain = Domain.Left(PathIndex);
-			}
-
-			Domain = Domain.Replace(TEXT("www."), TEXT(""));
-
-			if (!Domain.Contains("fab.com"))
-			{
-				FAB_LOG_ERROR("Trying to access thirdparty url [%s] in plugin browser. Redirecting back to fab.com", *Url);
-				WebBrowserWindow->LoadURL(GetUrl());
-				FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-			}
+			return;
 		}
-	);
+
+		InterceptNavigation(Url, FabPluginSettings->GetUrlFromEnvironment(), GetUrl());
+	});
+
+	WebBrowserWindow->OnBeforeBrowse().BindLambda([](const FString& Url, const FWebNavigationRequest& Request) -> bool
+	{
+		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+		{
+			return false; // Allow navigation
+		}
+
+		return InterceptNavigation(Url, FabPluginSettings->GetUrlFromEnvironment(), GetUrl());
+	});
 
 	if (FabPluginSettings->bEnableDebugOptions)
 	{
@@ -416,7 +411,7 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 #if PLATFORM_MAC && !WITH_CEF3
 	FSlateApplication::Get().ToggleDisableLastDragOnDragEnter(true);
 #endif
-
+	
 	return DockTab.ToSharedRef();
 }
 
@@ -528,6 +523,196 @@ void FFabBrowser::OpenURL(const FString& InURL)
 	{
 		WebBrowserWindow.Get()->LoadURL(InURL);
 	}
+}
+
+static bool ExtractHostFromUrl(const FString& Url, FString& OutHost)
+{
+	FString Working = Url;
+
+	// Must be http(s)
+	if (!Working.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) &&
+		!Working.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	// Remove scheme
+	int32 SchemeEnd = INDEX_NONE;
+	if (!Working.FindChar(TEXT(':'), SchemeEnd))
+	{
+		return false;
+	}
+
+	Working.RightChopInline(SchemeEnd + 3); // remove "://"
+
+	// Host ends at first '/', '?', or '#'
+	int32 EndIdx = Working.Len();
+	for (TCHAR StopChar : {TEXT('/'), TEXT('?'), TEXT('#')})
+	{
+		int32 Idx;
+		if (Working.FindChar(StopChar, Idx))
+		{
+			EndIdx = FMath::Min(EndIdx, Idx);
+		}
+	}
+
+	FString Authority = Working.Left(EndIdx);
+
+	// Strip userinfo (e.g. "user@host" -> "host")
+	int32 AtIdx;
+	if (Authority.FindChar(TEXT('@'), AtIdx))
+	{
+		Authority.RightChopInline(AtIdx + 1);
+	}
+
+	// Strip port (e.g. "host:443" -> "host")
+	int32 PortIdx;
+	if (Authority.FindChar(TEXT(':'), PortIdx))
+	{
+		Authority.LeftInline(PortIdx);
+	}
+
+	OutHost = Authority;
+	return !OutHost.IsEmpty();
+}
+
+static bool IsHostTrusted(const FString& Host)
+{
+	static const TArray<FString> TrustedDomains =
+	{
+		TEXT("epicgames.com"),
+		TEXT("okta.com"),
+		TEXT("cloudflareaccess.com")
+	};
+
+	for (const FString& Domain : TrustedDomains)
+	{
+		if (Host.Equals(Domain, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+
+		const FString Suffix = TEXT(".") + Domain;
+		if (Host.EndsWith(Suffix, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool IsHttpOrHttpsUrl(const FString& Url)
+{
+	return Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) ||
+		Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase);
+}
+
+// Choose Fab base matching CurrentUrl (assumes FabBaseUrl has no www)
+static FString GetMatchingFabBaseUrl(const FString& CurrentUrl, const FString& FabBaseUrlNoWww)
+{
+	FString BaseUrl = FabBaseUrlNoWww;
+	BaseUrl.RemoveFromEnd(TEXT("/"));
+
+	if (CurrentUrl.StartsWith(TEXT("https://www."), ESearchCase::IgnoreCase))
+	{
+		return BaseUrl.Replace(TEXT("https://"), TEXT("https://www."), ESearchCase::IgnoreCase);
+	}
+	if (CurrentUrl.StartsWith(TEXT("http://www."), ESearchCase::IgnoreCase))
+	{
+		return BaseUrl.Replace(TEXT("http://"), TEXT("http://www."), ESearchCase::IgnoreCase);
+	}
+
+	return BaseUrl;
+}
+
+// Build plugin URL from a Fab URL
+static FString BuildFabPluginUrl(const FString& CurrentUrl, const FString& MatchedBaseUrl)
+{
+	FString Remainder = CurrentUrl.RightChop(MatchedBaseUrl.Len());
+	if (Remainder.IsEmpty())
+	{
+		Remainder = TEXT("/");
+	}
+	else if (!Remainder.StartsWith(TEXT("/")))
+	{
+		Remainder = TEXT("/") + Remainder;
+	}
+
+	return MatchedBaseUrl + TEXT("/plugins/ue5") + Remainder;
+}
+
+// Cancel navigation and open externally
+static bool BlockAndOpenExternally(const FString& Url, const TSharedPtr<IWebBrowserWindow>& WebBrowserWindow, const FString& FallbackUrl)
+{
+	FAB_LOG_ERROR("Trying to access third party URL [%s] in plugin browser. Redirecting back to Fab", *Url);
+	WebBrowserWindow->LoadURL(FallbackUrl);
+	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+
+	return true; // Cancel original navigation
+}
+
+bool FFabBrowser::InterceptNavigation(const FString& CurrentUrl, const FString& FabBaseUrl, const FString& FallbackUrl)
+{
+	if (!WebBrowserWindow.IsValid())
+	{
+		return false;
+	}
+
+	if (!IsHttpOrHttpsUrl(CurrentUrl))
+	{
+		return false;
+	}
+
+	const FString BaseUrl = GetMatchingFabBaseUrl(CurrentUrl, FabBaseUrl);
+	const bool bIsFabUrl = CurrentUrl.StartsWith(BaseUrl, ESearchCase::IgnoreCase);
+
+	FString Host;
+	if (!ExtractHostFromUrl(CurrentUrl, Host))
+	{
+		FAB_LOG_ERROR("Failed to extract host");
+		return false;
+	}
+
+	// Allow other trusted domains
+	if (IsHostTrusted(Host) && !bIsFabUrl)
+	{
+		FAB_LOG("Trusted Host [%s]", *CurrentUrl);
+		return false;
+	}
+
+	// Not a Fab URL, open externally
+	if (!bIsFabUrl)
+	{
+		return BlockAndOpenExternally(CurrentUrl, WebBrowserWindow, FallbackUrl);
+	}
+
+	// Already a plugin Fab URL, can ignore
+	if (CurrentUrl.Contains(TEXT("/plugins/ue5"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	// Remap Fab web URL to plugin URL
+	const FString Remapped = BuildFabPluginUrl(CurrentUrl, BaseUrl);
+	if (!Remapped.Equals(CurrentUrl, ESearchCase::CaseSensitive))
+	{
+		FAB_LOG("Loading remapped URL [%s]", *Remapped);
+		WebBrowserWindow->LoadURL(Remapped);
+		return true; // cancel original navigation
+	}
+
+	return false;
+}
+
+void FFabBrowser::PreventCaptchaFailure()
+{
+	// Override the user agent to avoid issues with the project name
+	// If the project name has the word "agent" in it, it'll cause the captcha to fail
+	FWebBrowserInitSettings BrowserInitSettings = FWebBrowserInitSettings();
+	FString VersionString = FEngineVersion::Current().ToString();
+	BrowserInitSettings.ProductVersion = VersionString;
+	IWebBrowserModule::Get().CustomInitialize(BrowserInitSettings);
 }
 
 #undef LOCTEXT_NAMESPACE
