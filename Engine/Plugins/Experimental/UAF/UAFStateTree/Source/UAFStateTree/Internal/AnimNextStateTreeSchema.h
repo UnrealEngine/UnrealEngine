@@ -7,7 +7,7 @@
 #include "AnimNextStateTreeSchema.generated.h"
 
 
-UCLASS()
+UCLASS(HideDropDown)
 class UAFSTATETREE_API UStateTreeAnimNextSchema : public UStateTreeSchema
 {
 	GENERATED_BODY()
