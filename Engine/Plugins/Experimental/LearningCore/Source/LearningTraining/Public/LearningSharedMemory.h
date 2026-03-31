@@ -25,6 +25,16 @@ namespace UE::Learning
 		FGuid Guid;
 		TLearningArrayView<DimNum, ElementType> View;
 		FPlatformMemory::FSharedMemoryRegion* Region = nullptr;
+
+		/** Gets a platform specific Guid string. This is required as guid strings on Mac must shorter to be used with shared memory */
+		FString GetPlatformGuidString() const
+		{
+#if PLATFORM_MAC
+			return Guid.ToString(EGuidFormats::Short)
+#else
+			return Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
+#endif
+		}
 	};
 
 	namespace SharedMemory
