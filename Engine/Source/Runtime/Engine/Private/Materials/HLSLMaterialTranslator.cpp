@@ -13439,9 +13439,31 @@ int32 FHLSLMaterialTranslator::SubstrateHairBSDF(int32 BaseColor, int32 Scatter,
 
 int32 FHLSLMaterialTranslator::SubstrateEyeBSDF(int32 DiffuseAlbedo, int32 Roughness, int32 IrisMask, int32 IrisDistance, int32 IrisNormal, int32 IrisPlaneNormal, int32 SSSProfileId, int32 EmissiveColor, int32 CorneaNormal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
+	if (PromoteToOperator)
+	{
+		return AddCodeChunk(
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
+			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+			*SubstrateGetCastParameterCode(DiffuseAlbedo, MCT_Float3),
+			*SubstrateGetCastParameterCode(Roughness, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisMask, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisDistance, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisNormal, MCT_Float3),
+			*SubstrateGetCastParameterCode(IrisPlaneNormal, MCT_Float3),
+			*SubstrateGetCastParameterCode(SSSProfileId, MCT_Float),
+			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+			*SharedLocalBasisIndexMacro,
+			PromoteToOperator->Index,
+			PromoteToOperator->BSDFIndex,
+			PromoteToOperator->LayerDepth,
+			PromoteToOperator->bIsBottom ? 1 : 0,
+			*GetParameterCode(CorneaNormal),
+			*GetParameterCode(IrisNormal)
+		);
+	}
+
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
-		*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+		MCT_Substrate, TEXT("GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s)"),
 		*SubstrateGetCastParameterCode(DiffuseAlbedo, MCT_Float3),
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
 		*SubstrateGetCastParameterCode(IrisMask, MCT_Float),
@@ -13450,13 +13472,7 @@ int32 FHLSLMaterialTranslator::SubstrateEyeBSDF(int32 DiffuseAlbedo, int32 Rough
 		*SubstrateGetCastParameterCode(IrisPlaneNormal, MCT_Float3),
 		*SubstrateGetCastParameterCode(SSSProfileId, MCT_Float),
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
-		*SharedLocalBasisIndexMacro,
-		PromoteToOperator->Index,
-		PromoteToOperator->BSDFIndex,
-		PromoteToOperator->LayerDepth,
-		PromoteToOperator->bIsBottom ? 1 : 0,
-		*GetParameterCode(CorneaNormal),
-		*GetParameterCode(IrisNormal)
+		*SharedLocalBasisIndexMacro
 	);
 }
 

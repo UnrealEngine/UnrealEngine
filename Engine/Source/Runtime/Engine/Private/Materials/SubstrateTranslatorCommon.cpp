@@ -385,9 +385,9 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		MTV_PostProcess = 0x200,
 		MTV_LightFunction = 0x400,
 
-		MTV_ValidMultipleBSDFs = (MTV_BSDF_Slab | MTV_BSDF_Hair | MTV_BSDF_Toon),	// SUBSTRATE_TODO Unlit cannot be in there yet due to the specific define for it (SUBSTRATE_OPTIMIZED_UNLIT)
+		MTV_SelectOp_ValidMultipleBSDFs = (MTV_BSDF_Slab | MTV_BSDF_Hair | MTV_BSDF_Eye | MTV_BSDF_Toon),	// Unlit cannot be in there yet due to the specific define for it (SUBSTRATE_OPTIMIZED_UNLIT).
 		MTV_WeightOp_AllowedList = (MTV_BSDF_Unlit | MTV_BSDF_Slab | MTV_BSDF_Toon),
-		MTV_SelectOp_AllowedList = (MTV_ValidMultipleBSDFs),							// This only works because parameter blending is enforced so there will always be a single BSDF of a single type only. And hair or toon BSDFs will never pass through other operator allowed list.
+		MTV_SelectOp_AllowedList = (MTV_SelectOp_ValidMultipleBSDFs),										// This only works because parameter blending is enforced so there will always be a single BSDF of a single type only. And hair or toon BSDFs will never pass through other operator allowed list.
 		MTV_HorizoOp_AllowedList = MTV_BSDF_Slab,
 		MTV_VerticOp_AllowedList = MTV_BSDF_Slab,
 		MTV_DecalOp_AllowedList = MTV_BSDF_Slab,
@@ -753,9 +753,9 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				const bool bRootOfParameterBlendingSubTree = bCurrentOpRequestParameterBlending && !bInsideParameterBlendingSubTree;
 				const bool bUseParameterBlending = bCurrentOpRequestParameterBlending || bInsideParameterBlendingSubTree;
 
-				if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SLAB																// Any operators
-					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_UNLIT															// Weight operator
-					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_HAIR || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_TOON)	// Select operator
+				if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SLAB																													// Any operators
+					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_UNLIT																												// Weight operator
+					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_HAIR || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_EYE || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_TOON)	// Select operator
 				{
 					// Update the parameter blending data for BSDFs supporting operators.
 					// We also need to do this for UNLIT since it supports Coverage operator.
@@ -1354,7 +1354,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				UMaterialInterface* MaterialInterface = SubstrateTranslatorData.GetMaterialInterface();
 				SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.bIsThin = MaterialInterface && MaterialInterface->IsThinSurface() ? 1 : 0;
 
-				uint32 BSDFTypeCount = FMath::CountBits(SubstrateTreeValidation.MaterialType & MTV_ValidMultipleBSDFs);
+				uint32 BSDFTypeCount = FMath::CountBits(SubstrateTreeValidation.MaterialType & MTV_SelectOp_ValidMultipleBSDFs);
 
 				// The order of ifs here is important.
 				if (MaterialInterface && MaterialInterface->IsLightFunctionMaterial())
