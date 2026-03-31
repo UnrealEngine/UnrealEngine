@@ -31,18 +31,14 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::BindSele
 	SelectionManager = InSelectionManager;
 }
 
-void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Render(
-	const FSceneView* View,
-	FCanvas* Canvas,
-    EViewInteractionState InteractionState
-    )
+void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
 {
-	if (!IsDragging() || InteractionState != EViewInteractionState::Focused)
+	if (!ensure(InRenderAPI) || !ensure(InCanvas))
 	{
 		return;
 	}
 
-	if (!Canvas || !View)
+	if (!IsDragging() || InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
 	{
 		return;
 	}
@@ -56,18 +52,23 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Render(
 	SelectionManager->GetSelectionWorldFrame(SelectionFrame);
 
 	double Radius = SelectionManager->GetSoftSelectionRadius();
+
+	const FSceneView* SceneView = InRenderAPI->GetSceneView();
+	if (!SceneView)
+	{
+		return;
+	}
 	
 	FVector2D OriginPixel; 
-	View->WorldToPixel(SelectionFrame.Origin, OriginPixel);
-	OriginPixel /= Canvas->GetDPIScale();
+	SceneView->WorldToPixel(SelectionFrame.Origin, OriginPixel);
+	OriginPixel /= InCanvas->GetDPIScale();
 
-	FVector RadiusSamplePoint = SelectionFrame.Origin + View->GetViewUp() * Radius;
+	FVector RadiusSamplePoint = SelectionFrame.Origin + SceneView->GetViewUp() * Radius;
 	FVector2D RadiusSamplePointPixel;
-	View->WorldToPixel(RadiusSamplePoint, RadiusSamplePointPixel);
-	RadiusSamplePointPixel /= Canvas->GetDPIScale();
-	
-	double PixelRadius = FMath::Abs(RadiusSamplePointPixel.Y - OriginPixel.Y);
+	SceneView->WorldToPixel(RadiusSamplePoint, RadiusSamplePointPixel);
+	RadiusSamplePointPixel /= InCanvas->GetDPIScale();
 
+	double PixelRadius = FMath::Abs(RadiusSamplePointPixel.Y - OriginPixel.Y);
 
 	const int32 NumSides = FMath::Max(20, (int)PixelRadius / 25);
 	const double AngleDelta = 2.0 * UE_PI / NumSides;
@@ -82,7 +83,7 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Render(
 
 		FCanvasLineItem LineItem{ FVector2D(LastVertex), FVector2D(Vertex) };
 		LineItem.SetColor(FLinearColor::Green);
-		Canvas->DrawItem(LineItem);
+		InCanvas->DrawItem(LineItem);
 
 		LastVertex = Vertex;
 	}

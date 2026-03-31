@@ -32,14 +32,19 @@ UMeasureToolInteraction::UMeasureToolInteraction()
 	RegisterInputBehavior(MouseBehavior);
 }
 
-void UMeasureToolInteraction::Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InteractionState)
+void UMeasureToolInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
 {
-	if (!IsDragging() || !InCanvas || !InView)
+	if (!ensure(InRenderAPI) || !ensure(InCanvas))
 	{
 		return;
 	}
 
-	if (InteractionState != EViewInteractionState::Focused)
+	if (!IsDragging())
+	{
+		return;
+	}
+
+	if (InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
 	{
 		return;
 	}

@@ -658,17 +658,8 @@ void UEditorInteractiveToolsContext::Render(const FSceneView* View, FViewport* V
 	}
 
 	// Render Tool and Gizmos
-	const FEditorViewportClient* Focused = EditorModeManager->GetFocusedViewportClient();
-	const FEditorViewportClient* Hovered = EditorModeManager->GetHoveredViewportClient();
-	EViewInteractionState InteractionState = EViewInteractionState::None;
-	if (ViewportClient == Focused )
-	{
-		InteractionState |= EViewInteractionState::Focused;
-	}
-	if (ViewportClient == Hovered )
-	{
-		InteractionState |= EViewInteractionState::Hovered;
-	}
+	const EViewInteractionState InteractionState = GetViewInteractionStateFromViewportClient(ViewportClient);
+
 	FEdModeTempRenderContext RenderContext(View, Viewport, ViewportClient, PDI, InteractionState);
 	ToolManager->Render(&RenderContext);
 	GizmoManager->Render(&RenderContext);
@@ -678,17 +669,8 @@ void UEditorInteractiveToolsContext::Render(const FSceneView* View, FViewport* V
 void UEditorInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas)
 {
 	FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
-	const FViewportClient* Focused = EditorModeManager->GetFocusedViewportClient();
-	const FViewportClient* Hovered = EditorModeManager->GetHoveredViewportClient();
-	EViewInteractionState InteractionState = EViewInteractionState::None;
-	if (ViewportClient == Focused )
-	{
-		InteractionState |= EViewInteractionState::Focused;
-	}
-	if (ViewportClient == Hovered )
-	{
-		InteractionState |= EViewInteractionState::Hovered;
-	}
+	const EViewInteractionState InteractionState = GetViewInteractionStateFromViewportClient(EditorViewportClient);
+
 	FEdModeTempRenderContext RenderContext(View, Viewport, EditorViewportClient, nullptr /*PDI*/, InteractionState);
 	ToolManager->DrawHUD(Canvas, &RenderContext);
 	GizmoManager->DrawHUD(Canvas, &RenderContext);
@@ -904,6 +886,28 @@ void UEditorInteractiveToolsContext::OnToolPostBuild(UInteractiveToolManager* In
 	// todo: Add any shared tool targets for the mode toolkit
 }
 
+EViewInteractionState UEditorInteractiveToolsContext::GetViewInteractionStateFromViewportClient(const FEditorViewportClient* InViewportClient) const
+{
+	if (!ensure(InViewportClient))
+	{
+		return EViewInteractionState::None;
+	}
+
+	const FEditorViewportClient* Focused = EditorModeManager->GetFocusedViewportClient();
+	const FEditorViewportClient* Hovered = EditorModeManager->GetHoveredViewportClient();
+	EViewInteractionState InteractionState = EViewInteractionState::None;
+	if (InViewportClient == Focused )
+	{
+		InteractionState |= EViewInteractionState::Focused;
+	}
+	if (InViewportClient == Hovered )
+	{
+		InteractionState |= EViewInteractionState::Hovered;
+	}
+
+	return InteractionState;
+}
+
 void UEditorInteractiveToolsContext::SetEnableRenderingDuringHitProxyPass(bool bEnabled)
 {
 	bEnableRenderingDuringHitProxyPass = bEnabled;
@@ -978,6 +982,15 @@ void UModeManagerInteractiveToolsContext::Render(const FSceneView* View, FViewpo
 	{
 		EdModeContext->Render(View, Viewport, PDI);
 	}
+
+	if (ViewportInteractionsBehaviorSource)
+	{
+		FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+		const EViewInteractionState InteractionState = GetViewInteractionStateFromViewportClient(EditorViewportClient);
+
+		FEdModeTempRenderContext RenderContext(View, Viewport, EditorViewportClient, PDI, InteractionState);
+		ViewportInteractionsBehaviorSource->RenderTools(&RenderContext);
+	}
 }
 
 void UModeManagerInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas)
@@ -990,7 +1003,11 @@ void UModeManagerInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClien
 
 	if (ViewportInteractionsBehaviorSource)
 	{
-		ViewportInteractionsBehaviorSource->RenderTools(ViewportClient, View, Canvas);
+		FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+		const EViewInteractionState InteractionState = GetViewInteractionStateFromViewportClient(EditorViewportClient);
+
+		FEdModeTempRenderContext RenderContext(View, Viewport, EditorViewportClient, nullptr /* canvas-based, no PDI */, InteractionState);
+		ViewportInteractionsBehaviorSource->DrawTools(Canvas, &RenderContext);
 	}
 }
 

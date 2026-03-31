@@ -16,7 +16,7 @@ class UMeasureToolInteraction : public UDragToolInteraction
 public:
 	UMeasureToolInteraction();
 
-	virtual void Render(const FSceneView* InView,FCanvas* InCanvas, EViewInteractionState InteractionState) override;
+	virtual void Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

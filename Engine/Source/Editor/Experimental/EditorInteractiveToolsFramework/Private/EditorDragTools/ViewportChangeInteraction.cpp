@@ -29,20 +29,25 @@ UViewportChangeInteraction::UViewportChangeInteraction()
 	RegisterInputBehavior(MouseBehavior);
 }
 
-void UViewportChangeInteraction::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState)
+void UViewportChangeInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
 {
-	if (!IsDragging() || !Canvas || !View)
+	if (!ensure(InRenderAPI) || !ensure(InCanvas))
+	{
+		return;
+	}
+	
+	if (!IsDragging())
 	{
 		return;
 	}
 
-	if (InteractionState != EViewInteractionState::Focused)
+	if (InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
 	{
 		return;
 	}
 
 	FCanvasLineItem LineItem(Start, End);
-	Canvas->DrawItem(LineItem);
+	InCanvas->DrawItem(LineItem);
 
 	const FLinearColor ToolColor = GetDefault<UEditorStyleSettings>()->ViewportToolOverlayColor;
 	FCanvasTextItem TextItem(
@@ -52,7 +57,7 @@ void UViewportChangeInteraction::Render(const FSceneView* View, FCanvas* Canvas,
 		ToolColor
 	);
 	TextItem.bCentreX = true;
-	Canvas->DrawItem(TextItem);
+	InCanvas->DrawItem(TextItem);
 }
 
 FInputRayHit UViewportChangeInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
