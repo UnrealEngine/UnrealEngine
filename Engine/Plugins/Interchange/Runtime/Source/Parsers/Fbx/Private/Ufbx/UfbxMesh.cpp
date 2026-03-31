@@ -88,7 +88,7 @@ namespace UE::Interchange::Private
 			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_bitangent, TriangulatedIndex));
 		}
 
-		void AddFace(FPolygonGroupID GroupID, const ufbx_face& Face)
+		void AddFace(FPolygonGroupID GroupID, const ufbx_face& Face, uint32 FaceIndex)
 		{
 			int32 FaceTriCount = TriangulateFace(Face);
 
@@ -145,6 +145,7 @@ namespace UE::Interchange::Private
 				}
 
 				const FTriangleID TriangleId = Builder.AppendTriangle(Triangle[0], Triangle[1], Triangle[2], GroupID);
+				PolygonToFaceIndex.Add(FaceIndex);
 
 				const int32 UVCount = UVIndexMap.Num();
 				for (int32 UvLayerIndex = 0; UvLayerIndex < UVCount; ++UvLayerIndex)
@@ -164,6 +165,9 @@ namespace UE::Interchange::Private
 
 		// Map ufbx vertices index to FMeshDescription's FVertexID
 		TArray<FVertexID> VertexMapping;
+
+		// Maps FPolygonID->GetValue() for triangle to it's ufbx face index in ufbx
+		TArray<FPolygonID> PolygonToFaceIndex;
 
 #ifdef WITH_MESH_DESCRIPTION_BUILDER
 		FMeshDescriptionBuilder& Builder;
@@ -477,7 +481,8 @@ namespace UE::Interchange::Private
 					const int32 FaceCount = MeshPart.num_faces;
 					for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
 					{
-						FaceCollector.AddFace(GroupID, Mesh.faces[MeshPart.face_indices.data[FaceIndex]]);
+						const uint32 UfbxFaceIndex = MeshPart.face_indices.data[FaceIndex];
+						FaceCollector.AddFace(GroupID, Mesh.faces[UfbxFaceIndex], UfbxFaceIndex);
 					}
 				}
 			}
@@ -488,7 +493,7 @@ namespace UE::Interchange::Private
 			const int32 FaceCount = Mesh.num_faces;
 			for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
 			{
-				FaceCollector.AddFace(GroupID, Mesh.faces[FaceIndex]);
+				FaceCollector.AddFace(GroupID, Mesh.faces[FaceIndex], (uint32)FaceIndex);
 			}
 		}
 
@@ -528,24 +533,44 @@ namespace UE::Interchange::Private
 				EdgeHardnesses[EdgeID] = !Mesh.edge_smoothing.data[EdgeIdx];
 			}
 		}
-		else if (Mesh.face_smoothing.count > 0)
+		else if (Mesh.face_smoothing_groups.count > 0)
 		{
-			// ufbx stores ByPolygon smoothing groups as bool (non-zero becomes true), losing the
-			// 32-bitmask value. Only safe case  when ALL groups are zero: that means every face is hard. 
-			// If any group is non-zero we cannot identify smoothing groups without the original bitmask, 
-			// so fallthrough to DetermineEdgeHardnessesFromVertexInstanceNormals to avoid regression.
-			bool bAllZero = Algo::NoneOf(Mesh.face_smoothing);
-
-			if (bAllZero && Mesh.skin_deformers.count == 0)
+			// Raw int32 ByPolygon bitmask smoothing groups. Two faces share a smooth edge iff
+			// (group_a & group_b) != 0. 
+			// All-zero groups are handled naturally. Zero means polygon doesn't belong to any group. Or doesn't share a group with another polygon. (0 & 0) == 0 -> hard.
+			// Exception: skinned mesh with all-zero groups uses normals-based detection (FBX SDK parity - see FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh).
+			bool bSkinnedAllZero = (Mesh.skin_deformers.count > 0);
+			if (bSkinnedAllZero)
 			{
-				// All smoothing groups are 0 and mesh is NOT skinned assume every edge is hard (fully faceted).
-				// Skinned meshes with all-zero groups have their smoothing expressed through the baked
-				// normals (matches FBX SDK behaviour: ComputeEdgeSmoothingFromNormals for skinned).
+				for (uint32 FaceSmoothingMask: Mesh.face_smoothing_groups)
+				{
+					if (FaceSmoothingMask)
+					{
+						bSkinnedAllZero = false;
+						break;
+					}
+				}
+			}
+
+			if (!bSkinnedAllZero)
+			{
 				bAppliedSmoothingFromData = true;
 				TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
+
+				// Determine edge hardnesses
 				for (const FEdgeID EdgeID : MeshDescription.Edges().GetElementIDs())
 				{
-					EdgeHardnesses[EdgeID] = true;
+					TArray<FPolygonID, TInlineAllocator<2>> ConnectedPolygons;
+					MeshDescription.GetEdgeConnectedPolygons(EdgeID, ConnectedPolygons);
+
+					uint32 GroupA = 0;
+					uint32 GroupB = 0;
+					if (ConnectedPolygons.Num() > 1)
+					{
+						GroupA = Mesh.face_smoothing_groups.data[FaceCollector.PolygonToFaceIndex[ConnectedPolygons[0].GetValue()]];
+						GroupB = Mesh.face_smoothing_groups.data[FaceCollector.PolygonToFaceIndex[ConnectedPolygons[1].GetValue()]];
+					}
+					EdgeHardnesses[EdgeID] = (GroupA & GroupB) == 0;
 				}
 			}
 		}

@@ -8332,7 +8332,10 @@ static bool ufbxi_is_array_node(ufbxi_context *uc, ufbxi_parse_state parent, con
 
 	case UFBXI_PARSE_LAYER_ELEMENT_SMOOTHING:
 		if (name == ufbxi_Smoothing) {
-			info->type = uc->opts.ignore_geometry ? '-' : 'b';
+			// Store as int32 ('i') to preserve ByPolygon bitmask values.
+			// ByEdge smoothing (0/1 only) and ByPolygon bool reads still work because
+			// ufbxi_find_array converts 'i' -> 'b' correctly (nonzero -> 1) via postprocess.
+			info->type = uc->opts.ignore_geometry ? '-' : 'i';
 			info->flags = UFBXI_ARRAY_FLAG_RESULT;
 			return true;
 		}
@@ -13592,6 +13595,7 @@ ufbxi_nodiscard ufbxi_noinline static int ufbxi_read_mesh(ufbxi_context *uc, ufb
 			} else if (mapping == ufbxi_ByPolygon) {
 				if (mesh->face_smoothing.count) continue;
 				ufbxi_check(ufbxi_read_truncated_array(uc, &mesh->face_smoothing.data, &mesh->face_smoothing.count, n, ufbxi_Smoothing, 'b', mesh->num_faces));
+				ufbxi_check(ufbxi_read_truncated_array(uc, &mesh->face_smoothing_groups.data, &mesh->face_smoothing_groups.count, n, ufbxi_Smoothing, 'i', mesh->num_faces));
 			} else {
 				ufbxi_check(ufbxi_warn_polygon_mapping(uc, ufbxi_Smoothing, mapping));
 			}

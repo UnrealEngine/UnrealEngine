@@ -1278,7 +1278,8 @@ struct ufbx_mesh {
 
 	// Faces and optional per-face extra data
 	ufbx_face_list faces;           // < Face index range
-	ufbx_bool_list face_smoothing;  // < Should the face have soft normals
+	ufbx_bool_list face_smoothing;          // < Should the face have soft normals
+	ufbx_uint32_list face_smoothing_groups; // < Raw ByPolygon smoothing group bitmasks; two faces share a smooth edge iff (group_a & group_b) != 0
 	ufbx_uint32_list face_material; // < Indices to `ufbx_mesh.materials[]` and `ufbx_node.materials[]`
 	ufbx_uint32_list face_group;    // < Face polygon group index, indices to `ufbx_mesh.face_groups[]`
 	ufbx_bool_list face_hole;       // < Should the face be hidden as a "hole"
