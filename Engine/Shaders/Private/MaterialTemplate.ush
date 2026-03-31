@@ -2071,7 +2071,7 @@ float MaterialExpressionDepthOfFieldFunction(float SceneDepth, int FunctionValue
 {
 	// tryed switch() but seems that doesn't work
 
-	if (FunctionValueIndex == 0) // TDOF_NearAndFarMask
+	if(FunctionValueIndex == 0) // TDOF_NearAndFarMask
 	{
 		return CalcUnfocusedPercentCustomBound(SceneDepth, 1, 1);
 	}

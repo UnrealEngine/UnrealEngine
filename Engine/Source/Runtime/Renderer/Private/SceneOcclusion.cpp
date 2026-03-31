@@ -1262,20 +1262,19 @@ static void BeginOcclusionTests(
 	GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 
 	// Set stereo viewports while accounting for the downsample factor
-	if (View.IsInstancedStereo())
+	if (View.IsInstancedStereoPass())
 	{
-		const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
-		const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
-		RHICmdList.SetStereoViewport(
-			ViewRect.Min.X,
-			SecondaryViewRect.Min.X,
-			ViewRect.Min.Y,
-			SecondaryViewRect.Min.Y,
-			0.0f, ViewRect.Max.X,
-			SecondaryViewRect.Max.X,
-			ViewRect.Max.Y,
-			SecondaryViewRect.Max.Y,
-			1.0f);
+		if (View.bIsMultiViewportEnabled)
+		{
+			const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
+			const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
+			RHICmdList.SetStereoViewport(ViewRect.Min.X, SecondaryViewRect.Min.X, ViewRect.Min.Y, SecondaryViewRect.Min.Y, 0.0f, ViewRect.Max.X, SecondaryViewRect.Max.X, ViewRect.Max.Y, SecondaryViewRect.Max.Y, 1.0f);
+		}
+		else
+		{
+			const FIntRect ViewRect = GetDownscaledRect(View.ViewRectWithSecondaryViews, DownsampleFactor);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+		}
 	}
 	else
 	{

@@ -1641,6 +1641,7 @@ private:
 	FRayTracingScene::FViewHandle RayTracingSceneViewHandle;
 
 public:
+
 	RENDERER_API bool HasRayTracingScene() const;
 	RENDERER_API FRHIRayTracingScene* GetRayTracingSceneChecked(ERayTracingSceneLayer Layer) const;
 	RENDERER_API FRDGBufferSRVRef GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer Layer) const;

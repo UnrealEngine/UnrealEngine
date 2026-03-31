@@ -60,6 +60,7 @@ static TAutoConsoleVariable<float> CVarSSRMaxRoughness(
 	TEXT(" -1: no override (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+
 static TAutoConsoleVariable<float> CVarGlobalMinRoughnessOverride(
 	TEXT("r.MinRoughnessOverride"),
 	0.0f,
@@ -950,31 +951,17 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 			UE_LOG(LogMultiView, Fatal, TEXT("Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available."));
 		}
 
-		if (Aspects.IsSinglePassStereoEnabled())
-		{
-			checkf((Aspects.IsInstancedStereoEnabled() || Aspects.IsMobileMultiViewEnabled()) &&
-				!(Aspects.IsInstancedStereoEnabled() && Aspects.IsMobileMultiViewEnabled()),
-				TEXT("If single pass stereo is enabled, either instanced stereo or mobile multi-view needs to be enabled as well but not both."));
+		const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection; // Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
+		bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
+		bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
+		bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView && Aspects.IsMobileMultiViewEnabled();
+		bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
 
-			// Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
-			const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection;
-			bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
-			
-			// Deprecated
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
-			if (Aspects.IsMobileMultiViewEnabled())
-			{
-				bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView;
-				MultiViewCount = bIsMobileMultiViewEnabled ? 2 : 1;
-			}
-			
-			bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
-		}
+		// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
+		// Assert this since a more graceful handling is done earlier (see PostInitRHI)
+		checkf(!bIsInstancedStereoEnabled || (bIsMultiViewportEnabled || Aspects.IsMobileMultiViewEnabled()),
+			TEXT("If instanced stereo is enabled, either multi-viewport or mobile multi-view needs to be enabled as well."));
 	}
-	
 	// Stereo setup needs to be done before this as that influences how the culling frustrum is created.
 	SetupViewFrustum();
 
@@ -1092,34 +1079,6 @@ const FViewMatrices& FSceneView::GetShadowViewMatrices() const
 	return ShadowFreezeCamera::Backup ? *ShadowFreezeCamera::Backup : ViewMatrices;
 }
 #endif
-
-int32 FSceneView::GetMultiViewCount() const
-{
-	return MultiViewCount;
-}
-
-bool FSceneView::UsesMobileMultiViewShaders() const
-{
-	return Aspects.IsMobileMultiViewEnabled();
-}
-
-bool FSceneView::UsesInstancedStereoShaders() const
-{
-	return Aspects.IsInstancedStereoEnabled();
-}
-
-bool FSceneView::IsInstancedStereo() const
-{
-	return bIsInstancedStereoEnabled && ensure(IStereoRendering::IsStereoEyeView(*this));
-}
-
-FRDGTextureDesc FSceneView::CreateStereoTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding Clear, ETextureCreateFlags Flags) const
-{
-	return
-		UsesMobileMultiViewShaders() ?
-		FRDGTextureDesc::Create2DArray(Size, Format, Clear, Flags, MultiViewCount) :
-		FRDGTextureDesc::Create2D(Size, Format, Clear, Flags);
-}
 
 #if DO_CHECK || USING_CODE_ANALYSIS
 bool FSceneView::VerifyMembersChecks() const
@@ -2552,7 +2511,7 @@ EShaderPlatform FSceneView::GetShaderPlatform() const
 
 bool FSceneView::IsInstancedStereoPass() const
 {
-	return IsInstancedStereo() && IStereoRendering::IsAPrimaryView(*this);
+	return bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*this) && IStereoRendering::IsAPrimaryView(*this);
 }
 
 FVector4f FSceneView::GetScreenPositionScaleBias(const FIntPoint& BufferSize, const FIntRect& ViewRect)

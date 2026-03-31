@@ -322,7 +322,7 @@ FPackedView CreatePackedViewFromViewInfo
 bool ShouldDrawSceneViewsInOneNanitePass(const FViewInfo& View)
 {
 	static const TConsoleVariableData<int32>* CVarDrawSceneViewsInOneNanitePass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.MultipleSceneViewsInOnePass"));
-	return View.IsInstancedStereo() && CVarDrawSceneViewsInOneNanitePass && (CVarDrawSceneViewsInOneNanitePass->GetValueOnRenderThread() > 0);
+	return View.bIsMultiViewportEnabled && CVarDrawSceneViewsInOneNanitePass && (CVarDrawSceneViewsInOneNanitePass->GetValueOnRenderThread() > 0);
 }
 
 void FGlobalResources::InitRHI(FRHICommandListBase& RHICmdList)

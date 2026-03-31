@@ -701,7 +701,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			}
 
 			const int32 NumVerticesPerParticleInBuffer = 1;
-			const uint32 InstanceFactor = View->IsInstancedStereo() ? 2 : 1;
+			const uint32 InstanceFactor = View->IsInstancedStereoPass() ? 2 : 1;
 
 			check(NumVerticesPerParticle == 4 || NumVerticesPerParticle == 8);
 			const FVertexBuffer* TexCoordBuffer = (NumVerticesPerParticle == 4) ? (const FVertexBuffer*)&GParticleTexCoordVertexBuffer : (const FVertexBuffer*)&GParticleEightTexCoordVertexBuffer;
@@ -1227,7 +1227,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 														  (Source.MeshMotionBlurOffset || IsOpenGLPlatform(ShaderPlatform) || IsMetalPlatform(ShaderPlatform) || FDataDrivenShaderPlatformInfo::GetRequiresGeneratePrevTransformBuffer(ShaderPlatform));
 
 
-			const uint32 InstanceFactor = View->IsInstancedStereo() ? 2 : 1;
+			const uint32 InstanceFactor = View->IsInstancedStereoPass() ? 2 : 1;
 			FGlobalDynamicVertexBuffer& DynamicVertexBuffer = Collector.GetDynamicVertexBuffer();
 			FGlobalDynamicVertexBuffer::FAllocation Allocation = DynamicVertexBuffer.Allocate(InstanceFactor * ParticleCount * InstanceVertexStride);
 			FGlobalDynamicVertexBuffer::FAllocation DynamicParameterAllocation;

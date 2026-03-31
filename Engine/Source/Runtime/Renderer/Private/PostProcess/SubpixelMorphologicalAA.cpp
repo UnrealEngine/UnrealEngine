@@ -199,7 +199,7 @@ void AddSMAAEdgeDetectionPass(FRDGBuilder& GraphBuilder, const FSceneView& InSce
 		ERenderTargetLoadAction::EClear,
 		ERenderTargetLoadAction::EClear,
 		FExclusiveDepthStencil::DepthWrite_StencilWrite);
-	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
 	PassParameters->Input = GetScreenPassTextureInput(SceneColorTexture, PointClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->PointSampler = PointClampSampler;
@@ -248,7 +248,7 @@ void AddSMAABlendingWeightCalculationPass(FRDGBuilder& GraphBuilder, const FScen
 		ERenderTargetLoadAction::EClear,
 		ERenderTargetLoadAction::ELoad,
 		FExclusiveDepthStencil::DepthWrite_StencilRead);
-	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
 	PassParameters->Input = GetScreenPassTextureInput(FScreenPassTexture(EdgeTexture), BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->PointSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -300,7 +300,7 @@ FScreenPassTexture AddSMAANeighborhoodBlendingPass(FRDGBuilder& GraphBuilder, co
 
 	FSMAANeighborhoodBlendingPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSMAANeighborhoodBlendingPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
 	PassParameters->Input = GetScreenPassTextureInput(InputSceneTexture, BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->BlendTex = InputBlendTex;
@@ -338,7 +338,7 @@ FScreenPassTexture AddSMAADebugVisualizationPass(FRDGBuilder& GraphBuilder, cons
 
 	FSMAADebugVisualizationPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSMAADebugVisualizationPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
 	PassParameters->Input = GetScreenPassTextureInput(InputSceneTexture, BilinearClampSampler);
 	PassParameters->RTMetrics = RTMetrics;
 	PassParameters->EdgeTex = InputEdgeTex;
@@ -388,13 +388,19 @@ FScreenPassTexture AddSMAAPasses(FRDGBuilder& GraphBuilder, const FSceneView& Vi
 
 	FVector4f RTMetrics = FVector4f(1.0f / TexSize.X, 1.0f / TexSize.Y, TexSize.X, TexSize.Y);
 
-	FRDGTextureDesc EdgeTexDesc = View.CreateStereoTextureDesc(TexSize, PF_R8G8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc EdgeTexDesc = View.bIsMobileMultiViewEnabled ?
+	FRDGTextureDesc::Create2DArray(TexSize, PF_R8G8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
+	FRDGTextureDesc::Create2D(TexSize, PF_R8G8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource);
 	FRDGTextureRef EdgeTexture = GraphBuilder.CreateTexture(EdgeTexDesc, TEXT("SMAAEdgeTexture"));
 
-	FRDGTextureDesc BlendTexDesc = View.CreateStereoTextureDesc(TexSize, PF_R8G8B8A8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc BlendTexDesc = View.bIsMobileMultiViewEnabled ?
+	FRDGTextureDesc::Create2DArray(TexSize, PF_R8G8B8A8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
+	FRDGTextureDesc::Create2D(TexSize, PF_R8G8B8A8, FClearValueBinding(FLinearColor::Transparent), TexCreate_RenderTargetable | TexCreate_ShaderResource);
 	FRDGTextureRef BlendTexture = GraphBuilder.CreateTexture(BlendTexDesc, TEXT("SMAABlendTexture"));
 
-	FRDGTextureDesc DepthStencilDesc = View.CreateStereoTextureDesc(TexSize, PF_DepthStencil, FClearValueBinding(0.0f, 0), TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc DepthStencilDesc = View.bIsMobileMultiViewEnabled ? 
+	FRDGTextureDesc::Create2DArray(TexSize, PF_DepthStencil, FClearValueBinding(0.0f, 0), TexCreate_DepthStencilTargetable | TexCreate_ShaderResource, 2) :
+	FRDGTextureDesc::Create2D(TexSize, PF_DepthStencil, FClearValueBinding(0.0f, 0), TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 	FRDGTextureRef DepthStencilTexture = GraphBuilder.CreateTexture(DepthStencilDesc, TEXT("SMAAStencilTexture"));
 
 	AddSMAAEdgeDetectionPass(GraphBuilder, View, Inputs.SceneColorBeforeTonemap, EdgeTexture, DepthStencilTexture, Inputs.Quality, RTMetrics);

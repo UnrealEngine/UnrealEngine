@@ -1820,6 +1820,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("VRIS"));
+
+			if (Aspects.IsInstancedMultiViewportEnabled())
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("MVIEW"));
+			}
 		}
 
 		if (Aspects.IsMobileMultiViewEnabled())

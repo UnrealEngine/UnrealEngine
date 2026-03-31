@@ -26,7 +26,7 @@ IMPLEMENT_GLOBAL_SHADER(FImagePreTransformVS, "/Engine/Private/Tools/FullscreenV
 bool FInstancedScreenVertexShaderVS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
 	UE::StereoRenderUtils::FStereoShaderAspects Aspects(Parameters.Platform);
-	return Aspects.IsInstancedStereoEnabled();
+	return Aspects.IsInstancedMultiViewportEnabled();
 }
 
 bool FMobileMultiViewVertexShaderVS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)

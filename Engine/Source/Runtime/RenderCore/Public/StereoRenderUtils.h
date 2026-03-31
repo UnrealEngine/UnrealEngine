@@ -8,12 +8,10 @@ enum EShaderPlatform : uint16;
 
 namespace UE::StereoRenderUtils
 {
-	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
+
 /*
-* Detect the single-draw stereo shader variant, in order to support usage across different platforms
-*/
+	* Detect the single-draw stereo shader variant, in order to support usage across different platforms
+	*/
 class FStereoShaderAspects
 {
 public:
@@ -27,16 +25,6 @@ public:
 	* Default empty constructor for object in FSceneView. Do not use! 
 	*/
 	RENDERCORE_API FStereoShaderAspects();
-	
-	/**  
-	* Default copy constructor. Do not use! 
-	*/
-	RENDERCORE_API FStereoShaderAspects(const FStereoShaderAspects& Copy);
-	
-	/**
-	* Whether stereo rendering is enabled - i.e. using a single drawcall to render multiple views.
-	*/
-	inline bool IsSinglePassStereoEnabled() const { return bInstancedStereoEnabled || bMobileMultiViewEnabled; }
 
 	/**
 	* Whether instanced stereo rendering is enabled - i.e. using a single instanced drawcall to render to both stereo views.
@@ -55,23 +43,28 @@ public:
 	* Whether multiviewport rendering is enabled - i.e. using ViewportIndex to index into viewport.
 	* Relies on instanced stereo rendering being enabled.
 	*/
-	UE_DEPRECATED(5.8, "IsInstancedMultiViewportEnabled() now represents this since there is no other ISR path other than multi viewport, if both are still required short term set r.InstancedStereoIsMultiViewport to false")
-	[[nodiscard]] RENDERCORE_API bool IsInstancedMultiViewportEnabled() const;
+	inline bool IsInstancedMultiViewportEnabled() const { return bInstancedMultiViewportEnabled; };
+
+	/**
+	* Whether MMV fallback was requested - i.e. using ISR-generated view indices to index into texture arrays.
+	* True when on a mobile shader platform and vr.MobileMultiView=1, but ISR is supported by the RHI and MMV is not (e.g. D3D12 mobile preview).
+	*/
+	UE_DEPRECATED(5.6, "The MMV fallback path is deprecated and will be disabled via UE_SUPPORT_MMV_FALLBACK by default even if this function returns true.")
+	inline bool IsMobileMultiViewFallbackEnabled() const { return bMobileMultiViewFallback; };
 
 private:
 	bool bInstancedStereoEnabled : 1;
 	bool bMobileMultiViewEnabled : 1;
-	
-	// DEPRECATED
-	UE_DEPRECATED(5.8, "bInstancedStereoEnabled now represents this since there is no other ISR path other than multi viewport, if both are still required short term set r.InstancedStereoIsMultiViewport to false")
 	bool bInstancedMultiViewportEnabled : 1;
 
 	bool bInstancedStereoNative : 1;
 	bool bMobileMultiViewNative : 1;
+	bool bMobileMultiViewFallback : 1;
+
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 RENDERCORE_API void LogISRInit(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects);
+
+RENDERCORE_API void VerifyISRConfig(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects, EShaderPlatform ShaderPlatform);
 
 } // namespace UE::StereoRenderUtils

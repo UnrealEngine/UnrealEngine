@@ -1403,7 +1403,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 
 	const bool bIsMainViewPass = PassType != EMeshPass::Num && (FPassProcessorManager::GetPassFlags(TaskContext.ShadingPath, TaskContext.PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 	// GPUCULL_TODO: Note the InstanceFactor is ignored by the GPU-Scene supported instances, but is used for legacy primitives.
-	TaskContext.InstanceFactor = (bIsMainViewPass && View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View)) ? 2 : 1;
+	TaskContext.InstanceFactor = (bIsMainViewPass && View.IsInstancedStereoPass()) ? 2 : 1;
 
 	TaskContext.InstanceCullingContext = MoveTemp(InstanceCullingContext); 
 

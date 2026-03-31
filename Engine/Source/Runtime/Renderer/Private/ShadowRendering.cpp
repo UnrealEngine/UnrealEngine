@@ -1077,17 +1077,17 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 		SCOPED_DRAW_EVENTF(RHICmdList, EventMaskSubjects, TEXT("Stencil Mask Subjects"));
 
 		// NOTE: If instanced stereo is enabled, we need to render each view of the stereo pair using the instanced stereo transform to avoid bias issues.
-		//       This means doing 2x renders, but letting the scissor rect kill the undesired half. Drawing the full mask once is easy, but since the outer
+		//       This means doing 2x renders, but letting the scissor rect kill the undersired half. Drawing the full mask once is easy, but since the outer
 		//       loop is over each view, the stencil mask is not retained when the right view comes around.
 		// TODO: Support instanced stereo properly in the projection stenciling pass.
-		const bool bIsInstancedStereo = View->IsInstancedStereo();
-		if (bIsInstancedStereo && ProjectionStencilingPasses.IsValidIndex(View->PrimaryViewIndex))
+		const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
+		if (bIsInstancedStereoBypassed && ProjectionStencilingPasses.IsValidIndex(View->PrimaryViewIndex))
 		{
 			ensure(ProjectionStencilingPasses[View->PrimaryViewIndex]->GetInstanceCullingMode() == EInstanceCullingMode::Stereo);
 
 			const FViewInfo* PrimaryView = View->GetPrimaryView();
 			const FViewInfo* InstancedView = View->GetInstancedView();
-			if (View->IsInstancedStereo())
+			if (View->bIsMultiViewportEnabled)
 			{
 				float LeftMinX = PrimaryView->ViewRect.Min.X;
 				float LeftMaxX = PrimaryView->ViewRect.Max.X;
@@ -1238,8 +1238,8 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 
 		// Shadow projection stenciling is special-cased to run per-view for instanced stereo views.
 		// TODO: Support instanced stereo properly in the projection stenciling pass.
-		const bool bIsInstancedStereo = View->IsInstancedStereo();
-		const uint32 NumberOfInstances = bIsInstancedStereo ? 1 : View->GetStereoPassInstanceFactor();
+		const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
+		const uint32 NumberOfInstances = bIsInstancedStereoBypassed ? 1 : View->GetStereoPassInstanceFactor();
 
 		// Draw the frustum using the stencil buffer to mask just the pixels which are inside the shadow frustum.
 		RHICmdList.DrawIndexedPrimitive(GCubeIndexBuffer.IndexBufferRHI, 0, 0, 8, 0, 12, NumberOfInstances);
@@ -1395,7 +1395,7 @@ void FProjectedShadowInfo::RenderProjection(
 	auto* PassParameters = GraphBuilder.AllocParameters<FShadowProjectionPassParameters>();
 	*PassParameters = CommonPassParameters;
 	PassParameters->View = View->GetShaderParameters();
-	PassParameters->RenderTargets.MultiViewCount = View->GetMultiViewCount();
+	PassParameters->RenderTargets.MultiViewCount = (View->bIsMobileMultiViewEnabled) ? 2 : (View->Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 	// LoadAction from CommonPassParameters have to be adjusted depending on whether this is a first write to a target
 	PassParameters->RenderTargets[0].SetLoadAction(GetLoadActionIfProduced(OutputTexture0, ERenderTargetLoadAction::EClear));
 
@@ -1409,14 +1409,14 @@ void FProjectedShadowInfo::RenderProjection(
 		PassParameters->ShadowTexture1 = GraphBuilder.RegisterExternalTexture(RenderTargets.ColorTargets[1]);
 	}
 
-	const bool bIsInstancedStereo = View->IsInstancedStereo();
+	const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
 	if (ViewIndex < ProjectionStencilingPasses.Num() && ProjectionStencilingPasses[ViewIndex] != nullptr)
 	{
 		// GPUCULL_TODO: get rid of const cast
 		FSimpleMeshDrawCommandPass& ProjectionStencilingPass = *const_cast<FSimpleMeshDrawCommandPass*>(ProjectionStencilingPasses[ViewIndex]);
 		ProjectionStencilingPass.BuildRenderingCommands(GraphBuilder, *View, *SceneRender->Scene, PassParameters->InstanceCullingDrawParams);
 	}
-	else if (bIsInstancedStereo && (bPreShadow || bSelfShadowOnly))
+	else if (bIsInstancedStereoBypassed && (bPreShadow || bSelfShadowOnly))
 	{
 		// NOTE: This here is a hack that must match up to the use inside SetupProjectionStencilMask, where we use the Stereo setup but draw each eye independently
 		//       by scissoring the undersired half (while setting the full viewport to get the scaling to match the stereo pathfor base/pre-pass 1:1).
@@ -1577,8 +1577,8 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 		}
 	}
 
-	const bool bIsInstancedStereo = View->IsInstancedStereo();
-	const uint32 NumberOfInstances = bIsInstancedStereo ? 1 : View->GetStereoPassInstanceFactor();
+	const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(*View);
+	const uint32 NumberOfInstances = bIsInstancedStereoBypassed ? 1 : View->GetStereoPassInstanceFactor();
 	if (IsWholeSceneDirectionalShadow())
 	{
 		RHICmdList.SetStreamSource(0, GClearVertexBuffer.VertexBufferRHI, 0);
@@ -1903,7 +1903,9 @@ FMatrix FProjectedShadowInfo::GetScreenToShadowMatrix(const FSceneView& View, ui
 				)
 			);
 	
-	if (View.UsesMobileMultiViewShaders())
+	// Checking the Aspects is a workaround for editor windows or scene captures where View.bIsMobileMultiViewEnabled
+	// is false but shaders have been compiled with MOBILE_MULTI_VIEW enabled.
+	if (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled())
 	{
 		// In Multiview, we split ViewDependentTransform out into ViewUniformShaderParameters.MobileMultiviewShadowTransform
 		// So we can multiply it later in shader.
@@ -2195,12 +2197,13 @@ void FSceneRenderer::RenderShadowProjections(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		const FViewInfo& View = Views[ViewIndex];
-		const bool bIsInstancedStereo = View.IsInstancedStereo();
-		if ((!bIsInstancedStereo && !View.ShouldRenderView()) || (bSubPixelShadow && !HairStrands::HasViewHairStrandsData(View)))
+		const bool bIsInstancedStereoBypassed = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		if ((!bIsInstancedStereoBypassed && !View.ShouldRenderView()) || (bSubPixelShadow && !HairStrands::HasViewHairStrandsData(View)))
 		{
 			continue;
 		}
 		const FExclusiveDepthStencil ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
+
 		View.BeginRenderView();
 
 		// Sanity check
