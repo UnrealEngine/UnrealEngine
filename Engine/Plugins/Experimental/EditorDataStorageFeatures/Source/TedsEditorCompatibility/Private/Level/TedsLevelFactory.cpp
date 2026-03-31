@@ -106,6 +106,19 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 			.All<FLevelTag>()
 		.Compile());
 	
+	// There's no real need for an observer for FPIEObjectTag being removed right now since a PIE level cannot just become an editor level
+	DataStorage.RegisterQuery(
+		Select(TEXT("Hide PIE levels from UI"),
+			FObserver::OnAdd<FPieObjectTag>(),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				// PIE levels are not meant to be shown in the UI
+				Context.AddColumns<FHideRowFromUITag>(Row);
+			})
+		.Where()
+			.All<FLevelTag>()
+		.Compile());
+	
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync Level -> World hierarchy"),

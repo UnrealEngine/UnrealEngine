@@ -13,6 +13,7 @@ void UObjectWorldDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::IC
 {
 	RegisterAddWorldColumn(DataStorage);
 	RegisterUpdateOrRemoveWorldColumn(DataStorage);
+	RegisterPIEWorldSyncQueries(DataStorage);
 }
 
 void UObjectWorldDataStorageFactory::RegisterAddWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
@@ -49,7 +50,7 @@ void UObjectWorldDataStorageFactory::RegisterUpdateOrRemoveWorldColumn(UE::Edito
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync UObject's world to column"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object, FTypedElementWorldColumn& World)
 			{
@@ -64,6 +65,34 @@ void UObjectWorldDataStorageFactory::RegisterUpdateOrRemoveWorldColumn(UE::Edito
 					}
 				}
 				Context.RemoveColumns<FTypedElementWorldColumn>(Row);
+			})
+		.Where()
+			.All<FTypedElementSyncFromWorldTag>()
+		.Compile());
+}
+
+void UObjectWorldDataStorageFactory::RegisterPIEWorldSyncQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync PIE Object Tag"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+			{
+				if (UWorld* World = WorldColumn.World.Get())
+				{
+					if (World->IsPlayInEditor())
+					{
+						Context.AddColumns<FPieObjectTag>(Row);
+					}
+					else
+					{
+						Context.RemoveColumns<FPieObjectTag>(Row);
+					}
+				}
 			})
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()

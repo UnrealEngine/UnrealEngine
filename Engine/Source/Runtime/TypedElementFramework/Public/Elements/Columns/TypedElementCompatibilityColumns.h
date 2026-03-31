@@ -161,10 +161,20 @@ struct FEditorDataStorageUObjectIdNameColumn final : public FEditorDataStorageCo
 	FName IdName;
 };
 
+/**
+ * Tag on a row that to denote this is a PIE specific row (e.g PIE actors, PIE folders)
+ */
+USTRUCT(meta = (DisplayName = "PIE Object"))
+struct FEditorDataStoragePieObjectTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
 	using FLevelColumn = FTypedElementLevelColumn;
 	using FLevelTag = FEditorDataStorageLevelTag;
 	using FWorldTag = FEditorDataStorageWorldTag;
+	using FPieObjectTag = FEditorDataStoragePieObjectTag;
 }  // namespace UE::Editor::DataStorage
