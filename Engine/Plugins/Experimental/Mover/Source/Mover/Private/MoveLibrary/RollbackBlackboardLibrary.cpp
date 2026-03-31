@@ -24,3 +24,14 @@ URollbackBlackboard::EntrySettings URollbackBlackboardLibrary::MakeSingleFrameEn
 	SingleFrameEntrySettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
 	return SingleFrameEntrySettings;
 }
+
+
+URollbackBlackboard::EntrySettings URollbackBlackboardLibrary::MakeRollingEntrySettings()
+{
+	URollbackBlackboard::EntrySettings RollingEntrySettings;
+	RollingEntrySettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;	// TODO: use FixedBackendBufferSize policy once it's supported
+	RollingEntrySettings.FixedSize = 30;
+	RollingEntrySettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+	RollingEntrySettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+	return RollingEntrySettings;
+}

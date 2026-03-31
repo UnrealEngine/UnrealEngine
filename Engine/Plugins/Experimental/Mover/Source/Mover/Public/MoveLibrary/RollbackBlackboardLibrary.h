@@ -36,6 +36,15 @@ public:
 	 * Example: information about acceleration used in a mode's GenerateMove that you want to capture and include in the SyncState during SimulationTick
 	 */
 	static UE_API URollbackBlackboard::EntrySettings MakeSingleFrameEntrySettings();
+
+	/**
+	 * A 'rolling' entry is good for data that changes every frame.
+	 * Examples:
+	 *     - a dynamic homing target location, or motion warping position, that is moving as we relate to it
+	 *     - information about animation state from an associated skeletal mesh
+	 */
+	static UE_API URollbackBlackboard::EntrySettings MakeRollingEntrySettings();
+
 };
 
 
