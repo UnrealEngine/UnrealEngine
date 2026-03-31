@@ -15,12 +15,24 @@ enum class EItemFilterState : uint8
 	Include,
 	/** The item should not be displayed to the user. */
 	Exclude,
-	/** The filter does not care. Let other filters decide. */
+	/** The filter does not care or is not applicable. Let other filters decide. */
 	DoNotCare
 };
 
-/** @return Include if either is set to Include and the other to Include or DoNotCare, Exclude if either is set to exclude, and DoNotCare otherwise. */
-EItemFilterState Combine(EItemFilterState InLeft, EItemFilterState InRight);
+/** @return Exclude if either is set to exclude, Include if both are set to Include, and DoNotCare otherwise. */
+EItemFilterState CombineConjunctive(EItemFilterState InLeft, EItemFilterState InRight);
+/** @return Include if either is set to Include, Exclude if both are set to Exclude, and DoNotCare otherwise. */
+EItemFilterState CombineDisjunctive(EItemFilterState InLeft, EItemFilterState InRight);
+
+/** @return The result of combining any number of EItemFilterState values, folding left using the 2-param Combine. */
+template<typename... TStates>
+EItemFilterState CombineConjunctive(EItemFilterState InFirst, TStates... InRest);
+/** @return The result of combining any number of EItemFilterState values, folding left using the 2-param Combine. */
+template<typename... TStates>
+EItemFilterState CombineDisjunctive(EItemFilterState InFirst, TStates... InRest);
+
+/** @return Whether an item should be displayed */
+bool PassesFilterState(EItemFilterState InState);
 
 /** Additional info filters may want to return after having evaluated an item. */
 enum class EFilterResultFlags : uint8
@@ -47,7 +59,7 @@ struct FFilterResult
 	/** Additional information the filtered returned, e.g. that the filter need not be invoked for children. */
 	EFilterResultFlags Flags;
 
-	explicit FFilterResult(EItemFilterState ItemState, EFilterResultFlags Flags = EFilterResultFlags::None)
+	FFilterResult(EItemFilterState ItemState, EFilterResultFlags Flags = EFilterResultFlags::None)
 		: ItemState(ItemState)
 		, Flags(Flags)
 	{}
@@ -56,7 +68,7 @@ struct FFilterResult
 
 namespace UE::Sequencer
 {
-inline EItemFilterState Combine(EItemFilterState InLeft, EItemFilterState InRight)
+inline EItemFilterState CombineConjunctive(EItemFilterState InLeft, EItemFilterState InRight)
 {
 	switch (InLeft)
 	{
@@ -65,5 +77,34 @@ inline EItemFilterState Combine(EItemFilterState InLeft, EItemFilterState InRigh
 	case EItemFilterState::DoNotCare: return InRight;
 	default: checkNoEntry(); return EItemFilterState::DoNotCare;
 	}
+}
+
+inline EItemFilterState CombineDisjunctive(EItemFilterState InLeft, EItemFilterState InRight)
+{
+	switch (InLeft)
+	{
+	case EItemFilterState::Include: return EItemFilterState::Include;
+	case EItemFilterState::Exclude: return InRight == EItemFilterState::Include ? EItemFilterState::Include : InLeft;
+	case EItemFilterState::DoNotCare: return InRight;
+	default: checkNoEntry(); return EItemFilterState::DoNotCare;
+	}
+}
+
+template<typename... TStates>
+EItemFilterState CombineConjunctive(EItemFilterState InFirst, TStates... InRest)
+{
+	return CombineConjunctive(InFirst, CombineConjunctive(InRest...));
+}
+
+template<typename... TStates>
+EItemFilterState CombineDisjunctive(EItemFilterState InFirst, TStates... InRest)
+{
+	return CombineDisjunctive(InFirst, CombineDisjunctive(InRest...));
+}
+
+inline bool PassesFilterState(EItemFilterState InState)
+{
+	// We'll treat DoNotCare as Include. 
+	return InState != EItemFilterState::Exclude;
 }
 }

@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FilterEvaluation.h"
+#include "FilterGroupEvaluation.h"
 
 #include "Filters/FilterResult.h"
 #include "Filters/SequencerTrackFilterBase.h"
@@ -10,23 +10,6 @@
 
 namespace UE::Sequencer
 {
-void AppendIfActive(FSequencerTrackFilter& InFilter, TArray<TNotNull<FSequencerTrackFilter*>>& InOutFiltersToEvaluate)
-{
-	if (InFilter.IsActive())
-	{
-		InOutFiltersToEvaluate.Add(&InFilter);
-	}
-}
-
-void AppendIfActive(const TSharedRef<FSequencerTrackFilterCollection>& InCollection, TArray<TNotNull<FSequencerTrackFilter*>>& InOutFiltersToEvaluate)
-{
-	InCollection->ForEachFilter([&InOutFiltersToEvaluate](const TSharedRef<FSequencerTrackFilter>& InFilter)
-	{
-		AppendIfActive(InFilter, InOutFiltersToEvaluate);
-		return true;
-	});
-}
-
 TOptional<EItemFilterState> FRecursiveFilterOverrides::FindOverride(const FSequencerTrackFilter& InFilter) const
 {
 	for (const FFilterOverride& Override : Overrides)
@@ -54,16 +37,20 @@ void FRecursiveFilterOverrides::AddOverride(const FSequencerTrackFilter& InFilte
 	Overrides.Emplace(InFilter, InOverride);
 }
 
-FFilterEvaluation EvaluateFiltersOnItem(
+namespace FilterGroup
+{
+template<EItemFilterState TStopCondition, typename TCombineFunc> requires std::is_invocable_r_v<EItemFilterState, TCombineFunc, EItemFilterState, EItemFilterState>
+static FFilterGroupEvaluation Evaluate(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides,
+	TCombineFunc&& InCombineFunc
 	)
 {
-	FFilterEvaluation Result;
+	FFilterGroupEvaluation Result;
 	EItemFilterState& ItemResult = Result.ItemResult;
 	FRecursiveFilterOverrides& NewOverrides = Result.NewRecursiveOverrides;
-	ItemResult = EItemFilterState::Include;
+	ItemResult = EItemFilterState::DoNotCare;
 	NewOverrides = InOverrides;
 	
 	for (const FSequencerTrackFilter* Filter : InFilters)
@@ -78,13 +65,38 @@ FFilterEvaluation EvaluateFiltersOnItem(
 			NewOverrides.AddOverride(*Filter, FilterResult.ItemState);
 		}
 		
-		ItemResult = Combine(Result.ItemResult, FilterResult.ItemState);
-		if (ItemResult == EItemFilterState::Exclude)
+		ItemResult = InCombineFunc(Result.ItemResult, FilterResult.ItemState);
+		if (ItemResult == TStopCondition) // Short-circuit evaluation of the other filters, to skip unneeded evaluation.
 		{
 			return Result;
 		}
 	}
 	
 	return Result;
+}
+}
+
+FFilterGroupEvaluation EvaluateDisjunctive(
+	const TViewModelPtr<IOutlinerExtension>& InItem, 
+	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
+	const FRecursiveFilterOverrides& InOverrides
+	)
+{
+	return FilterGroup::Evaluate<EItemFilterState::Include>(InItem, InFilters, InOverrides, [](EItemFilterState Left, EItemFilterState Right)
+	{
+		return CombineDisjunctive(Left, Right);
+	});
+}
+
+FFilterGroupEvaluation EvaluateConjunctive(
+	const TViewModelPtr<IOutlinerExtension>& InItem,
+	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters, 
+	const FRecursiveFilterOverrides& InOverrides
+	)
+{
+	return FilterGroup::Evaluate<EItemFilterState::Exclude>(InItem, InFilters, InOverrides, [](EItemFilterState Left, EItemFilterState Right)
+	{
+		return CombineConjunctive(Left, Right);
+	});
 }
 }

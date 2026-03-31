@@ -33,8 +33,8 @@
 #include "Filters/SequencerFilterAreaConfig.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
-#include "Utils/FilterEvaluation.h"
 #include "Utils/HideIsolateViewModelUtils.h"
+#include "Utils/Evaluation/FilterBarEvaluation.h"
 
 using namespace UE::Sequencer;
 
@@ -1420,7 +1420,7 @@ void FSequencerFilterBar::PreFilter() const
 }
 
 // TODO UE-371829: Remove this CVar: Also look for "Sequencer.UseNewFilteringAlgorithm" because it passed to FindConsoleVariable
-static TAutoConsoleVariable<bool> CVarUseNewFilteringAlgorithm(TEXT("Sequencer.UseNewFilteringAlgorithm"), false, TEXT(""));
+static TAutoConsoleVariable<bool> CVarUseNewFilteringAlgorithm(TEXT("Sequencer.UseNewFilteringAlgorithm"), true, TEXT(""));
 
 const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 {
@@ -1601,12 +1601,8 @@ void FSequencerFilterBar::FilterNodesNew()
 	
 	if (HasAnyFilterActive())
 	{
-		const TArray<TNotNull<FSequencerTrackFilter*>> Filters = BuildActiveFilters();
-		
-		for (FSequencerTrackFilter* Filter : Filters)
-		{
-			Filter->OnPreFilter();
-		}
+		const FSequencerFilterContext Filters = BuildActiveFilters();
+		InvokePreFilter(Filters);
 		
 		// Loop through all nodes and filter recursively
 		for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
@@ -1625,8 +1621,8 @@ void FSequencerFilterBar::FilterNodesNew()
 
 bool FSequencerFilterBar::FilterNodesRecursiveNew(
 	const TViewModelPtr<IOutlinerExtension>& InStartNode,
-	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InFilterOverrides
+	const FSequencerFilterContext& InFilters,
+	const FSequencerFilterOverrides& InOverrides
 	)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
@@ -1653,11 +1649,12 @@ bool FSequencerFilterBar::FilterNodesRecursiveNew(
 		}
 	}
 	
-	const FFilterEvaluation EvaluationResult = EvaluateFiltersOnItem(InStartNode, InFilters, InFilterOverrides);
-	const bool bAllFiltersPassed = EvaluationResult.ItemResult != EItemFilterState::Exclude;
-	
+	const FSequencerFilterEvaluation EvaluationResult = EvaluateSequencerFilterBar(InStartNode, InFilters, InOverrides);
+	const bool bAllFiltersPassed = PassesFilterState(EvaluationResult.ItemResult);
 	bool bAnyChildPassed = false;
-	const bool bHasOverrideForAllFilters = EvaluationResult.NewRecursiveOverrides.Overrides.Num() == InFilters.Num();
+	
+	// Some filters, such as text filters, need to be run on all children. If we're not evaluating text filters, we can optimize by trimming the tree.
+	const bool bHasOverrideForAllFilters = InFilters.HasOnlyCachedFilters() && EvaluationResult.NewOverrides.HasOverrideForAllFilters(InFilters);
 	if (bHasOverrideForAllFilters)
 	{
 		bAnyChildPassed = bAllFiltersPassed;
@@ -1674,7 +1671,7 @@ bool FSequencerFilterBar::FilterNodesRecursiveNew(
 		// Child nodes should always be processed, as they may force their parents to pass
 		for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
 		{
-			if (FilterNodesRecursiveNew(Node, InFilters, EvaluationResult.NewRecursiveOverrides))
+			if (FilterNodesRecursiveNew(Node, InFilters, EvaluationResult.NewOverrides))
 			{
 				bAnyChildPassed = true;
 			}
@@ -1700,25 +1697,25 @@ bool FSequencerFilterBar::FilterNodesRecursiveNew(
 	return false;
 }
 
-TArray<TNotNull<FSequencerTrackFilter*>> FSequencerFilterBar::BuildActiveFilters()
+FSequencerFilterContext FSequencerFilterBar::BuildActiveFilters()
 {
-	TArray<TNotNull<FSequencerTrackFilter*>> Filters;
+	FSequencerFilterContext Filters;
 	
 	if (TextFilter->IsActive())
 	{
-		Filters.Emplace(&TextFilter.Get());
+		Filters.TextFilter = &TextFilter.Get();
 	}
 	
 	if (HideIsolateFilter->IsActive())
 	{
-		Filters.Emplace(&HideIsolateFilter.Get());
+		Filters.HideIsolate = &HideIsolateFilter.Get();
 	}
 	
 	CommonFilters->ForEachFilter([this, &Filters](const TSharedRef<FSequencerTrackFilter>& InFilter)
 	{
 		if (IsFilterActive(InFilter))
 		{
-			Filters.Emplace(&InFilter.Get());
+			Filters.CommonFilters.Add(&InFilter.Get());
 		}
 		return true;
 	});
@@ -1727,7 +1724,7 @@ TArray<TNotNull<FSequencerTrackFilter*>> FSequencerFilterBar::BuildActiveFilters
 	{
 		if (IsFilterActive(InFilter))
 		{
-			Filters.Emplace(&InFilter.Get());
+			Filters.InternalFilters.Add(&InFilter.Get());
 		}
 		return true;
 	});
@@ -1736,7 +1733,7 @@ TArray<TNotNull<FSequencerTrackFilter*>> FSequencerFilterBar::BuildActiveFilters
 	{
 		if (IsFilterActive(Filter))
 		{
-			Filters.Emplace(&Filter.Get());
+			Filters.CustomTextFilters.Add(&Filter.Get());
 		}
 	}
 	

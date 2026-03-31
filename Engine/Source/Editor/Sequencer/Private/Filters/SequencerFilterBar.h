@@ -27,6 +27,8 @@ class SSequencerFilterBar;
 class SSequencerSearchBox;
 enum class EFilterBarLayout : uint8;
 namespace UE::Sequencer {
+struct FSequencerFilterOverrides;
+struct FSequencerFilterContext;
 struct FRecursiveFilterOverrides;
 class IOutlinerExtension; }
 namespace UE::Sequencer { struct FFilterBarInitArgs; }
@@ -331,12 +333,12 @@ private:
 	/** New algorithm for filtering nodes. */
 	void FilterNodesNew();
 	/** @return Filter that are active and should be evaluated. */
-	TArray<TNotNull<FSequencerTrackFilter*>> BuildActiveFilters();
+	UE::Sequencer::FSequencerFilterContext BuildActiveFilters();
 	/** Do not call directly! Should only be called by FilterNodes(). */
 	bool FilterNodesRecursiveNew(
 		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
-		TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-		const UE::Sequencer::FRecursiveFilterOverrides& InFilterOverrides
+		const UE::Sequencer::FSequencerFilterContext& InFilters,
+		const UE::Sequencer::FSequencerFilterOverrides& InOverrides
 		);
 	
 	/** Invoked when the text filter changes. */
