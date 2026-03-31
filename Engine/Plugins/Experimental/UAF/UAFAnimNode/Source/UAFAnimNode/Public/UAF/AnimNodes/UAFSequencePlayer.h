@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IUAFRootMotionProvider.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
@@ -45,7 +46,7 @@ namespace UE::UAF
 	};
 
 	// Anim node instance for playing an AnimSequence 
-	struct FUAFSequencePlayer : public FUAFAnimNode, public IUAFAnimNodeTimeline
+	struct FUAFSequencePlayer : public FUAFAnimNode, public IUAFAnimNodeTimeline, public IUAFRootMotionProvider
 	{
 		UE_API explicit FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerData* InData);
 		UE_API explicit FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
@@ -66,6 +67,9 @@ namespace UE::UAF
 		UE_API virtual bool IsLooping() const override;
 		UE_API virtual float GetLength() const override;
 		UE_API virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
+
+		// IUAFRootMotionProvider
+		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool AllowLooping) const override;
 
 	private:
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;

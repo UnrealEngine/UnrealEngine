@@ -91,6 +91,11 @@ namespace UE::UAF
 			return static_cast<IUAFAnimNodeTimeline*>(this);
 		}
 
+		if (Id == IUAFRootMotionProvider::InterfaceId)
+		{
+			return static_cast<IUAFRootMotionProvider*>(this);
+		}
+
 		return nullptr;
 	}
 
@@ -128,6 +133,24 @@ namespace UE::UAF
 	ETypeAdvanceAnim FUAFSequencePlayer::GetTimeAdvanceResult() const
 	{
 		return DecompressAnimOp.GetTimeAdvanceResult();
+	}
+
+	FTransform FUAFSequencePlayer::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
+	{
+		if (const UAnimSequence* AnimSequence = DecompressAnimOp.GetAnimSequence())
+		{
+			// We do not check for lifetimes, assume the sequence is alive during pose list execution.
+			check(AnimSequence->IsValidLowLevel());
+
+			const bool bIsLooping = IsLooping();
+
+			// Make sure we don't extract outside our valid range
+			StartTime = FMath::Clamp(StartTime, 0.0f, AnimSequence->GetPlayLength());
+
+			return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && bIsLooping));
+		}
+
+		return FTransform::Identity;
 	}
 
 	bool FUAFSequencePlayer::IsLooping() const
