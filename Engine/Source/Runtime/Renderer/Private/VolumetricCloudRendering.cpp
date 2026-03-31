@@ -242,12 +242,12 @@ static TAutoConsoleVariable<int32> CVarVolumetricCloudEnableAtmosphericLightsSam
 static TAutoConsoleVariable<int32> CVarVolumetricCloudEnableLocalLightsSampling(
 	TEXT("r.VolumetricCloud.EnableLocalLightsSampling"), 0,
 	TEXT("[EXPERIMENTAL] Enable/disable local lights contribution on clouds. Expenssive! Use for cinematics if needed."),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<float> CVarVolumetricCloudLocalLightsShadowSampleCount(
 	TEXT("r.VolumetricCloud.LocalLights.ShadowSampleCount"), 12,
 	TEXT("[EXPERIMENTAL] Set the volumetric shadow sample count when evaluating local lights. Expenssive! Use for cinematics if needed."),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 ////////////////////////////////////////////////////////////////////////// 
 
@@ -338,11 +338,6 @@ bool ShouldViewVisualizeVolumetricCloudConservativeDensity(const FViewInfo& View
 		&& !ViewInfo.bIsReflectionCapture
 		&& !ViewInfo.bIsSceneCapture
 		&& GIsEditor;
-}
-
-bool VolumetricCloudWantsToSampleLocalLights(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
-{
-	return ShouldRenderVolumetricCloud(Scene, EngineShowFlags) && CVarVolumetricCloudEnableLocalLightsSampling.GetValueOnRenderThread();
 }
 
 static bool ShouldRenderCloudShadowmap(const FLightSceneProxy* AtmosphericLight)
