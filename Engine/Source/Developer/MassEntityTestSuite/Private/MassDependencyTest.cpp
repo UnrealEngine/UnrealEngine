@@ -417,7 +417,7 @@ struct FBadInput_Null : FDependencySolverBase
 		Processors.Reset();
 		Processors.Add(nullptr);
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 1);
 			Solve();
 		}
 		AITEST_TRUE("Single nullptr input should be handled gracefully", Result.Num() == 0);
@@ -435,7 +435,7 @@ struct FBadInput_MultipleNulls : FDependencySolverBase
 		Processors.Add(nullptr);
 		Processors.Add(nullptr);
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 3);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 3);
 			Solve();
 		}
 		AITEST_TRUE("Multiple nullptr inputs should be handled gracefully", Result.Num() == 0);
@@ -454,7 +454,7 @@ struct FBadInput_MixedNulls : FDependencySolverBase
 		Processors.Add(nullptr);
 		Processors.Add(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 2);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 2);
 			Solve();
 		}
 		AITEST_TRUE("Mixed nullptr and proper inputs should be handled gracefully", Result.Num() == 2);
@@ -472,7 +472,7 @@ struct FBadInput_Duplicates : FDependencySolverBase
 		Processors.Add(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
 		Processors.Add(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
 		{
-			AITEST_SCOPED_CHECK(TEXT("already registered. Duplicates are not supported"), 2);
+			MASS_SCOPED_ENSURE_TEST(TEXT("already registered. Duplicates are not supported"), 2);
 			Solve();
 		}
 		AITEST_TRUE("Duplicates in input should be handled gracefully", Result.Num() == 1);
@@ -548,10 +548,10 @@ struct FCircularDependency : FDependencySolverBase
 	virtual bool InstantTest() override
 	{
 		{
-			AITEST_SCOPED_CHECK(TEXT("Detected processing dependency cycle"), 1);
-			AITEST_SCOPED_CHECK(TEXT("Encountered processing dependency cycle"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("Detected processing dependency cycle"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("Encountered processing dependency cycle"), 1);
 			// this one's added since we know we log these, and don't want to trip the detectors
-			AITEST_SCOPED_CHECK(TEXT("group: None"), 4);
+			MASS_SCOPED_ENSURE_TEST(TEXT("group: None"), 4);
 			Solve();
 		}
 		// every subsequent processor is expected to depend only on the previous one since all the processors use exactly the same resources

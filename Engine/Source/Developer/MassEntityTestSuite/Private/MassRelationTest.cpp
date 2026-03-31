@@ -513,7 +513,7 @@ namespace UE::Mass::Test::Relations
 
 			const FMassEntityHandle Entity = EntityManager->CreateEntity(OriginalArchetype);
 			{
-				AITEST_SCOPED_CHECK("subject and object to be different", 1);
+				MASS_SCOPED_ENSURE_TEST("subject and object to be different", 1);
 				RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entity, Entity);
 			}
 			const FMassArchetypeHandle FinalArchetype = EntityManager->GetArchetypeForEntity(Entity);
@@ -540,7 +540,7 @@ namespace UE::Mass::Test::Relations
 			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[2], Entities[1]);
 			{
 				// this relation registration should fail as it would create a cycle
-				AITEST_SCOPED_CHECK("result in a cycle", 1);
+				MASS_SCOPED_ENSURE_TEST("result in a cycle", 1);
 				RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[0], Entities[2]);
 			}
 
@@ -645,7 +645,7 @@ namespace UE::Mass::Test::Relations
 
 			// try creating relations with mismatching pairs
 			{
-				AITEST_SCOPED_CHECK("Relation Objects count need match Subjects", 1);
+				MASS_SCOPED_ENSURE_TEST("Relation Objects count need match Subjects", 1);
 				TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle
 					, TArrayView<FMassEntityHandle>(&Entities[0], 1), TArrayView<FMassEntityHandle>(&Entities[1], 2));
 				AITEST_EQUAL("A: Mismatching relation instances created count", RelationInstances.Num(), 0);
@@ -654,15 +654,15 @@ namespace UE::Mass::Test::Relations
 				TArray<FMassEntityHandle> Subjects;
 				TArray<FMassEntityHandle> Objects;
 
-				AITEST_SCOPED_CHECK("Relation needs a valid Subject entity", 1);
+				MASS_SCOPED_ENSURE_TEST("Relation needs a valid Subject entity", 1);
 				Subjects.Add(FMassEntityHandle());
 				Objects.Add(Entities[0]);
 
-				AITEST_SCOPED_CHECK("Relation needs a valid Object entity", 1);
+				MASS_SCOPED_ENSURE_TEST("Relation needs a valid Object entity", 1);
 				Subjects.Add(Entities[0]);
 				Objects.Add(FMassEntityHandle());
 				
-				AITEST_SCOPED_CHECK("Hierarchical relation requires the subject and object to be different", 1);
+				MASS_SCOPED_ENSURE_TEST("Hierarchical relation requires the subject and object to be different", 1);
 				Subjects.Add(Entities[0]);
 				Objects.Add(Entities[0]);
 
@@ -670,7 +670,7 @@ namespace UE::Mass::Test::Relations
 				Subjects.Add(Entities[1]);
 				Objects.Add(Entities[2]);
 
-				AITEST_SCOPED_CHECK("Relation between the two entities already exists", 1);
+				MASS_SCOPED_ENSURE_TEST("Relation between the two entities already exists", 1);
 				Subjects.Add(Entities[0]);
 				Objects.Add(Entities[1]);
 
@@ -697,20 +697,20 @@ namespace UE::Mass::Test::Relations
 				EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
 			}
 			{
-				AITEST_SCOPED_CHECK("Modifying relationship after registration done is not supported", 1);
+				MASS_SCOPED_ENSURE_TEST("Modifying relationship after registration done is not supported", 1);
 				FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestFragmentA");
 				// make it different
 				LocalRelationTraits.bHierarchical = !LocalRelationTraits.bHierarchical;
 				EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
 			}
 			{
-				AITEST_SCOPED_CHECK("Modifying relationship after registration done is not supported", 1);
+				MASS_SCOPED_ENSURE_TEST("Modifying relationship after registration done is not supported", 1);
 				FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestFragmentB");
 				// register with existing name
 				EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
 			}
 			{
-				AITEST_SCOPED_CHECK("Modifying relationship after registration done is not supported", 1);
+				MASS_SCOPED_ENSURE_TEST("Modifying relationship after registration done is not supported", 1);
 				FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestFragmentA");
 				// register existing traits - source and object elements are supposed to be unique
 				EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));

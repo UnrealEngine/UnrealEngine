@@ -303,7 +303,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::SharedFragments::Hash", "[Mass][SharedF
 	ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Float>(TestFloatValue));
 
 	// Note: Calling CalculateHash() on unsorted collection intentionally triggers ensure(bSorted),
-	// which is fatal in LLT. The original test verified it returns 0 via AITEST_SCOPED_CHECK.
+	// which is fatal in LLT. The original test verified it returns 0 via MASS_SCOPED_ENSURE_TEST.
 	// Skipping the unsorted hash check here.
 
 	ValuestNonConstIntFloat.Sort();
