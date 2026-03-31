@@ -3648,6 +3648,10 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	// input router and we won't need this bIsTracking flag to begin with.
 	if (ModeTools->InputKey(this, Viewport, Key, Event, bRouteToToolsContext))
 	{
+		RequiredCursorVisibiltyAndAppearance.bDontResetCursor = true;
+		UpdateRequiredCursorVisibility();
+		ApplyRequiredCursorVisibility(true);
+	
 		return true;
 	}
 
@@ -5851,7 +5855,7 @@ void FEditorViewportClient::UpdateRequiredCursorVisibility()
 	bool bOverrideCursorVisibility = false;
 	bool bHardwareCursorVisible = false;
 	bool bSoftwareCursorVisible = false;
-	if (ModeTools->GetOverrideCursorVisibility(bOverrideCursorVisibility, bHardwareCursorVisible, bSoftwareCursorVisible))
+	if (ModeTools->GetCursorVisibilityOverride(bOverrideCursorVisibility, bHardwareCursorVisible, bSoftwareCursorVisible))
 	{
 		if (bOverrideCursorVisibility)
 		{
@@ -6676,6 +6680,14 @@ void FEditorViewportClient::CapturedMouseMove( FViewport* InViewport, int32 InMo
 	// Let the current editor mode know about the mouse movement.
 	if (ModeTools->CapturedMouseMove(this, InViewport, InMouseX, InMouseY))
 	{
+		RequiredCursorVisibiltyAndAppearance.bDontResetCursor = true;
+		UpdateRequiredCursorVisibility();
+		ApplyRequiredCursorVisibility();
+		
+		if (Viewport->IsSoftwareCursorVisible())
+		{
+			Viewport->SetSoftwareCursorPosition(FVector2D(InMouseX, InMouseY));
+		}
 		return;
 	}
 

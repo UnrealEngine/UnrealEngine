@@ -67,6 +67,13 @@ namespace UE::Editor::Private
 		false,
 		TEXT("Whether to force on viewport interactions, ignoring legacy requests from editor modes.")
 	);
+	
+	TAutoConsoleVariable<int32> CVarEnableITFSoftwareCursor(
+		TEXT("Editor.ITF.SoftwareCursorOverride"),
+		2,
+		TEXT("0 - No software cursor will be used")
+		TEXT("1 - Software cursor will be used when requested")
+		TEXT("2 - Software cursor will be used when requested, defaulting to On when set to \"Grab Hand\""));
 }
 
 class FEdModeToolsContextQueriesImpl : public IToolsContextQueriesAPI
@@ -1368,6 +1375,44 @@ TSharedPtr<SWidget> UModeManagerInteractiveToolsContext::GetCursorWidget() const
 	}
 
 	return nullptr;
+}
+
+bool UModeManagerInteractiveToolsContext::GetCursorVisibilityOverride(bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const
+{
+	const int32 ITFSoftwareCursor = UE::Editor::Private::CVarEnableITFSoftwareCursor.GetValueOnAnyThread();
+	if (ITFSoftwareCursor > 0 && InputRouter->HasActiveMouseCapture())
+	{
+		if (const UToolsContextCursorAPI* CursorAPI = ToolManager->GetContextObjectStore()->FindContext<UToolsContextCursorAPI>())
+		{
+			if (CursorAPI->IsCursorOverridden())
+			{
+				const TOptional<bool> SoftwareCursorOverride = CursorAPI->GetUseSoftwareCursorOverride();
+				if (SoftwareCursorOverride.IsSet())
+				{
+					bOutSoftwareCursorVisible = SoftwareCursorOverride.GetValue();
+					bOutHardwareCursorVisible = !bOutSoftwareCursorVisible;
+					return true;
+				}
+				
+				if (ITFSoftwareCursor == 2 && CursorAPI->GetCurrentCursorOverride() == EMouseCursor::GrabHandClosed)
+				{
+					// The logic here is twofold:
+					// 1 - A "grab hand" is usually manipulating something visually in the viewport
+					// 2 - We want the connection between the cursor and the thing its manipulating to be rock-solid.
+					// The hardware cursor is disconnected from the frame rate & rendering latency of the viewport.
+					// This causes dragged objects to visually lag behind the cursor. The hardware cursor rendering has less latency than the full scene. 
+					// Using the software cursor helps lend a sense of solidity.
+					// There is no discrepancy between the position of the cursor and the position of the object
+					// as both are rendered within the same system with the same latency.
+					// Thus, defaulting the GrabHand to using the software cursor should result in a net-benefit to interaction solidity.
+					bOutHardwareCursorVisible = false;
+					bOutSoftwareCursorVisible = true;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 FRay UModeManagerInteractiveToolsContext::GetLastWorldRay() const

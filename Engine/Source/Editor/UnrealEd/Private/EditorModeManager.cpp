@@ -1788,10 +1788,24 @@ TSharedPtr<SWidget> FEditorModeTools::MapCursor() const
 
 bool FEditorModeTools::GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const
 {
+	return GetCursorVisibilityOverride(bWantsOverride, bHardwareCursorVisible, bSoftwareCursorVisible);
+}
+
+bool FEditorModeTools::GetCursorVisibilityOverride(bool& bOutWantsOverride, bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const
+{
+	if (CVarEnableITFCursorOverrideSupport.GetValueOnGameThread() > 0)
+	{
+		if (InteractiveToolsContext->GetCursorVisibilityOverride(bOutHardwareCursorVisible, bOutSoftwareCursorVisible))
+		{
+			bOutWantsOverride = true;
+			return true;
+		}
+	}
+
 	bool bHandled = false;
 	for (const UEdMode* Mode : ActiveScriptableModes)
 	{
-		bHandled |= Mode->GetOverrideCursorVisibility(bWantsOverride, bHardwareCursorVisible, bSoftwareCursorVisible);
+		bHandled |= Mode->GetOverrideCursorVisibility(bOutWantsOverride, bOutHardwareCursorVisible, bOutSoftwareCursorVisible);
 	}
 	return bHandled;
 }

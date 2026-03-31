@@ -336,6 +336,10 @@ public:
 
 	/** @return The Slate widget to use for the cursor if any. Only called if GetCursor returns Custom. */
 	UE_API TSharedPtr<SWidget> GetCursorWidget() const;
+	
+	UE_EXPERIMENTAL(5.8, "The extension of the visibility override interface into the editor context is experimental")
+	/** @return true when the out values have been set. */
+	UE_API bool GetCursorVisibilityOverride(bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const;
 
 	/** @return Ray into 3D scene at last mouse event */
 	UE_API virtual FRay GetLastWorldRay() const override;

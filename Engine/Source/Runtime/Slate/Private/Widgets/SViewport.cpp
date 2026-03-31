@@ -187,11 +187,20 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 		 );
 		EMouseCursor::Type CursorType = Reply.GetCursorType();
 
-		const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Grab"));
-		if( CursorType == EMouseCursor::CardinalCross )
+		const FSlateBrush* Brush = [CursorType]
 		{
-			Brush = FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_CardinalCross"));
-		}
+			switch (CursorType)
+			{
+			case EMouseCursor::CardinalCross:
+				return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_CardinalCross"));
+			case EMouseCursor::GrabHand:
+				return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Hand"));
+			case EMouseCursor::GrabHandClosed:
+			default: // Default is included here for legacy compatability; grab was the default.
+				return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Grab"));
+			}
+		}();
+		
 		const FVector2f CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
 
 		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(AllottedGeometry, ViewportInterfacePin->GetSize());

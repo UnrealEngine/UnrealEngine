@@ -315,8 +315,12 @@ public:
 	 */
 	UNREALED_API TSharedPtr<SWidget> MapCursor() const;
 
+	UE_DEPRECATED(5.8, "Use GetCursorVisibilityOverride() instead. `bSoftwareCursorVisible` is not a ref and is hence broken")
 	/** Get override cursor visibility settings */
 	UNREALED_API bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
+	
+	/** Get override cursor visibility settings */
+	UNREALED_API bool GetCursorVisibilityOverride(bool& bOutWantsOverride, bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const;
 
 	/** Called before converting mouse movement to drag/rot */
 	UNREALED_API bool PreConvertMouseMovement(FEditorViewportClient* InViewportClient);

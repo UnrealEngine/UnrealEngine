@@ -230,6 +230,8 @@ private:
 	EMouseCursor::Type CursorOverrideShape;
 	TSharedPtr<SWidget> CursorOverrideWidget;
 	bool bIsCursorOverridden;
+	
+	TOptional<bool> UseSoftwareCursorOverride;
 
 public:
 
@@ -269,6 +271,16 @@ public:
 		CursorOverrideShape = EMouseCursor::Custom;
 		CursorOverrideWidget = InCursorOverrideWidget;
 	}
+	
+	void SetUseSoftwareCursor(const TOptional<bool>& InUseSoftwareCursorOverride)
+	{
+		UseSoftwareCursorOverride = InUseSoftwareCursorOverride;
+	}
+	
+	TOptional<bool> GetUseSoftwareCursorOverride() const
+	{
+		return UseSoftwareCursorOverride;
+	}
 
 	/** Clears the custom widget, if any, resets the shape to Default and resets the overridden flag. */
 	virtual void ClearCursorOverride() 
@@ -276,6 +288,7 @@ public:
 		bIsCursorOverridden = false;
 		CursorOverrideShape = EMouseCursor::Default;
 		CursorOverrideWidget = nullptr;
+		UseSoftwareCursorOverride.Reset();
 	}
 };
 
