@@ -9,6 +9,11 @@
 #include "Containers/UnrealString.h"
 #include "Templates/UniquePtr.h"
 
+namespace UE::FileUtilities
+{
+struct FZipFileMetaData;
+}
+
 class FOutputDevice;
 class IFileHandle;
 
@@ -29,7 +34,10 @@ public:
 	FILEUTILITIES_API bool IsValid() const;
 
 	FILEUTILITIES_API TArray<FString> GetFileNames() const;
-	FILEUTILITIES_API bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler = nullptr) const;
+	FILEUTILITIES_API bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, 
+		FOutputDevice* ErrorHandler = nullptr, 
+		UE::FileUtilities::FZipFileMetaData* OutMetadata = nullptr
+		) const;
 };
 
 #endif

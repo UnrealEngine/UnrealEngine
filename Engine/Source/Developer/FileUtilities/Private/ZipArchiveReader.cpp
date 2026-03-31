@@ -6,6 +6,7 @@
 
 #include "Containers/StringConv.h"
 #include "Containers/Map.h"
+#include "FileUtilities/ZipFileMetaData.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "libzip/zip.h"
 #include "Logging/LogMacros.h"
@@ -35,7 +36,7 @@ public:
 
 	bool IsValid() const;
 	TArray<FString> GetFileNames() const;
-	bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler) const;
+	bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler, UE::FileUtilities::FZipFileMetaData* OutMetadata) const;
 };
 
 
@@ -57,9 +58,11 @@ TArray<FString> FZipArchiveReader::GetFileNames() const
 	return Impl->GetFileNames();
 }
 
-bool FZipArchiveReader::TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler) const
+bool FZipArchiveReader::TryReadFile(
+	FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler, UE::FileUtilities::FZipFileMetaData* OutMetadata
+	) const
 {
-	return Impl->TryReadFile(FileName, OutData, ErrorHandler);
+	return Impl->TryReadFile(FileName, OutData, ErrorHandler, OutMetadata);
 }
 
 FZipArchiveReader::FImpl::FImpl(IFileHandle* InFileHandle, FOutputDevice* ErrorHandler)
@@ -182,7 +185,9 @@ TArray<FString> FZipArchiveReader::FImpl::GetFileNames() const
 	return Result;
 }
 
-bool FZipArchiveReader::FImpl::TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler) const
+bool FZipArchiveReader::FImpl::TryReadFile(
+	FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler, UE::FileUtilities::FZipFileMetaData* OutMetadata
+	) const
 {
 	OutData.Reset();
 
@@ -258,6 +263,11 @@ bool FZipArchiveReader::FImpl::TryReadFile(FStringView FileName, TArray<uint8>& 
 		}
 		OutData.Reset();
 		return false;
+	}
+	
+	if (OutMetadata && ZipFileStat.valid & ZIP_STAT_MTIME)
+	{
+		OutMetadata->Timestamp = FDateTime::FromUnixTimestamp(ZipFileStat.mtime);
 	}
 
 	return true;

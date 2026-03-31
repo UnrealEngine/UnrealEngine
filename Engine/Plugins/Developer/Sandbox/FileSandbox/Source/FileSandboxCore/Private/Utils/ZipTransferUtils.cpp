@@ -14,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "SandboxFileUtils.h"
 #include "FileChange/EFileChangeAction.h"
+#include "FileUtilities/ZipFileMetaData.h"
 #include "Utils/SandboxDirectoryUtils.h"
 
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
@@ -50,7 +51,13 @@ static bool WriteToZip(const FString& InSandboxRoot, IFileHandle& InZipFile, TCo
 		// This converts it to "MySandbox/manifest.json".
 		FString RelativeToRoot = FileToCompress;
 		FPaths::MakePathRelativeTo(RelativeToRoot, *InSandboxRoot);
-		ZipArchiveWriter.AddFile(RelativeToRoot, RawData, FDateTime::Now());
+		
+		// The file in the archive needs to have the same timestamp as in the file system so the edit time is correct when importing
+		const FDateTime Timestamp = FileManager.GetTimeStamp(*FileToCompress);
+		const bool bHasTimestamp = Timestamp != FDateTime::MinValue(); 
+		const FDateTime TimestampToSet = bHasTimestamp ? Timestamp : FDateTime::Now();
+		
+		ZipArchiveWriter.AddFile(RelativeToRoot, RawData, TimestampToSet);
 	}
 	
 	return true;
@@ -225,7 +232,7 @@ TOptional<FImportInspectionResult> InspectFileForImport(const FString& InPathToZ
 
 namespace ImportDetail
 {
-static bool ImportZippedFile(const TArray<uint8>& InFileContent, const FString& InTargetFile)
+static bool ImportZippedFile(const TArray<uint8>& InFileContent, const FString& InTargetFile, const TOptional<FDateTime>& InTimestamp)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString Directory = FPaths::GetPath(InTargetFile);
@@ -245,10 +252,10 @@ static bool ImportZippedFile(const TArray<uint8>& InFileContent, const FString& 
 	Archive->Close(); // Always explicitly close to catch errors from flush/close
 	const bool bIsSuccess = !Archive->IsError() && !Archive->IsCriticalError();
 	
-	if (bIsSuccess)
+	// The timestamp of created file should be equal to timestamp the file has in the zip archive. 
+	if (bIsSuccess && InTimestamp)
 	{
-		// TODO UE-366795: Set the timestamp of created file to be equal to timestamp the file has in the zip archive. 
-		// Currently, FZipArchiveReader has no API to get that information.
+		FileManager.SetTimeStamp(*InTargetFile, *InTimestamp);
 	}
 	
 	return bIsSuccess;
@@ -321,15 +328,17 @@ static bool ImportFromZip(
 		// Optimization: Is it a file that we already deserialized during inspection?
 		if (const TArray<uint8>* CachedContent = InGetCachedFileContent(ZippedFile))
 		{
-			bFreeOfErrors &= ImportZippedFile(*CachedContent, Destination);
+			const TOptional<FDateTime> NoTimestamp; // We don't care for timestamps on the manifest or metadata file
+			bFreeOfErrors &= ImportZippedFile(*CachedContent, Destination, NoTimestamp);
 			FilesImportedSoFar.Add(Destination);
 			continue;
 		}
 		
 		FileContent.Empty(FileContent.Num());
-		if (InReader.TryReadFile(ZippedFile, FileContent))
+		FileUtilities::FZipFileMetaData Metadata;
+		if (InReader.TryReadFile(ZippedFile, FileContent, nullptr, &Metadata))
 		{
-			bFreeOfErrors &= ImportZippedFile(FileContent, Destination);
+			bFreeOfErrors &= ImportZippedFile(FileContent, Destination, Metadata.Timestamp);
 			FilesImportedSoFar.Add(Destination);
 		}
 		else
