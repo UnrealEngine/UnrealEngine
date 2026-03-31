@@ -61,5 +61,6 @@ void RegisterDefaultAssetProcessors();
  * Uses Blake3. Always non-negative (FAISS reserves -1 as sentinel).
  */
 int64 GetAssetIndexID(const FAssetData& Asset);
+int64 GetAssetIndexID(const FString& ObjectPath);
 
 }

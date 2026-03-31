@@ -1,15 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SemanticSearchModule.h"
+#include "AssetProcessorManager.h"
+#include "AssetProcessors/AssetProcessorUtils.h"
+#include "ISemanticSearchModule.h"
 #include "RemoteEmbeddingProvider.h"
 #include "HAL/ConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 namespace UE::SemanticSearch::Private
 {
 
 static TSharedPtr<FRemoteEmbeddingProvider> GTestProvider;
+
+// Returns all assets in the folders listed in SemanticSearch.IndexedPaths.
+static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistry)
+{
+	TArray<FString> IndexedPaths;
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.IndexedPaths")))
+	{
+		CVar->GetString().ParseIntoArray(IndexedPaths, TEXT(","), /*bCullEmpty=*/true);
+	}
+
+	if (IndexedPaths.IsEmpty())
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("GetAssetsInIndexedFolders: SemanticSearch.IndexedPaths is empty or CVar not found"));
+	}
+
+	TArray<FAssetData> Result;
+	for (FString& Folder : IndexedPaths)
+	{
+		Folder.TrimStartAndEndInline();
+		FString FolderPath = Folder.EndsWith(TEXT("/")) ? Folder.LeftChop(1) : Folder;
+		const int32 Before = Result.Num();
+		AssetRegistry.GetAssetsByPath(FName(FolderPath), Result, /*bRecursive=*/true);
+		UE_LOG(LogSemanticSearch, Log, TEXT("GetAssetsInIndexedFolders: '%s' -> %d assets"), *FolderPath, Result.Num() - Before);
+	}
+	return Result;
+}
 
 static TSharedPtr<FRemoteEmbeddingProvider> GetOrCreateProvider()
 {
@@ -19,6 +49,141 @@ static TSharedPtr<FRemoteEmbeddingProvider> GetOrCreateProvider()
 	}
 	return GTestProvider;
 }
+
+// SemanticSearch.IndexStats
+static FAutoConsoleCommand IndexStatsCommand(
+	TEXT("SemanticSearch.IndexStats"),
+	TEXT("Print the number of assets currently in the vector index."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+		if (!VectorIndex)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
+			return;
+		}
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
+
+		int32 Indexed = 0;
+		for (const FAssetData& Asset : Assets)
+		{
+			if (VectorIndex->Contains(GetAssetIndexID(Asset)))
+			{
+				++Indexed;
+			}
+		}
+		const int32 Total = Assets.Num();
+		UE_LOG(LogSemanticSearch, Log, TEXT("Index: %lld entries | Folder assets: %d total, %d indexed, %d not indexed (%d dims)"),
+			VectorIndex->GetCount(), Total, Indexed, Total - Indexed, VectorIndex->GetDimension());
+	})
+);
+
+// SemanticSearch.IndexAll
+static FAutoConsoleCommand IndexAllCommand(
+	TEXT("SemanticSearch.IndexAll"),
+	TEXT("Index all assets in the configured folders that are not yet in the FAISS index."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+		if (!VectorIndex)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
+			return;
+		}
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
+		UE_LOG(LogSemanticSearch, Log, TEXT("IndexAll: found %d assets in indexed folders"), Assets.Num());
+
+		int32 Queued = 0;
+		int32 AlreadyIndexed = 0;
+		for (const FAssetData& Asset : Assets)
+		{
+			if (VectorIndex->Contains(GetAssetIndexID(Asset)))
+			{
+				++AlreadyIndexed;
+			}
+			else
+			{
+				ISemanticSearchModule::Get().IndexAsset(Asset);
+				++Queued;
+			}
+		}
+		UE_LOG(LogSemanticSearch, Log, TEXT("IndexAll: queued %d assets for indexing, %d already indexed"),
+			Queued, AlreadyIndexed);
+	})
+);
+
+// SemanticSearch.TestSearch <query text>
+static FAutoConsoleCommand TestSearchCommand(
+	TEXT("SemanticSearch.TestSearch"),
+	TEXT("Search the vector index with a text query. Usage: SemanticSearch.TestSearch <query text>"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Usage: SemanticSearch.TestSearch <query text>"));
+			return;
+		}
+
+		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+		if (!VectorIndex || VectorIndex->GetCount() == 0)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Vector index is empty — no assets indexed yet."));
+			return;
+		}
+
+		const FString QueryText = FString::Join(Args, TEXT(" "));
+		UE_LOG(LogSemanticSearch, Log, TEXT("Searching for: \"%s\" (index size: %lld)"), *QueryText, VectorIndex->GetCount());
+
+		// Build ID -> asset path map from all configured indexed folders
+		TMap<int64, FString> IDToPath;
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FString> IndexedPaths;
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.IndexedPaths")))
+		{
+			CVar->GetString().ParseIntoArray(IndexedPaths, TEXT(","), /*bCullEmpty=*/true);
+		}
+		for (FString& Folder : IndexedPaths)
+		{
+			Folder.TrimStartAndEndInline();
+			// GetAssetsByPath expects the path without trailing slash
+			TArray<FAssetData> Assets;
+			FString FolderPath = Folder.EndsWith(TEXT("/")) ? Folder.LeftChop(1) : Folder;
+			AssetRegistry.GetAssetsByPath(FName(FolderPath), Assets, /*bRecursive=*/true);
+			for (const FAssetData& AssetData : Assets)
+			{
+				IDToPath.Add(GetAssetIndexID(AssetData), AssetData.GetObjectPathString());
+			}
+		}
+
+		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
+		Provider->GenerateEmbeddingAsync(QueryText,
+			[VectorIndex, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
+			{
+				if (!Response.ErrorMessage.IsEmpty())
+				{
+					UE_LOG(LogSemanticSearch, Error, TEXT("Embedding failed: %s"), *Response.ErrorMessage);
+					return;
+				}
+
+				constexpr int32 K = 5;
+				TArray<FSearchResult> Results = VectorIndex->Search(Response.Embedding, K);
+
+				UE_LOG(LogSemanticSearch, Log, TEXT("Top %d results:"), Results.Num());
+				for (int32 i = 0; i < Results.Num(); ++i)
+				{
+					const FString* Path = IDToPath.Find(Results[i].ID);
+					UE_LOG(LogSemanticSearch, Log, TEXT("  [%d] dist=%.4f  %s"),
+						i + 1,
+						Results[i].Distance,
+						Path ? **Path : TEXT("<unknown>"));
+				}
+			}, nullptr);
+	})
+);
 
 // SemanticSearch.TestCaption <image_file_path>
 static FAutoConsoleCommand TestCaptionCommand(

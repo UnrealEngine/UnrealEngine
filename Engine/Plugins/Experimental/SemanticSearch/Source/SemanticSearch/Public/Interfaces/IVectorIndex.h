@@ -76,6 +76,11 @@ public:
 		return {};
 	}
 
+	TArray<uint8> Quantize(TConstArrayView<float> Vector) const
+	{
+		return Quantize(Vector, 1);
+	}
+
 	/**
 	 * Add pre-quantized vectors directly, skipping encoding.
 	 * check(SupportsQuantization()) — crashes if not supported.
@@ -104,10 +109,12 @@ public:
 		return GetCount() < CountBefore;
 	}
 
-	TArray<uint8> Quantize(TConstArrayView<float> Vector) const
-	{
-		return Quantize(Vector, 1);
-	}
+
+	/** Returns true if a vector with the given ID exists in the index. */
+	virtual bool Contains(int64 ID) const { return false; }
+
+	/** Retrieve the embedding for a given ID. Returns false if not supported or ID not found. */
+	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const { return false; }
 };
 
 } // namespace UE::SemanticSearch

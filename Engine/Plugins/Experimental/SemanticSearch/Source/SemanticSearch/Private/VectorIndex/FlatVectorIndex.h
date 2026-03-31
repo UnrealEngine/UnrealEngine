@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Interfaces/IVectorIndex.h"
 #include "HAL/CriticalSection.h"
+#include "Interfaces/IVectorIndex.h"
 #include "Templates/UniquePtr.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -38,15 +38,17 @@ public:
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
 	virtual TArray<uint8> Serialize() const override;
+	virtual bool Contains(int64 ID) const override;
+	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const override;
 
 	/** Deserialize a full flat index. */
 	static TUniquePtr<FFlatVectorIndex> Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension);
 
 private:
-	FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap* InIndex);
+	FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap2* InIndex);
 
 	int32 Dimension;
-	faiss::IndexIDMap* IndexWithIDs = nullptr;
+	faiss::IndexIDMap2* IndexWithIDs = nullptr;
 	mutable FRWLock IndexLock;
 };
 

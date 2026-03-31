@@ -87,16 +87,16 @@ namespace UE::SemanticSearch
 		});
 	}
 
-	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable)
+	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
-		return GetOrCreateTask(InAssetData, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
+		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetEmbeddingData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage) mutable
 			{
 				FAssetEmbeddingResult Result;
 				Result.Embedding = MoveTemp(EmbeddingData.Embedding);
 				OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
-			});
+			}, bBuildOnMiss);
 		});
 	}
 

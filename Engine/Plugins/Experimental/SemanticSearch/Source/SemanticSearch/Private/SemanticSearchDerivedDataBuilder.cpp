@@ -80,7 +80,7 @@ FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAsse
 {
 }
 
-void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable)
+void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable, bool bBuildOnMiss)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetEmbeddingData");
 	{
@@ -103,7 +103,7 @@ void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbed
 	Request.Policy = GetCachePolicy();
 
 	FRequestBarrier Barrier(*this);
-	GetCache().GetChunks({ Request }, *this, [this](FCacheGetChunkResponse&& Response) mutable
+	GetCache().GetChunks({ Request }, *this, [this, bBuildOnMiss](FCacheGetChunkResponse&& Response) mutable
 		{
 			if (Response.Status == EStatus::Ok && Response.RawData.GetSize() > 0)
 			{
@@ -119,7 +119,14 @@ void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbed
 			else if (Response.Status != EStatus::Canceled)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetEmbeddingData::DDCMiss");
-				this->BuildDerivedData();
+				if (bBuildOnMiss)
+				{
+					this->BuildDerivedData();
+				}
+				else
+				{
+					BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData(), FString(TEXT("Not cached")));
+				}
 			}
 			else
 			{
@@ -207,7 +214,7 @@ void FSemanticSearchBuildCacheTask::CacheData()
 
 DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor)
 {
-	constexpr FGuid SemanticSearchDerivedDataGuid(0xA3D4A6CE, 0xB6C04E41, 0xABC5B4C2, 0x999D0095);
+	constexpr FGuid SemanticSearchDerivedDataGuid(0x538A7DB0, 0x80304195, 0x84016942, 0xD8879E0A);
 	FMemoryHasherBlake3 HashWriter;
 
 	// The Hasher won't modify the value

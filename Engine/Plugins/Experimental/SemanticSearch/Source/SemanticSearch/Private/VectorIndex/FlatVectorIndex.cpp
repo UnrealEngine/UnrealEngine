@@ -16,10 +16,10 @@ FFlatVectorIndex::FFlatVectorIndex(int32 InDimension)
 	: Dimension(InDimension)
 {
 	faiss::IndexFlatL2* FlatIndex = new faiss::IndexFlatL2(Dimension);
-	IndexWithIDs = new faiss::IndexIDMap(FlatIndex);
+	IndexWithIDs = new faiss::IndexIDMap2(FlatIndex);
 }
 
-FFlatVectorIndex::FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap* InIndex)
+FFlatVectorIndex::FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap2* InIndex)
 	: Dimension(InDimension)
 	, IndexWithIDs(InIndex)
 {
@@ -104,6 +104,25 @@ int64 FFlatVectorIndex::GetCount() const
 	return IndexWithIDs->ntotal;
 }
 
+bool FFlatVectorIndex::Contains(int64 ID) const
+{
+	FReadScopeLock ReadLock(IndexLock);
+	return IndexWithIDs->rev_map.find(ID) != IndexWithIDs->rev_map.end();
+}
+
+bool FFlatVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const
+{
+	FReadScopeLock ReadLock(IndexLock);
+	if (IndexWithIDs->rev_map.find(ID) == IndexWithIDs->rev_map.end())
+	{
+		return false;
+	}
+
+	OutEmbedding.SetNumUninitialized(Dimension);
+	IndexWithIDs->reconstruct(static_cast<faiss::idx_t>(ID), OutEmbedding.GetData());
+	return true;
+}
+
 TArray<uint8> FFlatVectorIndex::Serialize() const
 {
 	FReadScopeLock ReadLock(IndexLock);
@@ -129,7 +148,7 @@ TUniquePtr<FFlatVectorIndex> FFlatVectorIndex::Deserialize(TConstArrayView<uint8
 		return nullptr;
 	}
 
-	faiss::IndexIDMap* IDMapIndex = static_cast<faiss::IndexIDMap*>(LoadedIndex);
+	faiss::IndexIDMap2* IDMapIndex = static_cast<faiss::IndexIDMap2*>(LoadedIndex);
 	return TUniquePtr<FFlatVectorIndex>(new FFlatVectorIndex(ExpectedDimension, IDMapIndex));
 }
 
