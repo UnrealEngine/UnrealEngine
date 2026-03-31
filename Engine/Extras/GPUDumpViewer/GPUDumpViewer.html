@@ -5597,6 +5597,17 @@ function update_href_selection(parent)
 			a.classList.remove('match_location_hash');
 		}
 	};
+
+	// Scroll the pass hierarchy view to keep the selected pass visible if '-' or '+' is used
+	var pass_hierarchy = document.getElementById('pass_hierarchy');
+	if (pass_hierarchy)
+	{
+		var selected = pass_hierarchy.querySelector('a.match_location_hash');
+		if (selected)
+		{
+			selected.scrollIntoView({block:'nearest', behavior:'instant'});
+		}
+	}
 }
 
 function update_value_selection(parent, selected_value)
