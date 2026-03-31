@@ -916,13 +916,7 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 				{
 					// TSF Implementation
 					ITfDocumentMgr* Unused;
-					Result = TSFThreadManager->AssociateFocus(Hwnd, TSFDisabledDocumentManager, &Unused);
-					if (FAILED(Result))
-					{
-						TCHAR ErrorMsg[1024];
-						FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-						UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Deactivating a context failed while associating focus on the disabled TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
-					}
+					TSFThreadManager->AssociateFocus(Hwnd, TSFDisabledDocumentManager, &Unused);
 
 					// IMM Implementation
 					::ImmAssociateContext(Hwnd, nullptr);
