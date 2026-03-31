@@ -444,6 +444,15 @@ FFeedbackContextEditor::FFeedbackContextEditor()
 	
 }
 
+static bool IsFallbackSplashScreenAllowed()
+{
+#if WITH_EDITOR
+	return !FApp::IsUnattended() && !IsRunningDedicatedServer() && FPlatformProcess::SupportsMultithreading() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
+#else
+	return false;
+#endif
+}
+
 void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelButton )
 {
 	FFeedbackContext::StartSlowTask( Task, bShowCancelButton );
@@ -505,40 +514,48 @@ void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelB
 				UE_LOG(LogSlate, Log, TEXT("Prevented a slow task dialog from being summoned while a context menu was open"));
 			}
 
-			if (!bProgressWindowShown && !bHaveOpenMenu && FSlateApplication::Get().CanDisplayWindows())
+			if (!bProgressWindowShown && !bHaveOpenMenu)
 			{
-				FOnCancelClickedDelegate OnCancelClicked;
-				if (bShowCancelButton)
+				if (FSlateApplication::Get().CanDisplayWindows())
 				{
-					// The cancel button is only displayed if a delegate is bound to it.
-					OnCancelClicked = FOnCancelClickedDelegate::CreateRaw(this, &FFeedbackContextEditor::OnUserCancel);
+					FOnCancelClickedDelegate OnCancelClicked;
+					if (bShowCancelButton)
+					{
+						// The cancel button is only displayed if a delegate is bound to it.
+						OnCancelClicked = FOnCancelClickedDelegate::CreateRaw(this, &FFeedbackContextEditor::OnUserCancel);
+					}
+
+					const bool bFocus = FApp::HasFocus();
+					FReceiveUserCancelDelegate ReceiveUserCancelDelegate = FReceiveUserCancelDelegate::CreateRaw(this, &FFeedbackContextEditor::ReceivedUserCancel);
+					TSharedRef<SWindow> SlowTaskWindowRef = SNew(SWindow)
+						.SizingRule(ESizingRule::Autosized)
+						.AutoCenter(EAutoCenter::PreferredWorkArea)
+						.IsPopupWindow(true)
+						.CreateTitleBar(true)
+						.ActivationPolicy(bFocus ? EWindowActivationPolicy::Always : EWindowActivationPolicy::Never)
+						.FocusWhenFirstShown(bFocus);
+
+					SlowTaskWindowRef->SetContent(
+						SNew(SSlowTaskWidget)
+						.ScopeStack(GetScopeStackSharedPtr())
+						.OnCancelClickedDelegate(OnCancelClicked)
+						.ReceiveUserCancelDelegate(ReceiveUserCancelDelegate)
+					);
+
+					SlowTaskWindow = SlowTaskWindowRef;
+
+					const bool bSlowTask = true;
+					FSlateApplication::Get().AddModalWindow(SlowTaskWindowRef, ParentWindow, bSlowTask);
+
+					SlowTaskWindowRef->ShowWindow();
+
+					TickSlate(SlowTaskWindow.Pin());
 				}
-
-				const bool bFocus = FApp::HasFocus();
-				FReceiveUserCancelDelegate ReceiveUserCancelDelegate = FReceiveUserCancelDelegate::CreateRaw(this, &FFeedbackContextEditor::ReceivedUserCancel);
-				TSharedRef<SWindow> SlowTaskWindowRef = SNew(SWindow)
-					.SizingRule(ESizingRule::Autosized)
-					.AutoCenter(EAutoCenter::PreferredWorkArea)
-					.IsPopupWindow(true)
-					.CreateTitleBar(true)
-					.ActivationPolicy(bFocus ? EWindowActivationPolicy::Always : EWindowActivationPolicy::Never)
-					.FocusWhenFirstShown(bFocus);
-
-				SlowTaskWindowRef->SetContent(
-					SNew(SSlowTaskWidget)
-					.ScopeStack(GetScopeStackSharedPtr())
-					.OnCancelClickedDelegate(OnCancelClicked)
-					.ReceiveUserCancelDelegate(ReceiveUserCancelDelegate)
-				);
-
-				SlowTaskWindow = SlowTaskWindowRef;
-
-				const bool bSlowTask = true;
-				FSlateApplication::Get().AddModalWindow(SlowTaskWindowRef, ParentWindow, bSlowTask);
-
-				SlowTaskWindowRef->ShowWindow();
-
-				TickSlate(SlowTaskWindow.Pin());
+				else if(IsFallbackSplashScreenAllowed() && !FPlatformSplash::IsShown())
+				{
+					bFallbackSplashScreenVisible = true;
+					FPlatformSplash::Show();
+				}
 			}
 
 			FPlatformSplash::SetSplashText(SplashTextType::StartupProgress, Task);
@@ -554,6 +571,10 @@ void FFeedbackContextEditor::FinalizeSlowTask()
 		Window->SetContent(SNullWidget::NullWidget);
 		Window->RequestDestroyWindow();
 		SlowTaskWindow.Reset();
+	}
+	if (bFallbackSplashScreenVisible)
+	{
+		FPlatformSplash::Hide();
 	}
 
 	FFeedbackContext::FinalizeSlowTask( );
