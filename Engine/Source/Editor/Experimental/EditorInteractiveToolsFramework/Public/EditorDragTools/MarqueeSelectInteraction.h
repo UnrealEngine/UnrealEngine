@@ -23,7 +23,7 @@ class UMarqueeSelectInteraction : public UDragToolInteraction
 public:
 	UMarqueeSelectInteraction();
 
-	UE_API virtual void Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
+	UE_API virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState) override;
 	
 protected:
 

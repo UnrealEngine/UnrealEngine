@@ -310,24 +310,28 @@ void UViewportInteractionsBehaviorSource::Tick(float InDeltaTime) const
 	}
 }
 
-void UViewportInteractionsBehaviorSource::RenderTools(IToolsContextRenderAPI* InRenderAPI) const
+void UViewportInteractionsBehaviorSource::RenderTools(
+	FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas
+) const
 {
-	for (const TPair<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
-	{
-		if (UViewportInteraction* Interaction = Pair.Value)
-		{
-			Interaction->Render(InRenderAPI);
-		}
-	}
-}
+	const FViewportClient* Focused = GetEditorViewportClient();
+	const FViewportClient* Hovered = GetHoveredEditorViewportClient();
 
-void UViewportInteractionsBehaviorSource::DrawTools(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) const
-{
+	EViewInteractionState InteractionState = EViewInteractionState::None;
+	if (InViewportClient == Focused)
+	{
+		InteractionState = EViewInteractionState::Focused;
+	}
+	else if (InViewportClient == Hovered)
+	{
+		InteractionState = EViewInteractionState::Hovered;
+	}
+
 	for (const TPair<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
 	{
 		if (UViewportInteraction* Interaction = Pair.Value)
 		{
-			Interaction->Draw(InCanvas, InRenderAPI);
+			Interaction->Render(InSceneView, InCanvas, InteractionState);
 		}
 	}
 }

@@ -31,14 +31,18 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::BindSele
 	SelectionManager = InSelectionManager;
 }
 
-void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
+void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Render(
+	const FSceneView* View,
+	FCanvas* Canvas,
+    EViewInteractionState InteractionState
+    )
 {
-	if (!ensure(InRenderAPI) || !ensure(InCanvas))
+	if (!IsDragging() || InteractionState != EViewInteractionState::Focused)
 	{
 		return;
 	}
 
-	if (!IsDragging() || InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!Canvas || !View)
 	{
 		return;
 	}
@@ -52,23 +56,18 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCa
 	SelectionManager->GetSelectionWorldFrame(SelectionFrame);
 
 	double Radius = SelectionManager->GetSoftSelectionRadius();
-
-	const FSceneView* SceneView = InRenderAPI->GetSceneView();
-	if (!SceneView)
-	{
-		return;
-	}
 	
 	FVector2D OriginPixel; 
-	SceneView->WorldToPixel(SelectionFrame.Origin, OriginPixel);
-	OriginPixel /= InCanvas->GetDPIScale();
+	View->WorldToPixel(SelectionFrame.Origin, OriginPixel);
+	OriginPixel /= Canvas->GetDPIScale();
 
-	FVector RadiusSamplePoint = SelectionFrame.Origin + SceneView->GetViewUp() * Radius;
+	FVector RadiusSamplePoint = SelectionFrame.Origin + View->GetViewUp() * Radius;
 	FVector2D RadiusSamplePointPixel;
-	SceneView->WorldToPixel(RadiusSamplePoint, RadiusSamplePointPixel);
-	RadiusSamplePointPixel /= InCanvas->GetDPIScale();
-
+	View->WorldToPixel(RadiusSamplePoint, RadiusSamplePointPixel);
+	RadiusSamplePointPixel /= Canvas->GetDPIScale();
+	
 	double PixelRadius = FMath::Abs(RadiusSamplePointPixel.Y - OriginPixel.Y);
+
 
 	const int32 NumSides = FMath::Max(20, (int)PixelRadius / 25);
 	const double AngleDelta = 2.0 * UE_PI / NumSides;
@@ -83,7 +82,7 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCa
 
 		FCanvasLineItem LineItem{ FVector2D(LastVertex), FVector2D(Vertex) };
 		LineItem.SetColor(FLinearColor::Green);
-		InCanvas->DrawItem(LineItem);
+		Canvas->DrawItem(LineItem);
 
 		LastVertex = Vertex;
 	}

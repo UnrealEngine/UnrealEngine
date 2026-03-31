@@ -18,9 +18,9 @@ public:
 	USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction();
 
 	void BindSelectionManager(UGeometrySelectionManager* InSelectionManager);
-
-	virtual void Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
-
+	
+	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState) override;
+	
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
@@ -36,3 +36,4 @@ protected:
 	
 	TWeakObjectPtr<UGeometrySelectionManager> SelectionManager;
 };
+

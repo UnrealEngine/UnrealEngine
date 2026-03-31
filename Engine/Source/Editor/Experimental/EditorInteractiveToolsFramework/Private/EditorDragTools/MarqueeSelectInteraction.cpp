@@ -18,14 +18,14 @@ UMarqueeSelectInteraction::UMarqueeSelectInteraction()
 	RegisterInputBehavior(ClickDragBehavior);
 }
 
-void UMarqueeSelectInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
+void UMarqueeSelectInteraction::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState)
 {
-	if (!ensure(InRenderAPI) || !ensure(InCanvas))
+	if (!IsDragging() || InteractionState != EViewInteractionState::Focused)
 	{
 		return;
 	}
 
-	if (!IsDragging() || InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!Canvas || !View)
 	{
 		return;
 	}
@@ -33,12 +33,12 @@ void UMarqueeSelectInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* 
 	if (IsWindowSelection())
 	{
 		FCanvasBoxItem BoxItem(
-			FVector2D(Start.X, Start.Y) / InCanvas->GetDPIScale(),
-			FVector2D(End.X - Start.X, End.Y - Start.Y) / InCanvas->GetDPIScale()
+			FVector2D(Start.X, Start.Y) / Canvas->GetDPIScale(),
+			FVector2D(End.X - Start.X, End.Y - Start.Y) / Canvas->GetDPIScale()
 		);
 
 		BoxItem.SetColor(FLinearColor::White);
-		InCanvas->DrawItem(BoxItem);
+		Canvas->DrawItem(BoxItem);
 	}
 	else
 	{
@@ -57,15 +57,15 @@ void UMarqueeSelectInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* 
 		}
 
 		FCanvasDashedBoxItem BoxItem(
-			FVector2D(LocalStart.X, LocalStart.Y) / InCanvas->GetDPIScale(),
-			FVector2D(LocalEnd.X - LocalStart.X, LocalEnd.Y - LocalStart.Y) / InCanvas->GetDPIScale()
+			FVector2D(LocalStart.X, LocalStart.Y) / Canvas->GetDPIScale(),
+			FVector2D(LocalEnd.X - LocalStart.X, LocalEnd.Y - LocalStart.Y) / Canvas->GetDPIScale()
 		);
 
 		BoxItem.DashLength = 12.0f;
 		BoxItem.DashGap = 6.0f;
 		BoxItem.SetColor(FLinearColor::White);
 
-		InCanvas->DrawItem(BoxItem);
+		Canvas->DrawItem(BoxItem);
 	}
 }
 
