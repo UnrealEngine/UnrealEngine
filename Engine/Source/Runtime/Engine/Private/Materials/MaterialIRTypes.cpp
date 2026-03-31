@@ -10,19 +10,27 @@ namespace MIR
 
 const TCHAR* TypeKindToString(ETypeKind Kind)
 {
+    #define CASE(Name) case ETypeKind::Name: return TEXT(#Name); 
+    
 	switch (Kind)
 	{
-		case ETypeKind::Poison: return TEXT("Poison");
-		case ETypeKind::Void: return TEXT("Void");
-		case ETypeKind::Primitive: return TEXT("Primitive");
-		case ETypeKind::Aggregate: return TEXT("Aggregate");
-		case ETypeKind::Texture: return TEXT("Texture");
-		case ETypeKind::RuntimeVirtualTexture: return TEXT("RuntimeVirtualTexture");
-		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
-		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
-		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
+		CASE(Poison)
+		CASE(Void)
+		CASE(Primitive)
+		CASE(Aggregate)
+		CASE(Texture2D)
+		CASE(TextureCube)
+		CASE(Texture2DArray)
+		CASE(TextureCubeArray)
+		CASE(Texture3D)
+		CASE(RuntimeVirtualTexture)
+		CASE(ParameterCollection)
+		CASE(SubstrateData)
+		CASE(VTPageTableResult)
 		default: UE_MIR_UNREACHABLE();
 	}
+	
+	#undef CASE
 }
 
 bool ScalarKindIsArithmetic(EScalarKind Kind)
@@ -96,11 +104,11 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);
 		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_Texture2D: return FType::MakeTexture();
-		case MCT_TextureCube: return FType::MakeTexture();
-		case MCT_Texture2DArray: return FType::MakeTexture();
-		case MCT_TextureCubeArray: return FType::MakeTexture();
-		case MCT_VolumeTexture: return FType::MakeTexture();
+		case MCT_Texture2D: return FType::MakeTexture2D();
+		case MCT_TextureCube: return FType::MakeTextureCube();
+		case MCT_Texture2DArray: return FType::MakeTexture2DArray();
+		case MCT_TextureCubeArray: return FType::MakeTextureCubeArray();
+		case MCT_VolumeTexture: return FType::MakeTexture3D();
 		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
@@ -128,7 +136,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::Scalar: return FType::MakeFloatScalar();
 		case EMaterialParameterType::Vector: return FType::MakeFloatVector(4);
 		case EMaterialParameterType::DoubleVector: return FType::MakeDoubleVector(4);
-		case EMaterialParameterType::Texture: return FType::MakeTexture();
+		case EMaterialParameterType::Texture: return FType::MakeTexture2D();
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
@@ -182,10 +190,38 @@ FType FType::MakeParameterCollection()
 	return Type;
 }
 
-FType FType::MakeTexture()
+FType FType::MakeTexture2D()
 {
 	FType Type{};
-	Type.Kind = ETypeKind::Texture;
+	Type.Kind = ETypeKind::Texture2D;
+	return Type;
+}
+
+FType FType::MakeTextureCube()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::TextureCube;
+	return Type;
+}
+
+FType FType::MakeTexture2DArray()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::Texture2DArray;
+	return Type;
+}
+
+FType FType::MakeTextureCubeArray()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::TextureCubeArray;
+	return Type;
+}
+
+FType FType::MakeTexture3D()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::Texture3D;
 	return Type;
 }
 

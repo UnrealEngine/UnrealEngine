@@ -257,6 +257,12 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 		switch (Type.GetKind())
 		{
 			case MIR::ETypeKind::Void: Printer << TEXTVIEW("void"); break;
+			case MIR::ETypeKind::Texture2D: Printer << TEXTVIEW("Texture2D"); break;
+			case MIR::ETypeKind::TextureCube: Printer << TEXTVIEW("TextureCube"); break;
+			case MIR::ETypeKind::Texture2DArray: Printer << TEXTVIEW("Texture2DArray"); break;
+			case MIR::ETypeKind::TextureCubeArray: Printer << TEXTVIEW("TextureCubeArray"); break;
+			case MIR::ETypeKind::Texture3D: Printer << TEXTVIEW("Texture3D"); break;
+			case MIR::ETypeKind::RuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
 			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
 			default: UE_MIR_UNREACHABLE();
@@ -576,12 +582,12 @@ struct FEntryPointCodeGen
 
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureMaterialType(TextureUniform->Texture->GetMaterialType(), true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
 	}
 
 	void LowerVirtualTextureUniform(const MIR::FVirtualTextureUniform* VirtualTextureUniform)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureMaterialType(MCT_TextureVirtual, true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(MIR::FType::MakeRuntimeVirtualTexture(), true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -1405,30 +1411,23 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	ENoOp LowerTextureMaterialType(EMaterialValueType TextureType, bool bForResourceDeclarations)
+	ENoOp LowerTextureTypeKind(const MIR::FType& Type, bool bForResourceDeclarations)
 	{
-		switch (TextureType)
+	    // @massimo.tristano Double check we need this.
+		if (bForResourceDeclarations && Type.Is(MIR::ETypeKind::Texture3D))
 		{
-			case MCT_Texture2D: Printer << TEXTVIEW("Texture2D"); break;
-			case MCT_TextureCube: Printer << TEXTVIEW("TextureCube"); break;
-			case MCT_Texture2DArray: Printer << TEXTVIEW("Texture2DArray"); break;
-			case MCT_TextureCubeArray: Printer << TEXTVIEW("TextureCubeArray"); break;
-			case MCT_VolumeTexture: Printer << (bForResourceDeclarations ? TEXTVIEW("VolumeTexture") : TEXTVIEW("Texture3D")); break;
-			case MCT_TextureExternal: Printer << TEXTVIEW("Texture2D"); break;
-			case MCT_TextureVirtual: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
-			default: UE_MIR_UNREACHABLE();
+			Printer << TEXTVIEW("VolumeTexture");
+		}
+		else
+		{
+			Printer << Type;
 		}
 		return NoOp;
 	}
 
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		switch (TextureRead->TextureUniform->Kind)
-		{
-			case MIR::EValueKind::VK_TextureUniform: 		LowerTextureMaterialType(TextureRead->TextureUniform->As<MIR::FTextureUniform>()->Texture->GetMaterialType(), false); break;
-			case MIR::EValueKind::VK_VirtualTextureUniform: LowerTextureMaterialType(MCT_TextureVirtual, false); break;
-			default: UE_MIR_UNREACHABLE();
-		}
+		LowerTextureTypeKind(TextureRead->TextureUniform->Type, false);
 
 		switch (TextureRead->Mode)
 		{
@@ -1795,7 +1794,21 @@ struct FEntryPointCodeGen
 			else
 			{
 				// Input-only parameters instead can inline their value instead
+				const MIR::FType& ParamType = Call->Function->Parameters[i].Type;
+
+				if (ParamType.IsDouble())
+				{
+					// LWC types get two values: first the value demoted to float, then the raw LWC value
+					Printer << TEXTVIEW("WSDemote(") << LowerValue(Call->Arguments[i]) << TEXTVIEW("), ");
+				}
+
 				Printer << LowerValue(Call->Arguments[i]);
+
+				// Texture parameters require an accompanying sampler argument
+				if (ParamType.IsTexture())
+				{
+					Printer << TEXTVIEW(", ") << LowerValue(Call->Arguments[i]) << TEXTVIEW("Sampler");
+				}
 			}
 		}
 		Printer << EndArgs;
@@ -2304,7 +2317,32 @@ static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FS
 				: TEXTVIEW("out "));
 
 				// Type and name
-				Printer << Function->Parameters[i].Type << TEXT(' ') << *Function->Parameters[i].Name.ToString();
+				const MIR::FType& ParamType = Function->Parameters[i].Type;
+				const FString& ParamName = Function->Parameters[i].Name.ToString();
+
+				if (ParamType.IsDouble())
+				{
+					// LWC types get two parameters: first a demoted float version, then the raw LWC value.
+					// This way legacy custom expressions can continue to operate on regular float values.
+					int32 NumComp = ParamType.GetPrimitive().NumComponents();
+					Printer << TEXTVIEW("float");
+					if (NumComp > 1)
+					{
+						Printer << NumComp;
+					}
+					Printer << TEXT(' ') << *ParamName;
+					Printer << TEXTVIEW(", ") << ParamType << TEXTVIEW(" LWC") << *ParamName;
+				}
+				else
+				{
+					Printer << ParamType << TEXT(' ') << *ParamName;
+
+					// Texture parameters require an accompanying sampler argument
+					if (ParamType.IsTexture())
+					{
+						Printer << TEXTVIEW(", SamplerState ") << *ParamName << TEXTVIEW("Sampler");
+					}
+				}
 			}
 
 			Printer << EndArgs << OpenBlock;

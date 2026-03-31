@@ -1168,7 +1168,7 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 		return Poison();
 	}
 
-	FTextureUniform Proto = MakePrototype<FTextureUniform>(FType::MakeTexture());
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(FType::FromMaterialValueType(Texture->GetMaterialType()));
 	Proto.Name = FScriptName{ Name };
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
@@ -3655,20 +3655,15 @@ static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
 		return;
 	}
 
-	// @massimo.tristano Instead of looking inside Texture's object, add various FTypes to match all texture types (right now we have a single "Texture" to capture them all).
-	if (const UTexture* TextureObject = Cast<UTexture>(Texture->GetTextureObject()))
+	MIR::ETypeKind Kind = Texture->Type.GetKind();
+	if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::TextureCubeArray || Kind == MIR::ETypeKind::Texture3D)
 	{
-		EMaterialValueType MaterialValueType = TextureObject->GetMaterialType();
-		if (MaterialValueType == MCT_TextureCube || MaterialValueType == MCT_Texture2DArray || MaterialValueType == MCT_VolumeTexture)
-		{
-			// These texture types require a float3 texture coordinate
-			TexCoord = Em.CastToFloat(TexCoord, 3);
-			return;
-		}
+		TexCoord = Em.CastToFloat(TexCoord, 3);
 	}
-
-	// By default, cast TexCoord to a float2
-	TexCoord = Em.CastToFloat(TexCoord, 2);
+	else
+	{
+		TexCoord = Em.CastToFloat(TexCoord, 2);
+	}
 }
 
 FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes)

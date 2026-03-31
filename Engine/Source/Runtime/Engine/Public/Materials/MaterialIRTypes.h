@@ -20,8 +20,12 @@ enum class ETypeKind : uint8
 	Aggregate,	// A material aggregate.
 
 	// Opaque Objects
-	
-	Texture,				// A texture object.
+
+	Texture2D,				// A 2D texture object.
+	TextureCube,			// A cube texture object.
+	Texture2DArray,			// A 2D texture array object.
+	TextureCubeArray,		// A cube texture array object.
+	Texture3D,				// A 3D (volume) texture object.
 	RuntimeVirtualTexture,	// A runtime virtual texture object.
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
@@ -189,8 +193,20 @@ struct FType
 	// Returns the Material Parameter Collection object type.
 	static FType MakeParameterCollection();
 
-	// Returns the Texture object type.
-	static FType MakeTexture();
+	// Returns the Texture2D object type.
+	static FType MakeTexture2D();
+
+	// Returns the TextureCube object type.
+	static FType MakeTextureCube();
+
+	// Returns the Texture2DArray object type.
+	static FType MakeTexture2DArray();
+
+	// Returns the TextureCubeArray object type.
+	static FType MakeTextureCubeArray();
+
+	// Returns the Texture3D object type.
+	static FType MakeTexture3D();
 
 	// Returns the RuntimeVirtualTexture object type.
 	static FType MakeRuntimeVirtualTexture();
@@ -255,8 +271,8 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is a Texture object.
-	bool IsTexture() const { return Kind == ETypeKind::Texture; }
+	// Returns whether this type is any non-virtual texture object.
+	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D; }
 
 	// Returns whether this type is a RuntimeVirtualTexture object.
 	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }
