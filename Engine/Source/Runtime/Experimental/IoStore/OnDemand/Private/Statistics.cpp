@@ -503,13 +503,17 @@ CSV_DEFINE_STAT(Iax, InstallerInstallCount);
 CSV_DEFINE_STAT(Iax, InstallerInflightCount);
 CSV_DEFINE_STAT(Iax, InstallerDownloadedMiB);
 CSV_DEFINE_STAT(Iax, InstallerDurationAvgMs);
+CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 
-CSV_DEFINE_STAT(Iax, InstallCachePurgeCount);
-CSV_DEFINE_STAT(Iax, InstallCacheDefragCount);
-CSV_DEFINE_STAT(Iax, InstallCacheWriteCount);
-CSV_DEFINE_STAT(Iax, InstallCacheWriteMiB);
-CSV_DEFINE_STAT(Iax, InstallCacheDecodeErrorCount);
-CSV_DEFINE_STAT(Iax, InstallCacheAvgCacheHitPct);
+#define DEFINE_CAS_STATS_FOR_CSV(CasType) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCachePurgeCount) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDefragCount) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteCount) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteMiB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount)
+
+ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CAS_STATS_FOR_CSV)
+#undef DEFINE_CAS_STATS_FOR_CSV
 
 CSV_DEFINE_STAT(Iax, StreamingCacheWriteCount);
 CSV_DEFINE_STAT(Iax, StreamingCacheWriteMiB);
@@ -572,8 +576,6 @@ struct FInstallerAnalytics
 	uint64 DownloadedBytes = 0;
 	uint64 TotalInstallDurationMs = 0;
 	double TotalCacheHitRatio = 0.0;
-	double TotalFragmentionRatio = 0.0;
-	double DefraggedBlockFragmentionRatio = 0.0;
 };
 FMutex FInstallerAnalytics::Mutex;
 static FInstallerAnalytics InstallerAnalytics;
@@ -581,10 +583,17 @@ static FInstallerAnalytics InstallerAnalytics;
 ////////////////////////////////////////////////////////////////////////////////
 struct FInstallCacheAnalytics
 {
-	void Lock()		{ Mutex.Lock(); }
-	void Unlock()	{ Mutex.Unlock(); }
 	static FMutex Mutex; 
 
+	// Stats not associated with a particular CAS
+	struct FShared
+	{
+		uint64 ResolveErrorCount = 0;
+	};
+
+	static FShared Shared;
+
+	// CAS specific stats
 	uint64 VerificationRemovedBlockCount = 0;
 	uint64 FlushCount = 0;
 	uint64 FlushErrorCount = 0;
@@ -606,28 +615,53 @@ struct FInstallCacheAnalytics
 	uint64 MaxReferencedBlockSize = 0;
 	uint64 MaxReferencedSize = 0;
 	uint64 MaxFragmentedSize = 0;
-	int64 OldestBlockAccess = FDateTime::MaxValue().GetTicks();
 	uint32 StartupErrorCode = 0;
+
+	double TotalFragmentionRatio = 0.0;
+	double DefraggedBlockFragmentionRatio = 0.0;
+
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+
+	static FInstallCacheAnalytics& Get(EOnDemandInstallCasType CasType)
+	{
+		check(CasType != EOnDemandInstallCasType::None);
+
+		// Please update this function if you hit this static assert
+		static_assert(EOnDemandInstallCasType::Count == 2);
+
+		if constexpr(FPlatformProperties::SupportsMemoryMappedFiles())
+		{
+			if (CasType == EOnDemandInstallCasType::MMap)
+			{
+				static FInstallCacheAnalytics MMapCacheAnalytics{ .CasType = EOnDemandInstallCasType::MMap };
+				return MMapCacheAnalytics;
+			}
+		}
+		
+		static FInstallCacheAnalytics InstallCacheAnalytics{ .CasType = EOnDemandInstallCasType::General };
+		return InstallCacheAnalytics;
+	}
 };
 FMutex FInstallCacheAnalytics::Mutex;
-static FInstallCacheAnalytics InstallCacheAnalytics;
+FInstallCacheAnalytics::FShared FInstallCacheAnalytics::Shared;
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FInstallCacheCounters
 {
-	FInstallCacheCounters()
-		: MaxCacheSize(TEXT("Iax/InstallCache/MaxCacheSize"), TraceCounterDisplayHint_Memory)
-		, CacheSize(TEXT("Iax/InstallCache/CacheSize"), TraceCounterDisplayHint_Memory)
-		, FlushedBytes(TEXT("Iax/IntallCache/WriteBytes"), TraceCounterDisplayHint_Memory)
-		, FlushCount(TEXT("Iax/InstallCache/WriteCount"), TraceCounterDisplayHint_None)
-		, InMemoryBytes(TEXT("Iax/InstallCache/InMemoryBytes"), TraceCounterDisplayHint_Memory)
-		, InMemoryCount(TEXT("Iax/InstallCache/InMemoryCount"), TraceCounterDisplayHint_None)
-		, ReadBytes(TEXT("Iax/InstallCache/ReadBytes"), TraceCounterDisplayHint_Memory)
-		, ReadCount(TEXT("Iax/InstallCache/ReadCount"), TraceCounterDisplayHint_None)
-		, PurgeCount(TEXT("Iax/InstallCache/PurgeCount"), TraceCounterDisplayHint_None)
-		, DefragCount(TEXT("Iax/InstallCache/DefragCount"), TraceCounterDisplayHint_None)
-		, ReadErrorCount(TEXT("Iax/InstallCache/ReadErrorCount"), TraceCounterDisplayHint_None)
-		, ReadDecodeErrorCount(TEXT("Iax/InstallCache/ReadDecodeErrorCount"), TraceCounterDisplayHint_None)
+	FInstallCacheCounters(EOnDemandInstallCasType InCasType)
+		: MaxCacheSize(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/MaxCacheSize"),			LexToString(InCasType)), TraceCounterDisplayHint_Memory)
+		, CacheSize(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/CacheSize"),				LexToString(InCasType)), TraceCounterDisplayHint_Memory)
+		, FlushedBytes(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/WriteBytes"),			LexToString(InCasType)), TraceCounterDisplayHint_Memory)
+		, FlushCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/WriteCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, InMemoryBytes(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/InMemoryBytes"),			LexToString(InCasType)), TraceCounterDisplayHint_Memory)
+		, InMemoryCount(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/InMemoryCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, ReadBytes(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/ReadBytes"),				LexToString(InCasType)), TraceCounterDisplayHint_Memory)
+		, ReadCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/ReadCount"),				LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, PurgeCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/PurgeCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, DefragCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/DefragCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, ReadErrorCount(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/ReadErrorCount"),		LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, ReadDecodeErrorCount(TraceCounterNameType_Dynamic,	*FString::Printf(TEXT("Iax/InstallCache/%s/ReadDecodeErrorCount"),	LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, CasType(InCasType)
 	{ }
 
 	FCounterAtomicInt MaxCacheSize;
@@ -642,8 +676,38 @@ struct FInstallCacheCounters
 	FCounterAtomicInt DefragCount;
 	FCounterAtomicInt ReadErrorCount;
 	FCounterAtomicInt ReadDecodeErrorCount;
+
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+
+	// Stats not associated with a particular CAS
+	struct FShared
+	{
+		FCounterAtomicInt ResolveErrorCount{ TEXT("Iax/InstallCache/Shared/ResolveErrorCount"), TraceCounterDisplayHint_None };
+	};
+
+	static FShared Shared;
+
+	static FInstallCacheCounters& Get(EOnDemandInstallCasType CasType)
+	{
+		check(CasType != EOnDemandInstallCasType::None);
+
+		// Please update this function if you hit this static assert
+		static_assert(EOnDemandInstallCasType::Count == 2);
+
+		if constexpr (FPlatformProperties::SupportsMemoryMappedFiles())
+		{
+			if (CasType == EOnDemandInstallCasType::MMap)
+			{
+				static FInstallCacheCounters MMapCacheCounters{ EOnDemandInstallCasType::MMap };
+				return MMapCacheCounters;
+			}
+		}
+
+		static FInstallCacheCounters InstallCacheCounters{ EOnDemandInstallCasType::General };
+		return InstallCacheCounters;
+	}
 };
-FInstallCacheCounters InstallCacheCounters;
+FInstallCacheCounters::FShared FInstallCacheCounters::Shared;
 
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandIoBackendStats* GStatistics = nullptr;
@@ -724,11 +788,21 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 
 	// Install cache stats
 	{
-		CSV_CUSTOM_STAT_DEFINED(InstallCachePurgeCount, int32(InstallCacheCounters.PurgeCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallCacheDefragCount, int32(InstallCacheCounters.DefragCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallCacheWriteCount, int32(InstallCacheCounters.FlushCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallCacheWriteMiB, BytesToApproxMB(InstallCacheCounters.FlushedBytes.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallCacheDecodeErrorCount, int32(InstallCacheCounters.ReadDecodeErrorCount.Get()), ECsvCustomStatOp::Set);
+		#define DEFINE_CUSTOM_CAS_STATS_FOR_CSV(InCasType) \
+			{ \
+				FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(EOnDemandInstallCasType::InCasType); \
+				if (InstallCacheCounters.CasType == EOnDemandInstallCasType::InCasType) /* If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General*/ \
+				{ \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, int32(InstallCacheCounters.PurgeCount.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, int32(InstallCacheCounters.DefragCount.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, int32(InstallCacheCounters.FlushCount.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteMiB, BytesToApproxMB(InstallCacheCounters.FlushedBytes.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, int32(InstallCacheCounters.ReadDecodeErrorCount.Get()), ECsvCustomStatOp::Set) \
+				} \
+			}
+
+		ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CUSTOM_CAS_STATS_FOR_CSV)
+		#undef DEFINE_CUSTOM_CAS_STATS_FOR_CSV
 	}
 
 	// Installer stats
@@ -744,7 +818,7 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 		CSV_CUSTOM_STAT_DEFINED(InstallerInflightCount, int32(InflightCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedMiB, BytesToApproxMB(DownloadedBytes), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, int32(FMath::RoundToInt64(DurationAvgMs)), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallCacheAvgCacheHitPct, int32(FMath::RoundToInt64(CacheHitAvgPct)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerAvgCacheHitPct, int32(FMath::RoundToInt64(CacheHitAvgPct)), ECsvCustomStatOp::Set);
 	}
 
 	// HTTP stats
@@ -823,11 +897,16 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 				InstallCount, int32(DurationAvgMs), CacheHitAvgPct);
 		}
 
+		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 		{
-			const int64 WriteCount = InstallCacheCounters.FlushCount.Get();
-			const int64 WriteBytes = InstallCacheCounters.FlushedBytes.Get();
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB"),
-				WriteCount, double(WriteBytes) / 1024.0 / 1024.0);
+			FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+			if (InstallCacheCounters.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+			{
+				const int64 WriteCount = InstallCacheCounters.FlushCount.Get();
+				const int64 WriteBytes = InstallCacheCounters.FlushedBytes.Get();
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("%s InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB"),
+					LexToString(CasType), WriteCount, double(WriteBytes) / 1024.0 / 1024.0);
+			}
 		}
 
 		LastLogTime = Time;
@@ -1079,15 +1158,21 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 	}
 
 	// Print Install Cache
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
-		TStringBuilder<256> Sb;
-		Sb << TEXT("Install Cache: ");
-		Sb << TEXT(" Memory: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
-		Sb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
-		Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
-		Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
-		Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Sb.ToView()));
+		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+		if (InstallCacheCounters.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+		{
+			TStringBuilder<256> Sb;
+			Sb << LexToString(CasType);
+			Sb << TEXT(" Install Cache: ");
+			Sb << TEXT(" Memory: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
+			Sb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
+			Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
+			Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
+			Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Sb.ToView()));
+		}
 	}
 
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
@@ -1653,21 +1738,27 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		InstallerAnalytics = FInstallerAnalytics();
 	}
 
-	FInstallCacheAnalytics CurrentInstallCacheAnalytics;
+	FInstallCacheAnalytics::FShared CurrentSharedInstallCacheAnalytics;
+	TArray<FInstallCacheAnalytics, TInlineAllocator<EOnDemandInstallCasType::Count>> CurrentInstallCacheAnalytics;
 	{
-		TUniqueLock Lock(InstallCacheAnalytics);
-		CurrentInstallCacheAnalytics = InstallCacheAnalytics;
-		InstallCacheAnalytics = FInstallCacheAnalytics();
+		TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+
+		CurrentSharedInstallCacheAnalytics = FInstallCacheAnalytics::Shared;
+		FInstallCacheAnalytics::Shared = FInstallCacheAnalytics::FShared();
+
+		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+		{
+			FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+			if (InstallCacheAnalytics.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+			{
+				CurrentInstallCacheAnalytics.Add(InstallCacheAnalytics);
+				InstallCacheAnalytics = FInstallCacheAnalytics{ .CasType = CasType };
+			}
+		}
 	}
 
-	const FDateTime Now = FDateTime::UtcNow();
-	const FDateTime OldestBlockAccess(CurrentInstallCacheAnalytics.OldestBlockAccess);
-	const FTimespan OldestBlockAge = (Now >= OldestBlockAccess) ? (Now - OldestBlockAccess) : FTimespan::MaxValue();
-
 	const double AvgInstallDurationMs = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalInstallDurationMs / (double)CurrentInstallerAnalytics.InstallCount : 0.0;
-	const double AvgCacheHitRatio = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalCacheHitRatio / (double)CurrentInstallerAnalytics.InstallCount : 1.0;
-	const double AvgTotalFragmentationRatio = CurrentInstallCacheAnalytics.DefragCount > 0 ? (double)CurrentInstallerAnalytics.TotalFragmentionRatio / (double)CurrentInstallCacheAnalytics.DefragCount : 0.0;
-	const double AvgDefraggedBlockFragmentationRatio = CurrentInstallCacheAnalytics.DefragCount > 0 ? (double)CurrentInstallerAnalytics.DefraggedBlockFragmentionRatio / (double)CurrentInstallCacheAnalytics.DefragCount : 0.0;
+	const double AvgCacheHitRatio = CurrentInstallerAnalytics.InstallCount > 0 ? CurrentInstallerAnalytics.TotalCacheHitRatio / (double)CurrentInstallerAnalytics.InstallCount : 1.0;
 
 	#define INSTALLER_ANALYTICS_LIST(XANALYTIC) \
 		XANALYTIC(IadTotalInstallCount, CurrentInstallerAnalytics.InstallCount) \
@@ -1676,38 +1767,87 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		XANALYTIC(IadTotalDownloadedBytes, CurrentInstallerAnalytics.DownloadedBytes) \
 		XANALYTIC(IadTotalInstallDurationMs, CurrentInstallerAnalytics.TotalInstallDurationMs) \
 		XANALYTIC(IadAvgInstallDurationMs, AvgInstallDurationMs) \
-		XANALYTIC(IadAvgCacheHitRatio, AvgCacheHitRatio) \
-		XANALYTIC(IadAvgTotalFragmentationRatio, AvgTotalFragmentationRatio) \
-		XANALYTIC(IadAvgDefraggedBlockFragmentationRatio, AvgDefraggedBlockFragmentationRatio) \
-		XANALYTIC(IadInstallCacheStartupErrorCode, CurrentInstallCacheAnalytics.StartupErrorCode) \
-		XANALYTIC(IadInstallCacheVerificationRemovedBlockCount, CurrentInstallCacheAnalytics.VerificationRemovedBlockCount) \
-		XANALYTIC(IadInstallCacheFlushCount, CurrentInstallCacheAnalytics.FlushCount) \
-		XANALYTIC(IadInstallCacheFlushErrorCount, CurrentInstallCacheAnalytics.FlushErrorCount) \
-		XANALYTIC(IadInstallCacheFlushedBytes, CurrentInstallCacheAnalytics.FlushedBytes) \
-		XANALYTIC(IadInstallCacheDefragFlushCount, CurrentInstallCacheAnalytics.DefragFlushCount) \
-		XANALYTIC(IadInstallCacheDefragFlushErrorCount, CurrentInstallCacheAnalytics.DefragFlushErrorCount) \
-		XANALYTIC(IadInstallCacheDefragFlushedBytes, CurrentInstallCacheAnalytics.DefragFlushedBytes) \
-		XANALYTIC(IadInstallCachePurgeCount, CurrentInstallCacheAnalytics.PurgeCount) \
-		XANALYTIC(IadInstallCachePurgeErrorCount, CurrentInstallCacheAnalytics.PurgeErrorCount) \
-		XANALYTIC(IadInstallCacheDefragCount, CurrentInstallCacheAnalytics.DefragCount) \
-		XANALYTIC(IadInstallCacheDefragErrorCount, CurrentInstallCacheAnalytics.DefragErrorCount) \
-		XANALYTIC(IadInstallCacheJournalCommitCount, CurrentInstallCacheAnalytics.JournalCommitCount) \
-		XANALYTIC(IadInstallCacheJournalCommitErrorCount, CurrentInstallCacheAnalytics.JournalCommitErrorCount) \
-		XANALYTIC(IadInstallCacheMaxSize, CurrentInstallCacheAnalytics.MaxCacheSize) \
-		XANALYTIC(IadInstallCacheMaxUsageSize, CurrentInstallCacheAnalytics.MaxCacheUsageSize) \
-		XANALYTIC(IadInstallCacheMaxReferencedBlockSize, CurrentInstallCacheAnalytics.MaxReferencedBlockSize) \
-		XANALYTIC(IadInstallCacheMaxReferencedSize, CurrentInstallCacheAnalytics.MaxReferencedSize) \
-		XANALYTIC(IadInstallCacheMaxFragmentedSize, CurrentInstallCacheAnalytics.MaxFragmentedSize) \
-		XANALYTIC(IadInstallCacheOldestBlockAgeMinutes, OldestBlockAge.GetTotalMinutes()) \
-		XANALYTIC(IadInstallCacheReadCount, CurrentInstallCacheAnalytics.ReadCount) \
-		XANALYTIC(IadInstallCacheReadErrorCount, CurrentInstallCacheAnalytics.ReadErrorCount)
+		XANALYTIC(IadAvgCacheHitRatio, AvgCacheHitRatio)
+
+	#define SHARED_INSTALL_CACHE_ANALYTICS_LIST(XANALYTIC) \
+		XANALYTIC(IadInstallCacheResolveErrorCount, CurrentSharedInstallCacheAnalytics.ResolveErrorCount)
+
+	TArray<double, TInlineAllocator<EOnDemandInstallCasType::Count>> AvgTotalFragmentationRatio;
+	TArray<double, TInlineAllocator<EOnDemandInstallCasType::Count>> AvgDefraggedBlockFragmentationRatio;
+	for (FInstallCacheAnalytics& InstallCacheAnalytics : CurrentInstallCacheAnalytics)
+	{
+		AvgTotalFragmentationRatio.Emplace_GetRef() = InstallCacheAnalytics.DefragCount > 0 ? InstallCacheAnalytics.TotalFragmentionRatio / (double)InstallCacheAnalytics.DefragCount : 0.0;
+		AvgDefraggedBlockFragmentationRatio.Emplace_GetRef() = InstallCacheAnalytics.DefragCount > 0 ? InstallCacheAnalytics.DefraggedBlockFragmentionRatio / (double)InstallCacheAnalytics.DefragCount : 0.0;
+	}
+
+	#define INSTALL_CACHE_ANALYTICS_LIST(XANALYTIC) \
+		XANALYTIC(IadAvgTotalFragmentationRatio, AvgTotalFragmentationRatio[Index]) \
+		XANALYTIC(IadAvgDefraggedBlockFragmentationRatio, AvgDefraggedBlockFragmentationRatio[Index]) \
+		XANALYTIC(IadInstallCacheStartupErrorCode, CurrentInstallCacheAnalytics[Index].StartupErrorCode) \
+		XANALYTIC(IadInstallCacheVerificationRemovedBlockCount, CurrentInstallCacheAnalytics[Index].VerificationRemovedBlockCount) \
+		XANALYTIC(IadInstallCacheFlushCount, CurrentInstallCacheAnalytics[Index].FlushCount) \
+		XANALYTIC(IadInstallCacheFlushErrorCount, CurrentInstallCacheAnalytics[Index].FlushErrorCount) \
+		XANALYTIC(IadInstallCacheFlushedBytes, CurrentInstallCacheAnalytics[Index].FlushedBytes) \
+		XANALYTIC(IadInstallCacheDefragFlushCount, CurrentInstallCacheAnalytics[Index].DefragFlushCount) \
+		XANALYTIC(IadInstallCacheDefragFlushErrorCount, CurrentInstallCacheAnalytics[Index].DefragFlushErrorCount) \
+		XANALYTIC(IadInstallCacheDefragFlushedBytes, CurrentInstallCacheAnalytics[Index].DefragFlushedBytes) \
+		XANALYTIC(IadInstallCachePurgeCount, CurrentInstallCacheAnalytics[Index].PurgeCount) \
+		XANALYTIC(IadInstallCachePurgeErrorCount, CurrentInstallCacheAnalytics[Index].PurgeErrorCount) \
+		XANALYTIC(IadInstallCacheDefragCount, CurrentInstallCacheAnalytics[Index].DefragCount) \
+		XANALYTIC(IadInstallCacheDefragErrorCount, CurrentInstallCacheAnalytics[Index].DefragErrorCount) \
+		XANALYTIC(IadInstallCacheJournalCommitCount, CurrentInstallCacheAnalytics[Index].JournalCommitCount) \
+		XANALYTIC(IadInstallCacheJournalCommitErrorCount, CurrentInstallCacheAnalytics[Index].JournalCommitErrorCount) \
+		XANALYTIC(IadInstallCacheMaxSize, CurrentInstallCacheAnalytics[Index].MaxCacheSize) \
+		XANALYTIC(IadInstallCacheMaxUsageSize, CurrentInstallCacheAnalytics[Index].MaxCacheUsageSize) \
+		XANALYTIC(IadInstallCacheMaxReferencedBlockSize, CurrentInstallCacheAnalytics[Index].MaxReferencedBlockSize) \
+		XANALYTIC(IadInstallCacheMaxReferencedSize, CurrentInstallCacheAnalytics[Index].MaxReferencedSize) \
+		XANALYTIC(IadInstallCacheMaxFragmentedSize, CurrentInstallCacheAnalytics[Index].MaxFragmentedSize) \
+		XANALYTIC(IadInstallCacheReadCount, CurrentInstallCacheAnalytics[Index].ReadCount) \
+		XANALYTIC(IadInstallCacheReadErrorCount, CurrentInstallCacheAnalytics[Index].ReadErrorCount)
 
 	if (bReport)
 	{
+		#define COUNT_ANALYTIC(inName, inValue) ++AnalyticCount;
+		int32 AnalyticCount = 0;
+		INSTALLER_ANALYTICS_LIST(COUNT_ANALYTIC)
+		SHARED_INSTALL_CACHE_ANALYTICS_LIST(COUNT_ANALYTIC)
+		for (FInstallCacheAnalytics& InstallCacheAnalytics : CurrentInstallCacheAnalytics)
+		{
+			INSTALL_CACHE_ANALYTICS_LIST(COUNT_ANALYTIC)
+		}
+		OutAnalyticsArray.Reserve(AnalyticCount);
+		#undef COUNT_ANALYTIC
+		
+
 		#define REPORT_ANALYTIC(inName, inValue) , TEXT(#inName), inValue
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 			INSTALLER_ANALYTICS_LIST(REPORT_ANALYTIC)
 		);
+		#undef REPORT_ANALYTIC
+
+		#define REPORT_ANALYTIC(inName, inValue) , FString::Printf(TEXT("%s%s%s"), PrefixStr, DotStr, TEXT(#inName)), inValue
+		{
+			const TCHAR* PrefixStr = TEXT("Shared");
+			const TCHAR* DotStr = TEXT(".");
+			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+				SHARED_INSTALL_CACHE_ANALYTICS_LIST(REPORT_ANALYTIC)
+			);
+		}
+		for (int32 Index = 0; Index < CurrentInstallCacheAnalytics.Num(); ++Index)
+		{
+			FInstallCacheAnalytics& InstallCacheAnalytics = CurrentInstallCacheAnalytics[Index];
+			const TCHAR* PrefixStr = TEXT("");
+			const TCHAR* DotStr = TEXT("");
+			if (InstallCacheAnalytics.CasType != EOnDemandInstallCasType::General)
+			{
+				PrefixStr = LexToString(InstallCacheAnalytics.CasType);
+				DotStr = TEXT(".");
+			}
+
+			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+				INSTALL_CACHE_ANALYTICS_LIST(REPORT_ANALYTIC)
+			);
+		}
 		#undef REPORT_ANALYTIC
 	}
 
@@ -1716,13 +1856,23 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		#define ANALYTIC_LOG_FORMAT(inName, inValue) "stat:\t" #inName " {"#inName"}\n"
 		#define ANALYTIC_LOG_VALUE(inName, inValue) , UE_LOGFMT_FIELD(#inName, inValue)
 
-		UE_LOGFMT_EX(LogIoStoreOnDemand, Log, "IadStats:\n" INSTALLER_ANALYTICS_LIST(ANALYTIC_LOG_FORMAT) INSTALLER_ANALYTICS_LIST(ANALYTIC_LOG_VALUE));
+		UE_LOGFMT_EX(LogIoStoreOnDemand, Log, "IAD Installer Stats:\n" INSTALLER_ANALYTICS_LIST(ANALYTIC_LOG_FORMAT) INSTALLER_ANALYTICS_LIST(ANALYTIC_LOG_VALUE));
+
+		UE_LOGFMT_EX(LogIoStoreOnDemand, Log, "IAD Shared Cache Stats:\n" SHARED_INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_FORMAT) SHARED_INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_VALUE));
+		
+		for (int32 Index = 0; Index < CurrentInstallCacheAnalytics.Num(); ++Index)
+		{
+			FInstallCacheAnalytics& InstallCacheAnalytics = CurrentInstallCacheAnalytics[Index];
+			UE_LOGFMT_EX(LogIoStoreOnDemand, Log, "IAD {CasType} Cache Stats:\n" INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_FORMAT), UE_LOGFMT_FIELD("CasType", LexToString(InstallCacheAnalytics.CasType)) INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_VALUE));
+		}
 
 		#undef ANALYTIC_LOG_FORMAT
 		#undef ANALYTIC_LOG_VALUE
 	}
 
 	#undef INSTALLER_ANALYTICS_LIST
+	#undef SHARED_INSTALL_CACHE_ANALYTICS_LIST
+	#undef INSTALL_CACHE_ANALYTICS_LIST
 }
 
 void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray)
@@ -1750,14 +1900,16 @@ void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 	}
 }
 
-void FOnDemandInstallCacheStats::OnPutChunk(uint64 ByteCount)
+void FOnDemandInstallCacheStats::OnPutChunk(EOnDemandInstallCasType CasType, uint64 ByteCount)
 {
+	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.InMemoryBytes.Add(ByteCount);
 	InstallCacheCounters.InMemoryCount.Increment();
 }
 
-void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag)
+void FOnDemandInstallCacheStats::OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag)
 {
+	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.InMemoryBytes.Set(0);
 	InstallCacheCounters.InMemoryCount.Set(0);
 
@@ -1769,7 +1921,8 @@ void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount,
 	InstallCacheCounters.FlushedBytes.Add(ByteCount);
 	InstallCacheCounters.FlushCount.Increment();
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 
 	if (bFromDefrag)
 	{
@@ -1791,14 +1944,16 @@ void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount,
 	}
 }
 
-void FOnDemandInstallCacheStats::OnJournalCommit(const FResult& Result, int64 ByteCount)
+void FOnDemandInstallCacheStats::OnJournalCommit(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount)
 {
 	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+
 	if (Result.HasError())
 	{
 		InstallCacheAnalytics.JournalCommitErrorCount++;
@@ -1806,19 +1961,22 @@ void FOnDemandInstallCacheStats::OnJournalCommit(const FResult& Result, int64 By
 	InstallCacheAnalytics.JournalCommitCount++;
 }
 
-void FOnDemandInstallCacheStats::OnCasVerification(const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget)
+void FOnDemandInstallCacheStats::OnCasVerification(EOnDemandInstallCasType CasType, const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget)
 {
 	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCasVerification"), Result);
 	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray,
 		TEXT("RemovedChunkCount"), RemovedChunkCount,
-		TEXT("BlockBytesOverBudget"), BlockBytesOverBudget);
+		TEXT("BlockBytesOverBudget"), BlockBytesOverBudget,
+		TEXT("CasType"), LexToString(CasType));
 	SendImmediateAnalytic(MoveTemp(Event));
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 	InstallCacheAnalytics.VerificationRemovedBlockCount += RemovedChunkCount;
 }
 
 void FOnDemandInstallCacheStats::OnPurge(
+	EOnDemandInstallCasType CasType,
 	const FResult& Result,
 	uint64 MaxCacheSize,
 	uint64 NewCacheSize,
@@ -1830,10 +1988,12 @@ void FOnDemandInstallCacheStats::OnPurge(
 		return;
 	}
 
+	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.PurgeCount.Increment();
 
 	{
-		UE::TUniqueLock Lock(InstallCacheAnalytics);
+		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 		if (Result.HasError())
 		{
 			InstallCacheAnalytics.PurgeErrorCount++;
@@ -1847,11 +2007,13 @@ void FOnDemandInstallCacheStats::OnPurge(
 	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCachePurge"), Result);
 	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray, 
 		TEXT("PurgedBytes"), PurgedBytes,
-		TEXT("LineNo"), LineNo);
+		TEXT("LineNo"), LineNo,
+		TEXT("CasType"), LexToString(CasType));
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
 void FOnDemandInstallCacheStats::OnDefrag(
+	EOnDemandInstallCasType CasType,
 	const FResult& Result, 
 	uint64 TotalFragmentedBytes,
 	uint64 TotalCachedBytes,
@@ -1863,6 +2025,7 @@ void FOnDemandInstallCacheStats::OnDefrag(
 		return;
 	}
 
+	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.DefragCount.Increment();
 
 	const double TotalFragmentionRatio = TotalCachedBytes > 0
@@ -1874,18 +2037,16 @@ void FOnDemandInstallCacheStats::OnDefrag(
 		: 0.0;
 
 	{
-		UE::TUniqueLock Lock(InstallCacheAnalytics);
+		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 		if (Result.HasError())
 		{
 			InstallCacheAnalytics.DefragErrorCount++;
 		}
 		InstallCacheAnalytics.DefragCount++;
-	}
 
-	{
-		TUniqueLock Lock(InstallerAnalytics);
-		InstallerAnalytics.TotalFragmentionRatio += TotalFragmentionRatio;
-		InstallerAnalytics.DefraggedBlockFragmentionRatio += BlocksToDefragFragmentionRatio;
+		InstallCacheAnalytics.TotalFragmentionRatio += TotalFragmentionRatio;
+		InstallCacheAnalytics.DefraggedBlockFragmentionRatio += BlocksToDefragFragmentionRatio;
 	}
 
 	const int32 LineNo = TryGetLineNo(Result);
@@ -1898,11 +2059,12 @@ void FOnDemandInstallCacheStats::OnDefrag(
 		TEXT("DefraggedBlocksFragmentedSize"), BlocksToDefragFragmentedSize,
 		TEXT("DefraggedBlocksTotalSize"), BlocksToDefragTotalSize,
 		TEXT("DefraggedBlocksFragmentionRatio"), BlocksToDefragFragmentionRatio,
-		TEXT("LineNo"), LineNo);
+		TEXT("LineNo"), LineNo,
+		TEXT("CasType"), LexToString(CasType));
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
-void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag)
+void FOnDemandInstallCacheStats::OnBlockDeleted(EOnDemandInstallCasType CasType, int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag)
 {
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);
@@ -1932,53 +2094,83 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, int64 Las
 		MakeAnalyticsEventAttributeArray(
 			TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
 			TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
-			TEXT("FromDefrag"), bFromDefrag
+			TEXT("FromDefrag"), bFromDefrag,
+			TEXT("CasType"), LexToString(CasType)
 		)
 	});
 }
 
 void FOnDemandInstallCacheStats::OnCacheUsage(
+	EOnDemandInstallCasType CasType,
 	uint64 MaxCacheSize,
 	uint64 CacheSize,
 	uint64 ReferencedBlockSize,
 	uint64 ReferencedSize,
-	uint64 FragmentedSize,
-	int64 OldestBlockAccess)
+	uint64 FragmentedSize)
 {
+	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.MaxCacheSize.Set(MaxCacheSize);
 	InstallCacheCounters.CacheSize.Set(CacheSize);
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+
 	InstallCacheAnalytics.MaxCacheSize				= MaxCacheSize; 
 	InstallCacheAnalytics.MaxCacheUsageSize			= FMath::Max(InstallCacheAnalytics.MaxCacheUsageSize, CacheSize);
 	InstallCacheAnalytics.MaxReferencedBlockSize	= FMath::Max(InstallCacheAnalytics.MaxReferencedBlockSize, ReferencedBlockSize);
 	InstallCacheAnalytics.MaxReferencedSize			= FMath::Max(InstallCacheAnalytics.MaxReferencedSize, ReferencedSize);
 	InstallCacheAnalytics.MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics.MaxFragmentedSize, FragmentedSize);
-	InstallCacheAnalytics.OldestBlockAccess			= FMath::Min(InstallCacheAnalytics.OldestBlockAccess, OldestBlockAccess);
 }
 
-void FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode ErrorCode, uint64 EncodedSize)
+void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize)
 {
 	if (ErrorCode == EIoErrorCode::Cancelled)
 	{
 		return;
 	}
 
-	InstallCacheCounters.ReadBytes.Add(EncodedSize);
-	InstallCacheCounters.ReadCount.Increment();
-
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (ErrorCode != EIoErrorCode::Ok)
+	if (CasType == EOnDemandInstallCasType::None)
 	{
-		InstallCacheCounters.ReadErrorCount.Increment();
-		++InstallCacheAnalytics.ReadErrorCount;
+		FInstallCacheCounters::Shared.ResolveErrorCount.Increment();
+	}
+	else
+	{
+		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);		
 		
-		if (ErrorCode == EIoErrorCode::CompressionError)
+		if (ErrorCode != EIoErrorCode::Ok)
 		{
-			InstallCacheCounters.ReadDecodeErrorCount.Increment();
+			InstallCacheCounters.ReadErrorCount.Increment();
+			if (ErrorCode == EIoErrorCode::CompressionError)
+			{
+				InstallCacheCounters.ReadDecodeErrorCount.Increment();
+			}
+		}
+		else
+		{
+			InstallCacheCounters.ReadBytes.Add(EncodedSize);
+		}
+		InstallCacheCounters.ReadCount.Increment();
+	}
+
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+
+	if (CasType == EOnDemandInstallCasType::None)
+	{
+		if (ErrorCode != EIoErrorCode::Ok)
+		{
+			++FInstallCacheAnalytics::Shared.ResolveErrorCount;
 		}
 	}
-	++InstallCacheAnalytics.ReadCount;
+	else
+	{
+		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+
+		if (ErrorCode != EIoErrorCode::Ok)
+		{
+			++InstallCacheAnalytics.ReadErrorCount;
+		}
+		++InstallCacheAnalytics.ReadCount;
+	}
 }
 
 } // namespace UE::IoStore

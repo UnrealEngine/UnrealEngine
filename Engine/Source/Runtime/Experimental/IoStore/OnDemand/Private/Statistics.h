@@ -157,32 +157,33 @@ class FOnDemandInstallCacheStats
 {
 public:
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
-	static void OnPutChunk(uint64 ChunkSize) IAS_STATISTICS_IMPL()
-	static void OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
-	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
-	static void OnJournalCommit(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
-	static void OnCasVerification(const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget) IAS_STATISTICS_IMPL()
+	static void OnPutChunk(EOnDemandInstallCasType CasType, uint64 ChunkSize) IAS_STATISTICS_IMPL()
+	static void OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
+	static void OnJournalCommit(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnCasVerification(EOnDemandInstallCasType CasType, const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget) IAS_STATISTICS_IMPL()
 	static void OnPurge(
+		EOnDemandInstallCasType CasType,
 		const FResult& Result,	
 		uint64 MaxCacheSize,
 		uint64 NewCacheSize,
 		uint64 BytesToPurge,
 		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
 	static void OnDefrag(
+		EOnDemandInstallCasType CasType,
 		const FResult& Result,
 		uint64 TotalFragmentedBytes,
 		uint64 TotalCachedBytes,
 		uint64 BlocksToDefragFragmentedSize, 
 		uint64 BlocksToDefragTotalSize) IAS_STATISTICS_IMPL()
-	static void OnBlockDeleted(int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
+	static void OnBlockDeleted(EOnDemandInstallCasType CasType, int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
+		EOnDemandInstallCasType CasType,
 		uint64 MaxCacheSize,
 		uint64 CacheSize,
 		uint64 ReferencedBlockSize,
 		uint64 ReferencedSize,
-		uint64 FragmentedSize,
-		int64 OldestBlockAccess) IAS_STATISTICS_IMPL()
-	static void OnReadCompleted(EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
+		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
+	static void OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

@@ -111,7 +111,7 @@ using FWeakMappedFileHandle			= TWeakPtr<IMappedFileHandle>;
 class FSharedMappedFileHandleProxy final : public IMappedFileHandle
 {
 public:
-	FSharedMappedFileHandleProxy(FSharedMappedFileHandleRef&& InSharedMappedFileHandle)
+	FSharedMappedFileHandleProxy(EOnDemandInstallCasType InCasType, FSharedMappedFileHandleRef&& InSharedMappedFileHandle)
 		: IMappedFileHandle(InSharedMappedFileHandle->GetFileSize())
 		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
 	{}
@@ -125,12 +125,18 @@ public:
 
 		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
 		{
+			FOnDemandInstallCacheStats::OnReadCompleted(CasType, EIoErrorCode::ReadError, 0);
+
 			// Only allow read access through the mapped handle.
 			checkf(false, TEXT("Writes to the OnDeamnd cache are only allowed from the OnDemandContentInstaller!"));
 			return nullptr;
 		}
 
-		return SharedMappedFileHandle->MapRegion(Offset, BytesToMap, Flags);
+		IMappedFileRegion* Region = SharedMappedFileHandle->MapRegion(Offset, BytesToMap, Flags);
+
+		FOnDemandInstallCacheStats::OnReadCompleted(CasType, Region ? EIoErrorCode::Ok : EIoErrorCode::ReadError, BytesToMap);
+
+		return Region;
 	}
 
 	virtual void Flush() override
@@ -140,6 +146,7 @@ public:
 
 private:
 	FSharedMappedFileHandleRef SharedMappedFileHandle;
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 };
 
 
@@ -594,7 +601,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, 
 				FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile),
 				OpenReadResult.StealError());
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -605,7 +612,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileCorrupt, FString::Printf(TEXT("Failed to validate journal header in '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -614,7 +621,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to validate journal header in '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -623,7 +630,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to validate journal footer in '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -632,7 +639,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Found to validate journal footer in '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 	}
@@ -650,7 +657,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, 
 				FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile),
 				OpenWriteResult.HasError() ? OpenWriteResult.StealError() : FFileSystemError(FString()));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -658,7 +665,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to seek to journal entries offset %" INT64_FMT " in '%s'"), EntriesPos, *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 
@@ -669,7 +676,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal entries to '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 		OutOpCount++;
@@ -681,7 +688,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal footer to '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 		OutOpCount++;
@@ -691,7 +698,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		{
 			FResult Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush journal entries to '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
+			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 		OutOpCount++;
@@ -700,7 +707,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 			Transaction.Entries.Num(), ToKiB(TotalEntrySize), *Transaction.JournalFile);
 
 		FResult Result = MakeValue();
-		FOnDemandInstallCacheStats::OnJournalCommit(Result, TotalEntrySize);
+		FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, TotalEntrySize);
 		return Result;
 	}
 }
@@ -2446,9 +2453,9 @@ class FOnDemandInstallCache final
 			uint64 RequestedRawSize)
 				: DispatcherRequest(Request)
 				, ChunkInfo(MoveTemp(Info))
-				, ChunkRange(Range)
-				, EncodedChunk(ChunkRange.GetLength())
+				, EncodedChunk(Range.GetLength())
 				, RawSize(RequestedRawSize)
+				, ChunkRange(Range)
 		{
 			check(DispatcherRequest != nullptr);
 			check(ChunkInfo.IsValid());
@@ -2479,16 +2486,17 @@ class FOnDemandInstallCache final
 		{
 			void* ChunkRequest = nullptr;
 			Swap(ChunkRequest, Request.BackendData);
-			return TUniquePtr<FChunkRequest>(reinterpret_cast<FChunkRequest*>(ChunkRequest));
+			return TUniquePtr<FChunkRequest>(static_cast<FChunkRequest*>(ChunkRequest));
 		}
 
 		FSharedAsyncFileHandle			SharedFileHandle;
 		TUniquePtr<IAsyncReadRequest>	FileReadRequest;
-		FIoRequestImpl*					DispatcherRequest;
-		FOnDemandChunkInfo				ChunkInfo;
-		FIoOffsetAndLength				ChunkRange;
+		FIoRequestImpl*					DispatcherRequest = nullptr;
+		FOnDemandChunkInfo				ChunkInfo;		
 		FIoBuffer						EncodedChunk;
-		uint64							RawSize;
+		uint64							RawSize = 0;
+		FIoOffsetAndLength				ChunkRange;
+		EOnDemandInstallCasType			CasType = EOnDemandInstallCasType::None;
 	};
 
 	struct FPendingChunks
@@ -2916,10 +2924,6 @@ FIoRequestImpl* FOnDemandInstallCache::GetCompletedIoRequests()
 	FIoRequestImpl* FirstCompleted = nullptr;
 	{
 		UE::TUniqueLock Lock(Mutex);
-		for (FIoRequestImpl& Completed : CompletedRequests)
-		{
-			TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(Completed);
-		}
 		FirstCompleted = CompletedRequests.GetHead();
 		CompletedRequests = FIoRequestList();
 	}
@@ -3023,6 +3027,7 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 				}
 			}
 #endif
+			FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType::None, EIoErrorCode::NotInstalled, 0);
 			return FIoStatus(EIoErrorCode::NotInstalled);
 		}
 		return FIoStatus(EIoErrorCode::NotFound);
@@ -3041,7 +3046,8 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 
 	if (MaybeChunkRange.IsOk() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to get chunk range"));
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to get chunk range for OpenMapped"));
+		FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType::None, MaybeChunkRange.Status().GetErrorCode(), 0);
 		return MaybeChunkRange.Status();
 	}
 
@@ -3074,6 +3080,7 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 		{
 			// Chunk is referenced but not in any cache. This should probably never happen currently.
 			// If pinning of unreferenced chunks was allowed, then this would be expected...
+			FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType::None, EIoErrorCode::NotInstalled, 0);
 			return FIoStatus(EIoErrorCode::NotInstalled, TEXT("IoChunk should be installed but was not found!"));
 		}
 
@@ -3115,10 +3122,14 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 
 			if (const FCasErrorContext* Ctx = FileOpenResult.GetError().GetErrorContext<FCasErrorContext>())
 			{
-				return FIoStatus(Ctx->IoErrorCode, Ctx->SystemErrorCode, *LexToString(FileOpenResult.GetError()));
+				FIoStatus Status(Ctx->IoErrorCode, Ctx->SystemErrorCode, *LexToString(FileOpenResult.GetError()));
+				FOnDemandInstallCacheStats::OnReadCompleted(CacheState.Cas.GetType(), Status.GetErrorCode(), 0);
+				return Status;
 			}
 
-			return FIoStatus(EIoErrorCode::FileOpenFailed, *LexToString(FileOpenResult.GetError()));
+			FIoStatus Status(EIoErrorCode::FileOpenFailed, *LexToString(FileOpenResult.GetError()));
+			FOnDemandInstallCacheStats::OnReadCompleted(CacheState.Cas.GetType(), Status.GetErrorCode(), 0);
+			return Status;
 		}
 
 		break;
@@ -3135,12 +3146,16 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 	{
 		const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to map region for chunk in %s"), *Filename);
-		return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to map region"));
+		FIoStatus Status(EIoErrorCode::ReadError, TEXT("Failed to map region"));
+		FOnDemandInstallCacheStats::OnReadCompleted(CacheState.Cas.GetType(), Status.GetErrorCode(), 0);
+		return Status;
 	}
+
+	FOnDemandInstallCacheStats::OnReadCompleted(CacheState.Cas.GetType(), EIoErrorCode::Ok, ChunkRange.GetLength());
 
 	return FIoMappedRegion
 	{
-		.MappedFileHandle = new FSharedMappedFileHandleProxy(MappedHandle.ToSharedRef()),
+		.MappedFileHandle = new FSharedMappedFileHandleProxy(CacheState.Cas.GetType(), MappedHandle.ToSharedRef()),
 		.MappedFileRegion = MappedRegion
 	};
 }
@@ -3202,7 +3217,7 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	// TODO: Should this support GetTargetVa() ?
 
 	// The internal request parameters are attached/owned by the I/O request via
-	// the backend data parameter. The chunk request is deleted in GetCompletedRequests
+	// the backend data parameter. The chunk request is deleted in CompleteRequest
 	FChunkRequest::Attach(*Request, new FChunkRequest(
 		Request,
 		MoveTemp(ChunkInfo),
@@ -3223,7 +3238,6 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	{
 		// Chunk is referenced but not in any cache. This should probably never happen currently.
 		// If pinning of unreferenced chunks was allowed, then this would be expected...
-		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 		CompleteRequest(Request, EIoErrorCode::NotInstalled);
 	}
 
@@ -3245,10 +3259,11 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		const FIoBuffer* PendingChunk = CacheState.PendingChunks.FindChunk(ChunkRequest.ChunkInfo.Hash());
 		if (PendingChunk != nullptr)
 		{
+			ChunkRequest.CasType = CacheState.Cas.GetType();
+
 			if (bAllowResolve == false)
 			{
 				// Can't use the Resolve API to read this data
-				TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 				CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 				return true;
 			}
@@ -3274,10 +3289,11 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		return false;
 	}
 
+	ChunkRequest.CasType = CacheState.Cas.GetType();
+
 	if (bAllowResolve == false)
 	{
 		// Can't use the Resolve API to read this data
-		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
 	}
@@ -3356,7 +3372,6 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' in CAS %s for async reading, reason '%s'"),
 			*Filename, LexToString(CacheState.Cas.GetType()), *FileOpenResult.GetError().GetErrorMessage(true).ToString());
-		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
 	}
@@ -3382,7 +3397,6 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	if (ChunkRequest.FileReadRequest.IsValid() == false)
 	{
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
-		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 		CompleteRequest(Request, EIoErrorCode::ReadError);
 		return true;
 	}
@@ -3445,7 +3459,7 @@ TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, F
 
 	TUniqueLock Lock(CacheState->PendingChunks.SharedMutex);
 
-	FOnDemandInstallCacheStats::OnPutChunk(Chunk.GetSize());
+	FOnDemandInstallCacheStats::OnPutChunk(CasType, Chunk.GetSize());
 	CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkHash);
 	return MakeValue(true);
 }
@@ -3475,7 +3489,6 @@ FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint
 	uint64 ReferencedBytes = 0;
 	uint64 FragmentedBytes = 0;
 	uint64 TotalReferencedBlockBytes = 0;
-	int64 OldestBlockAccess = FDateTime::MaxValue().GetTicks();
 
 	AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedBytes);
 	for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
@@ -3504,16 +3517,11 @@ FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint
 		{
 			TotalReferencedBlockBytes += Info.FileSize;
 		}
-
-		if (Info.LastAccess < OldestBlockAccess)
-		{
-			OldestBlockAccess = Info.LastAccess;
-		}
 	}
 
 	// TODO: IadMultiCAS: analytics need to track CAS type as well
 	FOnDemandInstallCacheStats::OnCacheUsage(
-		CacheState->MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes, OldestBlockAccess);
+		CacheState->Cas.GetType(), CacheState->MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes);
 
 	const uint64 TotalUncachedBytes = BytesToInstall + CacheState->PendingChunks.TotalSize;
 	const uint64 TotalRequiredBytes = TotalCachedBytes + TotalUncachedBytes;
@@ -3559,7 +3567,7 @@ FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint
 		}
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
+	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
 	return Result;
 }
 
@@ -3630,7 +3638,7 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 		Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo);
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
+	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
 	return Result;
 }
 
@@ -3954,7 +3962,7 @@ FResult FOnDemandInstallCache::InitialVerify()
 				}
 			}
 
-			FOnDemandInstallCacheStats::OnCasVerification(Verify, RemovedChunks.Num(), TotalBlockBytesOverBudget);
+			FOnDemandInstallCacheStats::OnCasVerification(CacheState.Cas.GetType(), Verify, RemovedChunks.Num(), TotalBlockBytesOverBudget);
 
 			if (Verify.HasError())
 			{
@@ -4149,7 +4157,7 @@ FResult FOnDemandInstallCache::PurgeInternal(
 		}
 
 		constexpr bool bFromDefragFalse = false;
-		FOnDemandInstallCacheStats::OnBlockDeleted(Info.LastAccess, Info.LastModification, bFromDefragFalse);
+		FOnDemandInstallCacheStats::OnBlockDeleted(CacheState.Cas.GetType(), Info.LastAccess, Info.LastModification, bFromDefragFalse);
 
 		// This should be the only thread writing to CurrentBlock
 		FCasBlockId MaybeCurrentBlock = BlockId;
@@ -4306,7 +4314,7 @@ FResult FOnDemandInstallCache::Defrag(
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState, TotalCachedBytes, *TotalBytesToFree);
 			Ctx.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMessage);
 			FResult Result = MakeError(InstallCacheDefragError::MakeError(MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
-			FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
 	}
@@ -4373,7 +4381,7 @@ FResult FOnDemandInstallCache::Defrag(
 			}
 			
 			FResult Result = MakeValue();
-			FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
 	}
@@ -4406,7 +4414,7 @@ FResult FOnDemandInstallCache::Defrag(
 			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
 		}
 
-		FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+		FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 		return Result;
 	}
 
@@ -4473,7 +4481,7 @@ FResult FOnDemandInstallCache::Defrag(
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
 				FileOpenResult.GetError().PushErrorContext(MoveTemp(Ctx));
 				FResult Result = MakeError(FileOpenResult.StealError());
-				FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 				return Result;
 			}
 
@@ -4512,7 +4520,7 @@ FResult FOnDemandInstallCache::Defrag(
 					FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
 					ReadResult.GetError().PushErrorContext(MoveTemp(Ctx));
 					FResult Result = MakeError(ReadResult.StealError());
-					FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 					return Result;
 				}
 
@@ -4532,7 +4540,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
 					{
-						FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
 					}
 					check(DefragPendingChunks.IsEmpty());
@@ -4544,7 +4552,7 @@ FResult FOnDemandInstallCache::Defrag(
 							.ExpectedHash	= ReffedChunk.Hash,
 							.ActualHash		= ChunkHash
 						}));
-					FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 					return Result;
 				}
 
@@ -4552,7 +4560,7 @@ FResult FOnDemandInstallCache::Defrag(
 				{
 					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
 					{
-						FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
 					}
 					check(DefragPendingChunks.IsEmpty());
@@ -4565,7 +4573,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 			if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
 			{
-				FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 				return Result;
 			}
 			check(DefragPendingChunks.IsEmpty());
@@ -4582,18 +4590,18 @@ FResult FOnDemandInstallCache::Defrag(
 		// Can now remove the old block
 		if (FResult Result = CacheState.Cas.DeleteBlock(DefragBlock.BlockId, HandleChunkRemoved); Result.HasError())
 		{
-			FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
 
 		constexpr bool bFromDefragTrue = true;
-		FOnDemandInstallCacheStats::OnBlockDeleted(DefragBlock.LastAccess, DefragBlock.LastModification, bFromDefragTrue);
+		FOnDemandInstallCacheStats::OnBlockDeleted(CacheState.Cas.GetType(), DefragBlock.LastAccess, DefragBlock.LastModification, bFromDefragTrue);
 
 		Transaction.BlockDeleted(DefragBlock.BlockId);
 
 		if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
 		{
-			FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
 	}
@@ -4607,7 +4615,7 @@ FResult FOnDemandInstallCache::Defrag(
 	}
 
 	FResult Result = MakeValue();
-	FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+	FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 	return Result;
 }
 
@@ -4836,7 +4844,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 			OpenWriteResult.GetError().PushErrorContext(MoveTemp(Ctx));
 			FResult Result = MakeError(OpenWriteResult.StealError());
-			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
+			FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 			return Result;
 		}
 		
@@ -4881,7 +4889,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
-				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
+				FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 				return Result;
 			}
 			TotalOpCount++;
@@ -4893,7 +4901,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
-				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
+				FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 				return Result;
 			}
 			TotalOpCount++;
@@ -4943,7 +4951,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		{
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 			Result.GetError().PushErrorContext(MoveTemp(Ctx));
-			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
+			FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 			return Result;
 		}
 
@@ -4957,7 +4965,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	}
 
 	FResult Result = MakeValue();
-	FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
+	FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 	return Result;
 }
 
@@ -5007,10 +5015,13 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 		TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->GetBuffer().GetSize());
 	}
 
+	const TUniquePtr<FChunkRequest> ChunkRequest = FChunkRequest::Detach(*Request);
+	const EOnDemandInstallCasType CasType = ChunkRequest ? ChunkRequest->CasType : EOnDemandInstallCasType::None;
+
 	{
 		UE::TUniqueLock Lock(Mutex);
 		CompletedRequests.AddTail(Request);
-		FOnDemandInstallCacheStats::OnReadCompleted(Status, EncodedSize);
+		FOnDemandInstallCacheStats::OnReadCompleted(CasType, Status, EncodedSize);
 	}
 
 	BackendContext->WakeUpDispatcherThreadDelegate.Execute();

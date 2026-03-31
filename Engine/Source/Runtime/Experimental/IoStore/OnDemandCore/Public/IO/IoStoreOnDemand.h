@@ -217,18 +217,25 @@ struct FOnDemandMountResult
 /** Mount completion callback. */
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 
+#define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
+	XCASTYPE(General) \
+	XCASTYPE(MMap)
+
+#define ON_DEMAND_INSTALL_DECLARE_CAS_TYPE(CasType) CasType,
+
 /** Specifies a particular CAS Type when relevant */
 struct EOnDemandInstallCasTypeNS
 {
 	enum Enum : uint8
 	{
-		None = 0xff,
-		General = 0,
-		MMap,
-		Count // Count does not include 'None'
+		ON_DEMAND_INSTALL_CAS_TYPE_LIST(ON_DEMAND_INSTALL_DECLARE_CAS_TYPE)
+		Count, // Count does not include 'None'
+		None = 0xff
 	};
 };
 using EOnDemandInstallCasType = EOnDemandInstallCasTypeNS::Enum;
+
+#undef ON_DEMAND_INSTALL_DECLARE_CAS_TYPE
 
 /** Options for controlling the behavior of the install request. */
 enum class EOnDemandInstallOptions : uint16
