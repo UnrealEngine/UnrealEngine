@@ -51,6 +51,9 @@ namespace SkinBinding
 	// Create skin weights from the input bone hierarchy, and set them on the dynamic mesh
 	UE_API void CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings);
 
+	// Create skin weights from the input bone hierarchy, with vertices constrained to only allow weights on specific subsets of bones
+	UE_API void CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings,
+		TConstArrayView<TArray<int32, TInlineAllocator<16>>> BoneGroups, TConstArrayView<int32> VIDtoGroupIndex);
 
 };
 
