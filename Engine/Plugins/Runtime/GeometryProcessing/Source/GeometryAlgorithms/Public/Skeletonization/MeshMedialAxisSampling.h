@@ -439,12 +439,19 @@ namespace MedialAxis
 		// Regularization weight encouraging skeleton clusters to keep their original positions and radii.
 		double ClusterRegularizeWeight = FMathd::ZeroTolerance;
 
-		
+		// Whether to split edges attached to skinny triangles, as a pre-process before simplifying, which can help add useful degrees of freedom to the simplifier
+		bool bSplitThinTriEdges = true;
+		// Minimum angle of triangle opposite an edge at which to potentially split the edge
+		double SplitThinTriEdgeAngleThresholdDeg = 120;
+		// When re-clustering for split edges, weight to use for the position error term. Equivalent in meaning to PosErrorWt in FSkeletonViaSampling.
+		double SplitThinTriEdgePosErrorWt = .2;
+
+
 		template<typename MeshType>
 		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
 
 		template<typename MeshType>
-		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
+		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter = [](int32)->bool { return false; }, double ImplicitVertexNormalWeldThreshold = UE_DOUBLE_KINDA_SMALL_NUMBER);
 	};
 
 
