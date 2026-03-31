@@ -127,6 +127,31 @@ void FExportWorkflow::Cancel()
 	OnWorkflowEndedDelegate.Execute();
 }
 
+TArray<FString> FExportWorkflow::GetFilesOverridenByExportDirectory(const FString& InNewExportRoot) const
+{
+	check(GetExportType() == EExportPathType::Directory);
+	TArray<FString> Result;
+	
+	for (const FString& SandboxRootPath : ExportedSandboxPaths)
+	{
+		const TOptional<FString> Name = SandboxModel::GetSandboxName(SandboxRootPath);
+		if (!Name)
+		{
+			continue;
+		}
+		
+		const FString BaseFile = FPaths::Combine(InNewExportRoot, *Name);
+		const FString WithExtension = FPaths::SetExtension(BaseFile, TEXT("zip"));
+		const bool bExists = FPaths::FileExists(WithExtension) || FPaths::DirectoryExists(WithExtension);
+		if (bExists)
+		{
+			Result.Add(WithExtension);
+		}
+	}
+	
+	return Result;
+}
+
 void FExportWorkflow::SetExportPath(FString InNewExportRoot)
 {
 	// For zip export, the system dialogue can specify a path or a full filename. But when exporting multiple items, only a directory is valid.

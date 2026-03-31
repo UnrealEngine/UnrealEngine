@@ -38,6 +38,9 @@ public:
 	/** Cancels the operation. */
 	void Cancel();
 	
+	/** @return List of files that would be overriden if this path is chosen. */
+	TArray<FString> GetFilesOverridenByExportDirectory(const FString& InNewExportRoot) const;
+	
 	/** Sets the export path. */
 	void SetExportPath(FString InNewExportRoot);
 	/** @return The export path */

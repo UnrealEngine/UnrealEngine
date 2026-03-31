@@ -7,6 +7,7 @@
 #include "Features/Browser/ViewModels/Transfer/ExportWorkflowResult.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Misc/MessageDialog.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "FExportView"
@@ -32,6 +33,58 @@ FExportView::~FExportView()
 
 namespace ExportViewDetail
 {
+static TOptional<FString> AskUserForZipPath(FExportWorkflow& InWorkflow, IDesktopPlatform& InDesktopPlatform)
+{
+	TArray<FString> SelectedFileNames;
+	const bool bSuccess = InDesktopPlatform.SaveFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		LOCTEXT("ExportSandbox", "Export Sandbox").ToString(),
+		InWorkflow.GetDefaultExportDirectory(),
+		InWorkflow.GetDefaultSandboxFileName(),
+		TEXT("*.zip"),
+		EFileDialogFlags::None,
+		SelectedFileNames
+		);
+	return bSuccess && SelectedFileNames.Num() == 1 ? SelectedFileNames[0] : TOptional<FString>();
+}
+
+static TOptional<FString> AskUserForDirectoryPath(FExportWorkflow& InWorkflow, IDesktopPlatform& InDesktopPlatform)
+{
+	FString SelectedDirectory;
+	const bool bSuccess = InDesktopPlatform.OpenDirectoryDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		LOCTEXT("ExportSandboxes", "Export Sandboxes").ToString(),
+		InWorkflow.GetDefaultExportDirectory(),
+		SelectedDirectory
+		);
+	if (!bSuccess)
+	{
+		return TOptional<FString>();
+	}
+	
+	const TArray<FString> OverridenFiles = InWorkflow.GetFilesOverridenByExportDirectory(SelectedDirectory);
+	if (OverridenFiles.IsEmpty())
+	{
+		return SelectedDirectory;
+	}
+	
+	const FString FilesList = FString::JoinBy(OverridenFiles, TEXT("\n- "), [](const FString& FilePath)
+	{
+		return FPaths::GetCleanFilename(FilePath);
+	});
+	const FText Message = FText::Format(
+		LOCTEXT("Directory.OverrideFiles.Message", "The following files in {0} will be overwritten:\n- {1}\n\nDo you want to continue?"), 
+		FText::AsCultureInvariant(SelectedDirectory),
+		FText::AsCultureInvariant(FilesList)
+		);
+	if (FMessageDialog::Open(EAppMsgType::OkCancel, Message, LOCTEXT("Directory.OverrideFiles.Title", "Override files")) == EAppReturnType::Ok)
+	{
+		return SelectedDirectory;
+	}
+	
+	return TOptional<FString>();
+}
+
 static TOptional<FString> AskUserForExportPath(FExportWorkflow& InWorkflow)
 {
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -40,32 +93,13 @@ static TOptional<FString> AskUserForExportPath(FExportWorkflow& InWorkflow)
 		return {};
 	}
 	
-	const EExportPathType ExportType = InWorkflow.GetExportType();
 	static_assert(static_cast<int32>(EExportPathType::Count) == 2, "Update this logic.");
-	
-	if (ExportType == EExportPathType::Zip)
+	switch (InWorkflow.GetExportType())
 	{
-		TArray<FString> SelectedFileNames;
-		const bool bSuccess = DesktopPlatform->SaveFileDialog(
-			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-			LOCTEXT("ExportSandbox", "Export Sandbox").ToString(),
-			InWorkflow.GetDefaultExportDirectory(),
-			InWorkflow.GetDefaultSandboxFileName(),
-			TEXT("*.zip"),
-			EFileDialogFlags::None,
-			SelectedFileNames
-			);
-		return bSuccess && SelectedFileNames.Num() == 1 ? SelectedFileNames[0] : TOptional<FString>();
+	case EExportPathType::Directory: return AskUserForDirectoryPath(InWorkflow, *DesktopPlatform);
+	case EExportPathType::Zip: return AskUserForZipPath(InWorkflow, *DesktopPlatform);
+	default: checkNoEntry(); return {};
 	}
-	
-	FString SelectedDirectory;
-	const bool bSuccess = DesktopPlatform->OpenDirectoryDialog(
-		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-		LOCTEXT("ExportSandboxes", "Export Sandboxes").ToString(),
-		InWorkflow.GetDefaultExportDirectory(),
-		SelectedDirectory
-		); 
-	return bSuccess? SelectedDirectory : TOptional<FString>();
 }
 }
 
