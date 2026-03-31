@@ -262,7 +262,7 @@ struct FSharedFragmentValues_Hash : FExecutionTestBase
 		ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Int>(TestIntValue));
 		ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Float>(TestFloatValue));
 
-		AITEST_SCOPED_CHECK("Expecting the containers to be sorted", 1);
+		MASS_SCOPED_ENSURE_TEST("Expecting the containers to be sorted", 1);
 		const uint32 EmptyHash = ValuestNonConstIntFloat.CalculateHash();
 		AITEST_EQUAL("Expecting unsorted collection hashing to result in 0", EmptyHash, 0u);
 
@@ -529,7 +529,7 @@ struct FConstSharedFragment_AddToEntity : FEntityTestBase
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
 		{
-			AITEST_SCOPED_CHECK("shared struct requires to be registered first", 1);
+			MASS_SCOPED_ENSURE_TEST("shared struct requires to be registered first", 1);
 			const FConstSharedStruct UnregisteredSharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 			const bool bSuccessfullyAddedConstSharedFragment =  EntityManager->AddConstSharedFragmentToEntity(EntityHandle, UnregisteredSharedFragmentInstance);
 			AITEST_FALSE("Adding unregistered const shared fragment struct should fail", bSuccessfullyAddedConstSharedFragment);
@@ -552,7 +552,7 @@ struct FConstSharedFragment_AddToEntity : FEntityTestBase
 		const FTestConstSharedFragment_Int DifferentFragmentInstance(DifferentTestIntValue);
 		const FConstSharedStruct DifferentConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(DifferentFragmentInstance);
 
-		AITEST_SCOPED_CHECK("Changing shared fragment value of entities is not supported", 1);
+		MASS_SCOPED_ENSURE_TEST("Changing shared fragment value of entities is not supported", 1);
 
 		const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, DifferentConstSharedFragmentInstance);
 		AITEST_FALSE("Adding existing const shared fragment type should fail", bSuccessfullyAddedConstSharedFragment);
@@ -801,8 +801,8 @@ struct FSharedFragment_BatchSetAttempt : FEntityTestBase
 		
 		// attempting to add the same values again should fail with checks and ensures
 		{	
-			AITEST_SCOPED_CHECK("Setting shared fragment values without archetype change is not supported", 1);
-			AITEST_SCOPED_CHECK("Trying to set shared fragment values, without adding new shared fragments", 1);
+			MASS_SCOPED_ENSURE_TEST("Setting shared fragment values without archetype change is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Trying to set shared fragment values, without adding new shared fragments", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
 		}
 		{
@@ -810,8 +810,8 @@ struct FSharedFragment_BatchSetAttempt : FEntityTestBase
 			FConstSharedStruct OtherConstSharedFragment = FConstSharedStruct::Make<FTestConstSharedFragment_Int>(OtherTestIntValue);
 			DifferentSharedIntValues.Add(OtherConstSharedFragment);
 
-			AITEST_SCOPED_CHECK("Setting shared fragment values without archetype change is not supported", 1);
-			AITEST_SCOPED_CHECK("Trying to set shared fragment values, without adding new shared fragments", 1);
+			MASS_SCOPED_ENSURE_TEST("Setting shared fragment values without archetype change is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Trying to set shared fragment values, without adding new shared fragments", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), DifferentSharedIntValues);
 		}
 
@@ -836,7 +836,7 @@ struct FSharedFragment_BatchAddToEmpty : FEntityTestBase
 		FMassArchetypeEntityCollection EntityCollection(FMassArchetypeHandle(), ReservedEntityHandles, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 		// attempting to add the values before the entities are created is not a valid operation
 		{
-			AITEST_SCOPED_CHECK("Adding shared fragments to archetype-less entities is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Adding shared fragments to archetype-less entities is not supported", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
 		}
 		return true;
