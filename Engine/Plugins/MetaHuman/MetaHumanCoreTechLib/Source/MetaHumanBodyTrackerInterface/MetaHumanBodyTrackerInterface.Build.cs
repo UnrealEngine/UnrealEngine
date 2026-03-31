@@ -8,6 +8,7 @@ public class MetaHumanBodyTrackerInterface : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"CaptureDataCore",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

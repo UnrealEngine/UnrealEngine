@@ -5,6 +5,7 @@
 #include "Features/IModularFeature.h"
 #include "Pipeline/Pipeline.h"
 #include "GameFramework/Actor.h"
+#include "FrameRange.h"
 
 #include "MetaHumanBodyTrackerInterface.generated.h"
 
@@ -43,8 +44,39 @@ public:
 		return ModularFeatureName;
 	}
 
-	virtual bool ExtendPipeline(EMetaHumanBodyTrackerMode InMode, int32 InPipelineStage, UE::MetaHuman::Pipeline::FPipeline& InOutPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InImageSrcNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InAnimSrcNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode>& InOutBodyTrackerNode, FString& OutAnimationPinName) const = 0;
-	virtual AMetaHumanBodyDriverActorInterface* MakeBodyDriverActor() const = 0;
+	class FBodyTrackerDataInterface
+	{
+	};
+
+	struct FBodyTrackerInputParams
+	{
+		EMetaHumanBodyTrackerMode BodyTrackerMode = EMetaHumanBodyTrackerMode::None;
+
+		int32 PipelineStage = -1;
+		int32 PipelineFrameRangesIndex = -1;
+		TArray<FFrameRange> PipelineFrameRanges;
+		TArray<FFrameRange> PipelineExcludedFrames;
+
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> ImageSrcNode;
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimSrcNode;
+
+		TArray64<FFrameAnimationData> AnimationData;
+
+		FFrameRange ImageSequenceRange;
+
+		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
+	};
+
+	struct FBodyTrackerOutputParams
+	{
+		FString AnimationPinName;
+		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
+		int32 BodyTrackerFinalPipelineStage = 0;
+	};
+
+	virtual bool ExtendPipeline(const FBodyTrackerInputParams& InBodyTrackerInputParams, UE::MetaHuman::Pipeline::FPipeline& InOutPipeline, FBodyTrackerOutputParams& OutBodyTrackerOutputParams) const = 0;
+
+	virtual AMetaHumanBodyDriverActorInterface* MakeBodyDriverActor(UObject* InOuter) const = 0;
 };
 
 #undef UE_API

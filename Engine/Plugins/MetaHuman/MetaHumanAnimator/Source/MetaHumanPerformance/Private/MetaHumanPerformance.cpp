@@ -1031,7 +1031,21 @@ void UMetaHumanPerformance::StartPipelineStage()
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
-			if (!BodyTracker.ExtendPipeline(BodyTrackerMode, PipelineStage, Pipeline, Color, AnimationResultsNode, BodyTrackerNode, AnimationResultsPinName))
+			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
+			BodyTrackerInputParams.BodyTrackerMode = BodyTrackerMode;
+			BodyTrackerInputParams.PipelineStage = PipelineStage;
+			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
+			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
+			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.ImageSrcNode = Color;
+			BodyTrackerInputParams.AnimSrcNode = AnimationResultsNode;
+			BodyTrackerInputParams.AnimationData = AnimationData;
+			BodyTrackerInputParams.ImageSequenceRange.StartFrame = MediaFrameRanges[ImageSequence].GetLowerBoundValue().Value;
+			BodyTrackerInputParams.ImageSequenceRange.EndFrame = MediaFrameRanges[ImageSequence].GetUpperBoundValue().Value;
+			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
+			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))
 			{
 				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
 				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
@@ -1040,6 +1054,10 @@ void UMetaHumanPerformance::StartPipelineStage()
 				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
 				return;
 			}
+
+			AnimationResultsPinName = BodyTrackerOutputParams.AnimationPinName;
+			BodyTrackerData = BodyTrackerOutputParams.BodyTrackerData;
+			BodyTrackerFinalPipelineStage = BodyTrackerOutputParams.BodyTrackerFinalPipelineStage;
 		}
 
 		if (AnimationResultsPinName.IsEmpty())
@@ -1401,13 +1419,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
-	else if (PipelineStage == 1 && InputType == EDataInputType::MonoFootage)
+	else if ((PipelineStage == 1 || PipelineStage == 2) && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
 	{
-		if (BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
-			if (!BodyTracker.ExtendPipeline(BodyTrackerMode, PipelineStage, Pipeline, nullptr, nullptr, BodyTrackerNode, AnimationResultsPinName))
+			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
+			BodyTrackerInputParams.BodyTrackerMode = BodyTrackerMode;
+			BodyTrackerInputParams.PipelineStage = PipelineStage;
+			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
+			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
+			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
+			BodyTrackerInputParams.AnimationData = AnimationData;
+			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
+
+			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
+			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))
 			{
 				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
 				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
@@ -1416,6 +1444,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
 				return;
 			}
+
+			AnimationResultsPinName = BodyTrackerOutputParams.AnimationPinName;
+			BodyTrackerData = BodyTrackerOutputParams.BodyTrackerData;
+			BodyTrackerFinalPipelineStage = BodyTrackerOutputParams.BodyTrackerFinalPipelineStage;
 		}
 	}
 	else if (PipelineStage == 1)
@@ -2415,18 +2447,28 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 
 	int32 CompletedPipeline = Pipelines.Num() - 1;
 
-	if (PipelineStage == 0 && SolveType == ESolveType::Preview)
+	if (BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
 	{
-		PipelineStage++; // Skip 2nd stage - post processing
-	}
-	else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || (InputType == EDataInputType::MonoFootage && BodyTrackerMode != EMetaHumanBodyTrackerMode::Offline)))
-	{
-		PipelineStage += 2; // Single stage only. Skip 2nd and 3rd stages.
-	}
+		if (PipelineStage == 0 && SolveType == ESolveType::Preview)
+		{
+			PipelineStage++; // Skip 2nd stage - post processing
+		}
+		else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || InputType == EDataInputType::MonoFootage))
+		{
+			PipelineStage += 2; // Single stage only. Skip 2nd and 3rd stages.
+		}
 
-	if (PipelineStage == 1 && (bSkipFiltering || BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline))
-	{
-		PipelineStage++; // Skip 3rd stage - filtering. Only 2 stages for offline body tracking
+		if (PipelineStage == 1 && bSkipFiltering)
+		{
+			PipelineStage++; // Skip 3rd stage - filtering. 
+		}
+	}
+	else
+	{ 
+		if (PipelineStage == BodyTrackerFinalPipelineStage)
+		{
+			PipelineStage = 2; // Skip all subsequent stages
+		}
 	}
 
 	PipelineStage++;

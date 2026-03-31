@@ -535,7 +535,9 @@ private:
 	TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> SpeechToAnimSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode> RealtimeSpeechToAnimSolver;
-	TSharedPtr<UE::MetaHuman::Pipeline::FNode> BodyTrackerNode;
+
+	TSharedPtr<IMetaHumanBodyTrackerInterface::FBodyTrackerDataInterface> BodyTrackerData;
+	int32 BodyTrackerFinalPipelineStage = 0;
 
 	METAHUMANPERFORMANCE_API void StartPipelineStage();
 	METAHUMANPERFORMANCE_API void SendTelemetryForProcessFootageRequest(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);

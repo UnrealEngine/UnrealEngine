@@ -2364,7 +2364,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 		if (!BodyDriverActorComponent)
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-			BodyDriverActor = BodyTracker.MakeBodyDriverActor();
+			BodyDriverActor = BodyTracker.MakeBodyDriverActor(GetTransientPackage());
 
 			BodyDriverActorComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("BodyDriverActorComponent"));
 			BodyDriverActorComponent->SetChildActorClass(BodyDriverActor->GetClass());
