@@ -563,6 +563,7 @@ namespace AutomationTool
 			extension.BaseTypeName = GetQualifiedTypeName(ScriptSchemaStandardType.NodeBody);
 			extension.Attributes.Add(CreateSchemaAttribute("Name", ScriptSchemaStandardType.Name, XmlSchemaUse.Required));
 			extension.Attributes.Add(CreateSchemaAttribute("Requires", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
+			extension.Attributes.Add(CreateSchemaAttribute("OptionalRequires", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
 			extension.Attributes.Add(CreateSchemaAttribute("Produces", ScriptSchemaStandardType.TagList, XmlSchemaUse.Optional));
 			extension.Attributes.Add(CreateSchemaAttribute("After", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
 			extension.Attributes.Add(CreateSchemaAttribute("Token", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));

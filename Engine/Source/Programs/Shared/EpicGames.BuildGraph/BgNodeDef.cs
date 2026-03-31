@@ -79,7 +79,7 @@ namespace EpicGames.BuildGraph
 		{
 			if (OutputIndex == -1)
 			{
-				return [.. ProducingNode.InputDependencies.SelectMany(x => x.Outputs), .. ProducingNode.Outputs];
+				return [.. ProducingNode.InputDependencies.SelectMany(x => x.Outputs), .. ProducingNode.OptionalInputDependencies.SelectMany(x => x.Outputs), .. ProducingNode.Outputs];
 			}
 			else
 			{
@@ -118,6 +118,11 @@ namespace EpicGames.BuildGraph
 		public List<BgNodeOutput> Inputs { get; } = [];
 
 		/// <summary>
+		/// Array of inputs which this node is not dependent on to run
+		/// </summary>
+		public List<BgNodeOutput> OptionalInputs { get; } = [];
+
+		/// <summary>
 		/// Array of outputs produced by this node
 		/// </summary>
 		public IReadOnlyList<BgNodeOutput> Outputs { get; }
@@ -126,6 +131,11 @@ namespace EpicGames.BuildGraph
 		/// Nodes which this node has input dependencies on
 		/// </summary>
 		public List<BgNodeDef> InputDependencies { get; } = [];
+
+		/// <summary>
+		/// Nodes which this has optional input dependencies on
+		/// </summary>
+		public List<BgNodeDef> OptionalInputDependencies { get; } = [];
 
 		/// <summary>
 		/// Nodes which this node needs to run after
@@ -198,17 +208,21 @@ namespace EpicGames.BuildGraph
 		/// </summary>
 		/// <param name="name">The name of this node</param>
 		/// <param name="inputs">Inputs that this node depends on</param>
+		/// <param name="optionalInputs">Inputs that this node can optionally depend on</param>
 		/// <param name="outputNames">Names of the outputs that this node produces</param>
 		/// <param name="inputDependencies">Nodes which this node is dependent on for its inputs</param>
+		/// <param name="optionalInputDependencies">Nodes which this node is optionally dependent on for its inputs</param>
 		/// <param name="orderDependencies">Nodes which this node needs to run after. Should include all input dependencies.</param>
 		/// <param name="requiredTokens">Optional tokens which must be required for this node to run</param>
 		/// <param name="ignoreModified">File patterns to ignore when checking for modified timestamps</param>
-		public BgNodeDef(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
+		public BgNodeDef(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
 			: this(name, null, outputNames)
 		{
 			Name = name;
 			Inputs.AddRange(inputs);
+			OptionalInputs.AddRange(optionalInputs);
 			InputDependencies.AddRange(inputDependencies);
+			OptionalInputDependencies.AddRange(optionalInputDependencies);
 			OrderDependencies.AddRange(orderDependencies);
 			RequiredTokens.AddRange(requiredTokens);
 			IgnoreModified.AddRange(ignoreModified);
@@ -229,6 +243,22 @@ namespace EpicGames.BuildGraph
 			foreach (BgNodeDef inputDependency in InputDependencies)
 			{
 				directDependencies.ExceptWith(inputDependency.InputDependencies);
+				directDependencies.ExceptWith(inputDependency.OptionalInputDependencies);
+			}
+			return directDependencies;
+		}
+
+		/// <summary>
+		/// Determines the minimal set of direct optional input dependencies for this node to run
+		/// </summary>
+		/// <returns>Sequence of nodes that are direct optional inputs to this node</returns>
+		public IEnumerable<BgNodeDef> GetDirectOptionalInputDependencies()
+		{
+			HashSet<BgNodeDef> directDependencies = [.. OptionalInputDependencies];
+			foreach (BgNodeDef optionalInputDependency in OptionalInputDependencies)
+			{
+				directDependencies.ExceptWith(optionalInputDependency.OptionalInputDependencies);
+				directDependencies.ExceptWith(optionalInputDependency.InputDependencies);
 			}
 			return directDependencies;
 		}
@@ -277,6 +307,11 @@ namespace EpicGames.BuildGraph
 		/// Input expressions
 		/// </summary>
 		public List<BgNodeOutputExprDef> InputExprs { get; } = [];
+		
+		/// <summary>
+		/// Optional input expressions
+		/// </summary>
+		public List<BgNodeOutputExprDef> OptionalInputExprs { get; } = [];
 
 		/// <summary>
 		/// Number of outputs from this node
@@ -308,6 +343,7 @@ namespace EpicGames.BuildGraph
 			obj.CopyTo(node);
 
 			node.Inputs.AddRange(node.InputExprs.SelectMany(x => x.Flatten()));
+			node.OptionalInputs.AddRange(node.OptionalInputExprs.SelectMany(x => x.Flatten()));
 
 			HashSet<BgNodeDef> inputDependencies = [];
 			foreach (BgNodeOutput input in node.Inputs)
@@ -318,6 +354,17 @@ namespace EpicGames.BuildGraph
 
 			inputDependencies.ExceptWith(node.InputDependencies);
 			node.InputDependencies.AddRange(inputDependencies);
+
+			HashSet<BgNodeDef> optionalInputDependencies = [];
+			foreach (BgNodeOutput optionalInput in node.OptionalInputs)
+			{
+				optionalInputDependencies.Add(optionalInput.ProducingNode);
+				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.InputDependencies);
+				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.OptionalInputDependencies);
+			}
+
+			optionalInputDependencies.ExceptWith(node.OptionalInputDependencies);
+			node.OptionalInputDependencies.AddRange(optionalInputDependencies);
 
 			return node;
 		}

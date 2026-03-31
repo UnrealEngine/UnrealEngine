@@ -82,6 +82,11 @@ namespace EpicGames.BuildGraph.Expressions
 		public BgList<BgFileSet> Inputs { get; private set; } = BgList.Empty<BgFileSet>();
 
 		/// <summary>
+		/// Tokens for optional inputs of this node
+		/// </summary>
+		public BgList<BgFileSet> OptionalInputs { get; private set; } = BgList.Empty<BgFileSet>();
+
+		/// <summary>
 		/// Weak dependency on outputs that must be generated for the node to run, without making those dependencies inputs.
 		/// </summary>
 		public BgList<BgNode> Fences { get; private set; } = BgList.Empty<BgNode>();
@@ -120,6 +125,7 @@ namespace EpicGames.BuildGraph.Expressions
 			Agent = node.Agent;
 			DefaultOutput = new BgFileSetFromNodeOutputExpr(this, 0);
 			Inputs = node.Inputs;
+			OptionalInputs = node.OptionalInputs;
 			Fences = node.Fences;
 			RunEarly = node.RunEarly;
 			Labels = node.Labels;
@@ -134,6 +140,7 @@ namespace EpicGames.BuildGraph.Expressions
 			obj = obj.Set(x => x.Thunk, Thunk);
 			obj = obj.Set(x => x.OutputCount, (BgInt)OutputCount);
 			obj = obj.Set(x => x.InputExprs, Inputs);
+			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
 			obj = obj.Set(x => x.OrderDependencies, Fences);
 			obj = obj.Set(x => x.RunEarly, RunEarly);
 			obj = obj.Set(x => x.Labels, Labels);
@@ -144,16 +151,21 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Creates a copy of this node and updates the given parameters
 		/// </summary>
 		/// <param name="inputs"></param>
+		/// <param name="optionalInputs"></param>
 		/// <param name="fences"></param>
 		/// <param name="runEarly"></param>
 		/// <param name="labels"></param>
 		/// <returns></returns>
-		internal BgNode Modify(BgList<BgFileSet>? inputs = null, BgList<BgNode>? fences = null, BgBool? runEarly = null, BgList<BgLabel>? labels = null)
+		internal BgNode Modify(BgList<BgFileSet>? inputs = null, BgList<BgFileSet>? optionalInputs = null, BgList<BgNode>? fences = null, BgBool? runEarly = null, BgList<BgLabel>? labels = null)
 		{
 			BgNode node = Clone();
 			if (inputs is not null)
 			{
 				node.Inputs = inputs;
+			}
+			if (optionalInputs is not null)
+			{
+				node.OptionalInputs = optionalInputs;
 			}
 			if (fences is not null)
 			{
@@ -484,6 +496,17 @@ namespace EpicGames.BuildGraph.Expressions
 		}
 
 		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, params BgNode[] inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs.Select(x => (BgFileSet)x)));
+		}
+
+		/// <summary>
 		/// Add dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
 		/// </summary>
 		/// <param name="node">The node to modify</param>
@@ -495,6 +518,17 @@ namespace EpicGames.BuildGraph.Expressions
 		}
 
 		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, params BgFileSet[] inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs));
+		}
+
+		/// <summary>
 		/// Add dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
 		/// </summary>
 		/// <param name="node">The node to modify</param>
@@ -503,6 +537,17 @@ namespace EpicGames.BuildGraph.Expressions
 		public static T Requires<T>(this T node, BgList<BgFileSet> inputs) where T : BgNode
 		{
 			return (T)node.Modify(inputs: node.Inputs.Add(inputs));
+		}
+
+		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, BgList<BgFileSet> inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs));
 		}
 
 		/// <summary>

@@ -293,8 +293,8 @@ namespace AutomationTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
-			: base(name, inputs, outputNames, inputDependencies, orderDependencies, requiredTokens, ignoreModified)
+		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
+			: base(name, inputs, optionalInputs, outputNames, inputDependencies, optionalInputDependencies, orderDependencies, requiredTokens, ignoreModified)
 		{
 		}
 	}
@@ -1457,6 +1457,7 @@ namespace AutomationTool
 			if (await EvaluateConditionAsync(element) && TryReadObjectName(element, out name))
 			{
 				string[] requiresNames = ReadListAttribute(element, "Requires");
+				string[] optionalRequiresNames = ReadListAttribute(element, "OptionalRequires");
 				string[] producesNames = ReadListAttribute(element, "Produces");
 				string[] afterNames = ReadListAttribute(element, "After");
 				string[] tokenFileNames = ReadListAttribute(element, "Token");
@@ -1470,20 +1471,52 @@ namespace AutomationTool
 				HashSet<BgNodeOutput> inputs = ResolveInputReferences(element, requiresNames);
 
 				// Gather up all the input dependencies, and check they're all upstream of the current node
-				HashSet<BgNodeDef> inputDependencies = new HashSet<BgNodeDef>();
+				HashSet<BgNodeDef> inputDependencies = [];
 				foreach (BgNodeDef inputDependency in inputs.Select(x => x.ProducingNode).Distinct())
 				{
 					inputDependencies.Add(inputDependency);
+				}
+
+				// Resolve all the optional inputs we depend on
+				HashSet<BgNodeOutput> optionalInputs = ResolveInputReferences(element, optionalRequiresNames);
+
+				// If an input is both required and optional the required taking precedence
+				HashSet<BgNodeOutput> duplicateInputs = new(inputs);
+				duplicateInputs.IntersectWith(optionalInputs);
+				foreach (BgNodeOutput duplicateInput in duplicateInputs)
+				{
+					LogWarning(element, "Optional input '{Tag}' is also a required input. The required input takes precedence", duplicateInput.TagName);
+				}
+				optionalInputs.ExceptWith(duplicateInputs);
+
+				// Gather all the optional input dependencies, and check they're all upstream of the current node
+				HashSet<BgNodeDef> optionalInputDependencies = [];
+				foreach (BgNodeDef optionalInputDependency in optionalInputs.Select(x => x.ProducingNode).Distinct())
+				{
+					optionalInputDependencies.Add(optionalInputDependency);
 				}
 
 				// Remove all the lock names from the list of required names
 				HashSet<FileReference> requiredTokens = new HashSet<FileReference>(tokenFileNames.Select(x => new FileReference(x)));
 
 				// Recursively include all their dependencies too
+				// Intentionally only traverses InputDependencies (required), not OptionalInputDependencies.
+				// A required dependency's own optional deps don't need to succeed for it to succeed, so they
+				// don't belong in the required chain. Execution ordering for optional dependents is handled
+				// separately via OrderDependencies below.
 				foreach (BgNodeDef inputDependency in inputDependencies.ToArray())
 				{
 					requiredTokens.UnionWith(inputDependency.RequiredTokens);
 					inputDependencies.UnionWith(inputDependency.InputDependencies);
+				}
+
+				// Recursively include all their optional dependencies too
+				foreach (BgNodeDef optionalInputDependency in optionalInputDependencies.ToArray())
+				{
+					// A node that optionally depends on another must still respect its resource locks
+					requiredTokens.UnionWith(optionalInputDependency.RequiredTokens);
+					optionalInputDependencies.UnionWith(optionalInputDependency.InputDependencies);
+					optionalInputDependencies.UnionWith(optionalInputDependency.OptionalInputDependencies);
 				}
 
 				// Validate all the outputs
@@ -1507,6 +1540,7 @@ namespace AutomationTool
 
 				// Gather up all the order dependencies
 				HashSet<BgNodeDef> orderDependencies = new HashSet<BgNodeDef>(inputDependencies);
+				orderDependencies.UnionWith(optionalInputDependencies);
 				orderDependencies.UnionWith(ResolveReferences(element, afterNames));
 
 				// Recursively include all their order dependencies too
@@ -1529,10 +1563,12 @@ namespace AutomationTool
 				if (CheckNameIsUnique(element, name))
 				{
 					// Add it to the node lookup
-					BgScriptNode newNode = new BgScriptNode(name, inputs.ToArray(), validOutputNames.ToArray(), inputDependencies.ToArray(), orderDependencies.ToArray(), requiredTokens.ToArray(), ignoreModified.ToArray());
-					newNode.RunEarly = runEarly;
-					newNode.AllowRetry = allowRetry;
-					newNode.NotifyOnWarnings = notifyOnWarnings;
+					BgScriptNode newNode = new(name, inputs.ToArray(), optionalInputs.ToArray(), validOutputNames.ToArray(), inputDependencies.ToArray(), optionalInputDependencies.ToArray(), orderDependencies.ToArray(), requiredTokens.ToArray(), ignoreModified.ToArray())
+					{
+						RunEarly = runEarly,
+						AllowRetry = allowRetry,
+						NotifyOnWarnings = notifyOnWarnings
+					};
 					foreach ((string key, string value) in annotations)
 					{
 						newNode.Annotations[key] = value;
@@ -2401,7 +2437,7 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Outputs a warning message to the log and increments the number of errors, referencing the file and line number of the element that caused it.
+		/// Outputs a warning message to the log, referencing the file and line number of the element that caused it.
 		/// </summary>
 		/// <param name="element">The script element causing the error</param>
 		/// <param name="format">Standard String.Format()-style format string</param>

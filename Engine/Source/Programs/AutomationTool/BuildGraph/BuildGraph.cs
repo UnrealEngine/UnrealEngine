@@ -212,6 +212,7 @@ namespace AutomationTool
 	[ParamHelp("SharedStorageDir=<DirName>", "Sets the directory to use to transfer build products between agents in a build farm", ParamType = typeof(Directory))]
 	[ParamHelp("SingleNode=<Name>", "Run only the given node. Intended for use on a build system after running with -Export.")]
 	[ParamHelp("WriteToSharedStorage", "Allow writing to shared storage. If not set, but -SharedStorageDir is specified, build products will read but not written", ParamType = typeof(bool))]
+	[ParamHelp("IgnoreOptionalNodeFailures", "Continue execution when nodes that are only optional dependencies fail", ParamType = typeof(bool))]
 	public class BuildGraph : BuildCommand
 	{
 		/// <summary>
@@ -240,6 +241,7 @@ namespace AutomationTool
 			bool writeToSharedStorage = ParseParam("WriteToSharedStorage") || CommandUtils.IsBuildMachine;
 			bool publicTasksOnly = ParseParam("PublicTasksOnly");
 			bool skipValidation = ParseParam("SkipValidation");
+			bool ignoreOptionalNodeFailures = ParseParam("IgnoreOptionalNodeFailures");
 			string? reportName = ParseParamValue("ReportName", null);
 			string? branchOverride = ParseParamValue("Branch", null);
 
@@ -751,7 +753,7 @@ namespace AutomationTool
 				}
 				else
 				{
-					if (!await BuildAllNodesAsync(graph, nodeToExecutor, storage))
+					if (!await BuildAllNodesAsync(graph, nodeToExecutor, storage, ignoreOptionalNodeFailures))
 					{
 						return ExitCode.Error_Unknown;
 					}
@@ -978,8 +980,9 @@ namespace AutomationTool
 		/// <param name="graph">The graph instance</param>
 		/// <param name="nodeToExecutor">Map from node to executor</param>
 		/// <param name="storage">The temp storage backend which stores the shared state</param>
+		/// <param name="ignoreOptionalNodeFailures">Continue execution when nodes that are only optional dependencies fail</param>
 		/// <returns>True if everything built successfully</returns>
-		async Task<bool> BuildAllNodesAsync(BgGraphDef graph, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor, TempStorage storage)
+		async Task<bool> BuildAllNodesAsync(BgGraphDef graph, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor, TempStorage storage, bool ignoreOptionalNodeFailures)
 		{
 			// Build a flat list of nodes to execute, in order
 			BgNodeDef[] nodesToExecute = graph.Agents.SelectMany(x => x.Nodes).ToArray();
@@ -990,12 +993,32 @@ namespace AutomationTool
 			foreach (BgNodeDef nodeToExecute in nodesToExecute)
 			{
 				FileFilter ignoreModifiedFilter = new FileFilter(nodeToExecute.IgnoreModified);
-				if (nodeToExecute.InputDependencies.Any(x => cleanedNodes.Contains(x)) || !storage.CheckLocalIntegrity(nodeToExecute.Name, nodeToExecute.Outputs.Select(x => x.TagName), ignoreModifiedFilter))
+				if (nodeToExecute.InputDependencies.Any(x => cleanedNodes.Contains(x)) ||
+				    nodeToExecute.OptionalInputDependencies.Any(x => cleanedNodes.Contains(x)) ||
+				    !storage.CheckLocalIntegrity(nodeToExecute.Name, nodeToExecute.Outputs.Select(x => x.TagName), ignoreModifiedFilter))
 				{
 					storage.CleanLocalNode(nodeToExecute.Name);
 					cleanedNodes.Add(nodeToExecute);
 				}
 			}
+
+			// Nodes that are only optional dependencies, which can fail without stopping the build
+			HashSet<BgNodeDef> nodesThatCanFail = [];
+			foreach (BgNodeDef node in nodesToExecute)
+			{
+				nodesThatCanFail.UnionWith(node.OptionalInputDependencies);
+			}
+
+			// Remove nodes that are also required or order-only dependencies; these must complete successfully
+			foreach (BgNodeDef node in nodesToExecute)
+			{
+				nodesThatCanFail.ExceptWith(node.InputDependencies);
+
+				// Exclude After dependencies
+				nodesThatCanFail.ExceptWith(node.GetDirectOrderDependencies().Except(node.InputDependencies).Except(node.OptionalInputDependencies));
+			}
+
+			bool hasErrors = false;
 
 			// ExecuteAsync them in order
 			int nodeIdx = 0;
@@ -1005,14 +1028,27 @@ namespace AutomationTool
 				if (!storage.IsComplete(nodeToExecute.Name))
 				{
 					Logger.LogInformation("");
-					if (!await BuildNodeAsync(graph, nodeToExecute, nodeToExecutor, storage, withBanner: false))
+
+					try
 					{
-						return false;
+						// Node executors signal failure via AutomationException. Other exception types 
+						// or returning false indicate unexpected errors and should always fail the build
+						if (!await BuildNodeAsync(graph, nodeToExecute, nodeToExecutor, storage, withBanner: false))
+						{
+							return false;
+						}
 					}
+					catch (AutomationException ex) when (ignoreOptionalNodeFailures && nodesThatCanFail.Contains(nodeToExecute))
+					{
+						Logger.LogError(ex, "Node '{Node}' failed {Message}. Continuing because node is only an optional dependency", nodeToExecute, ex.Message);
+						hasErrors = true;
+					}
+
 					Logger.LogInformation("");
 				}
 			}
-			return true;
+
+			return !hasErrors;
 		}
 
 		/// <summary>
@@ -1087,6 +1123,24 @@ namespace AutomationTool
 				TempStorageTagManifest fileList = storage.ReadTagFileList(input.ProducingNode.Name, input.TagName) ?? throw new InvalidOperationException();
 				tagNameToFileSet[input.TagName] = fileList.ToFileSet(rootDir);
 				inputStorageBlocks.UnionWith(fileList.Blocks);
+			}
+
+			// Read all the optional input tags for this node, and build a list of referenced input storage blocks
+			foreach (BgNodeOutput optionalInput in node.OptionalInputs)
+			{
+				try
+				{
+					TempStorageTagManifest? fileList = storage.ReadTagFileList(optionalInput.ProducingNode.Name, optionalInput.TagName);
+					if (fileList != null)
+					{
+						tagNameToFileSet[optionalInput.TagName] = fileList.ToFileSet(rootDir);
+						inputStorageBlocks.UnionWith(fileList.Blocks);
+					}
+				}
+				catch (AutomationException ex)
+				{
+					Logger.LogWarning(ex, "Failed to read optional tagged input {Input} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+				}
 			}
 
 			// Read the manifests for all the input storage blocks
@@ -1190,6 +1244,14 @@ namespace AutomationTool
 						foreach (BgNodeOutput input in otherNode.Inputs.Where(x => x.ProducingNode == node))
 						{
 							referencedOutputFiles.UnionWith(tagNameToFileSet[input.TagName]);
+						}
+
+						foreach (BgNodeOutput optionalInput in otherNode.OptionalInputs.Where(x => x.ProducingNode == node))
+						{
+							if (tagNameToFileSet.TryGetValue(optionalInput.TagName, out HashSet<FileReference>? fileSet))
+							{
+								referencedOutputFiles.UnionWith(fileSet);
+							}
 						}
 					}
 				}

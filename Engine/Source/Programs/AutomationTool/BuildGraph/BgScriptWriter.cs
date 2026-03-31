@@ -68,6 +68,7 @@ namespace AutomationTool
 
 					HashSet<BgNodeDef> includedNodes = new HashSet<BgNodeDef>(label.IncludedNodes);
 					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
+					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					includedNodes.ExceptWith(label.RequiredNodes);
 					if (includedNodes.Count > 0)
 					{
@@ -76,8 +77,10 @@ namespace AutomationTool
 
 					HashSet<BgNodeDef> excludedNodes = new HashSet<BgNodeDef>(label.IncludedNodes);
 					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
+					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					excludedNodes.ExceptWith(label.IncludedNodes);
 					excludedNodes.ExceptWith(excludedNodes.ToArray().SelectMany(x => x.InputDependencies));
+					excludedNodes.ExceptWith(excludedNodes.ToArray().SelectMany(x => x.OptionalInputDependencies));
 					if (excludedNodes.Count > 0)
 					{
 						writer.WriteAttributeString("Exclude", String.Join(";", excludedNodes.Select(x => x.Name)));
@@ -146,13 +149,19 @@ namespace AutomationTool
 				writer.WriteAttributeString("Requires", String.Join(";", requireNames));
 			}
 
+			string[] optionalRequireNames = node.OptionalInputs.Select(x => x.TagName).ToArray();
+			if (optionalRequireNames.Length > 0)
+			{
+				writer.WriteAttributeString("OptionalRequires", String.Join(";", optionalRequireNames));
+			}
+
 			string[] producesNames = node.Outputs.Where(x => x != node.DefaultOutput).Select(x => x.TagName).ToArray();
 			if (producesNames.Length > 0)
 			{
 				writer.WriteAttributeString("Produces", String.Join(";", producesNames));
 			}
 
-			string[] afterNames = node.GetDirectOrderDependencies().Except(node.InputDependencies).Select(x => x.Name).ToArray();
+			string[] afterNames = node.GetDirectOrderDependencies().Except(node.InputDependencies).Except(node.OptionalInputDependencies).Select(x => x.Name).ToArray();
 			if (afterNames.Length > 0)
 			{
 				writer.WriteAttributeString("After", String.Join(";", afterNames));

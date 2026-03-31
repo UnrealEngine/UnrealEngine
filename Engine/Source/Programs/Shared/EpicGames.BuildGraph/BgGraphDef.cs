@@ -198,8 +198,7 @@ namespace EpicGames.BuildGraph
 			if (name.StartsWith('#'))
 			{
 				// Check if it's a regular node or output name
-				BgNodeOutput? output;
-				if (TagNameToNodeOutput.TryGetValue(name, out output))
+				if (TagNameToNodeOutput.TryGetValue(name, out BgNodeOutput? output))
 				{
 					outOutputs = [output];
 					return true;
@@ -208,18 +207,16 @@ namespace EpicGames.BuildGraph
 			else
 			{
 				// Check if it's a regular node or output name
-				BgNodeDef? node;
-				if (NameToNode.TryGetValue(name, out node))
+				if (NameToNode.TryGetValue(name, out BgNodeDef? node))
 				{
-					outOutputs = [.. node.Outputs.Union(node.Inputs)];
+					outOutputs = [.. node.Outputs.Union(node.Inputs).Union(node.OptionalInputs)];
 					return true;
 				}
 
 				// Check if it's an aggregate name
-				BgAggregateDef? aggregate;
-				if (NameToAggregate.TryGetValue(name, out aggregate))
+				if (NameToAggregate.TryGetValue(name, out BgAggregateDef? aggregate))
 				{
-					outOutputs = [.. aggregate.RequiredNodes.SelectMany(x => x.Outputs.Union(x.Inputs)).Distinct()];
+					outOutputs = [.. aggregate.RequiredNodes.SelectMany(x => x.Outputs.Union(x.Inputs).Union(x.OptionalInputs)).Distinct()];
 					return true;
 				}
 			}
@@ -236,6 +233,10 @@ namespace EpicGames.BuildGraph
 				foreach (BgNodeDef inputDependency in node.InputDependencies)
 				{
 					AddDependencies(inputDependency, retainNodes);
+				}
+				foreach (BgNodeDef optionalInputDependency in node.OptionalInputDependencies)
+				{
+					AddDependencies(optionalInputDependency, retainNodes);
 				}
 			}
 		}
@@ -521,6 +522,13 @@ namespace EpicGames.BuildGraph
 						}
 						jsonWriter.WriteArrayEnd();
 
+						jsonWriter.WriteArrayStart("OptionalInputs");
+						foreach (BgNodeOutput optionalInput in node.OptionalInputs)
+						{
+							jsonWriter.WriteValue(optionalInput.TagName);
+						}
+						jsonWriter.WriteArrayEnd();
+
 						jsonWriter.WriteArrayStart("Outputs");
 						foreach (BgNodeOutput output in node.Outputs)
 						{
@@ -532,6 +540,13 @@ namespace EpicGames.BuildGraph
 						foreach (string inputDependency in node.GetDirectInputDependencies().Select(x => x.Name))
 						{
 							jsonWriter.WriteValue(inputDependency);
+						}
+						jsonWriter.WriteArrayEnd();
+
+						jsonWriter.WriteArrayStart("OptionalInputDependencies");
+						foreach (string optionalInputDependency in node.GetDirectOptionalInputDependencies().Select(x => x.Name))
+						{
+							jsonWriter.WriteValue(optionalInputDependency);
 						}
 						jsonWriter.WriteArrayEnd();
 
@@ -719,8 +734,13 @@ namespace EpicGames.BuildGraph
 						{
 							logger.LogInformation("                input> {Name}", inputDependency.Name);
 						}
+						HashSet<BgNodeDef> optionalInputDependencies = [.. node.GetDirectOptionalInputDependencies()];
+						foreach (BgNodeDef optionalInputDependency in optionalInputDependencies)
+						{
+							logger.LogInformation("                optional> {Name}", optionalInputDependency.Name);
+						}
 						HashSet<BgNodeDef> orderDependencies = [.. node.GetDirectOrderDependencies()];
-						foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies))
+						foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies).Except(optionalInputDependencies))
 						{
 							logger.LogInformation("                after> {Name}", orderDependency.Name);
 						}
@@ -834,6 +854,10 @@ namespace EpicGames.BuildGraph
 				foreach (BgNodeExpressionDef inputNode in node.InputDependencies.OfType<BgNodeExpressionDef>())
 				{
 					RegisterNode(graph, inputNode, uniqueNodes, uniqueAgents);
+				}
+				foreach (BgNodeExpressionDef optionalInputNode in node.OptionalInputDependencies.OfType<BgNodeExpressionDef>())
+				{
+					RegisterNode(graph, optionalInputNode, uniqueNodes, uniqueAgents);
 				}
 
 				BgAgentDef agent = node.Agent;

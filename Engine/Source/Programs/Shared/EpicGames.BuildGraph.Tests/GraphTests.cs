@@ -14,6 +14,7 @@ namespace EpicGames.BuildGraph.Tests
 		static Task UpdateVersionFiles() => Task.CompletedTask;
 		static Task CompileShooterGameWin64() => Task.CompletedTask;
 		static Task CookShooterGameWin64() => Task.CompletedTask;
+		static Task PackageShooterGameWin64() => Task.CompletedTask;
 
 		static object Evaluate(BgExpr expr)
 		{
@@ -36,16 +37,183 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
 			Assert.AreEqual(2, node3.InputDependencies.Count);
 			Assert.AreEqual(1, node3.Inputs.Count);
+			Assert.AreEqual(0, node3.OptionalInputs.Count);
 
 			BgNodeDef node2 = node3.Inputs[0].ProducingNode;
 			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
 			Assert.AreEqual(1, node2.InputDependencies.Count);
 			Assert.AreEqual(1, node2.Inputs.Count);
+			Assert.AreEqual(0, node2.OptionalInputs.Count);
 
 			BgNodeDef node1 = node2.Inputs[0].ProducingNode;
 			Assert.AreEqual(node1.Name, "Update Version Files");
 			Assert.AreEqual(0, node1.InputDependencies.Count);
 			Assert.AreEqual(0, node1.Inputs.Count);
+			Assert.AreEqual(0, node1.OptionalInputs.Count);
+		}
+
+		[TestMethod]
+		public void NodeWithOptionalRequiresTest()
+		{
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).OptionalRequires(nodeSpec1);
+
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).OptionalRequires(BgList<BgFileSet>.Create(nodeSpec2.DefaultOutput));
+
+			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
+			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
+			Assert.AreEqual(0, node3.InputDependencies.Count);
+			Assert.AreEqual(0, node3.Inputs.Count);
+			Assert.AreEqual(1, node3.OptionalInputs.Count);
+
+			BgNodeDef node2 = node3.OptionalInputs[0].ProducingNode;
+			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
+			Assert.AreEqual(0, node2.InputDependencies.Count);
+			Assert.AreEqual(0, node2.Inputs.Count);
+			Assert.AreEqual(1, node2.OptionalInputs.Count);
+
+			BgNodeDef node1 = node2.OptionalInputs[0].ProducingNode;
+			Assert.AreEqual(node1.Name, "Update Version Files");
+			Assert.AreEqual(0, node1.InputDependencies.Count);
+			Assert.AreEqual(0, node1.Inputs.Count);
+			Assert.AreEqual(0, node1.OptionalInputs.Count);
+		}
+
+		[TestMethod]
+		public void NodeWithRequiresAndOptionalRequiresTest()
+		{
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).Requires(nodeSpec1);
+
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).Requires(nodeSpec1);
+
+			BgNode nodeSpec4 = agent.AddNode(x => PackageShooterGameWin64()).
+				Requires(BgList<BgFileSet>.Create(nodeSpec2.DefaultOutput)).
+				OptionalRequires(BgList<BgFileSet>.Create(nodeSpec3.DefaultOutput));
+
+			BgNodeDef node4 = ((BgObjectDef)Evaluate(nodeSpec4)).Deserialize<BgNodeExpressionDef>();
+			Assert.AreEqual(node4.Name, "Package Shooter Game Win64");
+			Assert.AreEqual(2, node4.InputDependencies.Count);
+			Assert.AreEqual(1, node4.Inputs.Count);
+			Assert.AreEqual(1, node4.OptionalInputs.Count);
+
+			BgNodeDef node3 = node4.OptionalInputs[0].ProducingNode;
+			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
+			Assert.AreEqual(1, node3.InputDependencies.Count);
+			Assert.AreEqual(1, node3.Inputs.Count);
+			Assert.AreEqual(0, node3.OptionalInputs.Count);
+
+			BgNodeDef node2 = node4.Inputs[0].ProducingNode;
+			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
+			Assert.AreEqual(1, node2.InputDependencies.Count);
+			Assert.AreEqual(1, node2.Inputs.Count);
+			Assert.AreEqual(0, node2.OptionalInputs.Count);
+
+			BgNodeDef node1 = node2.Inputs[0].ProducingNode;
+			Assert.AreEqual(node1.Name, "Update Version Files");
+			Assert.AreEqual(0, node1.InputDependencies.Count);
+			Assert.AreEqual(0, node1.Inputs.Count);
+			Assert.AreEqual(0, node1.OptionalInputs.Count);
+		}
+
+		[TestMethod]
+		public void OptionalRequiresChainsThruRequiredDependenciesTest()
+		{
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).Requires(nodeSpec1);
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).OptionalRequires(nodeSpec2);
+
+			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
+
+			// Node 3 has no required dependencies
+			Assert.IsEmpty(node3.InputDependencies);
+			Assert.IsEmpty(node3.Inputs);
+
+			// Flattened outputs from Node 2; includes Node 2's output + Node 1's output
+			Assert.HasCount(2, node3.OptionalInputs);
+			Assert.IsTrue(node3.OptionalInputs.Any(x => x.ProducingNode.Name == "Update Version Files"));
+			Assert.IsTrue(node3.OptionalInputs.Any(x => x.ProducingNode.Name == "Compile Shooter Game Win64"));
+
+			// Recursive chain; Node 1 + Node 2
+			Assert.HasCount(2, node3.OptionalInputDependencies);
+			Assert.IsTrue(node3.OptionalInputDependencies.Any(x => x.Name == "Update Version Files"));
+			Assert.IsTrue(node3.OptionalInputDependencies.Any(x => x.Name == "Compile Shooter Game Win64"));
+		}
+
+		[TestMethod]
+		public void RequiredDependencyChainsThruOptionalDependenciesTest()
+		{
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).OptionalRequires(nodeSpec1);
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).Requires(nodeSpec2);
+
+			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
+
+			// When Node 3 requires Node 2 includes:
+			// - Node 2 InputDependencies outputs (none)
+			// - Node 2 OptionalInputDependencies outputs (Node 1)
+			// - Node 2 Outputs
+			// Node 3's InputDependencies includes both Node 1 and Node 2
+			Assert.HasCount(2, node3.InputDependencies);
+			Assert.IsTrue(node3.InputDependencies.Any(x => x.Name == "Compile Shooter Game Win64"));
+			Assert.IsTrue(node3.InputDependencies.Any(x => x.Name == "Update Version Files"));
+
+			// Node 3 should have no optional dependencies
+			Assert.IsEmpty(node3.OptionalInputDependencies);
+
+			// Node 2's optional dependency on Node 1
+			BgNodeDef node2 = node3.InputDependencies.First(x => x.Name == "Compile Shooter Game Win64");
+			Assert.IsEmpty(node2.InputDependencies);
+			Assert.HasCount(1, node2.OptionalInputDependencies);
+			Assert.IsTrue(node2.OptionalInputDependencies.Any(x => x.Name == "Update Version Files"));
+		}
+
+		[TestMethod]
+		public void GetDirectOptionalInputDependenciesExcludesTransitiveRequiredTest()
+		{
+			// A --req--> B --opt--> C
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).Requires(nodeSpec1);
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).OptionalRequires(nodeSpec2);
+
+			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
+
+			// Flattened contains both
+			Assert.HasCount(2, node3.OptionalInputDependencies);
+
+			// Direct should only contain B (Compile Shooter Game Win64)
+			// A (Update Version Files) is transitive through B's required chain
+			List<BgNodeDef> directOptionalDeps = [.. node3.GetDirectOptionalInputDependencies()];
+			Assert.HasCount(1, directOptionalDeps);
+			Assert.AreEqual("Compile Shooter Game Win64", directOptionalDeps[0].Name);
+		}
+
+		[TestMethod]
+		public void GetDirectInputDependenciesExcludesTransitiveOptionalTest()
+		{
+			// A --opt--> B --req--> C
+			BgAgent agent = new("name", "type");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).OptionalRequires(nodeSpec1);
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).Requires(nodeSpec2);
+
+			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
+
+			// Flattened contains both
+			Assert.HasCount(2, node3.InputDependencies);
+
+			// Direct should only contain B (Compile Shooter Game Win64)
+			// A (Update Version Files) is transitive through B's optional chain
+			List<BgNodeDef> directInputDeps = [.. node3.GetDirectInputDependencies()];
+			Assert.HasCount(1, directInputDeps);
+			Assert.AreEqual("Compile Shooter Game Win64", directInputDeps[0].Name);
 		}
 
 		[TestMethod]
@@ -134,6 +302,51 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.IsTrue(label!.RequiredNodes.Contains(node2));
 			Assert.IsTrue(label!.IncludedNodes.Contains(node1));
 			Assert.IsTrue(label!.IncludedNodes.Contains(node2));
+		}
+
+		[TestMethod]
+		public void TryResolveInputReferenceIncludesOptionalInputsTest()
+		{
+			BgAgent agent = new("test", "test");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).Requires(nodeSpec1);
+			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).OptionalRequires(nodeSpec2);
+
+			BgGraph graphSpec = new(BgList.Create(nodeSpec1, nodeSpec2, nodeSpec3), BgList<BgAggregate>.Empty);
+			BgGraphDef graph = ((BgObjectDef)Evaluate(graphSpec)).Deserialize<BgGraphExpressionDef>().ToGraphDef();
+
+			// Resolving by node name should return outputs + inputs + optional inputs
+			bool resolved = graph.TryResolveInputReference("Cook Shooter Game Win64", out BgNodeOutput[]? outputs);
+			Assert.IsTrue(resolved);
+			Assert.IsNotNull(outputs);
+			Assert.HasCount(3, outputs);
+
+			string[] tagNames = [.. outputs.Select(x => x.TagName)];
+			Assert.Contains("#Cook Shooter Game Win64", tagNames);
+			Assert.Contains("#Compile Shooter Game Win64", tagNames);
+			Assert.Contains("#Update Version Files", tagNames);
+		}
+
+		[TestMethod]
+		public void TryResolveInputReferenceAggregateIncludesOptionalInputsTest()
+		{
+			BgAgent agent = new("test", "test");
+			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
+			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).OptionalRequires(nodeSpec1);
+
+			BgAggregate aggregateSpec = new("All nodes", BgList.Create(nodeSpec2));
+			BgGraph graphSpec = new(BgList.Create(nodeSpec1, nodeSpec2), BgList.Create(aggregateSpec));
+			BgGraphDef graph = ((BgObjectDef)Evaluate(graphSpec)).Deserialize<BgGraphExpressionDef>().ToGraphDef();
+
+			// Resolving aggregate should include optional inputs from its required nodes
+			bool resolved = graph.TryResolveInputReference("All nodes", out BgNodeOutput[]? outputs);
+			Assert.IsTrue(resolved);
+			Assert.IsNotNull(outputs);
+			Assert.HasCount(2, outputs);
+
+			string[] tagNames = [.. outputs.Select(x => x.TagName)];
+			Assert.Contains("#Compile Shooter Game Win64", tagNames);
+			Assert.Contains("#Update Version Files", tagNames);
 		}
 	}
 }
