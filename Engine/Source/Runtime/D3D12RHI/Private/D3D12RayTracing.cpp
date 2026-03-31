@@ -5532,6 +5532,26 @@ static bool SetRayTracingShaderResources(
 			BoundSRVMask |= 1ull << Index;
 
 			Binder.AddReferencedShaderResource(SRV->GetShaderResource());
+
+			// Ensure all member SRVs referenced by the collection buffer are resident.
+			for (FD3D12ShaderResourceView* MemberSRV : D3D12ResourceCollection->AllSrvs)
+			{
+				Binder.AddReferencedShaderResource(MemberSRV->GetShaderResource());
+
+				if (FD3D12RayTracingScene* ReferencedRayTracingScene = MemberSRV->GetRayTracingScene())
+				{
+					ReferencedRayTracingScenes.Add(ReferencedRayTracingScene);
+				}
+			}
+
+			// Resolve texture references to their current textures and ensure residency.
+			for (FD3D12RHITextureReference* TextureReference : D3D12ResourceCollection->AllTextureReferences)
+			{
+				if (TextureReference)
+				{
+					Binder.AddReferencedTexture(TextureReference);
+				}
+			}
 		}
 
 		void SetSampler(FRHISamplerState* RHISampler, uint8 Index)
@@ -5571,6 +5591,9 @@ static bool SetRayTracingShaderResources(
 					break;
 				case FRHIShaderParameterResource::EType::Sampler:
 					Bindings.SetSampler(static_cast<FRHISamplerState*>(Resource), BindlessParameterIndex);
+					break;
+				case FRHIShaderParameterResource::EType::ResourceCollection:
+					Bindings.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), BindlessParameterIndex);
 					break;
 			}
 		}

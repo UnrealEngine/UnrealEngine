@@ -12,6 +12,7 @@
 #include "MetalRHIContext.h"
 #include "MetalShaderTypes.h"
 #include "MetalBindlessDescriptors.h"
+#include "MetalResourceCollection.h"
 #include "MetalStaticSamplers.h"
 #include "Shaders/Types/MetalRayShader.h"
 #include "BuiltInRayTracingShaders.h"
@@ -2791,7 +2792,21 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 					FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(Texture);
 					StateCache.IRMakeTextureResident(EMetalShaderStages::Compute, Surface->Texture.get());
 				}
+				break;
 			}
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+			case FRHIShaderParameterResource::EType::ResourceCollection:
+			{
+				if (FMetalResourceCollection* MetalResourceCollection = ResourceCast(static_cast<FRHIResourceCollection*>(Parameter.Resource)))
+				{
+					if (FRHIShaderResourceView* SRV = MetalResourceCollection->GetShaderResourceView())
+					{
+						StateCache.IRMakeSRVResident(EMetalShaderStages::Compute, static_cast<FMetalShaderResourceView*>(SRV));
+					}
+				}
+				break;
+			}
+#endif
 			default:
 			{
 				break;
