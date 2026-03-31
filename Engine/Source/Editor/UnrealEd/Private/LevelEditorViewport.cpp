@@ -4626,7 +4626,12 @@ FTransform FLevelEditorViewportClient::GetPreDragActorTransform(const AActor* In
 	{
 		return *PreDragTransform;
 	}
-	return InActor->GetTransform();
+	
+	FTransform Transform = InActor->GetTransform();
+	// Scale manipulation and delta calculation are always based off of the relative scale.
+	// Provide that information here.
+	Transform.SetScale3D(InActor->GetActorRelativeScale3D());
+	return Transform;
 }
 
 EMouseCursor::Type FLevelEditorViewportClient::GetCursor(FViewport* InViewport,int32 X,int32 Y)

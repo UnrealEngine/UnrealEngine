@@ -155,7 +155,7 @@ bool FComponentElementEditorViewportInteractionCustomization::GetScaleForGizmo(c
 				return false;
 			}
 
-			OutScale = PrimitiveComponent->GetComponentScale();
+			OutScale = PrimitiveComponent->GetRelativeScale3D();
 			return true;
 		}
 	}
