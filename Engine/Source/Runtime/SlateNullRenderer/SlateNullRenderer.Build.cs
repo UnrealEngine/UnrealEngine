@@ -21,8 +21,7 @@ public class SlateNullRenderer : ModuleRules
 				new string[] {
 					"Engine",
 					"RenderCore",
-					"RHI",
-					"SlateBaseRenderer"
+					"RHI"
 				});
 		}
 		else

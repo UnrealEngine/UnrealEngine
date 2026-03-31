@@ -142,7 +142,7 @@ struct TStructOpsTypeTraits<FFontOutlineSettings>
 /**
  * A representation of a font in Slate.
  */
-USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/SlateBaseRenderer.SlateFontInfoBlueprintLibrary.MakeSlateFontInfo"))
+USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/SlateRHIRenderer.SlateFontBlueprintLibrary.MakeSlateFontInfo"))
 struct FSlateFontInfo
 {
 	GENERATED_USTRUCT_BODY()

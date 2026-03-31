@@ -5,7 +5,7 @@
 // Exclude SlateRHIRenderer related includes & implementations from server builds since the module is not a dependency / will not link for UMG on the server
 #if !UE_SERVER
 #include "FX/SlateRHIPostBufferProcessor.h"
-#include "FX/SlateRHIPostBufferBlur.h"
+#include "FX/SlatePostBufferBlur.h"
 #endif // !UE_SERVER
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PostBufferBlurUpdater)

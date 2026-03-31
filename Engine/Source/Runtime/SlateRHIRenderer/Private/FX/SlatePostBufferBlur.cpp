@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FX/SlateRHIPostBufferBlur.h"
 #include "FX/SlatePostBufferBlur.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "RHIResources.h"
 #include "RHIUtilities.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlatePostBufferBlur)
 
 /////////////////////////////////////////////////////
 // FSlatePostBufferBlurProxy
@@ -73,4 +74,28 @@ void FSlatePostBufferBlurProxy::OnUpdateValuesRenderThread()
 			}
 		}
 	}
+}
+
+/////////////////////////////////////////////////////
+// USlatePostBufferBlur
+
+USlatePostBufferBlur::USlatePostBufferBlur()
+{
+	RenderThreadProxy = nullptr;
+}
+
+USlatePostBufferBlur::~USlatePostBufferBlur()
+{
+	RenderThreadProxy = nullptr;
+}
+
+TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlatePostBufferBlur::GetRenderThreadProxy()
+{
+	if (!RenderThreadProxy && IsInGameThread())
+	{
+		// Create a RT proxy specific for doing blurs
+		RenderThreadProxy = MakeShared<FSlatePostBufferBlurProxy>();
+		RenderThreadProxy->SetOwningProcessorObject(this);
+	}
+	return RenderThreadProxy;
 }
