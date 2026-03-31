@@ -38,6 +38,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ActiveToolLabel"), new FSlateColorBrush(FLinearColor(.03f, .03f, .03f, 1.f)));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.BlackBrush"), new FSlateRoundedBoxBrush(FLinearColor::Black, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.DefaultBrush"), new FSlateRoundedBoxBrush(FLinearColor(.04f, .04f, .04f, 1.f), 4.f));
+	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.Transparency.DefaultBrush"), new FSlateRoundedBoxBrush(FLinearColor(.04f, .04f, .04f, .7f), 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.SelectedBrush"), new FSlateRoundedBoxBrush(SelectionColor, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"), new FSlateRoundedBoxBrush(FLinearColor::White, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.DropShadow"), new EDITOR_IMAGE_BRUSH("Starship/ContentBrowser/drop-shadow", Icon16));

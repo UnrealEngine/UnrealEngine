@@ -223,6 +223,19 @@ int32 STrackerImageViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& In
 	return LayerId;
 }
 
+bool STrackerImageViewer::ContainsData() const
+{
+	bool bContainsData = false;
+
+	const UMetaHumanContourData* ContourData = CurveDataController.IsValid() ? CurveDataController->GetContourData() : nullptr;
+	if (ContourData)
+	{
+		bContainsData = ContourData->FrameTrackingContourData.ContainsData();
+	}
+
+	return bContainsData;
+}
+
 void STrackerImageViewer::SetTrackerImageSize(const FIntPoint& InTrackerImageSize)
 {
 	TrackerImageSize = FVector2D(InTrackerImageSize.X, InTrackerImageSize.Y);

@@ -279,6 +279,13 @@ EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() c
 	}
 }
 
+bool FMetaHumanCharacterEditorModeToolkit::IsViewportModeVisible() const
+{
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	return MeshImportTool != nullptr;
+}
+
 FText FMetaHumanCharacterEditorModeToolkit::GetCustomWarning() const
 {
 	return CustomWarning;
@@ -567,15 +574,22 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 void FMetaHumanCharacterEditorModeToolkit::InitializeViewport()
 {
 	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
-	if (Viewport.IsValid() && !Viewport->OnViewportSizeChangedDelegate.IsBoundToObject(this))
+	if(!Viewport.IsValid())
+	{
+			return;
+	}
+
+	if (!Viewport->OnViewportSizeChangedDelegate.IsBoundToObject(this))
 	{
 		Viewport->OnViewportSizeChangedDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::OnViewportResized);
 	}
+
+	Viewport->SetViewportModeVisible(TAttribute<bool>::CreateSP(this, &FMetaHumanCharacterEditorModeToolkit::IsViewportModeVisible));
 }
 
 void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool, bool bOnToolEnded)
 {
-	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
 	if (!Viewport.IsValid())
 	{
 		return;
@@ -594,16 +608,14 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool
 
 	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
 	{
-		const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
-		if (MeshImportProperties)
-		{
-			const EVisibility Visibility = MeshImportProperties->bShowFacialTracking ? EVisibility::Visible : EVisibility::Collapsed;
-			TrackerImageViewer->SetVisibility(Visibility);
-		}
-
 		if (!Viewport->OnShouldDrawTrackingPointsDelegate.IsBoundToObject(this))
 		{
 			Viewport->OnShouldDrawTrackingPointsDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::ShouldDrawTrackingPointsOnViewport);
+		}
+
+		if (!Viewport->OnTrackerImageVisibilityChangedDelegate.IsBoundToObject(this))
+		{
+			Viewport->OnTrackerImageVisibilityChangedDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::OnTrackerImageVisibilityChanged);
 		}
 
 		if (!MeshImportTool->OnGetTrackerImageSizeDelegate.IsBoundToObject(this))
@@ -614,6 +626,13 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool
 		if (!MeshImportTool->OnUpdateFacialTrackingCurvesDelegate.IsBoundToObject(this))
 		{
 			MeshImportTool->OnUpdateFacialTrackingCurvesDelegate.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer);
+		}
+
+		const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
+		if (MeshImportProperties)
+		{
+			const bool bIsTrackerVisible = false;
+			OnTrackerImageVisibilityChanged(bIsTrackerVisible);
 		}
 
 		TrackerImageViewer->ResetTrackerImageScreenRect();
@@ -746,34 +765,6 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewStatus()
 	}
 }
 
-static FBox2D MakeFittedRect(const FVector2D& WidgetSize, const FIntPoint& ImageSize)
-{
-	if (WidgetSize.X <= 0.f || WidgetSize.Y <= 0.f || ImageSize.X <= 0 || ImageSize.Y <= 0)
-	{
-		return FBox2D(FVector2D::ZeroVector, WidgetSize);
-	}
-
-	const float WidgetAspect = WidgetSize.X / WidgetSize.Y;
-	const float ImageAspect = static_cast<float>(ImageSize.X) / static_cast<float>(ImageSize.Y);
-
-	FVector2D DrawSize;
-	if (WidgetAspect > ImageAspect)
-	{
-		// fit by height
-		DrawSize.Y = WidgetSize.Y;
-		DrawSize.X = DrawSize.Y * ImageAspect;
-	}
-	else
-	{
-		// fit by width
-		DrawSize.X = WidgetSize.X;
-		DrawSize.Y = DrawSize.X / ImageAspect;
-	}
-
-	const FVector2D Min = (WidgetSize - DrawSize) * 0.5f;
-	return FBox2D(Min, Min + DrawSize);
-}
-
 void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 {
 	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
@@ -797,10 +788,9 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 		TrackerImageViewer->SetPointsSize(MeshImportProperties->TrackingPointsSize);
 
 		const EVisibility Visibility = MeshImportProperties->bShowFacialTracking ? EVisibility::Visible : EVisibility::Hidden;
-		if (Visibility != TrackerImageViewer->GetVisibility())
+		if (TrackerImageViewer->GetVisibility() != Visibility)
 		{
 			TrackerImageViewer->SetVisibility(Visibility);
-			TrackerImageViewer->ResetView();
 		}
 	}
 
@@ -810,7 +800,8 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
 		TrackerImageViewer->SetDataControllerForCurrentFrame(CurveDataController);
 	}
 
-	TrackerImageViewer->ResetTrackerImageScreenRect();
+	const FVector2D ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
+	TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, ViewportSize));
 }
 
 void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
@@ -967,6 +958,23 @@ void FMetaHumanCharacterEditorModeToolkit::OnViewportResized(FVector2D InSize)
 		{
 			MeshImportProperties->TrackFace();
 		}
+	}
+}
+
+void FMetaHumanCharacterEditorModeToolkit::OnTrackerImageVisibilityChanged(bool bIsVisible)
+{
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool ? MeshImportTool->GetMeshImportProperties() : nullptr;
+	if (MeshImportProperties)
+	{
+		FProperty* Property = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
+		MeshImportProperties->PreEditChange(Property);
+
+		MeshImportProperties->bShowFacialTracking = bIsVisible;
+
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		MeshImportProperties->PostEditChangeProperty(PropertyChangedEvent);
 	}
 }
 

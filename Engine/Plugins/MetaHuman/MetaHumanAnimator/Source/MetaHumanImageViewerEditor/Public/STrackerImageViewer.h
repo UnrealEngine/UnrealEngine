@@ -91,6 +91,9 @@ public:
 	/** Returns the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
 	UE_API FVector2D GetTrackerImageSize() const { return TrackerImageSize; }
 
+	/** True if the viewer Data Controller contains data */
+	UE_API bool ContainsData() const;
+
 	/** Sets the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
 	UE_API void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
 
@@ -100,6 +103,7 @@ public:
 	/** A function connected to a callback in controller when curve selection is changed */
 	UE_API void UpdateCurveSelection(bool bClearPointSelection);
 
+	/** Sets the data controller for the current frame */
 	UE_API void SetDataControllerForCurrentFrame(TSharedPtr<class FMetaHumanCurveDataController> InShapeAnnotation);
 
 	/** Sets whether or not the points and curves can be edited user interaction */

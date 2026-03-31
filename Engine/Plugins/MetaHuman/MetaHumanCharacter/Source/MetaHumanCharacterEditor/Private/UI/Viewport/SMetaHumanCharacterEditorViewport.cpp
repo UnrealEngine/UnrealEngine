@@ -26,13 +26,12 @@
 #include "RenderUtils.h"
 #include "ToolMenus.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
+#include "UI/Viewport/SMetaHumanCharacterEditor2DViewportOverlay.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "VirtualShadowMapVisualizationMenuCommands.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
-#include "Widgets/Input/SSlider.h"
-#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewport"
 
@@ -40,6 +39,8 @@ void SMetaHumanCharacterEditorViewport::Construct(const FArguments& InArgs, cons
 {
 	TSharedPtr<FMetaHumanCharacterViewportClient> ViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(InArgs._EditorViewportClient);
 	check(ViewportClient.IsValid());
+
+	TrackerImageViewerBrush = MakeShared<FSlateBrush>();
 
 	// Needs to be created before the call to SetEditorViewportWidget
 	SAssignNew(TrackerImageViewer, SMetaHumanOverlayWidget<STrackerImageViewer>)
@@ -79,9 +80,14 @@ TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> SMetaHumanCharacterEdit
 
 void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTextureRenderTarget2D* InTexture)
 {
-	if (TrackerImageViewer.IsValid() && InTexture)
+	if (TrackerImageViewer.IsValid() && TrackerImageViewerBrush.IsValid() && InTexture)
 	{
 		const FIntPoint TextureSize(InTexture->SizeX, InTexture->SizeY);
+
+		TrackerImageViewerBrush->SetResourceObject(InTexture);
+		TrackerImageViewerBrush->ImageSize = FVector2D(InTexture->SizeX, InTexture->SizeY);
+		TrackerImageViewerBrush->DrawAs = ESlateBrushDrawType::Image;
+
 		TrackerImageViewer->SetTextures(InTexture, nullptr);
 		TrackerImageViewer->SetTrackerImageSize(TextureSize);
 	}
@@ -116,6 +122,17 @@ void SMetaHumanCharacterEditorViewport::PopulateViewportOverlays(TSharedRef<SOve
 		[
 			TrackerImageViewer.ToSharedRef()
 		];
+
+	InOverlay->AddSlot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
+		.Padding(32.f)
+		[
+			SNew(SMetaHumanCharacterEditor2DViewportOverlay)
+			.ImageBrush(this, &SMetaHumanCharacterEditorViewport::GetTrackerImageBrush)
+			.OnMouseButtonDown(this, &SMetaHumanCharacterEditorViewport::On2DViewportModeOverlayClicked)
+			.Visibility(this, &SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayVisibility)
+		];
 }
 
 TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
@@ -136,6 +153,11 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 		// Add the left-aligned part of the viewport toolbar.
 		{
 			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
+			LeftSection.Alignment = EToolMenuSectionAlign::First;
+			LeftSection.AddEntry(Create3DViewToggle());
+			LeftSection.AddEntry(Create2DViewFacialTracingToggle());
+			LeftSection.AddEntry(Create2DViewOverlayVisibilityToggle());
+
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
@@ -225,6 +247,36 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 	}
 }
 
+const FSlateBrush* SMetaHumanCharacterEditorViewport::GetTrackerImageBrush() const
+{
+	return TrackerImageViewerBrush.Get();
+}
+
+EVisibility SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayVisibility() const
+{
+	const bool bIsVisible = 
+		bIs2DViewOverlayEnabled &&
+		TrackerImageViewer.IsValid() && 
+		TrackerImageViewer->ContainsData() &&
+		TrackerImageViewer->GetVisibility() == EVisibility::Hidden;
+
+	return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
+}
+
+FReply SMetaHumanCharacterEditorViewport::On2DViewportModeOverlayClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
+{
+	if (TrackerImageViewer.IsValid() && TrackerImageViewer->GetVisibility() == EVisibility::Hidden)
+	{
+		TrackerImageViewer->SetVisibility(EVisibility::Visible);
+		TrackerImageViewer->ResetView();
+
+		constexpr bool bIsTrackerVisible = true;
+		OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackerVisible);
+	}
+
+	return FReply::Handled();
+}
+
 void SMetaHumanCharacterEditorViewport::FocusOnFrame(EMetaHumanCharacterCameraFrame FrameToFocus)
 {
 	GetMetaHumanCharacterEditorViewportClient()->FocusOnSelectedFrame(FrameToFocus, /*bInRotate*/ true);
@@ -243,6 +295,11 @@ bool SMetaHumanCharacterEditorViewport::IsCameraFrameChecked(EMetaHumanCharacter
 bool SMetaHumanCharacterEditorViewport::ShouldDrawTrackingPoints() const
 {
 	return OnShouldDrawTrackingPointsDelegate.IsBound() && OnShouldDrawTrackingPointsDelegate.Execute();
+}
+
+bool SMetaHumanCharacterEditorViewport::IsViewportModeVisible() const
+{
+	return IsViewportModeVisibleAttribute.IsSet() && IsViewportModeVisibleAttribute.IsBound() && IsViewportModeVisibleAttribute.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -551,7 +551,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 		return SNullWidget::NullWidget;
 	}
 
-	FProperty* ShowFacialTrackingProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
 	FProperty* EditFacialCurvesProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bEditFacialCurves));
 	FProperty* TrackingCurvesColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingCurvesColor));
 	FProperty* TrackingPointsColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingPointsColor));
@@ -559,6 +558,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 	TSharedRef<SWidget> EditFacialCurvesWidget = CreatePropertyCheckBoxWidget(EditFacialCurvesProperty->GetDisplayNameText(), EditFacialCurvesProperty, MeshImportProperties);
 	EditFacialCurvesWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
+
+	TSharedRef<SWidget> TrackingCurvesColorWidget = CreatePropertyColorPickerWidget(TrackingCurvesColorProperty->GetDisplayNameText(), TrackingCurvesColorProperty, MeshImportProperties);
+	TrackingCurvesColorWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
 
 	TSharedRef<SWidget> TrackingPointsColorWidget = CreatePropertyColorPickerWidget(TrackingPointsColorProperty->GetDisplayNameText(), TrackingPointsColorProperty, MeshImportProperties);
 	TrackingPointsColorWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
@@ -573,13 +575,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 		[
 			SNew(SVerticalBox)
 
-			// Show Facial Tracking
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(ShowFacialTrackingProperty->GetDisplayNameText(), ShowFacialTrackingProperty, MeshImportProperties)
-			]
-
 			// Edit Facial Curves
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -591,7 +586,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TrackingCurvesColorProperty->GetDisplayNameText(), TrackingCurvesColorProperty, MeshImportProperties)
+				TrackingCurvesColorWidget
 			]
 
 			// Tracking Points Color

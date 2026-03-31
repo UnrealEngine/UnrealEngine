@@ -452,6 +452,155 @@ namespace FocalLengthUtils
 	}
 }
 
+FToolMenuEntry Create3DViewToggle()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewport3DViewToggle",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>());
+				InDynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					NAME_None,
+					FToolUIActionChoice(FUIAction(
+						FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									constexpr bool bIsTrackingVisible = false;
+									MetaHumanCharacterEditorViewport->OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackingVisible);
+								}
+							}),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									const TSharedRef<STrackerImageViewer> TrackerImageViewer = MetaHumanCharacterEditorViewport->GetTrackerImageViewer();
+									return 
+										TrackerImageViewer->GetVisibility() == EVisibility::Hidden ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+								return ECheckBoxState::Checked;
+							}),
+						FIsActionButtonVisible::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->IsViewportModeVisible();
+								}
+								return false;
+							})
+					)),
+					LOCTEXT("ViewportToolbar3DViewToggle_Label", "3D View"),
+					LOCTEXT("ViewportToolbar3DViewToggle_ToolTip", "Switch to 3D View"),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Camera"),
+					EUserInterfaceActionType::ToggleButton
+				));
+			}));
+}
+
+FToolMenuEntry Create2DViewFacialTracingToggle()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewport2DViewFacialTracingToggle",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>());
+				InDynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					NAME_None,
+					FToolUIActionChoice(FUIAction(
+						FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									constexpr bool bIsTrackingVisible = true;
+									MetaHumanCharacterEditorViewport->OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackingVisible);
+								}
+							}),
+						FCanExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									const TSharedRef<STrackerImageViewer> TrackerImageViewer = MetaHumanCharacterEditorViewport->GetTrackerImageViewer();
+									return TrackerImageViewer->ContainsData();
+								}
+								return false;
+							}),
+						FGetActionCheckState::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									const TSharedRef<STrackerImageViewer> TrackerImageViewer = MetaHumanCharacterEditorViewport->GetTrackerImageViewer();
+									return TrackerImageViewer->GetVisibility() == EVisibility::Visible ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+								return ECheckBoxState::Checked;
+							}),
+						FIsActionButtonVisible::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->IsViewportModeVisible();
+								}
+								return false;
+							})
+					)),
+					LOCTEXT("ViewportToolbar2DViewFacialTracingToggle_Label", "2D View - Facial Tracing"),
+					LOCTEXT("ViewportToolbar2DViewFacialTracingToggle_ToolTip", "Switch to 2D View for facial tracing editing"),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Camera"),
+					EUserInterfaceActionType::ToggleButton
+				));
+			}));
+}
+
+FToolMenuEntry Create2DViewOverlayVisibilityToggle()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewport2DViewOverlayVisibilityToggle",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>());
+				InDynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					NAME_None,
+					FToolUIActionChoice(FUIAction(
+						FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									MetaHumanCharacterEditorViewport->Toggle2DViewOverlay();
+								}
+							}),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->Is2DViewOverlayEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+								return ECheckBoxState::Unchecked;
+							}),
+						FIsActionButtonVisible::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									const TSharedRef<STrackerImageViewer> TrackerImageViewer = MetaHumanCharacterEditorViewport->GetTrackerImageViewer();
+									return 
+										MetaHumanCharacterEditorViewport->IsViewportModeVisible() && 
+										TrackerImageViewer->GetVisibility() == EVisibility::Hidden && 
+										TrackerImageViewer->ContainsData();
+								}
+								return false;
+							})
+					)),
+					FText::GetEmpty(),
+					LOCTEXT("ViewportToolbar2DViewOverlayVisibilityToggle_ToolTip", "Set the visibility of the 2D View overlay"),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visibility"),
+					EUserInterfaceActionType::ToggleButton
+				));
+			}));
+}
+
 TSharedRef<SWidget> CreateFocalLengthMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
 {
 	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
@@ -1785,8 +1934,6 @@ FToolMenuEntry CreateViewportOverlayToggle()
 		)
 	);
 }
-
-
 
 void PopulateMetaHumanViewModesMenu(UToolMenu* InMenu)
 {

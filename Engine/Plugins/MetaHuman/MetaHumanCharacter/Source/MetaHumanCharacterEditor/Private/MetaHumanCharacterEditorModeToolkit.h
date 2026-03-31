@@ -47,6 +47,7 @@ private:
 	/* Getters */
 	TSharedPtr<SEditorViewport> GetEditorViewport() const;
 	EVisibility GetCustomWarningVisibility() const;
+	bool IsViewportModeVisible() const;
 	FText GetCustomWarning() const;
 
 	/** Creates the toolbar widget used to display the subtools of the given tool. */
@@ -102,6 +103,9 @@ private:
 
 	/** Called when the editor viewport widget is resized */
 	void OnViewportResized(FVector2D InSize);
+
+	/** Called when the visibility of the tracker image viewer changes. */
+	void OnTrackerImageVisibilityChanged(bool bIsVisible);
 
 	/** Returns the size of the tracker image viewer in the viewport overlay. */
 	FVector2D GetTrackerViewerImageSize() const;

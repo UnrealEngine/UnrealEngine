@@ -95,10 +95,10 @@ public:
 	FLinearColor TrackingCurvesColor = FLinearColor::Green;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
-	FLinearColor TrackingPointsColor = FLinearColor::Green;
+	FLinearColor TrackingPointsColor = FLinearColor::Yellow;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"))
-	float TrackingPointsSize = 5.f;
+	float TrackingPointsSize = 4.f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MeshTranslucency = 0.6f;
