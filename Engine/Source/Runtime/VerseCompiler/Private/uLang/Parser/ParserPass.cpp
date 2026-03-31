@@ -38,6 +38,13 @@ using SLocus = Verse::SLocus; // Verse::Grammar::SSnippet also stores text start
 template <typename T>
 using TSRef = uLang::TSRef<T>;
 
+struct CSharedUTF8String final : CSharedMix
+	, CUTF8String
+{
+	CSharedUTF8String(CUTF8StringView View)
+		: CUTF8String(View) {}
+};
+
 //=================================================================================================
 /// Storage for an accumulated capture of source text from a parse operation.
 struct SGenerateVstCapture final
@@ -53,57 +60,95 @@ struct SGenerateVstCapture final
 
 	bool IsEmpty() const
 	{
-		return Start == Stop;
+		return Begin == End;
+	}
+
+	bool IsFilled() const
+	{
+		return Begin != End;
 	}
 
 	int32_t CountNumTrailingNewLines() const
 	{
-		CUTF8StringView View(Start, Stop);
-		return uLang::CountNumTrailingNewLines(View);
+		return uLang::CountNumTrailingNewLines(ToStringView());
 	}
 
 	int32_t CountNumLeadingNewLines() const
 	{
-		CUTF8StringView View(Start, Stop);
-		return uLang::CountNumLeadingNewLines(View);
+		return uLang::CountNumLeadingNewLines(ToStringView());
 	}
 
 	void Append(const SGenerateVstCapture& Other)
 	{
-		if (Other.IsEmpty())
+		if (!Other.String.IsValid())
 		{
 			return;
 		}
 
 		if (IsEmpty())
 		{
-			Start = Other.Start;
+			String = Other.String;
+			Begin = Other.Begin;
+			End = Other.End;
 		}
-
-		Stop = Other.Stop;
+		else
+		{
+			ULANG_ASSERT(String == Other.String);
+			// Technically we can have a gap between our original end and the new one, but in practice
+			// this doesn't matter because we're only really using appended strings to calculate
+			// leading and trailing newlines.
+			End = Other.End;
+		}
 	}
 
-	void Append(const Verse::Grammar::SText& Text)
+	void Append(const TSRef<CSharedUTF8String>& SharedString, const Verse::Grammar::SText& Text)
 	{
-		const UTF8Char* const TextStart = reinterpret_cast<const UTF8Char*>(Text.Start);
-		const UTF8Char* const TextStop = reinterpret_cast<const UTF8Char*>(Text.Stop);
+		if (String.IsValid())
+		{
+			ULANG_ASSERT(String == SharedString);
 
-		SGenerateVstCapture Other;
-		Other.Start = TextStart;
-		Other.Stop = TextStop;
+			const int32_t TextEnd = static_cast<int32_t>(Text.Stop - reinterpret_cast<const char8_t*>(String->AsCString()));
 
-		Append(Other);
+			ULANG_ASSERT(TextEnd >= End);
+
+			// Technically we can have a gap between our original end and the new one, but in practice
+			// this doesn't matter because we're only really using appended strings to calculate
+			// leading and trailing newlines.
+
+			End = TextEnd;
+		}
+		else
+		{
+			String = SharedString;
+			Begin = static_cast<int32_t>(Text.Start - reinterpret_cast<const char8_t*>(String->AsCString()));
+			End = static_cast<int32_t>(Text.Stop - reinterpret_cast<const char8_t*>(String->AsCString()));
+		}
 	}
 
 	void Reset()
 	{
-		Start = nullptr;
-		Stop = nullptr;
+		String.Reset();
+		Begin = 0;
+		End = 0;
 	}
 
 private:
-	const UTF8Char* Start = nullptr;
-	const UTF8Char* Stop = nullptr;
+	TSPtr<CSharedUTF8String> String;
+
+	int32_t Begin = 0;
+	int32_t End = 0;
+
+	const CUTF8StringView ToStringView() const
+	{
+		if (String.IsValid())
+		{
+			return CUTF8StringView(String->AsUTF8() + Begin, String->AsUTF8() + End);
+		}
+		else
+		{
+			return CUTF8StringView();
+		}
+	}
 };
 
 //=================================================================================================
@@ -140,12 +185,14 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	SGenerateVst(const TSRef<uLang::CDiagnostics>& Diagnostics,
 		const CUTF8String& SnippetPath,
 		const EParseBehaviour ParseBehaviour,
-		const uint32_t VerseVersion, const uint32_t UploadedAtFNVersion)
+		const uint32_t VerseVersion, const uint32_t UploadedAtFNVersion,
+		const TSRef<CSharedUTF8String>& TextSnippet)
 		: _Diagnostics(Diagnostics)
 		, _SnippetPath(SnippetPath)
 		, _ParseBehaviour(ParseBehaviour)
 		, _VerseVersion(VerseVersion)
-		, _UploadedAtFNVersion(UploadedAtFNVersion) {}
+		, _UploadedAtFNVersion(UploadedAtFNVersion)
+		, _TextSnippet(TextSnippet) {}
 
 	//-------------------------------------------------------------------------------------------------
 	static void SetClausePunctuation(const BlockType& InBlock, Clause& InClause)
@@ -1272,7 +1319,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			default:
 				break;
 		}
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -1280,7 +1327,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	void StringBackslash(CaptureType& Capture, const SSnippet& Snippet,
 		EPlace Place, char8_t Backslashed) const
 	{
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 
 		if (Place == EPlace::Content || Place == EPlace::String)
 		{
@@ -1350,13 +1397,13 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			TSRef<Node> LastNodeInCapture = Capture.Nodes.Last();
 			LastNodeInCapture->SetNumNewLinesAfter(NumTrailingNewLines);
 		}
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 	}
 
 	//-------------------------------------------------------------------------------------------------
 	void Semicolon(CaptureType& Capture, const SSnippet& Snippet) const
 	{
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -2292,7 +2339,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			return;
 		}
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
 		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::line, CommentText, AsLocus(Snippet)));
@@ -2306,7 +2353,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			return;
 		}
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
 		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::block, CommentText, AsLocus(Snippet)));
@@ -2320,7 +2367,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			return;
 		}
-		Capture.Append(Snippet.Text);
+		Capture.Append(_TextSnippet, Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
 		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::ind, CommentText, AsLocus(Snippet)));
@@ -2733,20 +2780,22 @@ protected:
 		// NOTE: (yiliang.siew) We process each of the clause's elements that have
 		// been captured thus far, in order to attach newline information, comments,
 		// and so on.
-		const int32_t NumTrailingNewLines = Block.ElementsTrailing.CountNumTrailingNewLines();
-
-		if (Block.Elements.IsFilled() && (NumTrailingNewLines > 0))
+		if (Block.Elements.IsFilled() && Block.ElementsTrailing.IsFilled())
 		{
-			Block.Elements.Last()->SetNumNewLinesAfter(NumTrailingNewLines);
-			// NOTE: (yiliang.siew) Here, we transfer any trailing newlines from
-			// trailing comments over to the block's last element, since the full
-			// number of trailing newlines is known here to the block, but not to
-			// the comment at the time when it is added (as part of the `NewLine`
-			// callback.) This avoids "doubling-up" on newlines when blockcmts end
-			// an expression.
-			if (!Block.ElementsTrailing.Nodes.IsEmpty())
+			const int32_t NumTrailingNewLines = Block.ElementsTrailing.CountNumTrailingNewLines();
+			if (NumTrailingNewLines > 0)
 			{
-				Block.ElementsTrailing.Nodes.Last()->SetNewLineAfter(false);
+				Block.Elements.Last()->SetNumNewLinesAfter(NumTrailingNewLines);
+				// NOTE: (yiliang.siew) Here, we transfer any trailing newlines from
+				// trailing comments over to the block's last element, since the full
+				// number of trailing newlines is known here to the block, but not to
+				// the comment at the time when it is added (as part of the `NewLine`
+				// callback.) This avoids "doubling-up" on newlines when blockcmts end
+				// an expression.
+				if (!Block.ElementsTrailing.Nodes.IsEmpty())
+				{
+					Block.ElementsTrailing.Nodes.Last()->SetNewLineAfter(false);
+				}
 			}
 		}
 		// $Revisit - block has additional information that is not being passed on
@@ -2928,6 +2977,11 @@ protected:
 	const uint32_t _VerseVersion;
 	const uint32_t _UploadedAtFNVersion;
 
+	// A shared pointer to the original text snippet. We share this original
+	// string allocation across all nodes who index into sub portions of the
+	// original allocation.
+	TSRef<CSharedUTF8String> _TextSnippet;
+
 }; // SGenerateVst
 
 //-------------------------------------------------------------------------------------------------
@@ -2939,18 +2993,16 @@ void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
 {
 	OutVst->Empty();
 
+	TSRef<CSharedUTF8String> CapturedTextSnippet = TSRef<CSharedUTF8String>::New(TextSnippet);
+
 	NodeArray VstRoot;
 	SGenerateVst VstGenerator(BuildContext._Diagnostics, OutVst->_Path,
 		SGenerateVst::EParseBehaviour::ParseAll,
-		VerseVersion, UploadedAtFNVersion);
+		VerseVersion, UploadedAtFNVersion, CapturedTextSnippet);
 
-	// The parser relies on a non-null string, but if we had an empty string view that won't be the case.
-	// So if there was no bytes in the string view we just pass in the null-terminated empty string constant
-	// instead.
-	const uint64_t ByteLen = TextSnippet.ByteLen();
-	const char8_t* const Data = (ByteLen == 0) ? u8"" : reinterpret_cast<const char8_t*>(TextSnippet.Data());
-
-	SGenerateVst::ResultType Result = Verse::Grammar::File(VstGenerator, ByteLen, Data);
+	SGenerateVst::ResultType Result = Verse::Grammar::File(
+		VstGenerator, uint64_t(CapturedTextSnippet->ByteLen()),
+		reinterpret_cast<const char8_t*>(CapturedTextSnippet->AsUTF8()));
 
 	if (Result)
 	{
