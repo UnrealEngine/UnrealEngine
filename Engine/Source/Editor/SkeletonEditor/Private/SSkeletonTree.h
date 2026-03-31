@@ -100,6 +100,9 @@ public:
 	virtual TSharedPtr<SWidget> GetSearchWidget() const override { return NameFilterBox; }
 	virtual TSharedPtr<IPinnedCommandList> GetPinnedCommandList() const override { return PinnedCommands; }
 
+	bool ShouldAllowSkeletonOperations() const { return bAllowSkeletonOperations; }
+	bool ShouldAllowMeshOperations() const { return bAllowMeshOperations; }
+
 	/** FSelfRegisteringEditorUndoClient interface */
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
