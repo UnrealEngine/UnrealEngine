@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Chaos/HeightField.h"
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
 #include "ChaosRigidPhysicsAsyncTest.h"
@@ -8,6 +9,7 @@
 #include "RigidPhysics/RigidScene.h"
 #include "RigidPhysics/RigidShapeInstance.h"
 #include "RigidTestFixture.h"
+#include "RigidTestUtils.h"
 #include <catch2/generators/catch_generators_range.hpp>
 
 #if UE_RIGIDPHYSICS_API_ENABLED
@@ -26,14 +28,13 @@ namespace Chaos::LowLevelTest
 	{
 		CHECK_THAT(Chaos::FVec3f(Expected.GetExtents()), Catch::ApproxEq(Chaos::FVec3f(Actual.GetExtents()), UE_KINDA_SMALL_NUMBER));
 	}
-
+	
 	void CheckGeometry(const FSphereGeometry& Expected, const FSphereGeometry& Actual)
 	{
 		CHECK_THAT(Expected.GetRadius(), Catch::Matchers::WithinAbs(Actual.GetRadius(), UE_KINDA_SMALL_NUMBER));
 	}
 
-	template <>
-	void CheckGeometry<FCapsuleGeometry>(const FCapsuleGeometry& Expected, const FCapsuleGeometry& Actual)
+	void CheckGeometry(const FCapsuleGeometry& Expected, const FCapsuleGeometry& Actual)
 	{
 		CHECK_THAT(Expected.GetRadius(), Catch::Matchers::WithinAbs(Actual.GetRadius(), UE_KINDA_SMALL_NUMBER));
 		CHECK_THAT(Expected.GetSegmentHalfLength(), Catch::Matchers::WithinAbs(Actual.GetSegmentHalfLength(), UE_KINDA_SMALL_NUMBER));
@@ -314,6 +315,64 @@ namespace Chaos::LowLevelTest
 				CreateAndCheckShapeInstanceAndTransform(Fixture, Setup, Expected, FTransform3f());
 			}
 		}
+		SECTION("Convex")
+		{
+			FConvexGeometry Geometry(UE::Physics::MakeConvexBoxGeometrySetup());
+			FRigidShapeInstanceSetup Setup(Geometry);
+
+			SECTION("Basic Transforms")
+			{
+				const FTransform3f LocalTransform = GENERATE(
+					FTransform3f(),
+					FTransform3f(FVector3f(1, 2, 3)),
+					FTransform3f(FRotator3f(10, 20, 30)),
+					FTransform3f(FQuat4f::Identity, FVector3f::Zero(), FVector3f(2)),
+					FTransform3f(FQuat4f::Identity, FVector3f::Zero(), FVector3f(2, 3, 4)),
+					FTransform3f(FRotator3f(10, 20, 30), FVector3f(1, 2, 3), FVector3f(2, 3, 4)),
+					// Negative scales
+					FTransform3f(FQuat4f::Identity, FVector3f::Zero(), FVector3f(-2, -3, -4)),
+					FTransform3f(FQuat4f::Identity, FVector3f::Zero(), FVector3f(-2, 1, 1))
+				);
+				Setup.LocalTransform = LocalTransform;
+				CreateAndCheckShapeInstanceAndTransform(Fixture, Setup);
+			}
+			SECTION("Zero Scale")
+			{
+				Setup.LocalTransform.SetScale3D(FVector3f::Zero());
+				const FTransform3f ExpectedTransform(FQuat4f::Identity, FVector3f::Zero(), FVector3f(UE_KINDA_SMALL_NUMBER));
+				CreateAndCheckShapeInstanceAndTransform(Fixture, Setup, Setup.Geometry, ExpectedTransform);
+			}
+		}
+		SECTION("TriangleMesh")
+		{
+			FTriangleMeshGeometry TriMeshGeometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+			FRigidShapeInstanceSetup Setup(TriMeshGeometry);
+			const FTransform3f LocalTransform = GENERATE(
+				FTransform3f(),
+				FTransform3f(FVector3f(0, 1, 0)),
+				FTransform3f(FRotator3f(10, 20, 30)),
+				FTransform3f(FRotator3f(), FVector3f(1, 1, 1), FVector3f(0.5f)),
+				FTransform3f(FRotator3f(), FVector3f(1, 1, 1), FVector3f(2)),
+				FTransform3f(FRotator3f(10, 20, 30), FVector3f(0, 1, 0), FVector3f(2, 3, 4))
+			);
+			Setup.LocalTransform = LocalTransform;
+			CreateAndCheckShapeInstanceAndTransform(Fixture, Setup);
+		}
+		SECTION("HeightField")
+		{
+			FHeightFieldGeometry HeightFieldGeom(UE::Physics::MakeHeightFieldGeometrySetup());
+			FRigidShapeInstanceSetup Setup(HeightFieldGeom);
+			const FTransform3f LocalTransform = GENERATE(
+				FTransform3f(),
+				FTransform3f(FVector3f(0, 1, 0)),
+				FTransform3f(FRotator3f(10, 20, 30)),
+				FTransform3f(FRotator3f(), FVector3f(1, 1, 1), FVector3f(0.5f)),
+				FTransform3f(FRotator3f(), FVector3f(1, 1, 1), FVector3f(2)),
+				FTransform3f(FRotator3f(10, 20, 30), FVector3f(0, 1, 0), FVector3f(2, 3, 4))
+			);
+			Setup.LocalTransform = LocalTransform;
+			CreateAndCheckShapeInstanceAndTransform(Fixture, Setup);
+		}
 	}
 
 	TEST_CASE("ShapeInstance: QueryEnabled", "[Chaos][API][ShapeInstance][unit]")
@@ -582,6 +641,68 @@ namespace Chaos::LowLevelTest
 				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
 				CHECK(ShapeInstancePtr->GetUserData() == &UserData[1]);
 			});
+	}
+
+	// This test verifies that creating a shape instance from the geometry of another shape instance shares the implicit.
+	// This is tied to the current implementation of Chaos and should eventually be updated to reflect the new storage when that's completed.
+	TEST_CASE("ShapeInstance: SharedImplicit", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+		auto TestSharedImplicits = [&Fixture]<typename GeometryType>(const GeometryType& InGeometry)
+		{
+			FRigidShapeInstanceHandle ShapeHandle0, ShapeHandle1;
+			if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
+				Fixture.AutoCleanup(BodyPtr);
+
+				FRigidShapeInstanceSetup Setup0(InGeometry);
+				TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance0 = BodyPtr->CreateShape(Setup0);
+				ShapeHandle0 = ShapeInstance0;
+
+				// Create another shape instance with the same geometry but some different instance data
+				FRigidShapeInstanceSetup Setup1(ShapeInstance0->GetGeometry());
+				Setup1.LocalTransform.SetTranslation(FVector3f(1, 2, 3));
+				ShapeHandle1 = BodyPtr->CreateShape(Setup1);
+				BodyPtr->Activate();
+			}
+
+			auto CheckSharedImplicits = [&Fixture, &ShapeHandle0, &ShapeHandle1]<typename ContextType>(const ContextType& Context)
+			{
+				TRigidShapeInstancePtr<ContextType> ShapeInstance0 = ShapeHandle0.Pin(Context);
+				TRigidShapeInstancePtr<ContextType> ShapeInstance1 = ShapeHandle1.Pin(Context);
+				REQUIRE(ShapeInstance0);
+				REQUIRE(ShapeInstance1);
+
+				const FAnyGeometry AnyGeometry0 = ShapeInstance0->GetGeometry();
+				const FAnyGeometry AnyGeometry1 = ShapeInstance1->GetGeometry();
+				const GeometryType& TypedGeometry0 = AnyGeometry0.Get<GeometryType>();
+				const GeometryType& TypedGeometry1 = AnyGeometry1.Get<GeometryType>();
+
+				CHECK(TypedGeometry0.GetImplicit() == TypedGeometry1.GetImplicit());
+			};
+
+			if (FRigidContextGameRO Context = Fixture.LockROChecked())
+			{
+				CheckSharedImplicits(Context);
+			}
+			Fixture.RunPTCallback(CheckSharedImplicits);
+		};
+		SECTION("Convex")
+		{
+			FConvexGeometry ConvexGeom(UE::Physics::MakeConvexBoxGeometrySetup());
+			TestSharedImplicits(ConvexGeom);
+		}
+		SECTION("TriangleMesh")
+		{
+			FTriangleMeshGeometry TriMeshGeometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+			TestSharedImplicits(TriMeshGeometry);
+		}
+		SECTION("HeightField")
+		{
+			FHeightFieldGeometry HeightFieldGeom(UE::Physics::MakeHeightFieldGeometrySetup());
+			TestSharedImplicits(HeightFieldGeom);
+		}
 	}
 } // namespace Chaos::LowLevelTest
 

@@ -50,6 +50,8 @@ namespace UE::Physics
 
 		RIGIDPHYSICS_API FString ToString() const;
 
+		UE_INTERNAL RIGIDPHYSICS_API TRefCountPtr<Chaos::FConvex> GetImplicit() const;
+
 	private:
 		TRefCountPtr<Chaos::FConvex> Implicit;
 	};

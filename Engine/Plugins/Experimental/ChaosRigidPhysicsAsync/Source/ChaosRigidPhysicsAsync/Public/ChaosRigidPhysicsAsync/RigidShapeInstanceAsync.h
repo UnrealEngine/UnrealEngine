@@ -51,6 +51,10 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL Chaos::FPerShapeData* PerShapeData = nullptr;
 		UE_INTERNAL UE::Physics::FRigidShapeInstanceHandle Handle;
 		UE_INTERNAL bool bAttachedToBody = false;
+
+	private:
+		template <typename Lambda>
+		static EImplicitObjectType GetLeafImplicit(FImplicitObject*& InOutImplicit, const Lambda& Func);
 	};
 } // namespace Chaos::Rigids::Async
 

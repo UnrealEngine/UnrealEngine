@@ -65,6 +65,11 @@ namespace UE::Physics
 	{
 		return TEXT("Convex");
 	}
+
+	TRefCountPtr<Chaos::FConvex> FConvexGeometry::GetImplicit() const
+	{
+		return Implicit;
+	}
 } // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

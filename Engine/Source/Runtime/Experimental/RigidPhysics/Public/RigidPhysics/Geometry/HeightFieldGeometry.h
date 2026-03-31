@@ -47,6 +47,8 @@ namespace UE::Physics
 
 		RIGIDPHYSICS_API FString ToString() const;
 
+		UE_INTERNAL RIGIDPHYSICS_API TRefCountPtr<Chaos::FHeightField> GetImplicit() const;
+
 	private:
 		TRefCountPtr<Chaos::FHeightField> Implicit;
 	};

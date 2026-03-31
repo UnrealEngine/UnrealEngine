@@ -78,6 +78,11 @@ namespace UE::Physics
 	{
 		return TEXT("HeightField");
 	}
+
+	TRefCountPtr<Chaos::FHeightField> FHeightFieldGeometry::GetImplicit() const
+	{
+		return Implicit;
+	}
 } // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

@@ -62,7 +62,7 @@ namespace UE::Physics
 
 		RIGIDPHYSICS_API FString ToString() const;
 
-		UE_INTERNAL FTriangleMeshImplicitObjectPtr GetImplicit() const;
+		UE_INTERNAL RIGIDPHYSICS_API FTriangleMeshImplicitObjectPtr GetImplicit() const;
 
 	private:
 		template <typename IndexType>

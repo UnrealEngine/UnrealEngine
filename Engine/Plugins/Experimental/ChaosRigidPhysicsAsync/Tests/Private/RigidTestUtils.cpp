@@ -68,6 +68,23 @@ namespace UE::Physics
 		return Setup;
 	}
 
+	FHeightFieldGeometrySetup MakeHeightFieldGeometrySetup()
+	{
+		return FHeightFieldGeometrySetup
+		{
+			.Heights
+			{
+				1, 0, 1,
+				0, 2, 0,
+				1, 0, 1
+			},
+			.MaterialIndices = { 0, 1, 2, 3 },
+			.NumRows = 3,
+			.NumCols = 3,
+			.Scale = FVector3f::OneVector,
+		};
+	}
+
 	FRigidShapeInstanceSetup MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter, UPhysicalMaterial* InMaterial)
 	{
 		FBoxGeometry BoxGeom(InSize);

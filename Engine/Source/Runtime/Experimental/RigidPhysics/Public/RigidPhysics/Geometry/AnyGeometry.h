@@ -8,6 +8,7 @@
 #include "Misc/TVariant.h"
 #include "RigidPhysics/Geometry/CommonCoreGeometry.h"
 #include "RigidPhysics/Geometry/ConvexGeometry.h"
+#include "RigidPhysics/Geometry/HeightFieldGeometry.h"
 #include "RigidPhysics/Geometry/TriangleMeshGeometry.h"
 
 UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
@@ -82,7 +83,7 @@ namespace UE::Physics
 
 		RIGIDPHYSICS_API FString ToString() const;
 	private:
-		TVariant<FSphereGeometry, FBoxGeometry, FCapsuleGeometry, FConvexGeometry, FTriangleMeshGeometry> Geometry;
+		TVariant<FSphereGeometry, FBoxGeometry, FCapsuleGeometry, FConvexGeometry, FTriangleMeshGeometry, FHeightFieldGeometry> Geometry;
 	};
 } // namespace UE::Physics
 

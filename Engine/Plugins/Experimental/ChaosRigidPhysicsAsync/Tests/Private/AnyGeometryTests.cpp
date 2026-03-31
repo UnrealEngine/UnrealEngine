@@ -14,7 +14,9 @@ namespace Chaos::LowLevelTest
 	using FSphereGeometry = UE::Physics::FSphereGeometry;
 	using FBoxGeometry = UE::Physics::FBoxGeometry;
 	using FCapsuleGeometry = UE::Physics::FCapsuleGeometry;
+	using FConvexGeometry = UE::Physics::FConvexGeometry;
 	using FTriangleMeshGeometry = UE::Physics::FTriangleMeshGeometry;
+	using FHeightFieldGeometry = UE::Physics::FHeightFieldGeometry;
 	using FAnyGeometry = UE::Physics::FAnyGeometry;
 
 	template <typename ExpectedGeometryType, typename ActualGeometryType>
@@ -174,6 +176,45 @@ namespace Chaos::LowLevelTest
 		}
 	}
 
+	TEST_CASE("AnyGeometry: Convex", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FConvexGeometry Convex0(UE::Physics::MakeConvexBoxGeometrySetup());
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(Convex0);
+			CHECK(AnyGeometry.IsA<FConvexGeometry>());
+			CHECK(!AnyGeometry.IsA<FBoxGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(Convex0);
+			REQUIRE(AnyGeometry.TryGet<FConvexGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FConvexGeometry>() == Convex0);
+			CHECK(AnyGeometry.Get<FConvexGeometry>() == Convex0);
+			CHECK(AnyGeometry.TryGet<FBoxGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(Convex0);
+			AnyGeometry.Visit([&Convex0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(Convex0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(Convex0);
+			CHECK(AnyGeometry == Convex0);
+			CHECK(AnyGeometry != Box0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry = Convex0;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == Convex0);
+		}
+	}
+
 	TEST_CASE("AnyGeometry: TriangleMesh", "[Chaos][API][Geometry][unit]")
 	{
 		FBoxGeometry Box0(FVector3f(1, 2, 3));
@@ -210,6 +251,44 @@ namespace Chaos::LowLevelTest
 			AnyGeometry = TriMesh0;
 			CHECK(AnyGeometry != Box0);
 			CHECK(AnyGeometry == TriMesh0);
+		}
+	}
+	TEST_CASE("AnyGeometry: HeightField", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FHeightFieldGeometry HeightField0(UE::Physics::MakeHeightFieldGeometrySetup());
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(HeightField0);
+			CHECK(AnyGeometry.IsA<FHeightFieldGeometry>());
+			CHECK(!AnyGeometry.IsA<FBoxGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(HeightField0);
+			REQUIRE(AnyGeometry.TryGet<FHeightFieldGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FHeightFieldGeometry>() == HeightField0);
+			CHECK(AnyGeometry.Get<FHeightFieldGeometry>() == HeightField0);
+			CHECK(AnyGeometry.TryGet<FBoxGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(HeightField0);
+			AnyGeometry.Visit([&HeightField0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(HeightField0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(HeightField0);
+			CHECK(AnyGeometry == HeightField0);
+			CHECK(AnyGeometry != Box0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry = HeightField0;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == HeightField0);
 		}
 	}
 } // namespace Chaos::LowLevelTest

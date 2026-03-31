@@ -17,6 +17,11 @@ namespace Chaos
 {
 struct FMTDInfo;
 
+namespace Rigids::Async
+{
+	class FRigidShapeInstanceAsync;
+} // namespace Rigids::Async
+
 class FImplicitObjectInstanced : public FImplicitObject
 {
 public:
@@ -39,6 +44,12 @@ public:
 
 
 protected:
+	friend class Rigids::Async::FRigidShapeInstanceAsync;
+	UE_INTERNAL virtual FImplicitObjectPtr GetInnerObjectInternal() const
+	{
+		return FImplicitObjectPtr();
+	}
+
 	FRealSingle OuterMargin;
 };
 
@@ -392,6 +403,12 @@ protected:
 	{
 		return new TImplicitObjectInstanced<TConcrete>(Obj->MObject);
 	}
+
+private:	
+	UE_INTERNAL virtual FImplicitObjectPtr GetInnerObjectInternal() const override final
+	{
+		return FImplicitObjectPtr(MObject.GetReference());
+	}
 };
 
 class FImplicitObjectScaled : public FImplicitObject
@@ -436,6 +453,12 @@ public:
 	}
 
 protected:
+	friend class Rigids::Async::FRigidShapeInstanceAsync;
+	UE_INTERNAL virtual FImplicitObjectPtr GetInnerObjectInternal() const
+	{
+		return FImplicitObjectPtr();
+	}
+
 	FVec3f MScale;
 	FVec3f MInvScale;
 	FRealSingle OuterMargin;	//Allows us to inflate the instance before the scale is applied. This is useful when sweeps need to apply a non scale on a geometry with uniform thickness
@@ -1149,6 +1172,10 @@ private:
 		return ScaledB;
 	}
 
+	UE_INTERNAL virtual FImplicitObjectPtr GetInnerObjectInternal() const override final
+	{
+		return FImplicitObjectPtr(MObject.GetReference());
+	}
 };
 
 template <typename TConcrete>

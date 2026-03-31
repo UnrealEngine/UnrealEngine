@@ -10,6 +10,7 @@
 #include "Chaos/ImplicitObjectTransformed.h"
 #include "Chaos/ShapeInstance.h"
 #include "Chaos/Sphere.h"
+#include "Chaos/HeightField.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "ChaosRigidPhysicsAsync/Conversions.h"
 
@@ -20,8 +21,10 @@ namespace Chaos::Rigids::Async
 	using FSphereGeometry = UE::Physics::FSphereGeometry;
 	using FConvexGeometry = UE::Physics::FConvexGeometry;
 	using FTriangleMeshGeometry = UE::Physics::FTriangleMeshGeometry;
+	using FHeightFieldGeometry = UE::Physics::FHeightFieldGeometry;
 	using FAnyGeometry = UE::Physics::FAnyGeometry;
 	using FRigidShapeInstanceSetup = UE::Physics::FRigidShapeInstanceSetup;
+	using FImplicitTransformed = Chaos::TImplicitObjectTransformed<FReal, 3>;
 
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidShapeInstanceAsync, UE::Physics::IRigidShapeInstance);
 
@@ -94,14 +97,118 @@ namespace Chaos::Rigids::Async
 
 	Chaos::FImplicitObjectPtr MakeImplicit(const FConvexGeometry& Geometry, const FRigidShapeInstanceSetup& InSetup)
 	{
-		ensureMsgf(false, TEXT("TODO"));
-		return nullptr;
+		const Chaos::FConvexPtr ConvexImplicit = Geometry.GetImplicit();
+		if (!ensure(ConvexImplicit))
+		{
+			return nullptr;
+		}
+
+		const FTransform3f& InLocalTransform = InSetup.LocalTransform;
+		const FVector InScale(InLocalTransform.GetScale3D());
+		const FQuat InRotation(InLocalTransform.GetRotation());
+		const FVector InTranslation(InLocalTransform.GetTranslation());
+
+		// Clamp near-zero scale components to avoid degenerate scaled shapes
+		FVector NetScale = InScale;
+		NetScale.X = FMath::Abs(NetScale.X) < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : NetScale.X;
+		NetScale.Y = FMath::Abs(NetScale.Y) < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : NetScale.Y;
+		NetScale.Z = FMath::Abs(NetScale.Z) < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : NetScale.Z;
+
+		// Extract the scale from the transform - we have separate wrapper classes for scale versus translate/rotate
+		const FTransform ConvexTransform(InRotation, InTranslation, FVector(1, 1, 1));
+		const bool bHasTranslationOrRotation = !ConvexTransform.GetTranslation().IsNearlyZero() || !ConvexTransform.GetRotation().IsIdentity();
+		const bool bNoScale = FVector::PointsAreNear(NetScale, FVector(1), UE_KINDA_SMALL_NUMBER);
+
+		// Wrap in Instanced (identity scale) or Scaled depending on scale value
+		// NOTE: margin lives on the wrapper, not the inner shared FConvex object
+		Chaos::FImplicitObjectPtr Implicit;
+		if (bNoScale)
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectInstanced<Chaos::FConvex>>(ConvexImplicit);
+		}
+		else
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FConvex>>(ConvexImplicit, NetScale);
+		}
+
+		// Wrap in a transform if translation or rotation is non-trivial (scale is pulled out above)
+		if (bHasTranslationOrRotation)
+		{
+			Implicit = MakeImplicitObjectPtr<FImplicitTransformed>(MoveTemp(Implicit), ConvexTransform);
+		}
+
+		return Implicit;
 	}
 
 	Chaos::FImplicitObjectPtr MakeImplicit(const FTriangleMeshGeometry& Geometry, const FRigidShapeInstanceSetup& InSetup)
 	{
-		ensureMsgf(false, TEXT("TODO"));
-		return nullptr;
+		Chaos::FTriangleMeshImplicitObjectPtr TrimeshImplicit = Geometry.GetImplicit();
+		if (!ensure(TrimeshImplicit))
+		{
+			return nullptr;
+		}
+
+		const FTransform3f& InLocalTransform = InSetup.LocalTransform;
+		const FVector InScale(InLocalTransform.GetScale3D());
+		const FQuat InRotation(InLocalTransform.GetRotation());
+		const FVector InTranslation(InLocalTransform.GetTranslation());
+
+		const FTransform MeshTransform = FTransform(InRotation, InTranslation, FVector(1, 1, 1));
+		const bool bHasTranslationOrRotation = !MeshTransform.GetTranslation().IsNearlyZero() || !MeshTransform.GetRotation().IsIdentity();
+
+		// Extract the scale from the transform - we have separate wrapper classes for scale versus translate/rotate 
+		const bool bNoScale = FVector::PointsAreNear(InScale, FVector(1), UE_KINDA_SMALL_NUMBER);
+
+		Chaos::FImplicitObjectPtr Implicit;
+		if (bNoScale)
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectInstanced<Chaos::FTriangleMeshImplicitObject>>(TrimeshImplicit);
+		}
+		else
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(TrimeshImplicit, InScale);
+		}
+
+		// Wrap the mesh in a non-scaled transform if necessary (the scale is pulled out above)
+		if (bHasTranslationOrRotation)
+		{
+			Implicit = MakeImplicitObjectPtr<FImplicitObjectTransformed>(MoveTemp(Implicit), MeshTransform);
+		}
+		return Implicit;
+	}
+
+	Chaos::FImplicitObjectPtr MakeImplicit(const FHeightFieldGeometry& Geometry, const FRigidShapeInstanceSetup& InSetup)
+	{
+		const TRefCountPtr<Chaos::FHeightField> HeightFieldImplicit = Geometry.GetImplicit();
+		if (!ensure(HeightFieldImplicit))
+		{
+			return nullptr;
+		}
+
+		const FTransform3f& InLocalTransform = InSetup.LocalTransform;
+		const FVector InScale(InLocalTransform.GetScale3D());
+		const FQuat InRotation(InLocalTransform.GetRotation());
+		const FVector InTranslation(InLocalTransform.GetTranslation());
+
+		const FTransform MeshTransform = FTransform(InRotation, InTranslation, FVector(1, 1, 1));
+		const bool bHasTranslationOrRotation = !MeshTransform.GetTranslation().IsNearlyZero() || !MeshTransform.GetRotation().IsIdentity();
+		const bool bNoScale = FVector::PointsAreNear(InScale, FVector(1), UE_KINDA_SMALL_NUMBER);
+
+		Chaos::FImplicitObjectPtr Implicit;
+		if (bNoScale)
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectInstanced<Chaos::FHeightField>>(HeightFieldImplicit);
+		}
+		else
+		{
+			Implicit = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FHeightField>>(HeightFieldImplicit, InScale);
+		}
+
+		if (bHasTranslationOrRotation)
+		{
+			Implicit = MakeImplicitObjectPtr<FImplicitTransformed>(MoveTemp(Implicit), MeshTransform);
+		}
+		return Implicit;
 	}
 
 	template <typename GeometryType>
@@ -149,16 +256,9 @@ namespace Chaos::Rigids::Async
 
 	UE::Physics::FAnyGeometry FRigidShapeInstanceAsync::GetGeometry() const
 	{
-		using FImplicitTransformed = TImplicitObjectTransformed<FReal, 3>;
-		const FImplicitObject* ImplicitGeom = PerShapeData->GetGeometry();
-		EImplicitObjectType ImplicitType = ImplicitGeom->GetType();
-		// TODO: Looks like there's other "wrapper" types like instanced and scaled that should be handled.
-		if (ImplicitType == ImplicitObjectType::Transformed)
-		{
-			const FImplicitTransformed& Transformed = ImplicitGeom->GetObjectChecked<FImplicitTransformed>();
-			ImplicitGeom = Transformed.GetTransformedObject();
-			ImplicitType = ImplicitGeom->GetType();
-		}
+		FImplicitObject* ImplicitGeom = PerShapeData->GetGeometry();
+		auto EmptyCallback = []<typename ImplicitType>(ImplicitType& Implicit){};
+		const EImplicitObjectType ImplicitType = GetLeafImplicit(ImplicitGeom, EmptyCallback);
 
 		switch (ImplicitType)
 		{
@@ -175,9 +275,24 @@ namespace Chaos::Rigids::Async
 				const FImplicitCapsule3& Capsule = ImplicitGeom->GetObjectChecked<FImplicitCapsule3>();
 				return FCapsuleGeometry(Capsule.GetRadiusf(), Capsule.GetHeightf() / 2.0f);
 			}
+			case ImplicitObjectType::Convex:
+			{
+				FConvex& Convex = ImplicitGeom->GetObjectChecked<FConvex>();
+				return UE::Physics::FConvexGeometry(&Convex);
+			}
+			case ImplicitObjectType::TriangleMesh:
+			{
+				FTriangleMeshImplicitObject& TriMesh = ImplicitGeom->GetObjectChecked<FTriangleMeshImplicitObject>();
+				return UE::Physics::FTriangleMeshGeometry(&TriMesh);
+			}
+			case ImplicitObjectType::HeightField:
+			{
+				FHeightField& HeightField = ImplicitGeom->GetObjectChecked<FHeightField>();
+				return UE::Physics::FHeightFieldGeometry(&HeightField);
+			}
 			default:
 			{
-				ensureMsgf(false, TEXT("TODO"));
+				ensureMsgf(false, TEXT("Unhandled implicit leaf type"));
 				break;
 			}
 		}
@@ -186,39 +301,71 @@ namespace Chaos::Rigids::Async
 
 	FTransform3f FRigidShapeInstanceAsync::GetLocalTransform() const
 	{
-		using FImplicitTransformed = TImplicitObjectTransformed<FReal, 3>;
+		FTransform3f Transform;
+		auto AccumulateInternalTransformCallback = [&Transform]<typename ImplicitType>(ImplicitType& Implicit)
+		{
+			if constexpr (std::is_same_v<ImplicitType, FImplicitTransformed>)
+			{
+				FTransform3f ImplicitTransform = FTransform3f(Implicit.GetTransform());
+				FTransform3f::Multiply(&Transform, &ImplicitTransform, &Transform);
+			}
+			else if constexpr (std::is_same_v<ImplicitType, FImplicitObjectScaled>)
+			{
+				FTransform3f ImplicitTransform;
+				ImplicitTransform.SetScale3D(FVector3f(Implicit.GetScale()));
+				FTransform3f::Multiply(&Transform, &ImplicitTransform, &Transform);
+			}
+		};
 
-		const FImplicitObjectRef Geom = PerShapeData->GetGeometry();
-		switch (Geom->GetType())
+		// Walk the hierarchy to get a leaf implicit, accumulating the transform as we go down.
+		FImplicitObjectRef ImplicitGeom = PerShapeData->GetGeometry();
+		const EImplicitObjectType ImplicitType = GetLeafImplicit(ImplicitGeom, AccumulateInternalTransformCallback);
+
+		// Now accumulate the transform of the leaf object.
+		// For most types there's commonly only an internal or leaf transform, however nothing technically prevents both from existing.
+		switch (ImplicitType)
 		{
 			case ImplicitObjectType::Sphere:
 			{
-				FImplicitSphere3& Sphere = Geom->GetObjectChecked<FImplicitSphere3>();
-				return FTransform3f(Sphere.GetCenterf());
+				const FImplicitSphere3& Sphere = ImplicitGeom->GetObjectChecked<FImplicitSphere3>();
+				FTransform3f LeafTransform(Sphere.GetCenterf());
+				FTransform3f::Multiply(&Transform, &LeafTransform, &Transform);
+				break;
 			}
 			case ImplicitObjectType::Box:
 			{
-				FImplicitBox3& Box = Geom->GetObjectChecked<FImplicitBox3>();
-				return FTransform3f(FVector3f(Box.Center()));
+				const FImplicitBox3& Box = ImplicitGeom->GetObjectChecked<FImplicitBox3>();
+				FTransform3f LeafTransform(FVector3f(Box.Center()));
+				FTransform3f::Multiply(&Transform, &LeafTransform, &Transform);
+				break;
 			}
 			case ImplicitObjectType::Capsule:
 			{
-				FImplicitCapsule3& Capsule = Geom->GetObjectChecked<FImplicitCapsule3>();
-				FQuat4f Rotation = FQuat4f::FindBetween(FVector3f(0, 0, 1), Capsule.GetAxisf());
-				return FTransform3f(Rotation, Capsule.GetCenterf());
+				const FImplicitCapsule3& Capsule = ImplicitGeom->GetObjectChecked<FImplicitCapsule3>();
+				const FQuat4f Rotation = FQuat4f::FindBetween(FVector3f(0, 0, 1), Capsule.GetAxisf());
+				FTransform3f LeafTransform(Rotation, Capsule.GetCenterf());
+				FTransform3f::Multiply(&Transform, &LeafTransform, &Transform);
+				break;
 			}
-			case ImplicitObjectType::Transformed:
+			case ImplicitObjectType::Convex:
 			{
-				const FImplicitTransformed& Transformed = Geom->GetObjectChecked<FImplicitTransformed>();
-				return FTransform3f(Transformed.GetTransform());
+				break;
+			}
+			case ImplicitObjectType::TriangleMesh:
+			{
+				break;
+			}
+			case ImplicitObjectType::HeightField:
+			{
+				break;
 			}
 			default:
 			{
-				ensureMsgf(false, TEXT("TODO"));
+				ensureMsgf(false, TEXT("Unhandled implicit leaf type"));
 				break;
 			}
 		}
-		return FTransform3f();
+		return Transform;
 	}
 
 	bool FRigidShapeInstanceAsync::GetQueryEnabled() const
@@ -289,6 +436,41 @@ namespace Chaos::Rigids::Async
 	void FRigidShapeInstanceAsync::SetUserData(void* InUserData)
 	{
 		PerShapeData->SetUserData(InUserData);
+	}
+
+	template <typename Lambda>
+	EImplicitObjectType FRigidShapeInstanceAsync::GetLeafImplicit(FImplicitObject*& InOutImplicit, const Lambda& Func)
+	{
+		EImplicitObjectType ImplicitType = InOutImplicit->GetType();
+		while (true)
+		{
+			if (ImplicitType == ImplicitObjectType::Transformed)
+			{
+				FImplicitTransformed& Transformed = InOutImplicit->GetObjectChecked<FImplicitTransformed>();
+				Func(Transformed);
+				InOutImplicit = Transformed.MObject.GetReference();
+				ImplicitType = InOutImplicit->GetType();
+				continue;
+			}
+			else if (Chaos::IsInstanced(ImplicitType))
+			{
+				FImplicitObjectInstanced* Instanced = InOutImplicit->AsAChecked<FImplicitObjectInstanced>();
+				Func(*Instanced);
+				InOutImplicit = Instanced->GetInnerObjectInternal();
+				ImplicitType = InOutImplicit->GetType();
+				continue;
+			}
+			else if (Chaos::IsScaled(ImplicitType))
+			{
+				FImplicitObjectScaled* Scaled = InOutImplicit->AsAChecked<FImplicitObjectScaled>();
+				Func(*Scaled);
+				InOutImplicit = Scaled->GetInnerObjectInternal();
+				ImplicitType = InOutImplicit->GetType();
+				continue;
+			}
+			break;
+		}
+		return ImplicitType;
 	}
 } // namespace Chaos::Rigids::Async
 
