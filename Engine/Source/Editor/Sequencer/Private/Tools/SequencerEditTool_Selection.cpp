@@ -207,7 +207,7 @@ public:
 	FMarqueeDragOperation(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 		: Sequencer(InSequencer)
 		, TrackArea(InTrackArea)
-		, SequencerWidget(StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget()))
+		, SequencerWidget(InSequencer.GetUnderlyingSequencerWidget())
 		, PreviewState(ESelectionPreviewState::Selected)
 	{}
 
@@ -529,7 +529,7 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 	{
 		FReply Reply = FReply::Handled();
 
-		TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
+		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&TrackArea);
 
 		if (DragOperation.IsValid())
@@ -587,7 +587,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const
 	DelayedDrag.Reset();
 	if (DragOperation.IsValid())
 	{
-		TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
+		const TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 		FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&TrackArea));
 		DragOperation = nullptr;
