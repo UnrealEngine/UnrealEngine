@@ -443,7 +443,7 @@ FSimplifyMedialSkeletonDataflowNode::FSimplifyMedialSkeletonDataflowNode(const U
 	RegisterInputConnection(&MinSpheres).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&QEMErrorThresholdSqrt).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&EdgeLengthThreshold).SetCanHidePin(true).SetPinIsHidden(true);
-	RegisterInputConnection(&EdgeRadiusThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SphereRadiusThreshold).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bOnlySimplifySurfaces).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ClusterSkeletonDistanceWt).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bPreventEdgeSurfaceIntersections).SetCanHidePin(true).SetPinIsHidden(true);
@@ -474,7 +474,7 @@ void FSimplifyMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 				double UseQEMThresholdSqrt = GetValue(Context, &QEMErrorThresholdSqrt);
 				Simplifier.QEMErrorThreshold = UseQEMThresholdSqrt * UseQEMThresholdSqrt;
 				Simplifier.EdgeLengthThreshold = GetValue(Context, &EdgeLengthThreshold);
-				Simplifier.EdgeRadiusThreshold = GetValue(Context, &EdgeRadiusThreshold);
+				Simplifier.SphereRadiusThreshold = GetValue(Context, &SphereRadiusThreshold);
 				Simplifier.bOnlySimplifySurfaces = GetValue(Context, &bOnlySimplifySurfaces);
 				Simplifier.ClusterSkeletonDistanceWt = GetValue(Context, &ClusterSkeletonDistanceWt);
 				Simplifier.bPreventEdgeSurfaceIntersections = GetValue(Context, &bPreventEdgeSurfaceIntersections);

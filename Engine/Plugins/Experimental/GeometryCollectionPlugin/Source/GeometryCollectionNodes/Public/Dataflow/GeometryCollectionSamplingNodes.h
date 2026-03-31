@@ -434,9 +434,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
 	float EdgeLengthThreshold = 0.;
 	
-	// If positive, the maximum cluster radius to consider for collapse.  If either cluster on an edge has smaller radii, it is allowed to collapse.
+	// If positive, the maximum sphere radius to consider for collapse.  If either cluster's medial sphere on an edge has smaller radii, it is allowed to collapse.
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
-	float EdgeRadiusThreshold = 0.;
+	float SphereRadiusThreshold = 0.;
 
 	// If true, only simplify edges of skeleton surfaces (edges that have triangles associated)
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))

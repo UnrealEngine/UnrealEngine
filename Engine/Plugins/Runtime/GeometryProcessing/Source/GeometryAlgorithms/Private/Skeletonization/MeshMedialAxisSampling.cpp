@@ -745,8 +745,8 @@ namespace MeshMedialAxisSamplingLocals
 			{
 				return true;
 			}
-			if (Simplifier.EdgeRadiusThreshold > 0 &&
-				Skeleton.Spheres[Edge.A].W > Simplifier.EdgeRadiusThreshold && Skeleton.Spheres[Edge.B].W > Simplifier.EdgeRadiusThreshold)
+			if (Simplifier.SphereRadiusThreshold > 0 &&
+				Skeleton.Spheres[Edge.A].W > Simplifier.SphereRadiusThreshold && Skeleton.Spheres[Edge.B].W > Simplifier.SphereRadiusThreshold)
 			{
 				return true;
 			}

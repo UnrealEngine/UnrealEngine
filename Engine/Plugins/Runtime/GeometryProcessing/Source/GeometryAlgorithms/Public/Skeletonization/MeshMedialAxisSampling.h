@@ -419,8 +419,8 @@ namespace MedialAxis
 		// If positive, the maximum edge length to consider for collapse
 		double EdgeLengthThreshold = -1;
 		
-		// If positive, the maximum cluster radius to consider for collapse (will not collapse if both cluster radii on an edge are larger than this)
-		double EdgeRadiusThreshold = -1;
+		// If positive, the maximum medial sphere radius to consider for collapse (will not collapse if both cluster's medial sphere radii on an edge are larger than this)
+		double SphereRadiusThreshold = -1;
 
 		// If true, only simplify edges that have triangles associated
 		bool bOnlySimplifySurfaces = false;
