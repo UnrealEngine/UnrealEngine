@@ -343,7 +343,7 @@ namespace EpicGames.Horde.Logs
 					message = message.Substring(0, maxMessageLength);
 				}
 
-				logEvent = new LogEvent(logEvent.Time, logEvent.Level, logEvent.Id, logEvent.LineIndex, logEvent.LineCount, $"{message} [...]", null, null, logEvent.Exception);
+				logEvent = new LogEvent(logEvent.Time, logEvent.Frame, logEvent.Level, logEvent.Id, logEvent.LineIndex, logEvent.LineCount, $"{message} [...]", null, null, logEvent.Exception);
 				jsonLogEvent = new JsonLogEvent(logEvent);
 			}
 

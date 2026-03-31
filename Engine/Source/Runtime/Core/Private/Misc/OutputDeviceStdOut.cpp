@@ -260,6 +260,10 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeAsJson(const TCHAR* V, ELogV
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), FDateTime::UtcNow());
+	if (const uint64 Frame = GFrameCounter)
+	{
+		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
+	}
 	Writer.AddString(ANSITEXTVIEW("level"), GetLevel(Verbosity));
 	AddMessage(Writer, V, Verbosity, Category, bShowCategory, bShowVerbosity);
 	if (bShowCategory || bShowVerbosity)
@@ -286,6 +290,10 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), Record.GetTime().GetUtcTime());
+	if (const uint64 Frame = GFrameCounter)
+	{
+		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
+	}
 	Writer.AddString(ANSITEXTVIEW("level"), GetLevel(Record.GetVerbosity()));
 	AddMessage(Writer, Record, bShowCategory, bShowVerbosity);
 	if (bShowCategory || bShowVerbosity || Record.GetFields())

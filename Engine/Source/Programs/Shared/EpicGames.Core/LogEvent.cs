@@ -21,6 +21,7 @@ namespace EpicGames.Core
 	{
 #pragma warning disable CS1591 // Missing documentation
 		public static readonly Utf8String Time = new("time");
+		public static readonly Utf8String Frame = new("frame");
 		public static readonly Utf8String Level = new("level");
 		public static readonly Utf8String Id = new("id");
 		public static readonly Utf8String Line = new("line");
@@ -55,6 +56,11 @@ namespace EpicGames.Core
 		/// Time that the event was emitted
 		/// </summary>
 		public DateTime Time { get; set; }
+
+		/// <summary>
+		/// Frame that the event was emitted, or 0 when not applicable
+		/// </summary>
+		public ulong Frame { get; set; }
 
 		/// <summary>
 		/// The log level
@@ -135,8 +141,17 @@ namespace EpicGames.Core
 		/// Constructor
 		/// </summary>
 		public LogEvent(DateTime time, LogLevel level, EventId eventId, int lineIndex, int lineCount, string message, string? format, IEnumerable<KeyValuePair<string, object?>>? properties, LogException? exception)
+			: this(time, 0, level, eventId, lineIndex, lineCount, message, format, properties, exception)
+		{
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public LogEvent(DateTime time, ulong frame, LogLevel level, EventId eventId, int lineIndex, int lineCount, string message, string? format, IEnumerable<KeyValuePair<string, object?>>? properties, LogException? exception)
 		{
 			Time = time;
+			Frame = frame;
 			Level = level;
 			Id = eventId;
 			LineIndex = lineIndex;
@@ -269,6 +284,7 @@ namespace EpicGames.Core
 #pragma warning restore CA1045 // Do not pass types by reference
 		{
 			DateTime time = new(0);
+			ulong frame = 0;
 			LogLevel level = LogLevel.None;
 			EventId eventId = new(0);
 			int line = 0;
@@ -284,6 +300,10 @@ namespace EpicGames.Core
 				if (Utf8StringComparer.OrdinalIgnoreCase.Equals(propertyName, LogEventPropertyName.Time.Span))
 				{
 					time = reader.GetDateTime();
+				}
+				else if (Utf8StringComparer.OrdinalIgnoreCase.Equals(propertyName, LogEventPropertyName.Frame.Span))
+				{
+					frame = reader.GetUInt64();
 				}
 				else if (Utf8StringComparer.OrdinalIgnoreCase.Equals(propertyName, LogEventPropertyName.Level.Span))
 				{
@@ -315,7 +335,7 @@ namespace EpicGames.Core
 				}
 			}
 
-			return new LogEvent(time, level, eventId, line, lineCount, message, format, properties, exception);
+			return new LogEvent(time, frame, level, eventId, line, lineCount, message, format, properties, exception);
 		}
 
 		static Dictionary<string, object?> ReadProperties(ref Utf8JsonReader reader)
@@ -414,6 +434,12 @@ namespace EpicGames.Core
 		{
 			writer.WriteStartObject();
 			writer.WriteString(LogEventPropertyName.Time.Span, Time.ToString("s", CultureInfo.InvariantCulture));
+
+			if (Frame != 0)
+			{
+				writer.WriteNumber(LogEventPropertyName.Frame.Span, Frame);
+			}
+
 			writer.WriteString(LogEventPropertyName.Level.Span, Level.ToString());
 			writer.WriteString(LogEventPropertyName.Message.Span, Message);
 

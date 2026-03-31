@@ -256,6 +256,7 @@ namespace EpicGames.Core
 			if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 			{
 				Utf8String? message = null;
+				ulong frame = 0;
 				DateTime? time = null;
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 				{
@@ -268,6 +269,10 @@ namespace EpicGames.Core
 					{
 						time = reader.GetDateTime();
 					}
+					else if (propertyName.SequenceEqual(LogEventPropertyName.Frame) && reader.TokenType == JsonTokenType.Number)
+					{
+						frame = reader.GetUInt64();
+					}
 					else if (propertyName.SequenceEqual(LogEventPropertyName.Message) && reader.TokenType == JsonTokenType.String)
 					{
 						message = new Utf8String(reader.GetUtf8String().ToArray());
@@ -278,7 +283,7 @@ namespace EpicGames.Core
 				{
 					if (time is not null)
 					{
-						return $"[{time:yyyy.MM.dd-HH.mm.ss:fff}][  0]{message}"; // Structured logs currently don't contain frame number
+						return $"[{time:yyyy.MM.dd-HH.mm.ss:fff}][{frame % 1000,3}]{message}";
 					}
 					else
 					{
