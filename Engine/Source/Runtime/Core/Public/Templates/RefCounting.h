@@ -279,7 +279,7 @@ private:
 		T::StaticDestroyObject(static_cast<const T*>(This));
 	}
 
-	mutable uint32 RefCount;
+	mutable uint32 RefCount = 0;
 };
 
 /**
