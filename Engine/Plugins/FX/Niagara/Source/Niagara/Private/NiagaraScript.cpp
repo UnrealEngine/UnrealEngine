@@ -2104,6 +2104,14 @@ void UNiagaraScript::PostLoad()
 	GenerateStatIDs();
 }
 
+#if WITH_EDITORONLY_DATA
+void UNiagaraScript::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
+{
+	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
+	OutConstructClasses.Add(FTopLevelAssetPath(TEXT("/Script/NiagaraEditor.NiagaraHierarchyScriptParameter"))); // cannot use NiagaraHierarchyScriptParameter::StaticClass() here as this type is in an editor module
+}
+#endif
+
 bool UNiagaraScript::IsReadyToRun(ENiagaraSimTarget SimTarget) const
 {
 	if (SimTarget == ENiagaraSimTarget::CPUSim)
