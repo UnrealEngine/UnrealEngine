@@ -533,7 +533,7 @@ namespace UE::Editor::DataStorage
 	{
 		// The target is not assigned (ie. neither assigned to a table nor reserved)
 		// It will never be a valid row so appease TEDS philosophy of not crashing with invalid rows
-		if (!CoreProvider->IsRowAssigned(Target))
+		if (!CoreProvider->IsRowAvailable(Target))
 		{
 			return;
 		}
