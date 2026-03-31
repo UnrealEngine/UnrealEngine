@@ -17,6 +17,13 @@ namespace UnrealBuildTool.Rules
 					"TraceLog",
 				}
 			);
+
+			if (Target.Configuration != UnrealTargetConfiguration.Shipping
+				&& Target.Configuration != UnrealTargetConfiguration.Test)
+			{
+				// @todo: the dependency to be removed in near future.
+				PrivateDependencyModuleNames.Add("AITestSuite");
+			}
 		}
 	}
 }

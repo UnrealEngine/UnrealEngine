@@ -357,7 +357,7 @@ namespace UE::Mass::Test::EntityBuilder
 				AITEST_TRUE("The secondary entity is active", EntityManager->IsEntityActive(EntityB));
 
 				{
-					MASS_SCOPED_ENSURE_TEST("Trying to commit an already committed", 1);
+					AITEST_SCOPED_CHECK("Trying to commit an already committed", 1);
 					BuilderA.Commit();
 				}
 				FMassEntityHandle EntityA2 = BuilderA.GetEntityHandle();
@@ -488,7 +488,7 @@ namespace UE::Mass::Test::EntityBuilder
 			AITEST_FALSE("(NOT) the entity has been created", EntityManager->IsEntityBuilt(ReservedHandle));
 
 			{
-				MASS_SCOPED_ENSURE_TEST("Trying to commit an already committed", 1);
+				AITEST_SCOPED_CHECK("Trying to commit an already committed", 1);
 				AITEST_INFO("Second execution of the processor shouldn't change a thing.");
 				Executor::RunProcessorsView(MakeArrayView(reinterpret_cast<UMassProcessor**>(&Processor), 1), ProcessingContext);
 			}

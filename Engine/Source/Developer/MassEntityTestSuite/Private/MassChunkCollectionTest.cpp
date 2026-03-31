@@ -245,7 +245,7 @@ struct FArchetypeEntityCollection_CreateWithInvalidDuplicatesWithPayload : FArch
 		FStructArrayView PaloadView(Payload);
 		TArray<FMassArchetypeEntityCollectionWithPayload> Result;
 		{
-			MASS_SCOPED_ENSURE_TEST("Invalid entity handle passed in", 2);
+			AITEST_SCOPED_CHECK("Invalid entity handle passed in", 2);
 			FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(*EntityManager, EntitiesSubSet, FMassArchetypeEntityCollection::FoldDuplicates
 				, FMassGenericPayloadView(MakeArrayView(&PaloadView, 1)), Result);
 		}

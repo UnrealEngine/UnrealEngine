@@ -69,7 +69,7 @@ struct FExecution_SingleNullProcessor : FExecutionTestBase
 		TArray<UMassProcessor*> Processors;
 		Processors.Add(nullptr);
 
-		MASS_SCOPED_ENSURE_TEST(TEXT("Processors contains nullptr"), 1);
+		AITEST_SCOPED_CHECK(TEXT("Processors contains nullptr"), 1);
 		// note that using RunProcessorsView is to bypass reasonable tests UE::Mass::Executor::Run(Pipeline,...) does that are 
 		// reported via ensures which are not handled by the automation framework
 		UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
@@ -111,7 +111,7 @@ struct FExecution_MultipleNullProcessors : FExecutionTestBase
 		Processors.Add(nullptr);
 		Processors.Add(nullptr);
 
-		MASS_SCOPED_ENSURE_TEST(TEXT("Processors contains nullptr"), 1);
+		AITEST_SCOPED_CHECK(TEXT("Processors contains nullptr"), 1);
 		// note that using RunProcessorsView is to bypass reasonable tests UE::Mass::Executor::Run(Pipeline,...) does that are 
 		// reported via ensures which are not handled by the automation framework
 		UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
