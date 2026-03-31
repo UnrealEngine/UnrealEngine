@@ -1156,7 +1156,10 @@ protected:
 		UE::SmartObject::FDefinitionFilterCache* DefinitionFilterCache = nullptr,
 		UE::SmartObject::FPropertyBindingCache* PropertyCache = nullptr) const;
 
-	/** Applies filter on provided definition and fills OutValidIndices with indices of all valid slots. */
+	/**
+	 * Applies filter on provided definition and fills OutValidIndices with indices of all valid slots.
+	 * Per-slot rejection reasons are recorded to Filter.DebugRejections->DefinitionRejections if set (WITH_SMARTOBJECT_DEBUG only).
+	 */
 	static SMARTOBJECTSMODULE_API void FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, UE::SmartObject::FSlotIndicesArray& OutValidIndices);
 
 	UE_DEPRECATED(5.8, "Use the version with UE::SmartObject::FSlotIndicesArray.")

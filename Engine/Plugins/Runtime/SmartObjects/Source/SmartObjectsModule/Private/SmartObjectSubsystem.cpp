@@ -2597,9 +2597,35 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FilterSlots");
 
+#if WITH_SMARTOBJECT_DEBUG
+	auto RecordObjectRejection = [&Filter, Handle](ESmartObjectFilterRejection Reason)
+	{
+		if (Filter.DebugRejections)
+		{
+			FSmartObjectDebugObjectRejection& Rejection = Filter.DebugRejections->ObjectRejections.AddDefaulted_GetRef();
+			Rejection.SmartObjectHandle = Handle;
+			Rejection.Reason = Reason;
+		}
+	};
+
+	auto RecordSlotRejection = [&Filter, Handle](int32 SlotIndex, ESmartObjectSlotFilterRejection Reason)
+	{
+		if (Filter.DebugRejections)
+		{
+			FSmartObjectDebugSlotRejection& Rejection = Filter.DebugRejections->SlotRejections.AddDefaulted_GetRef();
+			Rejection.SmartObjectHandle = Handle;
+			Rejection.SlotIndex = SlotIndex;
+			Rejection.Reason = Reason;
+		}
+	};
+#endif
+
 	// Use the high level flag, no need to dig into each slot state since they are also all disabled.
 	if (!SmartObjectRuntime.IsEnabled())
 	{
+#if WITH_SMARTOBJECT_DEBUG
+		RecordObjectRejection(ESmartObjectFilterRejection::SmartObjectDisabled);
+#endif
 		return;
 	}
 
@@ -2611,6 +2637,9 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	// Applying caller's predicate
 	if (Filter.Predicate && !Filter.Predicate(SmartObjectRuntime.GetRegisteredHandle()))
 	{
+#if WITH_SMARTOBJECT_DEBUG
+		RecordObjectRejection(ESmartObjectFilterRejection::PredicateRejected);
+#endif
 		return;
 	}
 
@@ -2645,9 +2674,12 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	// Check object conditions.
 	if (Filter.bShouldEvaluateConditions && !EvaluateObjectConditionsInternal(ConditionContextData, SmartObjectRuntime))
 	{
+#if WITH_SMARTOBJECT_DEBUG
+		RecordObjectRejection(ESmartObjectFilterRejection::ObjectPreconditionsFailed);
+#endif
 		return;
 	}
-	
+
 	// Build list of available slot indices (filter out occupied or reserved slots or disabled slots)
 	for (const int32 SlotIndex : ValidSlotIndices)
 	{
@@ -2655,6 +2687,9 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 
 		if (!Filter.bShouldIncludeDisabledSlots && !RuntimeSlot.IsEnabled())
 		{
+#if WITH_SMARTOBJECT_DEBUG
+			RecordSlotRejection(SlotIndex, ESmartObjectSlotFilterRejection::SlotDisabled);
+#endif
 			continue;
 		}
 
@@ -2664,21 +2699,43 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 				&& RuntimeSlot.ClaimedPriority < Filter.ClaimPriority))
 		{
 			const FSmartObjectSlotHandle SlotHandle(Handle, SlotIndex);
-		
+
 			// Check slot conditions.
 			if (Filter.bShouldEvaluateConditions && !EvaluateSlotConditionsInternal(ConditionContextData, SmartObjectRuntime, SlotHandle))
 			{
+#if WITH_SMARTOBJECT_DEBUG
+				RecordSlotRejection(SlotIndex, ESmartObjectSlotFilterRejection::SlotPreconditionsFailed);
+#endif
 				continue;
 			}
 
 			OutResults.Add(SlotHandle);
 		}
+#if WITH_SMARTOBJECT_DEBUG
+		else
+		{
+			RecordSlotRejection(SlotIndex, ESmartObjectSlotFilterRejection::SlotClaimedByHigherPriority);
+		}
+#endif
 	}
 }
 
 void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, UE::SmartObject::FSlotIndicesArray& OutValidIndices)
 {
 	const ESmartObjectTagFilteringPolicy UserTagsFilteringPolicy = Definition.GetUserTagsFilteringPolicy();
+
+#if WITH_SMARTOBJECT_DEBUG
+	auto RecordDefinitionRejection = [&Filter, &Definition](int32 SlotIndex, ESmartObjectDefinitionFilterRejection Reason)
+	{
+		if (Filter.DebugRejections)
+		{
+			FSmartObjectDebugDefinitionRejection& Rejection = Filter.DebugRejections->DefinitionRejections.AddDefaulted_GetRef();
+			Rejection.Definition = &Definition;
+			Rejection.SlotIndex = SlotIndex;
+			Rejection.Reason = Reason;
+		}
+	};
+#endif
 
 	// Define our Tags filtering predicate
 	auto MatchesTagQueryFunc = [](const FGameplayTagQuery& Query, const FGameplayTagContainer& Tags){ return Query.IsEmpty() || Query.Matches(Tags); };
@@ -2689,15 +2746,25 @@ void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USma
 	if (UserTagsFilteringPolicy == ESmartObjectTagFilteringPolicy::Combine
 		&& !MatchesTagQueryFunc(Definition.GetUserTagFilter(), Filter.UserTags))
 	{
+#if WITH_SMARTOBJECT_DEBUG
+		if (Filter.DebugRejections)
+		{
+			const TConstArrayView<FSmartObjectSlotDefinition> SlotDefinitions = Definition.GetSlots();
+			for (int32 SlotIndex = 0; SlotIndex < SlotDefinitions.Num(); ++SlotIndex)
+			{
+				RecordDefinitionRejection(SlotIndex, ESmartObjectDefinitionFilterRejection::CombinedUserTagMismatch);
+			}
+		}
+#endif
 		return;
 	}
 
 	// Apply filter to individual slots
 	const TConstArrayView<FSmartObjectSlotDefinition> SlotDefinitions = Definition.GetSlots();
 	OutValidIndices.Reserve(SlotDefinitions.Num());
-	for (int i = 0; i < SlotDefinitions.Num(); ++i)
+	for (int32 SlotIndex = 0; SlotIndex < SlotDefinitions.Num(); ++SlotIndex)
 	{
-		const FSmartObjectSlotDefinition& Slot = SlotDefinitions[i];
+		const FSmartObjectSlotDefinition& Slot = SlotDefinitions[SlotIndex];
 
 		// Filter out mismatching behavior type (if specified)
 		if (!Filter.BehaviorDefinitionClasses.IsEmpty())
@@ -2705,15 +2772,18 @@ void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USma
 			bool bMatchesAny = false;
 			for (const TSubclassOf<USmartObjectBehaviorDefinition>& BehaviorDefinitionClass : Filter.BehaviorDefinitionClasses)
 			{
-				if (Definition.GetBehaviorDefinition(i, BehaviorDefinitionClass) != nullptr)
+				if (Definition.GetBehaviorDefinition(SlotIndex, BehaviorDefinitionClass) != nullptr)
 				{
 					bMatchesAny = true;
 					break;
 				}
 			}
-			
+
 			if (!bMatchesAny)
 			{
+#if WITH_SMARTOBJECT_DEBUG
+				RecordDefinitionRejection(SlotIndex, ESmartObjectDefinitionFilterRejection::BehaviorDefinitionMismatch);
+#endif
 				continue;
 			}
 		}
@@ -2723,6 +2793,9 @@ void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USma
 		Definition.GetSlotActivityTags(Slot, ActivityTags);
 		if (!MatchesTagQueryFunc(Filter.ActivityRequirements, ActivityTags))
 		{
+#if WITH_SMARTOBJECT_DEBUG
+			RecordDefinitionRejection(SlotIndex, ESmartObjectDefinitionFilterRejection::ActivityTagMismatch);
+#endif
 			continue;
 		}
 
@@ -2732,16 +2805,22 @@ void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USma
 		if (UserTagsFilteringPolicy == ESmartObjectTagFilteringPolicy::Combine
 			&& !MatchesTagQueryFunc(Slot.UserTagFilter, Filter.UserTags))
 		{
+#if WITH_SMARTOBJECT_DEBUG
+			RecordDefinitionRejection(SlotIndex, ESmartObjectDefinitionFilterRejection::UserTagMismatch);
+#endif
 			continue;
 		}
 
 		if (UserTagsFilteringPolicy == ESmartObjectTagFilteringPolicy::Override
 			&& !MatchesTagQueryFunc((Slot.UserTagFilter.IsEmpty() ? Definition.GetUserTagFilter() : Slot.UserTagFilter), Filter.UserTags))
 		{
+#if WITH_SMARTOBJECT_DEBUG
+			RecordDefinitionRejection(SlotIndex, ESmartObjectDefinitionFilterRejection::UserTagMismatch);
+#endif
 			continue;
 		}
 
-		OutValidIndices.Add(i);
+		OutValidIndices.Add(SlotIndex);
 	}
 }
 
@@ -2800,6 +2879,14 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 
 		if (!Request.QueryBox.IsInside(SmartObjectRuntime->GetTransform().GetLocation()))
 		{
+#if WITH_SMARTOBJECT_DEBUG
+			if (Filter.DebugRejections)
+			{
+				FSmartObjectDebugObjectRejection& Rejection = Filter.DebugRejections->ObjectRejections.AddDefaulted_GetRef();
+				Rejection.SmartObjectHandle = SmartObjectHandle;
+				Rejection.Reason = ESmartObjectFilterRejection::OutsideSpatialBounds;
+			}
+#endif
 			continue;
 		}
 
