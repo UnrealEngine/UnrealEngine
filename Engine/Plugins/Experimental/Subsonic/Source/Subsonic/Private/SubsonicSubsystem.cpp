@@ -4,8 +4,8 @@
 
 #include "Algo/Transform.h"
 #include "AudioDefines.h"
-#include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "GameplayTagsManager.h"
 #include "Misc/CoreDefines.h"
 #include "Misc/Optional.h"
@@ -198,7 +198,7 @@ namespace UE::Subsonic
 		return nullptr;
 	}
 
-	void USubsonicSubsystem::ExecuteEventBP(const USubsonicEventCollectionExecutor* Executor, FGameplayTag EventTag)
+	void USubsonicSubsystem::ExecuteEventBP(USubsonicEventCollectionExecutor* Executor, FGameplayTag EventTag, FSubsonicParameterStore TriggerParams)
 	{
 		if (Executor)
 		{
@@ -206,7 +206,9 @@ namespace UE::Subsonic
 			const FSubsonicEventCollectionDefinition& Definition = EventCollection.GetDefinition();
 			if (const FSubsonicEvent* Event = Definition.GetEvents().Find(EventTag))
 			{
-				Executor->GetExecutor().ExecuteEvent(EventTag.GetTagName());
+				Executor->Executor.SetParameters(MoveTemp(TriggerParams));
+				Executor->Executor.ExecuteEvent(EventTag.GetTagName());
+				Executor->Executor.SetParameters(FSubsonicParameterStore{});
 			}
 		}
 	}

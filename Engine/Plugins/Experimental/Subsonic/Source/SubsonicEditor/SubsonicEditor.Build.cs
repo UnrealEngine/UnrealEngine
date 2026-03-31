@@ -21,6 +21,7 @@ public class SubsonicEditor : ModuleRules
 			{
 				"AssetDefinition",
 				"AudioEditor",
+				"AudioMixer",
 				"AudioWidgets",
 				"BlueprintGraph",
 				"ContentBrowser",
@@ -39,6 +40,8 @@ public class SubsonicEditor : ModuleRules
 				"UnrealEd"
 			}
 		);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "Subsonic", "Private"));
 
 		bAllowUETypesInNamespaces = true;
 	}

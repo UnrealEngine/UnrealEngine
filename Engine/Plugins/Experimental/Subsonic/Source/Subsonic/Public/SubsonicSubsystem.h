@@ -42,7 +42,7 @@ namespace UE::Subsonic
 		UE_API UPARAM(DisplayName = "Executor") USubsonicEventCollectionExecutor* CreateExecutorBP(UObject* WorldContextObject, FName Name, const USubsonicEventCollection* Collection);
 
 		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Execute Event"))
-		UE_API void ExecuteEventBP(const USubsonicEventCollectionExecutor* Executor, FGameplayTag Event);
+		UE_API void ExecuteEventBP(USubsonicEventCollectionExecutor* Executor, FGameplayTag Event, FSubsonicParameterStore TriggerParams);
 
 	private:
 		friend struct FSubsonicExecutor;

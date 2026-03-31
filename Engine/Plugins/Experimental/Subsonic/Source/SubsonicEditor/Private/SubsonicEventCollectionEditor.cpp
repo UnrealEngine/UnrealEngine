@@ -5,22 +5,25 @@
 #include "Algo/AnyOf.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
+#include "CoreActions/SubsonicAction_GeneratorSource.h"
+#include "CoreEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameplayTagContainer.h"
-#include "Input/DragAndDrop.h"
 #include "ISinglePropertyView.h"
+#include "Input/DragAndDrop.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "ScopedTransaction.h"
 #include "SGameplayTagCombo.h"
+#include "ScopedTransaction.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionEditorCommands.h"
+#include "SubsonicExecutor.h"
 #include "SubsonicPropertyBindingExtension.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SSearchableComboBox.h"
@@ -1266,19 +1269,78 @@ namespace UE::Subsonic::Editor
 		return FEventCollectionEditor::EditorName;
 	}
 
-	void FEventCollectionEditor::PostUndo(bool bSuccess)
-	{
-		FSlateApplication::Get().DismissAllMenus();
-		RebuildEventTree(true /* bRebuildListView */);
-		FEditorUndoClient::PostUndo(bSuccess);
-	}
-
 	void FEventCollectionEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 	{
 		if (EventTreeInspectorView.IsValid())
 		{
 			EventTreeInspectorView->ForceRefresh();
 		}
+
+		if (!PreviewExecutor.IsValid() || !TreeDetailsView.IsValid() || TreeDetailsView->ActionIndex < 0)
+		{
+			return;
+		}
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const FCollectionHandle CollectionHandle = Collection->GetHandle();
+		const FActionHandle ActionHandle = {
+			.Event = { .Collection = CollectionHandle, .EventName = TreeDetailsView->Event },
+			.Index = TreeDetailsView->ActionIndex
+		};
+
+		const FSubsonicEventActionDefinition* ActionDef = Collection->GetDefinition().FindAction(ActionHandle);
+		if (!ActionDef)
+		{
+			return;
+		}
+
+		const auto* PlayAction = ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
+		if (!PlayAction)
+		{
+			return;
+		}
+
+		const FSubsonicExecutor& Executor = PreviewExecutor->GetExecutor();
+		const FActionScopeKey ScopeKey(Executor, ActionHandle);
+		USubsonicGeneratorSourceSubscriber* Subscriber = ScopeKey.FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>();
+		if (!Subscriber)
+		{
+			return;
+		}
+
+		switch (PlayAction->Scope)
+		{
+		case ESubsonicExecutionScope::Global:
+			Subscriber->SetAuthoredParameters(PlayAction->Name, PlayAction->Parameters);
+			break;
+
+		case ESubsonicExecutionScope::Collection:
+			Subscriber->SetAuthoredParameters(ActionHandle.Event.Collection, PlayAction->Name, PlayAction->Parameters);
+			break;
+
+		case ESubsonicExecutionScope::Event:
+			Subscriber->SetAuthoredParameters(ActionHandle.Event, PlayAction->Name, PlayAction->Parameters);
+			break;
+
+		case ESubsonicExecutionScope::Action:
+			Subscriber->SetAuthoredParameters(ActionHandle, PlayAction->Name, PlayAction->Parameters);
+			break;
+
+		default:
+			checkNoEntry();
+		}
+	}
+
+	void FEventCollectionEditor::PostUndo(bool bSuccess)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+		RebuildEventTree(true /* bRebuildListView */);
+		FEditorUndoClient::PostUndo(bSuccess);
 	}
 
 	void FEventCollectionEditor::RestartAudition(bool bAutoEventsEnabled)

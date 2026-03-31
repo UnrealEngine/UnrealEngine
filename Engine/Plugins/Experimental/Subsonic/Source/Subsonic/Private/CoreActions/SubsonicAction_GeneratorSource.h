@@ -4,6 +4,7 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Sound/SoundWave.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicParameterStore.h"
 
 #include "SubsonicAction_GeneratorSource.generated.h"
 
@@ -32,6 +33,10 @@ namespace UE::Subsonic
 		// within the collection, etc.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+
+		// Authored parameters applied to the generator at play time (lowest priority layer).
+		UPROPERTY(EditAnywhere, Category = "Parameters")
+		FSubsonicParameterStore Parameters;
 	};
 
 	USTRUCT(MinimalAPI, BlueprintType, DisplayName = "Stop Sound (GeneratorSource)")

@@ -7,7 +7,7 @@ public class Subsonic : ModuleRules
 	public Subsonic(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -17,7 +17,7 @@ public class Subsonic : ModuleRules
 				"PropertyBindingUtils"
 			}
 		);
-			
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -25,6 +25,10 @@ public class Subsonic : ModuleRules
 				"AudioMixer",
 				"CoreUObject",
 				"Engine",
+				"MetasoundEngine",
+				"MetasoundFrontend",
+				"MetasoundGenerator",
+				"MetasoundGraphCore",
 				"SignalProcessing",
 			}
 		);

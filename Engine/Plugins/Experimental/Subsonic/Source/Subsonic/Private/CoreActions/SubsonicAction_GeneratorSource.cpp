@@ -15,25 +15,29 @@ namespace UE::Subsonic
 			return;
 		}
 
+		// Merge authored params (lowest priority) with trigger-time params from the executor.
+		FSubsonicParameterStore MergedParams = Parameters;
+		MergedParams.MergeFrom(InExecutor.GetParameters());
+
 		const FActionScopeKey ScopeKey(InExecutor, InHandle);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = ScopeKey.FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>())
 		{
 			switch (Scope)
 			{
 			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->PlaySound(Name, *Sound);
+				GeneratorSourceSubscriber->PlaySound(Name, *Sound, MergedParams);
 				break;
 
 			case ESubsonicExecutionScope::Collection:
-				GeneratorSourceSubscriber->PlaySound(InHandle.Event.Collection, Name, *Sound);
+				GeneratorSourceSubscriber->PlaySound(InHandle.Event.Collection, Name, *Sound, MergedParams);
 				break;
 
 			case ESubsonicExecutionScope::Event:
-				GeneratorSourceSubscriber->PlaySound(InHandle.Event, Name, *Sound);
+				GeneratorSourceSubscriber->PlaySound(InHandle.Event, Name, *Sound, MergedParams);
 				break;
 
 			case ESubsonicExecutionScope::Action:
-				GeneratorSourceSubscriber->PlaySound(InHandle, Name, *Sound);
+				GeneratorSourceSubscriber->PlaySound(InHandle, Name, *Sound, MergedParams);
 				break;
 
 			default:

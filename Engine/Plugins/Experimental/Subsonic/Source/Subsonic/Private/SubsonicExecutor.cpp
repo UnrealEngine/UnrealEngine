@@ -27,6 +27,7 @@ namespace UE::Subsonic
 		Unregister();
 
 		CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
+		Parameters = MoveTemp(InOther.Parameters);
 
 		DeviceId = InOther.DeviceId;
 		InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
@@ -45,6 +46,7 @@ namespace UE::Subsonic
 		Unregister();
 
 		CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
+		Parameters = MoveTemp(InOther.Parameters);
 
 		DeviceId = InOther.DeviceId;
 		InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
@@ -164,7 +166,18 @@ namespace UE::Subsonic
 		}
 
 		CollectionAccessor.Reset();
+		Parameters.Reset();
 		ExecutorId = ExecutorPrivate::InvalidId;
+	}
+
+	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore InParams)
+	{
+		Parameters = MoveTemp(InParams);
+	}
+
+	const FSubsonicParameterStore& FSubsonicExecutor::GetParameters() const
+	{
+		return Parameters;
 	}
 
 	FString FSubsonicExecutor::ToString() const

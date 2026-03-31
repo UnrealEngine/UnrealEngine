@@ -4294,7 +4294,7 @@ namespace Audio
 	void FMixerSourceManager::PlayGeneratorSource(const int32 SourceId)
 	{
 		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[SourceId - NumLegacySources].bAllocated);
-		AudioMixerThreadMPSCCommand([this, SourceId]
+		auto Execute = [this, SourceId]()
 			{
 				FSourceInfo& SourceInfo = SourceInfos[SourceId];
 				SourceInfo.bIsDone = false;
@@ -4302,14 +4302,22 @@ namespace Audio
 				SourceInfo.bIsPaused = false;
 				SourceInfo.bIsActive = true;
 				SourceInfo.bEnableBaseSubmix = true;
-			}
-		);
+			};
+
+		if (MixerDevice->IsAudioRenderingThread())
+		{
+			Execute();
+		}
+		else
+		{
+			AudioMixerThreadMPSCCommand(MoveTemp(Execute));
+		}
 	}
 
 	void FMixerSourceManager::StopGeneratorSource(const int32 SourceId)
 	{
 		check(SourceId >= NumLegacySources && SourceId < NumTotalSources && GeneratorSourceState[SourceId - NumLegacySources].bAllocated);
-		AudioMixerThreadMPSCCommand([this, SourceId]
+		auto Execute = [this, SourceId]()
 			{
 				FSourceInfo& SourceInfo = SourceInfos[SourceId];
 				SourceInfo.bIsPlaying = false;
@@ -4320,8 +4328,16 @@ namespace Audio
 				{
 					SetSourceDone(SourceId);
 				}
-			}
-		);
+			};
+
+		if (MixerDevice->IsAudioRenderingThread())
+		{
+			Execute();
+		}
+		else
+		{
+			AudioMixerThreadMPSCCommand(MoveTemp(Execute));
+		}
 	}
 
 	bool FMixerSourceManager::IsGeneratorSourceDone(const int32 SourceId)

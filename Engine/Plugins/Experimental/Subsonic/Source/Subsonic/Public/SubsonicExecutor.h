@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Misc/CoreDefines.h"
 #include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -84,6 +85,13 @@ namespace UE::Subsonic
 		// local executor in invalid state.
 		UE_API void Unregister();
 
+		// Sets trigger-time parameters on this executor. Actions will merge these with their
+		// authored parameters when Execute() is called. Cleared on Unregister().
+		UE_API void SetParameters(FSubsonicParameterStore InParams);
+
+		// Returns the current trigger-time parameter store.
+		UE_API const FSubsonicParameterStore& GetParameters() const;
+
 	private:
 		// Registers Executor with the SubsonicSubsystem (and by extension all subscribers).
 		void Register();
@@ -96,6 +104,9 @@ namespace UE::Subsonic
 
 		// Id of calling context executor.
 		uint32 ExecutorId = GetInvalidId();
+
+		// Trigger-time parameters stored here before ExecuteEvent is called.
+		FSubsonicParameterStore Parameters;
 	};
 
 	// Key consisting of executor and scoped handle (ex. CollectionHandle, EventHandle, ActionHandle).
