@@ -209,7 +209,7 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 
 					constexpr bool bIsSim = true;
 					CheckSourceVertexWeights(ClothSimWeights, WeightMapValues, bIsSim);
-					CalculateFinalVertexWeightValues(ClothFacade.GetWeightMap(InInputName), ClothSimWeights);
+					CalculateFinalVertexWeightValues(&ClothFacade, ClothFacade.GetWeightMap(InInputName), ClothSimWeights);
 				}
 			}
 			else 
@@ -235,7 +235,7 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 
 					constexpr bool bIsSim = false;
 					CheckSourceVertexWeights(ClothRenderWeights, WeightMapValues, bIsSim);
-					CalculateFinalVertexWeightValues(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), ClothRenderWeights);
+					CalculateFinalVertexWeightValues(&ClothFacade, ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), ClothRenderWeights);
 				}
 			}
 		}
@@ -423,10 +423,10 @@ void FChaosClothAssetWeightMapNode::SetVertexWeights(const TConstArrayView<float
 	StoreWeightsInSnapshot(/*ClothFacade*/nullptr, WeightsToStore, AddSnapshot());
 }
 
-void FChaosClothAssetWeightMapNode::CalculateFinalVertexWeightValues(const TConstArrayView<float> InputMap, TArrayView<float> FinalOutputMap) const
+void FChaosClothAssetWeightMapNode::CalculateFinalVertexWeightValues(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const TConstArrayView<float> InputMap, TArrayView<float> FinalOutputMap) const
 {
 	TArray<float> WeightMapValues;
-	GetWeightsFromActiveSnapshot(/*ClothFacade*/nullptr, WeightMapValues);
+	GetWeightsFromActiveSnapshot(ClothFacade, WeightMapValues);
 
 	UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputMap, FinalOutputMap, MapOverrideType, WeightMapValues);
 }

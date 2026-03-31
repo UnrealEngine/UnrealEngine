@@ -363,7 +363,7 @@ void UClothEditorWeightMapPaintTool::Setup()
 	const int32 NumExpectedWeights = bHaveDynamicMeshToWeightConversion ? WeightToDynamicMesh.Num() : GetSculptMesh()->MaxVertexID();
 	TArray<float> CurrentWeights;
 	CurrentWeights.SetNumZeroed(NumExpectedWeights);
-	WeightMapNodeToUpdate->CalculateFinalVertexWeightValues(InputWeightMap, TArrayView<float>(CurrentWeights));
+	WeightMapNodeToUpdate->CalculateFinalVertexWeightValues(nullptr, InputWeightMap, TArrayView<float>(CurrentWeights));
 
 	if (bHaveDynamicMeshToWeightConversion)
 	{
