@@ -2154,6 +2154,15 @@ void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
 }
 
+int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)
+{
+	// This likely is OOM in the file mapping system on wine (tmpfs running out of space or something).
+	// We need to improve how uba tracks memory usage on wine to catch these before it is too late. but for now, just terminate
+	if (g_isRunningWine && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+		TerminateProcess(GetCurrentProcess(), EmergencyShutdownExitCode);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
 NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
 {
 	DETOURED_CALL(NtWriteFile);
@@ -2237,7 +2246,15 @@ NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROU
 	mf.writtenSize = newSize;
 	mf.isReported = false;
 	lock.Leave();
-	memcpy(mf.baseAddress + offset, Buffer, Length);
+
+	__try
+	{
+		memcpy(mf.baseAddress + offset, Buffer, Length);
+	}
+	__except(WriteFileAccessViolation(GetExceptionInformation()))
+	{
+	}
+
 	return successRun(TC("(Memory)"));
 }
 

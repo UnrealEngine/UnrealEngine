@@ -611,15 +611,6 @@ HANDLE Detoured_CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)
 	//return True_CreateToolhelp32Snapshot(dwFlags, th32ProcessID);
 }
 
-int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)
-{
-	// This likely is OOM in the file mapping system on wine (tmpfs running out of space or something).
-	// We need to improve how uba tracks memory usage on wine to catch these before it is too late. but for now, just terminate
-	if (g_isRunningWine && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
-		TerminateProcess(GetCurrentProcess(), EmergencyShutdownExitCode);
-	return EXCEPTION_CONTINUE_SEARCH;
-}
-
 BOOL Detoured_FlushFileBuffers(HANDLE hFile)
 {
 	DETOURED_CALL(FlushFileBuffers);
@@ -4454,13 +4445,13 @@ HANDLE Detoured_OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dw
 PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)
 {
 	DEBUG_LOG_TRUE(L"AddVectoredExceptionHandler", L"");
-	return nullptr;
+	return True_AddVectoredExceptionHandler(First, Handler);
 }
 
 ULONG Detoured_RemoveVectoredExceptionHandler(PVOID Handle)
 {
 	DEBUG_LOG_TRUE(L"RemoveVectoredExceptionHandler", L"");
-	return 0;
+	return True_RemoveVectoredExceptionHandler(Handle);
 }
 
 VOID Detoured_RaiseFailFastException(PEXCEPTION_RECORD pExceptionRecord, PCONTEXT pContextRecord, DWORD dwFlags)
