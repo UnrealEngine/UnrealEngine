@@ -19,6 +19,7 @@
 #include "ScopedSuspendRerunConstructionScripts.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookRand.h"
 #include "Editor.h"
 #else
 #include "Engine/World.h"
@@ -1010,6 +1011,17 @@ bool AActor::ExecuteConstruction(const FTransform& Transform, const FRotationCon
 
 void AActor::ProcessUserConstructionScript()
 {
+#if WITH_EDITOR
+	TOptional<UE::Cook::FCookRandScope> CookRandScope;
+	if (IsRunningCookCommandlet())
+	{
+		// Notify blueprint functions called by the UserConstructScript that support CookRand to return deterministic
+		// results based on our seed. Overwrite an existing CookRand if it exists so that we always get the same
+		// guids/rands even if called from other UserConstruction scripts or CookRand environments.
+		int32 Seed = UE::Cook::FCookRand::ConstructSeed(GetPathName());
+		CookRandScope.Emplace(Seed, UE::Cook::ECookRandScope::Overwrite);
+	}
+#endif
 	// Set a flag that this actor is currently running UserConstructionScript.
 	bRunningUserConstructionScript = true;
 	UserConstructionScript();
