@@ -138,6 +138,9 @@ public:
 	/** Initializes the application. */
 	static bool AppInit();
 
+	/** Initializes the application sufficiently far to record a log, but then returns without any further setup. */
+	static void AppInitLoggingOnly();
+
 	/**
 	 * Prepares the application for shutdown.
 	 *
@@ -153,6 +156,8 @@ public:
 	static void AppExit();
 
 private:
+	/** The first part of AppInit, which is shared with AppInitLoggingOnly. */
+	static void AppInitUpToSetupOutputDevices();
 
 	/** Utility function that processes Slate operations. */
 	void ProcessLocalPlayerSlateOperations() const;
