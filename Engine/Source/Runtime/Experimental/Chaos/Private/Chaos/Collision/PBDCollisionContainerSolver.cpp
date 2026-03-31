@@ -415,7 +415,7 @@ namespace Chaos
 		: FConstraintContainerSolver(InPriority)
 		, ConstraintContainer(InConstraintContainer)
 		, CollisionConstraints()
-		, AppliedShockPropagation(1)
+		, AppliedShockPropagation()
 		, Scratch()
 		, CollisionSolvers(nullptr)
 		, CollisionSolverManifoldPoints(nullptr)
@@ -430,12 +430,11 @@ namespace Chaos
 	{
 	}
 
-	void FPBDCollisionContainerSolver::Reset(const int32 MaxCollisions)
+	void FPBDCollisionContainerSolver::ResetImpl(const int32 MaxCollisions)
 	{
-		AppliedShockPropagation = FSolverReal(1);
-
 		const int CollisionBufferNum = CalculateCollisionBufferSize(MaxCollisions, CollisionConstraints.Num());
 		CollisionConstraints.Reset(CollisionBufferNum);
+		AppliedShockPropagation.Init(1, CollisionBufferNum);
 		bCollisionConstraintPerIterationCollisionDetection.Reset(CollisionBufferNum);
 
 		// Just set the array size for these right away - all data will be initialized later
@@ -583,6 +582,17 @@ namespace Chaos
 		CollisionConstraints.Add(&Constraint);
 	}
 
+	bool FPBDCollisionContainerSolver::SortConstraintsByPartitionIndex()
+	{
+		CollisionConstraints.StableSort(
+			[](const FConstraintHandle& L, const FConstraintHandle& R)
+			{
+				return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
+			});
+
+		return true;
+	}
+
 	void FPBDCollisionContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 	{
 		// All constarints are now added. We can allocate the solver buffers.
@@ -707,25 +717,45 @@ namespace Chaos
 
 	void FPBDCollisionContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
-		SolvePositionImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyPositionConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
+		check(NumSolvers() <= GetNumConstraints());
+		SolvePositionImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 	}
 
 	void FPBDCollisionContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
-		SolveVelocityImpl(Dt, It, NumIts, 0, NumSolvers(), ConstraintContainer.GetSolverSettings());
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyVelocityConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
+		check(NumSolvers() <= GetNumConstraints());
+		SolveVelocityImpl(Dt, It, NumIts, BeginIndex, EndIndex, ConstraintContainer.GetSolverSettings());
 	}
 
 	void FPBDCollisionContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 	{
+		check(NumSolvers() <= GetNumConstraints());
+		ApplyProjectionConstraints(Dt, It, NumIts, 0, NumSolvers());
+	}
+
+	void FPBDCollisionContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+	{
 		// Not supported for collisions
 	}
 
-	void FPBDCollisionContainerSolver::ApplyShockPropagation(const FSolverReal ShockPropagation)
+	void FPBDCollisionContainerSolver::ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex)
 	{
 		// @todo(chaos): cache the mass scales so we don't have to look in the constraint again
-		if (ShockPropagation != AppliedShockPropagation)
+		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			if (ShockPropagation != AppliedShockPropagation[SolverIndex])
 			{
 				const FPBDCollisionConstraint* Constraint = GetConstraint(SolverIndex);
 				Private::FPBDCollisionSolver& Solver = GetSolver(SolverIndex);
@@ -742,9 +772,9 @@ namespace Chaos
 						Solver.UpdateMassNormal();
 					}
 				}
-			}
 
-			AppliedShockPropagation = ShockPropagation;
+				AppliedShockPropagation[SolverIndex] = ShockPropagation;
+			}
 		}
 	}
 
@@ -752,23 +782,36 @@ namespace Chaos
 	{
 		const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumPositionShockPropagationIterations);
 		const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Position_MinInvMassScale : FSolverReal(1);
-		ApplyShockPropagation(ShockPropagation);
+		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
 	void FPBDCollisionContainerSolver::UpdateVelocityShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		const bool bEnableShockPropagation = (It >= NumIts - SolverSettings.NumVelocityShockPropagationIterations);
 		const FSolverReal ShockPropagation = (bEnableShockPropagation) ? CVars::Chaos_PBDCollisionSolver_Velocity_MinInvMassScale : FSolverReal(1);
-		ApplyShockPropagation(ShockPropagation);
+		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
-	void FPBDCollisionContainerSolver::SolvePositionImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
+	void FPBDCollisionContainerSolver::SolvePositionImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collisions_Apply);
 		if (!CVars::bChaos_PBDCollisionSolver_Position_SolveEnabled)
 		{
 			return;
 		}
+
+		if (ConstraintEndIndex <= ConstraintBeginIndex)
+		{
+			return;
+		}
+
+		// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+		check(ConstraintBeginIndex >= 0);
+		check(ConstraintEndIndex <= CollisionConstraints.Num());
+
+		// Handle the case where we dropped some constraints because there were too  many
+		const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, NumCollisionSolvers);
+		const int32 EndIndex = FMath::Min(ConstraintEndIndex, NumCollisionSolvers);
 
 		if (EndIndex <= BeginIndex)
 		{
@@ -795,27 +838,40 @@ namespace Chaos
 		// Apply the position correction
 		if (bApplyStaticFriction)
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
 				CollisionSolvers[SolverIndex].SolvePositionWithFriction(Dt, MaxPushOut);
 			}
 		}
 		else
 		{
-			for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 			{
 				CollisionSolvers[SolverIndex].SolvePositionNoFriction(Dt, MaxPushOut);
 			}
 		}
 	}
 
-	void FPBDCollisionContainerSolver::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings)
+	void FPBDCollisionContainerSolver::SolveVelocityImpl(const FReal InDt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex, const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collisions_ApplyPushOut);
 		if (!CVars::bChaos_PBDCollisionSolver_Velocity_SolveEnabled)
 		{
 			return;
 		}
+
+		if (ConstraintEndIndex <= ConstraintBeginIndex)
+		{
+			return;
+		}
+
+		// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+		check(ConstraintBeginIndex >= 0);
+		check(ConstraintEndIndex <= CollisionConstraints.Num());
+
+		// Handle the case where we dropped some constraints because there were too  many
+		const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, NumCollisionSolvers);
+		const int32 EndIndex = FMath::Min(ConstraintEndIndex, NumCollisionSolvers);
 
 		if (EndIndex <= BeginIndex)
 		{
@@ -827,7 +883,7 @@ namespace Chaos
 		const FSolverReal Dt = FSolverReal(InDt);
 		const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
 
-		for (int32 SolverIndex = 0; SolverIndex < NumSolvers(); ++SolverIndex)
+		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
 		{
 			CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
 		}

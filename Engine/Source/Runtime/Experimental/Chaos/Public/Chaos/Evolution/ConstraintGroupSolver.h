@@ -5,6 +5,7 @@
 #include "Chaos/Evolution/IterationSettings.h"
 #include "Chaos/Evolution/SolverBodyContainer.h"
 #include "Containers/Array.h"
+#include "Tasks/Task.h"
 
 namespace Chaos
 {
@@ -126,6 +127,23 @@ namespace Chaos
 			CHAOS_API void ApplyProjectionConstraints(const FReal Dt);
 
 			/**
+			 * Calls the private pre-apply and apply constraints functions in the following order:
+			 *  PreApplyPositionConstraintsParallelTasks
+			 *  ApplyPositionConstraintsParallelTasks
+			 * 
+			 *  PreApplyVelocityConstraintsParallelTasks
+			 *  ApplyVelocityConstraintsParallelTasks
+			 * 
+			 *  PreApplyProjectionConstraintsParallelTasks
+			 *  ApplyProjectionConstraintsParallelTasks
+			 * 
+			 * This is equivalent to calling the public pre-apply and apply constraints functions,
+			 * however, it parallelizes the constraint solve by scheduling and executing tasks
+			 * provided their respective prerequisite tasks.
+			*/
+			CHAOS_API void ApplyConstraintsParallelTasks(const FReal Dt);
+
+			/**
 			 * Push results from all solver bodies back to their respective particles.
 			*/
 			CHAOS_API void ScatterBodies(const FReal Dt);
@@ -146,6 +164,11 @@ namespace Chaos
 			 * threads with different non-overlapping indices. The range covers all constraint types.
 			*/
 			CHAOS_API void ScatterConstraints(const FReal Dt, const int32 BeginConstraintIndex, const int32 EndConstraintIndex);
+
+			/**
+			 * Decides whether the constraint solver is called in parallel batches
+			*/
+			CHAOS_API const bool SolveInParallel() const;
 
 		protected:
 
@@ -179,7 +202,27 @@ namespace Chaos
 			// Sorted by priority for use in solve methods
 			TArray<FConstraintContainerSolver*> PrioritizedConstraintContainerSolvers;
 
+			// Parallelized solve only
+			int32 MaxSerialBatches;
+			TArray<TArray<UE::Tasks::FTask>> ConstraintSolvePrerequisites;
+
 			FIterationSettings Iterations;
+
+		private:
+			template<typename Lambda>
+			void DispatchUpdateSolverBodies(Lambda UpdateSolverBodies, const FReal Dt);
+
+			template<typename Lambda>
+			void DispatchApplyConstraints(Lambda ApplyConstraints, const FReal Dt, const int32 It, const int32 NumIts);
+
+			// Parallelized version of the public pre-apply and apply functions
+			// These functions are private because they must only be called by ApplyConstraintsParallelTasks.
+			void PreApplyPositionConstraintsParallelTasks(const FReal Dt);
+			void PreApplyVelocityConstraintsParallelTasks(const FReal Dt);
+			void PreApplyProjectionConstraintsParallelTasks(const FReal Dt);
+			void ApplyPositionConstraintsParallelTasks(const FReal Dt);
+			void ApplyVelocityConstraintsParallelTasks(const FReal Dt);
+			void ApplyProjectionConstraintsParallelTasks(const FReal Dt);
 		};
 
 

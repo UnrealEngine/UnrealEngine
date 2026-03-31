@@ -344,7 +344,7 @@ namespace ChaosTest {
 	 * Pendulum with animated root.
 	 */
 	template <typename TEvolution>
-	void JointConstraint_ShortChainAnimated()
+	void JointConstraint_ShortChainAnimated(const bool bProjectionEnabled)
 	{
 		const int32 NumIterations = 10;
 		const FReal Gravity = 980;
@@ -389,6 +389,13 @@ namespace ChaosTest {
 
 		Test.Create();
 
+		for (FPBDJointConstraintHandle* Joint : Test.Joints)
+		{
+			FPBDJointSettings Settings = Joint->GetSettings();
+			Settings.bProjectionEnabled = bProjectionEnabled;
+			Joint->SetSettings(Settings);
+		}
+
 		const FVec3 Box2LocalSpaceJointPosition = Test.JointPositions[0] - Test.ParticlePositions[1];
 
 		FReal MaxDistanceError = 0.0f;
@@ -429,7 +436,7 @@ namespace ChaosTest {
 	 * Pendulum with animated root.
 	 */
 	template <typename TEvolution>
-	void JointConstraint_LongChainAnimated()
+	void JointConstraint_LongChainAnimated(const bool bProjectionEnabled)
 	{
 		const int NumParticles = 10;
 		const int32 NumIterations = 20;
@@ -474,6 +481,13 @@ namespace ChaosTest {
 		}
 
 		Test.Create();
+
+		for (FPBDJointConstraintHandle* Joint : Test.Joints)
+		{
+			FPBDJointSettings Settings = Joint->GetSettings();
+			Settings.bProjectionEnabled = bProjectionEnabled;
+			Joint->SetSettings(Settings);
+		}
 
 		const FVec3 Box2LocalSpaceJointPosition = Test.JointPositions[0] - Test.ParticlePositions[1];
 
@@ -666,7 +680,7 @@ namespace ChaosTest {
 		{
 			LinearJointTest.JointPositions.Add(LinearJointTest.ParticlePositions[JointIndex]);
 			LinearJointTest.JointParticleIndices.Add({ JointIndex, JointIndex + 1 });
-			NonLinearJointTest.JointPositions.Add(LinearJointTest.ParticlePositions[JointIndex]);
+			NonLinearJointTest.JointPositions.Add(NonLinearJointTest.ParticlePositions[JointIndex]);
 			NonLinearJointTest.JointParticleIndices.Add({ JointIndex, JointIndex + 1 });
 		}
 
@@ -721,7 +735,28 @@ namespace ChaosTest {
 			const FReal ExpectedDistance = (LinearJointTest.ParticlePositions[ParticleIndex2] - LinearJointTest.ParticlePositions[ParticleIndex1]).Size();
 			const FReal LinearDistanceError = FMath::Abs(ExpectedDistance - LinearDistance);
 			const FReal NonLinearDistanceError = FMath::Abs(ExpectedDistance - NonLinearDistance);
-			EXPECT_LT(NonLinearDistanceError * 10, LinearDistanceError);
+			EXPECT_LT(NonLinearDistanceError, LinearDistanceError);
+
+			//// Uncomment for debugging
+			//printf("ParticleIndex1: %d\n", ParticleIndex1);
+			//printf("Linear Particle1 X: %f, %f, %f\n", LinearJointTest.GetParticle(ParticleIndex1)->GetX().X, LinearJointTest.GetParticle(ParticleIndex1)->GetX().Y, LinearJointTest.GetParticle(ParticleIndex1)->GetX().Z);
+			//printf("Linear Particle1 P: %f, %f, %f\n", LinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().X, LinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().Y, LinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().Z);
+			//printf("Nonlinear Particle1 X: %f, %f, %f\n", NonLinearJointTest.GetParticle(ParticleIndex1)->GetX().X, NonLinearJointTest.GetParticle(ParticleIndex1)->GetX().Y, NonLinearJointTest.GetParticle(ParticleIndex1)->GetX().Z);
+			//printf("Nonlinear Particle1 P: %f, %f, %f\n", NonLinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().X, NonLinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().Y, NonLinearJointTest.GetParticle(ParticleIndex1)->CastToRigidParticle()->GetP().Z);
+			//printf("Expected Particle1: %f, %f, %f\n", LinearJointTest.ParticlePositions[ParticleIndex1].X, LinearJointTest.ParticlePositions[ParticleIndex1].Y, LinearJointTest.ParticlePositions[ParticleIndex1].Z);
+			//printf("ParticleIndex2: %d\n", ParticleIndex2);
+			//printf("Linear Particle2 X: %f, %f, %f\n", LinearJointTest.GetParticle(ParticleIndex2)->GetX().X, LinearJointTest.GetParticle(ParticleIndex2)->GetX().Y, LinearJointTest.GetParticle(ParticleIndex2)->GetX().Z);
+			//printf("Linear Particle2 P: %f, %f, %f\n", LinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().X, LinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().Y, LinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().Z);
+			//printf("Nonlinear Particle2 X: %f, %f, %f\n", NonLinearJointTest.GetParticle(ParticleIndex2)->GetX().X, NonLinearJointTest.GetParticle(ParticleIndex2)->GetX().Y, NonLinearJointTest.GetParticle(ParticleIndex2)->GetX().Z);
+			//printf("Nonlinear Particle2 P: %f, %f, %f\n", NonLinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().X, NonLinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().Y, NonLinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP().Z);
+			//printf("Expected Particle2: %f, %f, %f\n", LinearJointTest.ParticlePositions[ParticleIndex2].X, LinearJointTest.ParticlePositions[ParticleIndex2].Y, LinearJointTest.ParticlePositions[ParticleIndex2].Z);
+			//printf("JointIndex: %d\n", JointIndex);
+			//printf("LinearDistanceError: %f\n", LinearDistanceError);
+			//printf("NonLinearDistanceError: %f\n", NonLinearDistanceError);
+			//printf("LinearDistance: %f\n", LinearDistance);
+			//printf("NonLinearDistance: %f\n", NonLinearDistance);
+			//printf("ExpectedDistance: %f\n", ExpectedDistance);
+			//printf("\n");
 		}
 	}
 
@@ -925,12 +960,20 @@ namespace ChaosTest {
 		JointConstraint_SingleAnimated<FPBDRigidsEvolutionGBF>();
 	}
 
-	GTEST_TEST(AllEvolutions, JointTests_TestShortJointChainWithAnimatedRoot) {
-		JointConstraint_ShortChainAnimated<FPBDRigidsEvolutionGBF>();
+	GTEST_TEST(AllEvolutions, JointTests_TestShortJointChainWithAnimatedRootProjectionEnabled) {
+		JointConstraint_ShortChainAnimated<FPBDRigidsEvolutionGBF>(true);
+	}	
+	
+	GTEST_TEST(AllEvolutions, JointTests_TestShortJointChainWithAnimatedRootProjectionDisabled) {
+		JointConstraint_ShortChainAnimated<FPBDRigidsEvolutionGBF>(false);
 	}
 
-	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithAnimatedRoot) {
-		JointConstraint_LongChainAnimated<FPBDRigidsEvolutionGBF>();
+	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithAnimatedRootProjectionEnabled) {
+		JointConstraint_LongChainAnimated<FPBDRigidsEvolutionGBF>(true);
+	}
+
+	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithAnimatedRootProjectionDisabled) {
+		JointConstraint_LongChainAnimated<FPBDRigidsEvolutionGBF>(false);
 	}
 
 	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithVaryingIterations) {

@@ -29,8 +29,6 @@ namespace Chaos
 
 		int32 NumSolvers() const { return NumCollisionSolvers; }
 
-		virtual void Reset(const int32 InMaxCollisions) override final;
-
 		virtual int32 GetNumConstraints() const override final { return CollisionConstraints.Num(); }
 
 		//
@@ -44,13 +42,22 @@ namespace Chaos
 		virtual void ScatterOutput(const FReal Dt) override final;
 		virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final;
 		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 		// For testing
 		const Private::FPBDCollisionSolver& GetConstraintSolver(const int32 ConstraintIndex) const { return GetSolver(ConstraintIndex); }
 
 	private:
+		virtual void ResetImpl(const int32 InMaxCollisions) override final;
+		virtual bool SupportsPartitioning() const override final { return true; }
+		virtual bool SortConstraintsByPartitionIndex() override final;
+		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return reinterpret_cast<FConstraintHandle* const>(CollisionConstraints[Index]); }
+		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return reinterpret_cast<FConstraintHandle* const>(CollisionConstraints[Index]); }
+
 		FPBDCollisionConstraint* GetConstraint(const int32 Index) { return CollisionConstraints[Index]; }
 		const FPBDCollisionConstraint* GetConstraint(const int32 Index) const { return CollisionConstraints[Index]; }
 		Private::FPBDCollisionSolver& GetSolver(const int32 Index) { check(Index < NumSolvers()); return CollisionSolvers[Index]; }
@@ -63,7 +70,7 @@ namespace Chaos
 		void PrepareSolverBuffer();
 		void UpdatePositionShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
 		void UpdateVelocityShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
-		void ApplyShockPropagation(const FSolverReal ShockPropagation);
+		void ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex);
 		void SolvePositionImpl(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
 		void SolveVelocityImpl(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
 		void UpdateCollisions(const FReal InDt, const int32 BeginIndex, const int32 EndIndex);
@@ -73,7 +80,8 @@ namespace Chaos
 		TArray<FPBDCollisionConstraint*> CollisionConstraints;
 
 		// The last shock propagation factor we applied
-		FSolverReal AppliedShockPropagation;
+		// NOTE: Needs to be per constraint for parallelized processing
+		TArray<FSolverReal> AppliedShockPropagation;
 
 		// Buffer for all allocations for this tick (solvers and manifold points)
 		Private::FScratchBuffer Scratch;

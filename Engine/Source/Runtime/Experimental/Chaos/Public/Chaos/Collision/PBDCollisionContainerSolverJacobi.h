@@ -32,8 +32,6 @@ namespace Chaos
 
 			int32 NumSolvers() const { return CollisionConstraints.Num(); }
 
-			virtual void Reset(const int32 InMaxCollisions) override final;
-
 			virtual int32 GetNumConstraints() const override final { return NumSolvers(); }
 
 			//
@@ -47,10 +45,19 @@ namespace Chaos
 			virtual void ScatterOutput(const FReal Dt) override final;
 			virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 		private:
+			virtual bool SupportsPartitioning() const override final { return true; }
+			virtual bool SortConstraintsByPartitionIndex() override final;
+			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return reinterpret_cast<FConstraintHandle* const>(CollisionConstraints[Index]); }
+			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return reinterpret_cast<FConstraintHandle* const>(CollisionConstraints[Index]); }
+
+			virtual void ResetImpl(const int32 InMaxCollisions) override final;
 			void CachePrefetchSolver(const int32 ConstraintIndex) const;
 			void AddConstraint(FPBDCollisionConstraint& Constraint);
 			void UpdatePositionShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);

@@ -33,8 +33,6 @@ namespace Chaos
 			FPBDCollisionContainerSolverSimd(const FPBDCollisionConstraints& InConstraintContainer, const int32 InPriority);
 			~FPBDCollisionContainerSolverSimd();
 
-			virtual void Reset(const int32 InMaxCollisions) override final;
-
 			virtual int32 GetNumConstraints() const override final { return NumConstraints; }
 
 			//
@@ -48,8 +46,11 @@ namespace Chaos
 			virtual void ScatterOutput(const FReal Dt) override final;
 			virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 			// Rows of collision constraints and solvers. 
 			// We solve each row using SIMD. 
@@ -80,19 +81,25 @@ namespace Chaos
 			TArrayView<const TPBDCollisionSolverManifoldPointsSimd<4>> GetManifoldPointBuffer() const { return MakeArrayView(SimdData.SimdManifoldPoints); }
 
 		private:
+			virtual bool SupportsPartitioning() const override final { return false; }
+			virtual bool SortConstraintsByPartitionIndex() override final;
+			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { check(false); return nullptr; }
+			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { check(false); return nullptr; }
+
+			virtual void ResetImpl(const int32 InMaxCollisions) override final;
 			int32 GetNumLanes() const { return 4; }
 			void CreateSolvers();
-			void UpdatePositionShockPropagation(const int32 It, const int32 NumIts, const FPBDCollisionSolverSettings& SolverSettings);
-			void UpdateVelocityShockPropagation(const int32 It, const int32 NumIts, const FPBDCollisionSolverSettings& SolverSettings);
-			void ApplyShockPropagation(const FSolverReal ShockPropagation);
-			void UpdateCollisions(const FSolverReal InDt);
+			void UpdatePositionShockPropagation(const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
+			void UpdateVelocityShockPropagation(const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
+			void ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex);
+			void UpdateCollisions(const FSolverReal InDt, const int32 BeginIndex, const int32 EndIndex);
 
 			const FPBDCollisionConstraints& ConstraintContainer;
 
 			FDataSimd<4> SimdData;
 			TArray<FConstraintSolverId> ConstraintSolverIds;
 			int32 NumConstraints;
-			FSolverReal AppliedShockPropagation;
+			TArray<FSolverReal> AppliedShockPropagation;
 			bool bPerIterationCollisionDetection;
 		};
 

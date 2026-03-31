@@ -67,13 +67,6 @@ namespace Chaos
 			{
 			}
 
-			virtual void Reset(const int32 MaxConstraints) override final
-			{
-				SolverA->Reset(MaxConstraints);
-				SolverB->Reset(MaxConstraints);
-				SolverBodyContainerA = nullptr;
-			}
-
 			virtual int32 GetNumConstraints() const override final
 			{
 				return SolverA->GetNumConstraints();
@@ -149,6 +142,14 @@ namespace Chaos
 				CallABTestFunctor(ESolverPhase::PostApplyPositionConstraints);
 			}
 
+			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+			{
+				SolverA->ApplyPositionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
+				SolverB->ApplyPositionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
+
+				CallABTestFunctor(ESolverPhase::PostApplyPositionConstraints);
+			}
+
 			virtual void PreApplyVelocityConstraints(const FReal Dt) override final
 			{
 				SolverBodyContainerB.SetImplicitVelocities(Dt);
@@ -156,13 +157,21 @@ namespace Chaos
 				SolverA->PreApplyVelocityConstraints(Dt);
 				SolverB->PreApplyVelocityConstraints(Dt);
 
-				CallABTestFunctor(ESolverPhase::PreApplyProjectionConstraints);
+				CallABTestFunctor(ESolverPhase::PreApplyVelocityConstraints);
 			}
 
 			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
 			{
 				SolverA->ApplyVelocityConstraints(Dt, It, NumIts);
 				SolverB->ApplyVelocityConstraints(Dt, It, NumIts);
+
+				CallABTestFunctor(ESolverPhase::PostApplyVelocityConstraints);
+			}
+
+			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+			{
+				SolverA->ApplyVelocityConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
+				SolverB->ApplyVelocityConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
 
 				CallABTestFunctor(ESolverPhase::PostApplyVelocityConstraints);
 			}
@@ -185,6 +194,14 @@ namespace Chaos
 				CallABTestFunctor(ESolverPhase::PostApplyProjectionConstraints);
 			}
 
+			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+			{
+				SolverA->ApplyProjectionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
+				SolverB->ApplyProjectionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
+
+				CallABTestFunctor(ESolverPhase::PostApplyProjectionConstraints);
+			}
+
 		protected:
 			void CallABTestFunctor(const ESolverPhase Phase)
 			{
@@ -199,6 +216,25 @@ namespace Chaos
 			FSolverBodyContainer* SolverBodyContainerA;
 			FSolverBodyContainer SolverBodyContainerB;
 			FABTestFunctor ABTestFunctor;
+
+		private:
+			virtual void ResetImpl(const int32 MaxConstraints) override final
+			{
+				SolverA->Reset(MaxConstraints);
+				SolverB->Reset(MaxConstraints);
+				SolverBodyContainerA = nullptr;
+			}
+
+			virtual bool SupportsPartitioning() const override final { return false; }
+
+			virtual bool SortConstraintsByPartitionIndex() override final
+			{
+				// @todo(Chaos): Do we want to implement a parallelized solver option here?
+				return false;
+			}
+
+			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { check(false); return nullptr; }
+			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { check(false); return nullptr; }
 		};
 
 #endif // CHAOS_ABTEST_CONSTRAINTSOLVER_ENABLED

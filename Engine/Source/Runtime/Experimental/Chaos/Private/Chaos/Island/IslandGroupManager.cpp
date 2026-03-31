@@ -48,7 +48,6 @@ namespace Chaos
 		// We want a minimum number of bodies to gather on each thread. This prevents us running too many tiny tasks on a many-core machine
 		int32 GIslandGroupsMinBodiesPerWorker = 50;
 		FAutoConsoleVariableRef GCVarIslandGroupsMinBodiesPerWorker(TEXT("p.Chaos.Solver.IslandGroups.MinBodiesPerWorker"), GIslandGroupsMinBodiesPerWorker, TEXT("The minimum number of bodies we want per worker thread"));
-
 	}
 
 	namespace Private
@@ -253,26 +252,35 @@ namespace Chaos
 
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 
+			if (IslandGroup->SolveInParallel())
 			{
-				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase1);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyTotalSerialized, GroupIndex);
-
-				IslandGroup->PreApplyPositionConstraints(Dt);
-				IslandGroup->ApplyPositionConstraints(Dt);
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
+				IslandGroup->ApplyConstraintsParallelTasks(Dt);
 			}
+			else
 			{
-				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase2);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyPushOutTotalSerialized, GroupIndex);
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase1);
+					CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyTotalSerialized, GroupIndex);
 
-				IslandGroup->PreApplyVelocityConstraints(Dt);
-				IslandGroup->ApplyVelocityConstraints(Dt);
-			}
-			{
-				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase3);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyProjectionTotalSerialized, GroupIndex);
+					IslandGroup->PreApplyPositionConstraints(Dt);
+					IslandGroup->ApplyPositionConstraints(Dt);
+				}
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase2);
+					CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyPushOutTotalSerialized, GroupIndex);
 
-				IslandGroup->PreApplyProjectionConstraints(Dt);
-				IslandGroup->ApplyProjectionConstraints(Dt);
+					IslandGroup->PreApplyVelocityConstraints(Dt);
+					IslandGroup->ApplyVelocityConstraints(Dt);
+				}
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase3);
+					CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyProjectionTotalSerialized, GroupIndex);
+
+					IslandGroup->PreApplyProjectionConstraints(Dt);
+					IslandGroup->ApplyProjectionConstraints(Dt);
+				}
 			}
 		}
 
@@ -528,7 +536,7 @@ namespace Chaos
 
 									IslandGroup->ScatterBodies(Dt, BodyBeginIndex, BodyEndIndex);
 								}
-								, GET_STATID(STAT_Evolution_Gather_Bodies)
+								, GET_STATID(STAT_Evolution_Scatter_Bodies)
 								, BodyScatterDependency);
 
 							ScatterBodyEvents.Add(ScatterBodyEvent);

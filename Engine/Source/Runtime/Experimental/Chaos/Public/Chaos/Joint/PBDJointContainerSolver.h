@@ -30,7 +30,6 @@ namespace Chaos
 
 			// FConstraintContainerSolver impl
 			virtual int32 GetNumConstraints() const override final { return ContainerIndices.Num();}
-			virtual void Reset(const int32 InMaxCollisions) override final;
 			virtual void AddConstraints() override final;
 			virtual void AddConstraints(const TArrayView<Private::FPBDIslandConstraint*>& IslandConstraints) override final;
 			virtual void AddBodies(FSolverBodyContainer& SolverBodyContainer) override final;
@@ -39,19 +38,32 @@ namespace Chaos
 			virtual void ScatterOutput(const FReal Dt) override final;
 			virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
+			virtual void PreApplyProjectionConstraints(const FReal Dt) override final;
+			virtual void PreApplyProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final;
 			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 			FPBDJointConstraints& GetContainer() const { return ConstraintContainer; }
 			const FPBDJointSolverSettings& GetSettings() const { return ConstraintContainer.GetSettings(); }
 			const FPBDJointSettings& GetConstraintSettings(const int32 InConstraintIndex) const { return ConstraintContainer.GetConstraintSettings(ContainerIndices[InConstraintIndex]);}
 			int32 GetContainerConstraintIndex(const int32 InConstraintIndex) const { return ContainerIndices[InConstraintIndex];}
 		private:
+			virtual void ResetImpl(const int32 InMaxCollisions) override final;
+			virtual bool SupportsPartitioning() const override final { return true; }
+			virtual bool SortConstraintsByPartitionIndex() override final;
+			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return ConstraintContainer.GetConstraintHandle(ContainerIndices[Index]); }
+			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return ConstraintContainer.GetConstraintHandle(ContainerIndices[Index]); }
+
 			bool UseLinearSolver() const;
 			void AddConstraint(const int32 InContainerConstraintIndex);
 			void ResizeSolverArrays();
-			void ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts);
-			void ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts);
+			void PreApplyLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex);
+			void PreApplyNonLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex);
+			void ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex);
+			void ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex);
 
 			FPBDJointConstraints& ConstraintContainer;
 

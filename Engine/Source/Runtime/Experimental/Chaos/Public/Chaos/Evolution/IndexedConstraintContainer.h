@@ -135,11 +135,6 @@ namespace Chaos
 		{
 		}
 
-		virtual void Reset(const int32 MaxConstraints) override final
-		{
-			ConstraintIndices.Reset(MaxConstraints);
-		}
-
 		virtual int32 GetNumConstraints() const override final
 		{
 			return ConstraintIndices.Num();
@@ -200,6 +195,9 @@ namespace Chaos
 
 		virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) override final
 		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
 			const int32 RangeSize = EndIndex - BeginIndex;
 			if (RangeSize > 0)
 			{
@@ -213,9 +211,35 @@ namespace Chaos
 			ConstraintContainer.ApplyPositionConstraints(ConstraintIndices, Dt, It, NumIts);
 		}
 
+		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyPositionConstraints(RangeIndices, Dt, It, NumIts);
+			}
+		}
+
 		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
 		{
 			ConstraintContainer.ApplyVelocityConstraints(ConstraintIndices, Dt, It, NumIts);
+		}
+
+		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyVelocityConstraints(RangeIndices, Dt, It, NumIts);
+			}
 		}
 
 		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
@@ -223,7 +247,45 @@ namespace Chaos
 			ConstraintContainer.ApplyProjectionConstraints(ConstraintIndices, Dt, It, NumIts);
 		}
 
+		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			check(BeginIndex >= 0);
+			check(EndIndex <= GetNumConstraints());
+
+			const int32 RangeSize = EndIndex - BeginIndex;
+			if (RangeSize > 0)
+			{
+				TArrayView<int32> RangeIndices = MakeArrayView(&ConstraintIndices[BeginIndex], RangeSize);
+				ConstraintContainer.ApplyProjectionConstraints(RangeIndices, Dt, It, NumIts);
+			}
+		}
+
 	private:
+		virtual void ResetImpl(const int32 MaxConstraints) override final
+		{
+			ConstraintIndices.Reset(MaxConstraints);
+		}
+
+		virtual bool SupportsPartitioning() const override final { return true; }
+
+		virtual bool SortConstraintsByPartitionIndex() override final
+		{
+			ConstraintIndices.StableSort(
+				[this](const int32& L, const int32& R)
+				{
+					const FConstraintHandle* HandleL = ConstraintContainer.GetConstraintHandles()[L];
+					const FConstraintHandle* HandleR = ConstraintContainer.GetConstraintHandles()[R];
+					PRAGMA_DISABLE_INTERNAL_WARNINGS
+					return HandleL->GetSolverPartitionIndex() < HandleR->GetSolverPartitionIndex();
+					PRAGMA_ENABLE_INTERNAL_WARNINGS
+				});
+
+			return true;
+		}
+
+		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return ConstraintContainer.GetConstraintHandles()[ConstraintIndices[Index]]; }
+		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return ConstraintContainer.GetConstraintHandles()[ConstraintIndices[Index]]; }
+
 		FConstraintContainerType& ConstraintContainer;
 		TArray<int32> ConstraintIndices;
 	};

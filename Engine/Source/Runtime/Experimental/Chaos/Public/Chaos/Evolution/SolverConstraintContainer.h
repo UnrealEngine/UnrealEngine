@@ -3,12 +3,18 @@
 
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Island/IslandManagerFwd.h"
+#include "Chaos/Evolution/SolverPartitionManager.h"
+
 
 namespace Chaos
 {
 	class FConstraintHandleHolder;
 	class FSolverBodyContainer;
 
+	namespace CVars
+	{
+		extern int32 Chaos_SolverPartitionManager_Partitioning;
+	}
 
 	/** 
 	 * Base class for all the solver for a set of constraints of a specific type.
@@ -31,10 +37,12 @@ namespace Chaos
 
 		FConstraintContainerSolver(const int32 InPriority)
 			: Priority(InPriority)
-		{}
+			, SolverPartitionManager(nullptr)
+		{
+		}
 
 		virtual ~FConstraintContainerSolver() = default;
-	
+
 		/**
 		 * Set the solver priority.
 		 * Solvers are sorted by priority. Lower values are solved first so solvers with higher
@@ -54,12 +62,16 @@ namespace Chaos
 			return Priority;
 		}
 
-		/** 
-		 * Set the maximum number of constraints the solver will have to handle. 
+		/**
+		 * Set the maximum number of constraints the solver will have to handle.
 		 * This will be called only once per tick, so containers resized here will not have to resize again this tick
 		 * so that pointers to elements in the container will remain valid for the tick (but not beyond).
 		*/
-		virtual void Reset(const int32 MaxConstraints) = 0;
+		void Reset(const int32 MaxConstraints)
+		{
+			ResetImpl(MaxConstraints);
+			UpdateSolverPartitionManager();
+		}
 
 		virtual int32 GetNumConstraints() const = 0;
 
@@ -88,27 +100,98 @@ namespace Chaos
 		virtual void ScatterOutput(const FReal Dt) = 0;
 		virtual void ScatterOutput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) = 0;
 
-		virtual void PreApplyPositionConstraints(const FReal Dt) {}
-		virtual void PreApplyVelocityConstraints(const FReal Dt) {}
-		virtual void PreApplyProjectionConstraints(const FReal Dt) {}
+		virtual void PreApplyPositionConstraints(const FReal Dt) { PreApplyPositionConstraints(Dt, 0, GetNumConstraints()); }
+		virtual void PreApplyPositionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) {}
+		virtual void PreApplyVelocityConstraints(const FReal Dt) { PreApplyVelocityConstraints(Dt, 0, GetNumConstraints()); }
+		virtual void PreApplyVelocityConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) {}
+		virtual void PreApplyProjectionConstraints(const FReal Dt) { PreApplyProjectionConstraints(Dt, 0, GetNumConstraints()); }
+		virtual void PreApplyProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex) {}
 
 		/**
 		 * Apply the position solve to all constraints in the container
 		*/
 		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) = 0;
+		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) = 0;
 
 		/**
 		 * Apply the velocity solve to all constraints in the container
 		*/
 		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) = 0;
+		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) = 0;
 
 		/**
 		 * Apply the projection solve to all constraints in the container
 		*/
 		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) = 0;
+		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) = 0;
+
+
+		/**
+		 * Set up the partitions, sort constraints accordingly, and assign constraint indices into the constraint container for serial and parallel partition processing.
+		*/
+		UE_INTERNAL int32 PrepareSolverPartitions()
+		{
+			if (SolverPartitionManager != nullptr)
+			{
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+					return SolverPartitionManager->PreparePartitions();
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+			}
+			return 0;
+		}
+
+		/**
+		 * Global start indices into solver's constraint container.
+		 * Constraint indices in two separate inner arrays must be processed in series (e.g. ConstraintBatchIndices[i][0] and ConstraintBatchIndices[i+1][0]).
+		 * Constraint indices in the same inner array can be processed in parallel (e.g. ConstraintBatchIndices[i][j] and ConstraintBatchIndices[i][j+1]).
+		*/
+		UE_INTERNAL const TArray<TArray<int32>>& GetConstraintsBatchIndices() const
+		{
+			if (SolverPartitionManager != nullptr)
+			{
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+					return SolverPartitionManager->GetConstraintsBatchIndices();
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+			}
+			static const TArray<TArray<int32>> EmptyArray;
+			return EmptyArray;
+		}
 
 	private:
+		virtual void ResetImpl(const int32 MaxConstraints) = 0;
+
+		void UpdateSolverPartitionManager()
+		{
+			if (CVars::Chaos_SolverPartitionManager_Partitioning == 1 && SupportsPartitioning())
+			{
+				// Create a solver partition manager to apply greedy graph coloring
+				if (!SolverPartitionManager.IsValid() || SolverPartitionManager->GetType() != Private::ESolverPartitionManagerType::GreedyConstraintColoring)
+				{
+					SolverPartitionManager = MakeUnique<Private::FGreedyConstraintColoring>(*this);
+				}
+			}
+			else
+			{
+				// Clear the solver partition manager (no partitioning)
+				SolverPartitionManager.Reset();
+			}
+		}
+
+		// Does the implemented solver support partitioning (i.e. constraint sorting, task-parallel solving)?
+		virtual bool SupportsPartitioning() const = 0;
+
+		// Returns true if the sort constraints function is implemented for the respective container type.
+		// This function should only be called before initializing the constraint solvers (in AddBodies) since it will only sort the constraints but not the constraint solvers.
+		virtual bool SortConstraintsByPartitionIndex() = 0;
+		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const = 0;
+		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) = 0;
+
 		int32 Priority;
+
+		// The solver partition manager subdivides the constraints into batches and introduces rules on which to process in series and parallel.
+		TUniquePtr<Private::FSolverPartitionManager> SolverPartitionManager;
+
+		friend class Private::FGreedyConstraintColoring;
 	};
 	
 	/**
@@ -127,10 +210,6 @@ namespace Chaos
 		TSimpleConstraintContainerSolver(FConstraintContainerType& InConstraintContainer, const int32 InPriority)
 			: FConstraintContainerSolver(InPriority)
 			, ConstraintContainer(InConstraintContainer)
-		{
-		}
-
-		virtual void Reset(const int32 MaxConstraints) override final
 		{
 		}
 
@@ -182,9 +261,21 @@ namespace Chaos
 			ConstraintContainer.ApplyPositionConstraints(Dt, It, NumIts);
 		}
 
+		virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			// @todo(Chaos): Do we want to implement a parallelized solver option here?
+			ensure(false);
+		}
+
 		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
 		{
 			ConstraintContainer.ApplyVelocityConstraints(Dt, It, NumIts);
+		}
+
+		virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			// @todo(Chaos): Do we want to implement a parallelized solver option here?
+			ensure(false);
 		}
 
 		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final
@@ -192,7 +283,29 @@ namespace Chaos
 			ConstraintContainer.ApplyProjectionConstraints(Dt, It, NumIts);
 		}
 
+		virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final
+		{
+			// @todo(Chaos): Do we want to implement a parallelized solver option here?
+			ensure(false);
+		}
+
 	protected:
 		FConstraintContainerType& ConstraintContainer;
+
+	private:
+		virtual void ResetImpl(const int32 MaxConstraints) override final
+		{
+		}
+
+		virtual bool SupportsPartitioning() const override final { return false; }
+
+		virtual bool SortConstraintsByPartitionIndex() override final
+		{
+			// @todo(Chaos): Do we want to implement a parallelized solver option here? This would likely mean sorting constraints and handles by color.
+			return false;
+		}
+
+		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return ConstraintContainer.GetConstraintHandles()[Index]; }
+		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return ConstraintContainer.GetConstraintHandles()[Index]; }
 	};
 }

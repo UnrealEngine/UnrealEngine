@@ -17,7 +17,7 @@ namespace Chaos
 		{
 		}
 
-		void FCharacterGroundConstraintContainerSolver::Reset(const int32 InMaxConstraints)
+		void FCharacterGroundConstraintContainerSolver::ResetImpl(const int32 InMaxConstraints)
 		{
 			SolvedConstraints.Reset(InMaxConstraints);
 
@@ -58,6 +58,17 @@ namespace Chaos
 			check(SolvedConstraints.Num() < SolvedConstraints.Max());
 
 			SolvedConstraints.Add(Constraint);
+		}
+
+		bool FCharacterGroundConstraintContainerSolver::SortConstraintsByPartitionIndex()
+		{
+			SolvedConstraints.StableSort(
+				[](const FConstraintHandle& L, const FConstraintHandle& R)
+				{
+					return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
+				});
+
+			return true;
 		}
 
 		void FCharacterGroundConstraintContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
@@ -124,7 +135,27 @@ namespace Chaos
 
 		void FCharacterGroundConstraintContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < Solvers.Num(); ++SolverConstraintIndex)
+			check(Solvers.Num() <= GetNumConstraints());
+			ApplyPositionConstraints(Dt, It, NumIts, 0, Solvers.Num());
+		}
+
+		void FCharacterGroundConstraintContainerSolver::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 ConstraintBeginIndex, const int32 ConstraintEndIndex)
+		{
+			if (ConstraintEndIndex <= ConstraintBeginIndex)
+			{
+				return;
+			}
+
+			check(Solvers.Num() <= GetNumConstraints());
+			// NOTE: may be called in parallel. Should not change the container or any elements outside of [BeginIndex, EndIndex)
+			check(ConstraintBeginIndex >= 0);
+			check(ConstraintEndIndex <= GetNumConstraints());
+
+			// Handle the case where we dropped some constraints because there were too  many
+			const int32 BeginIndex = FMath::Min(ConstraintBeginIndex, Solvers.Num());
+			const int32 EndIndex = FMath::Min(ConstraintEndIndex, Solvers.Num());
+
+			for (int32 SolverConstraintIndex = BeginIndex; SolverConstraintIndex < EndIndex; ++SolverConstraintIndex)
 			{
 				Solvers[SolverConstraintIndex].SolvePosition();
 			}
@@ -134,7 +165,15 @@ namespace Chaos
 		{
 		}
 
+		void FCharacterGroundConstraintContainerSolver::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+		}
+
 		void FCharacterGroundConstraintContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		{
+		}
+
+		void FCharacterGroundConstraintContainerSolver::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 		}
 
