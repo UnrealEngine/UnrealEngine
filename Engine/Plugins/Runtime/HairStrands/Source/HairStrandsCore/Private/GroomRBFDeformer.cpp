@@ -501,7 +501,7 @@ static void ApplyDeformationToGroom(const TArray<FRBFDeformedPositions>& Deforme
 		}
 	}
 
-	GroomAsset->CommitHairDescription(MoveTemp(HairDescription), EHairDescriptionType::Edit);
+	GroomAsset->CommitHairDescription(MoveTemp(HairDescription), EHairDescriptionType::Source);
 	GroomAsset->UpdateHairGroupsInfo();
 
 	// Update/reimport the cards/meshes geometry which have been deformed prior to call this function
