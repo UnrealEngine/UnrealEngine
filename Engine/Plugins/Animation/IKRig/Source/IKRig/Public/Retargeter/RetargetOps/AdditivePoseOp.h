@@ -4,7 +4,7 @@
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetSettings.h"
 
-#include "RetargetPoseOp.generated.h"
+#include "AdditivePoseOp.generated.h"
 
 #define UE_API IKRIG_API
 

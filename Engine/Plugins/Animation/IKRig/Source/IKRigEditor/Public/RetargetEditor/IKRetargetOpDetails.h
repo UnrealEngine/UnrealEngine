@@ -6,7 +6,7 @@
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/FloorConstraintOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
-#include "Retargeter/RetargetOps/RetargetPoseOp.h"
+#include "Retargeter/RetargetOps/AdditivePoseOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "Retargeter/RetargetOps/StretchChainOp.h"
 #include "RigEditor/IKRigStructViewer.h"
