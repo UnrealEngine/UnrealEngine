@@ -30,13 +30,14 @@ public:
 	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
 
 	/**
-	 * Given the complete set of external actors associated with the given world package, filter the set down to only the external actors that need validation.
-	 * 
-	 * @param WorldPackageName		The name of the world package that contains the actors objects.
-	 * @param InOutExternalActors	The set of external actors to filter.
-	 * @param bUpdateCache			If set, update the current state with the data for InOutExternalActors, so that the next call to FilterExternalActorsToValidate will use that as its base data for comparison.
+	 * Given the complete set of external packages (external actors and non-external-actor packages) associated with the given package,
+	 * filter the set down to only those that need validation.
+	 *
+	 * @param PackageName				The name of the package being validated.
+	 * @param InOutExternalPackages		The combined set of external actors and non-external-actor packages to filter.
+	 * @param bUpdateCache				If set, update the cache with the current hashes, so the next call uses them as the baseline for comparison.
 	 */
-	void FilterExternalActorsToValidate(const FName WorldPackageName, TArray<FAssetData>& InOutExternalActors, const bool bUpdateCache = true);
+	void FilterExternalPackagesToValidate(const FName PackageName, TArray<FAssetData>& InOutExternalPackages, const bool bUpdateCache = true);
 
 	/**
 	 * Clear any incremental validation state for the given package (eg, if it failed validation).
@@ -50,8 +51,8 @@ private:
 
 	struct FArtifactData
 	{
-		/** World Package -> External Actor Package -> Hash */
-		TMap<FName, TMap<FName, FIoHash>> WorldValidationCache;
+		/** Package -> (External Package Name -> Hash); external actors and non-external-actor packages stored together */
+		TMap<FName, TMap<FName, FIoHash>> PackageValidationCache;
 
 		/** FApp::GetBuildVersion() that was used when we last ran asset validation (@see IsAssetValidationEnabledForCook) */
 		FString LastAssetValidationBuildVersion;
@@ -65,7 +66,7 @@ private:
 
 	UCookOnTheFlyServer& COTFS;
 	FString CurrentBuildVersion;
-	bool bIsIncrementalWorldValidationEnabled = false;
+	bool bIsIncrementalExternalPackageValidationEnabled = false;
 
 	TSortedMap<const ITargetPlatform*, FArtifactData> PerPlatformData;
 };

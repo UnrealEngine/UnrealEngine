@@ -3435,16 +3435,15 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 		{
 			const FString ExternalActorsPathForWorld = ULevel::GetExternalActorsPath(Package);
 			AssetRegistry->GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
-
-			if (ValidationArtifact)
-			{
-				ValidationArtifact->FilterExternalActorsToValidate(Package->GetFName(), ExternalObjects);
-			}
 		}
 		if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ Package->GetFName() }, Package->GetFName(), EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
 			!AssetsWithPackageAsOuter.IsEmpty())
 		{
 			ExternalObjects.Append(MoveTemp(AssetsWithPackageAsOuter));
+		}
+		if (ValidationArtifact)
+		{
+			ValidationArtifact->FilterExternalPackagesToValidate(Package->GetFName(), ExternalObjects);
 		}
 
 		FMessageLogScopedOverride AssetCheckLogOverride(UE::DataValidation::MessageLogName);
