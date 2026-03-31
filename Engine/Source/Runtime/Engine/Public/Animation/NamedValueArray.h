@@ -346,8 +346,18 @@ struct FNamedValueArrayUtils
 			}
 		}
 
-		// Tape merge is done, copy anything that might be remaining
-		if (ElementPtr1 < ElementEndPtr1)
+		// Tape merge is done, process anything that might be remaining
+		if (ElementPtr0 < ElementEndPtr0)
+		{
+			// Reached end of ValueArray1 with remaining elements in ValueArray0, call predicate on each
+			for (; ElementPtr0 < ElementEndPtr0; ++ElementPtr0)
+			{
+				DefaultElement.Name = ElementPtr0->Name;
+
+				InPredicate(*ElementPtr0, DefaultElement, UE::Anim::ENamedValueUnionFlags::ValidArg0);
+			}
+		}
+		else if (ElementPtr1 < ElementEndPtr1)
 		{
 			// Reached end of ValueArray0 with remaining in ValueArray1, we can just copy the remainder of ValueArray1
 			const int32 NumResults = InOutValueArray0.Elements.Num();
