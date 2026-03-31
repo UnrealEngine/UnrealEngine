@@ -273,6 +273,21 @@ TSharedPtr<FHttpServerRequest> FHttpConnectionRequestReadContext::BuildRequest(c
 	{
 		Request->Verb = EHttpServerRequestVerbs::VERB_OPTIONS;
 	}
+	else if (0 == RequestVerb.Compare(TEXT("HEAD"),
+		ESearchCase::IgnoreCase))
+	{
+		Request->Verb = EHttpServerRequestVerbs::VERB_HEAD;
+	}
+	else if (0 == RequestVerb.Compare(TEXT("TRACE"),
+		ESearchCase::IgnoreCase))
+	{
+		Request->Verb = EHttpServerRequestVerbs::VERB_TRACE;
+	}
+	else if (0 == RequestVerb.Compare(TEXT("CONNECT"),
+		ESearchCase::IgnoreCase))
+	{
+		Request->Verb = EHttpServerRequestVerbs::VERB_CONNECT;
+	}
 	else
 	{
 		// Unknown Verb
@@ -303,6 +318,7 @@ TSharedPtr<FHttpServerRequest> FHttpConnectionRequestReadContext::BuildRequest(c
 		}
 	}
 	Request->RelativePath.SetPath(RequestHttpPath);
+	Request->FullPath.SetPath(RequestHttpPath);
 
 	// Parse/store http version
 	const FString& RequestHttpVersion = HttpMethodTokens[2];

@@ -15,7 +15,10 @@ enum class EHttpServerRequestVerbs : uint16
 	VERB_PUT    = 1 << 2,
 	VERB_PATCH  = 1 << 3,
 	VERB_DELETE = 1 << 4,
-	VERB_OPTIONS = 1 << 5
+	VERB_OPTIONS = 1 << 5,
+	VERB_HEAD    = 1 << 6,
+	VERB_TRACE   = 1 << 7,
+	VERB_CONNECT = 1 << 8,
 };
 
 ENUM_CLASS_FLAGS(EHttpServerRequestVerbs);
@@ -29,6 +32,9 @@ public:
 
 	/** The IP address of the peer that initiated the request. */
 	TSharedPtr<FInternetAddr> PeerAddress;
+
+	/** The full HTTP path as originally received */
+	FHttpPath FullPath;
 
 	/** The handler-route-relative HTTP path */
 	FHttpPath RelativePath;

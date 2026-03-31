@@ -164,19 +164,20 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 	}
 
 	TWeakPtr<FHttpConnection> WeakThisPtr(AsShared());
-	FHttpResultCallback OnProcessingComplete = 
-		[WeakThisPtr, 
+	FHttpResultCallback OnProcessingComplete =
+		[WeakThisPtr,
 		OriginPortCapture = OriginPort,
-		ConnectionIdCapture = ConnectionId, 
+		ConnectionIdCapture = ConnectionId,
 		LastRequestNumberCapture = LastRequestNumber,
-		ResponseVersionCapture = Request->HttpVersion]
+		ResponseVersionCapture = Request->HttpVersion,
+		bIsHeadRequest = (Request->Verb == EHttpServerRequestVerbs::VERB_HEAD)]
 	(TUniquePtr<FHttpServerResponse>&& Response)
 	{
 		TSharedPtr<FHttpConnection> SharedThisPtr = WeakThisPtr.Pin();
 		if (SharedThisPtr.IsValid())
 		{
 			UE_LOG(LogHttpConnection, Verbose,
-				TEXT("EndProcessRequest\t [%d][%u]-%u : %u"), 
+				TEXT("EndProcessRequest\t [%d][%u]-%u : %u"),
 						 OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture, int(Response->Code));
 
 			// Ensure this result callback was called at least once
@@ -184,6 +185,11 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 
 			// Begin response flow
 			Response->HttpVersion = ResponseVersionCapture;
+			// HEAD responses must have the same headers as GET but no body
+			if (bIsHeadRequest)
+			{
+				Response->Body.Empty();
+			}
 			SharedThisPtr->BeginWrite(MoveTemp(Response), LastRequestNumberCapture);
 		}
 	};

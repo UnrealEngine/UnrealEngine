@@ -3,11 +3,14 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Queue.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "HttpServerConstants.h"
 #include "HttpServerHttpVersion.h"
+#include "Templates/Atomic.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -62,6 +65,15 @@ public:
 
 	/** Response flags */
 	EHttpServerResponseFlags Flags = EHttpServerResponseFlags::None;
+
+	/**
+	 * Optional: streaming body queue. When set, WriteStream will drain this queue chunk-by-chunk
+	 * in addition to (after) the initial Body content.  Must be an SPSC queue: one producer thread
+	 * enqueues chunks, the game thread (WriteStream) dequeues.
+	 * Set bStreamingBodyComplete to true after all chunks have been enqueued.
+	 */
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue;
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete;
 
 public:
 

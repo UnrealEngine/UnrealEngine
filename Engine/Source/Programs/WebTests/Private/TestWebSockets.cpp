@@ -33,6 +33,11 @@ public:
 	{
 		CVarHttpInsecureProtocolEnabled->Set(true);
 
+		if (Settings.bVeryVerbose)
+		{
+			LogWebSockets.SetVerbosity(ELogVerbosity::VeryVerbose);
+		}
+
 		WebSocketsModule = new FWebSocketsModule();
 		IModuleInterface* Module = WebSocketsModule;
 		Module->StartupModule();
@@ -55,13 +60,16 @@ public:
 
 	void DisableWarningsInThisTest()
 	{
-		LogWebSockets.SetVerbosity(ELogVerbosity::Error);
+		if (!Settings.bVeryVerbose)
+		{
+			LogWebSockets.SetVerbosity(ELogVerbosity::Error);
+		}
 	}
 
-	const FString UrlWithInvalidPortToTestConnectTimeout() const { return FString::Format(TEXT("ws://{0}:{1}"), { *ServerSettings.WebServerIp, 8765 }); }
-	const FString UrlWebSocketsTests() const { return ServerSettings.UrlWebSocketsTests(); }
+	const FString UrlWithInvalidPortToTestConnectTimeout() const { return FString::Format(TEXT("ws://{0}:{1}"), { *Settings.WebServerIp, 8765 }); }
+	const FString UrlWebSocketsTests() const { return Settings.UrlWebSocketsTests(); }
 
-	FWebTestServerSettings ServerSettings;
+	FWebTestSettings Settings;
 	FWebSocketsModule* WebSocketsModule;
 	ELogVerbosity::Type OldVerbosity;
 };
@@ -242,7 +250,7 @@ TEST_CASE_METHOD(FHttpAndWebSocketsFixture, "WebSockets works correctly when Htt
 
 	// Fire an HTTP request via FHttpModule while WebSockets is also active.
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpModule->CreateRequest();
-	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *ServerSettings.UrlHttpTests() }));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *Settings.UrlHttpTests() }));
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->OnProcessRequestComplete().BindLambda([bHttpDone, TryFinish](FHttpRequestPtr /* Request */, FHttpResponsePtr /* Response */, bool bProcessedSuccessfully)
 	{
@@ -316,14 +324,14 @@ public:
 		}
 	}
 
-	const FString UrlWebSocketsTests() const { return ServerSettings.UrlWebSocketsTests(); }
+	const FString UrlWebSocketsTests() const { return Settings.UrlWebSocketsTests(); }
 
 	void RequestQuit()          { TickRunner.bQuitRequested = true; }
 	void SetSucceeded()         { TickRunner.bSucceeded = true; }
 	bool HasSucceeded() const   { return TickRunner.bSucceeded; }
 
 	FWebTestTickRunner TickRunner;
-	FWebTestServerSettings ServerSettings;
+	FWebTestSettings Settings;
 	FHttpModule* HttpModule = nullptr;
 	FWebSocketsModule* WebSocketsModule = nullptr;
 	ELogVerbosity::Type OldVerbosity;
@@ -346,7 +354,7 @@ TEST_CASE_METHOD(FHttpFirstThenWebSocketsFixture, "WebSockets works correctly wh
 
 	// Fire an HTTP request via FHttpModule while WebSockets is also active.
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = HttpModule->CreateRequest();
-	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *ServerSettings.UrlHttpTests() }));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/methods"), { *Settings.UrlHttpTests() }));
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->OnProcessRequestComplete().BindLambda([bHttpDone, TryFinish](FHttpRequestPtr /* Request */, FHttpResponsePtr /* Response */, bool bProcessedSuccessfully)
 	{

@@ -15,7 +15,7 @@
  *
  *  Contains:
  *  - CVarHttpInsecureProtocolEnabled extern (defined in HttpModule.cpp)
- *  - FWebTestServerSettings: command-line driven server address helpers
+ *  - FWebTestSettings: command-line driven server address and verbosity helpers
  *  - FWebTestTickRunner: engine tick simulation with quit-requested loop
  *
  *  -----------------------------------------------------------------------
@@ -25,42 +25,45 @@
 extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
 
 /**
- * Parses web test server connection settings from the command line.
- * Both Http and WebSocket tests target the same web server process.
+ * Parses web test runtime settings from the command line.
+ * Http and WebSocket tests may use different ports on the same server host.
  *
  * Command-line parameters:
  *   -web_server_ip=<ip>                    (default: 127.0.0.1)
- *   -web_server_websockets_port=<port>      (default: 8000)
- *   -web_server_http_port=<port>            (default: same as websockets port)
+ *   -web_server_http_port=<port>            (default: 8000)
+ *   -web_server_websockets_port=<port>      (default: 8001)
+ *   -very_verbose=true                      (default: false) — enables VeryVerbose log level
  */
-struct FWebTestServerSettings
+struct FWebTestSettings
 {
-	FWebTestServerSettings()
+	FWebTestSettings()
 		: WebServerIp(TEXT("127.0.0.1"))
-		, WebServerPort(8000)
+		, WebServerHttpPort(8000)
+		, WebServerWsPort(8001)
+		, bVeryVerbose(false)
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
-		// Accept either param name; websockets tests historically used web_server_websockets_port.
-		if (!FParse::Value(FCommandLine::Get(), TEXT("web_server_http_port="), WebServerPort))
-		{
-			FParse::Value(FCommandLine::Get(), TEXT("web_server_websockets_port="), WebServerPort);
-		}
+		FParse::Value(FCommandLine::Get(), TEXT("web_server_http_port="), WebServerHttpPort);
+		FParse::Value(FCommandLine::Get(), TEXT("web_server_websockets_port="), WebServerWsPort);
+		FParse::Bool(FCommandLine::Get(), TEXT("very_verbose="), bVeryVerbose);
 	}
 
 	/** Base HTTP URL: "http://<ip>:<port>" */
-	FString HttpUrlBase() const { return FString::Format(TEXT("http://{0}:{1}"), { *WebServerIp, WebServerPort }); }
+	FString HttpUrlBase() const { return FString::Format(TEXT("http://{0}:{1}"), { *WebServerIp, WebServerHttpPort }); }
 
 	/** URL prefix for the http test routes: "http://<ip>:<port>/webtests/httptests" */
 	FString UrlHttpTests() const { return FString::Format(TEXT("{0}/webtests/httptests"), { *HttpUrlBase() }); }
 
-	/** Base WebSocket URL: "ws://<ip>:<port>" */
-	FString WsUrlBase() const { return FString::Format(TEXT("ws://{0}:{1}"), { *WebServerIp, WebServerPort }); }
+	/** Base WebSocket URL: "ws://<ip>:<wsport>" */
+	FString WsUrlBase() const { return FString::Format(TEXT("ws://{0}:{1}"), { *WebServerIp, WebServerWsPort }); }
 
-	/** URL prefix for the websocket test routes: "ws://<ip>:<port>/webtests/websocketstests" */
+	/** URL prefix for the websocket test routes: "ws://<ip>:<wsport>/webtests/websocketstests" */
 	FString UrlWebSocketsTests() const { return FString::Format(TEXT("{0}/webtests/websocketstests"), { *WsUrlBase() }); }
 
 	FString WebServerIp;
-	uint32  WebServerPort;
+	uint32  WebServerHttpPort;
+	uint32  WebServerWsPort;
+	bool    bVeryVerbose;
 };
 
 /**

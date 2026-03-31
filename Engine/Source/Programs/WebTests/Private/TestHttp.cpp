@@ -84,10 +84,10 @@ namespace HttpTestUtils
 class FHttpTestLogLevelInitializer
 {
 public:
-	FHttpTestLogLevelInitializer()
+	FHttpTestLogLevelInitializer(bool bInVeryVerbose)
 		: OldVerbosity(LogHttp.GetVerbosity())
+		, bVeryVerbose(bInVeryVerbose)
 	{
-		FParse::Bool(FCommandLine::Get(), TEXT("very_verbose="), bVeryVerbose);
 		if (bVeryVerbose)
 		{
 			LogHttp.SetVerbosity(ELogVerbosity::VeryVerbose);
@@ -118,8 +118,8 @@ public:
 		}
 	}
 
-	bool bVeryVerbose = false;
 	ELogVerbosity::Type OldVerbosity;
+	bool bVeryVerbose = false;
 };
 
 class FMockRetryManager : public FHttpRetrySystem::FManager
@@ -201,9 +201,9 @@ public:
 		return bRetryEnabled ? HttpRetryManager->CreateRequest() : HttpModule->CreateRequest();
 	}
 
-	void SetInvalidDomainToTestConnectTimeout() { ServerSettings.WebServerIp = TEXT("10.255.255.1"); ServerSettings.WebServerPort = 8765; } // non-routable IP address with a random port
-	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *ServerSettings.WebServerIp, ServerSettings.WebServerPort }); }
-	const FString UrlHttpTests() const { return ServerSettings.UrlHttpTests(); }
+	void SetInvalidDomainToTestConnectTimeout() { Settings.WebServerIp = TEXT("10.255.255.1"); Settings.WebServerHttpPort = 8765; } // non-routable IP address with a random port
+	const FString UrlDomain() const { return FString::Format(TEXT("{0}:{1}"), { *Settings.WebServerIp, Settings.WebServerHttpPort }); }
+	const FString UrlHttpTests() const { return Settings.UrlHttpTests(); }
 	const FString UrlToTestMethods() const { return FString::Format(TEXT("{0}/methods"), { *UrlHttpTests() }); }
 	const FString UrlStreamDownload(uint32 Chunks, uint32 ChunkSize, uint32 ChunkLatency=0) { return FString::Format(TEXT("{0}/streaming_download/{1}/{2}/{3}/"), { *UrlHttpTests(), Chunks, ChunkSize, ChunkLatency }); }
 	const FString UrlStreamUpload() { return FString::Format(TEXT("{0}/streaming_upload_put"), { *UrlHttpTests() }); }
@@ -212,13 +212,13 @@ public:
 	const FString UrlUnixSocketHttpTests() const { return "http://localhost/webtests/unixsockettests"; }
 	const FString UrlPostEchoBody() const { return FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }); }
 
-	FWebTestServerSettings ServerSettings;
+	FWebTestSettings Settings;
 	FString WebServerUnixSocket;
 	FMockHttpModule* HttpModule = nullptr;
 	bool bRunHeavyTests;
 	bool bRetryEnabled;
 	bool bEventLoopEnabled;
-	FHttpTestLogLevelInitializer HttpTestLogLevelInitializer;
+	FHttpTestLogLevelInitializer HttpTestLogLevelInitializer { Settings.bVeryVerbose };
 	TSharedPtr<FMockRetryManager> HttpRetryManager;
 };
 

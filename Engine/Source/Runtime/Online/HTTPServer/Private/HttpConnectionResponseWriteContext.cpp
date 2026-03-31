@@ -28,7 +28,7 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	{
 		const bool bResponseIsStream = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream);
 
-		if (!bResponseIsStream)
+		if (!bResponseIsStream || !Response->StreamingBodyQueue.IsValid())
 		{
 			// Affix Content-Length Header
 			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
@@ -63,6 +63,16 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 		HeaderBytesWritten += BytesWritten;
 	}
 
+	// If streaming queue is set, pull available chunks into Body before writing
+	if (IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
+	{
+		TArray<uint8> Chunk;
+		while (Response->StreamingBodyQueue->Dequeue(Chunk))
+		{
+			Response->Body.Append(Chunk);
+		}
+	}
+
 	if (IsWriteHeaderComplete() && !IsWriteBodyComplete())
 	{
 		const uint8* DataOffset = Response->Body.GetData() + BodyBytesWritten;
@@ -77,6 +87,12 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 
 	if (IsWriteHeaderComplete() && IsWriteBodyComplete())
 	{
+		// If streaming is in progress, stay in Continue until all chunks are enqueued and written
+		if (Response->StreamingBodyQueue.IsValid() &&
+			(!Response->StreamingBodyComplete.IsValid() || !Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed)))
+		{
+			return EHttpConnectionContextState::Continue;
+		}
 		ensure(BodyBytesWritten+HeaderBytesWritten == HeaderBytes.Num()+Response->Body.Num());
 		return EHttpConnectionContextState::Done;
 	}
