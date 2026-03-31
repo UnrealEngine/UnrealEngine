@@ -2,6 +2,7 @@
 
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 #include "Network/NetworkMisc.h"
 #include "Misc/Paths.h"
 

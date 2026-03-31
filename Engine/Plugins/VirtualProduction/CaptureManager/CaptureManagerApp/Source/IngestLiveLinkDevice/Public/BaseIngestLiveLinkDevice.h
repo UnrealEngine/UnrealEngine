@@ -97,3 +97,4 @@ private:
 	class FImpl;
 	TSharedPtr<FImpl> Impl;
 };
+

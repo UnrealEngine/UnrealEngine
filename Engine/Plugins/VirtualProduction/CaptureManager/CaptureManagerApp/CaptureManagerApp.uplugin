@@ -34,21 +34,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "CaptureManagerPipeline",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureManagerMediaRW",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureDataConverter",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "CaptureManagerUnrealEndpoint",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -72,14 +57,6 @@
 	"Plugins": [
 		{
 			"Name": "LiveLinkHub",
-			"Enabled": true
-		},
-		{
-			"Name": "NamingTokens",
-			"Enabled": true
-		},
-		{
-			"Name": "ControlFlows",
 			"Enabled": true
 		},
 		{

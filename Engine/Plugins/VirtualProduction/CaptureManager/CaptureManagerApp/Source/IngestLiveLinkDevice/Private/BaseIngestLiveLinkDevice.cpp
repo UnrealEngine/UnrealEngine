@@ -5,18 +5,76 @@
 #include "HAL/FileManager.h"
 #include "CaptureManagerUnrealEndpointModule.h"
 #include "Settings/CaptureManagerSettings.h"
+#include "Settings/CaptureManagerTemplateTokens.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 
 #include "Utils/IngestLiveLinkDeviceUtils.h"
 #include "Utils/IngestLiveLinkDeviceLog.h"
 
 #include "CaptureDataConverter.h"
+#include "Engine/Engine.h"
 
+#include "NamingTokensEngineSubsystem.h"
 #include "Async/TaskWaiter.h"
 
 DEFINE_LOG_CATEGORY(LogIngestLiveLinkDevice);
 
 namespace UE::CaptureManager::Private
 {
+
+static FString ResolveCommandArgs(const FStringView InDefaultArgs, const FString& InCustomArgs, const FString& InTokenNamespace)
+{
+	FString CommandArgs = InCustomArgs.IsEmpty() ? FString(InDefaultArgs) : InCustomArgs;
+
+	if (!GEngine)
+	{
+		UE_LOGF(LogIngestLiveLinkDevice, Warning, "Cannot resolve encoder command tokens: GEngine is unavailable");
+		return CommandArgs;
+	}
+
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+
+	if (!NamingTokensSubsystem)
+	{
+		UE_LOGF(LogIngestLiveLinkDevice, Warning, "Cannot resolve encoder command tokens: NamingTokensSubsystem is unavailable");
+		return CommandArgs;
+	}
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(InTokenNamespace);
+	FilterArgs.bNativeOnly = true;
+
+	CommandArgs = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, FilterArgs).EvaluatedText.ToString();
+
+	return CommandArgs;
+}
+
+static void ApplyThirdPartyEncoderSettings(const UCaptureManagerSettings* InSettings, FCaptureDataConverterParams& OutParams)
+{
+	if (!InSettings || !InSettings->bEnableThirdPartyEncoder || InSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+	{
+		return;
+	}
+
+	const bool bThirdPartyEncoderIsAvailable = FPlatformProcess::ExecProcess(*InSettings->ThirdPartyEncoder.FilePath, TEXT("-version"), nullptr, nullptr, nullptr);
+
+	if (bThirdPartyEncoderIsAvailable)
+	{
+		// {input}, {output} and {params} tokens will remain and are resolved with an FString::Format in the encoder command's Execute() function
+		if (const UCaptureManagerAudioEncoderTokens* AudioTokens = InSettings->GetAudioEncoderNamingTokens())
+		{
+			const FString CommandArgs = ResolveCommandArgs(UE::CaptureManager::EncoderDefaults::AudioCommandArgs, InSettings->CustomAudioCommandArguments, AudioTokens->GetNamespace());
+			OutParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{InSettings->ThirdPartyEncoder.FilePath, CommandArgs};
+		}
+
+		if (const UCaptureManagerVideoEncoderTokens* VideoTokens = InSettings->GetVideoEncoderNamingTokens())
+		{
+			const FString CommandArgs = ResolveCommandArgs(UE::CaptureManager::EncoderDefaults::VideoCommandArgs, InSettings->CustomVideoCommandArguments, VideoTokens->GetNamespace());
+			OutParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{InSettings->ThirdPartyEncoder.FilePath, CommandArgs};
+		}
+	}
+}
+
 static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestDevice_CleanUpWorkingDirectory);
@@ -408,6 +466,11 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 	CalibrationParams.FileName = TEXT("calibration");
 
 	InParams.CalibrationOutputParams = MoveTemp(CalibrationParams);
+
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+	{
+		Private::ApplyThirdPartyEncoderSettings(CaptureManagerSettings, InParams);
+	}
 
 	FCaptureDataConverter::FProgressReporter ProgressReporter =
 		FCaptureDataConverter::FProgressReporter::CreateLambda([ConvertTask](const double InProgress) mutable
