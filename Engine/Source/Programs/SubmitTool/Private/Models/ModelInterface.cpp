@@ -1090,6 +1090,10 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			CLNumber = 0;
 			SubmittedCL = TEXT("0");
 		}
+		else
+		{
+			SubmittedCL = *SubmittedCLString;
+		}
 
 
 		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
