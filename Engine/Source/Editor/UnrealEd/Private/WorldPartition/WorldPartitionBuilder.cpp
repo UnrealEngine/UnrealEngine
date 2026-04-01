@@ -180,7 +180,9 @@ bool UWorldPartitionBuilder::Run(UWorld* World, FPackageSourceControlHelper& Pac
 {
 	// As we manage GC frequency ourselves during builds, make sure to turn off automated GC based on other settings
 	TGuardValue<int32> Guard_GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge(GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge, 0);
+	TGuardValue<int32> Guard_GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge(GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge, 0);
 	TGuardValue<int32> Guard_GLevelStreamingLowMemoryPendingPurgeCount(GLevelStreamingLowMemoryPendingPurgeCount, MAX_int32);
+	TGuardValue<int32> Guard_GLevelStreamingLowMemoryActorsPurgeCount(GLevelStreamingLowMemoryActorsPendingPurgeCount, MAX_int32);
 	TGuardValue<int32> Guard_GLevelStreamingForceGCAfterLevelStreamedOut(GLevelStreamingForceGCAfterLevelStreamedOut, 0);
 
 	UWorldPartition* WorldPartition = World->GetWorldPartition();

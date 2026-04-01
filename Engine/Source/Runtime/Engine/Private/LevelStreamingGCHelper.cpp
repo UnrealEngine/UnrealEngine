@@ -17,6 +17,9 @@
 /************************************************************************/
 FLevelStreamingGCHelper::FOnGCStreamedOutLevelsEvent FLevelStreamingGCHelper::OnGCStreamedOutLevels;
 TArray<TWeakObjectPtr<ULevel> > FLevelStreamingGCHelper::LevelsPendingUnload;
+int32 FLevelStreamingGCHelper::NumberOfPreparedStreamedOutActorsForGC = 0;
+int32 FLevelStreamingGCHelper::ActorsPendingUnload = 0;
+
 TSet<FName> FLevelStreamingGCHelper::LevelPackageNames;
 bool FLevelStreamingGCHelper::bEnabledForCommandlet = false;
 bool FLevelStreamingGCHelper::bIsPrepareStreamedOutLevelForGCDelayedToWorldTickEnd = false;
@@ -73,19 +76,34 @@ void FLevelStreamingGCHelper::RequestUnload( ULevel* InLevel )
 				// Since PrepareStreamedOutLevelForGC cannot be called inside a world tick, delay it to the next OnWorldTickEnd
 				// TODO: Investigate why NotifyStreamingLevelUnload can't be called inside world's tick
 				bIsPrepareStreamedOutLevelForGCDelayedToWorldTickEnd = true;
-				LevelsPendingUnload.AddUnique(InLevel);
+				if (LevelsPendingUnload.Find(InLevel) == INDEX_NONE)
+				{
+					LevelsPendingUnload.Add(InLevel);
+					InLevel->NumActorsMarkedForPendingUnloadByGC = InLevel->Actors.Num();
+					ActorsPendingUnload += InLevel->NumActorsMarkedForPendingUnloadByGC;
+				}
 			}
 		}
 		else
 		{
-			LevelsPendingUnload.AddUnique(InLevel);
+			if (LevelsPendingUnload.Find(InLevel) == INDEX_NONE)
+			{
+				LevelsPendingUnload.Add(InLevel);
+				InLevel->NumActorsMarkedForPendingUnloadByGC = InLevel->Actors.Num();
+				ActorsPendingUnload += InLevel->NumActorsMarkedForPendingUnloadByGC;
+			}
 		}
 	}
 }
 
 void FLevelStreamingGCHelper::CancelUnloadRequest( ULevel* InLevel )
 {
-	LevelsPendingUnload.Remove( InLevel );
+	if (InLevel && LevelsPendingUnload.Remove(InLevel) && InLevel->NumActorsMarkedForPendingUnloadByGC > 0)
+	{
+		ActorsPendingUnload -= InLevel->NumActorsMarkedForPendingUnloadByGC;
+		check(ActorsPendingUnload >= 0);
+		InLevel->NumActorsMarkedForPendingUnloadByGC = 0;
+	}
 }
 
 void FLevelStreamingGCHelper::OnWorldTickEnd(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
@@ -117,11 +135,18 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC()
 	for( int32 LevelIndex=0; LevelIndex < LevelsPendingUnload.Num(); LevelIndex++ )
 	{
 		ULevel* Level = LevelsPendingUnload[LevelIndex].Get();
+		if (Level && Level->NumActorsMarkedForPendingUnloadByGC > 0)
+		{
+			// Reset cached NumActorsMarkedForPendingUnloadByGC for level.
+			Level->NumActorsMarkedForPendingUnloadByGC = 0;
+		}
 		PrepareStreamedOutLevelForGC(Level);
 	}
 
 	LevelsPendingUnload.Empty();
 	NumberOfPreparedStreamedOutLevelsForGC = 0;
+	NumberOfPreparedStreamedOutActorsForGC = 0;
+	ActorsPendingUnload = 0;
 }
 
 void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
@@ -129,6 +154,7 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 	if (InLevel && ((!GIsEditor || bEnabledForCommandlet) || InLevel->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor)))
 	{
 		++NumberOfPreparedStreamedOutLevelsForGC;
+		NumberOfPreparedStreamedOutActorsForGC += InLevel->Actors.Num();
 
 		UPackage* LevelPackage = InLevel->GetOutermost();
 		UE_LOG(LogStreaming, Log, TEXT("PrepareStreamedOutLevelsForGC called on '%s'"), *LevelPackage->GetName());
@@ -256,6 +282,11 @@ void FLevelStreamingGCHelper::VerifyLevelsGotRemovedByGC()
 int32 FLevelStreamingGCHelper::GetNumLevelsPendingPurge()
 {
 	return LevelsPendingUnload.Num() + NumberOfPreparedStreamedOutLevelsForGC;
+}
+
+int32 FLevelStreamingGCHelper::GetNumActorsPendingPurge()
+{
+	return ActorsPendingUnload + NumberOfPreparedStreamedOutActorsForGC;
 }
 
 void FLevelStreamingGCHelper::TrashPackage(UPackage* InPackage)

@@ -431,6 +431,9 @@ public:
 	/** Array of actors to be exposed to GC in this level. All other actors will be referenced through ULevelActorContainer */
 	TArray<TObjectPtr<AActor>> ActorsForGC;
 
+	/** Number of actors marked for pending unload by GC */
+	int32 NumActorsMarkedForPendingUnloadByGC = 0;
+
 	/** Add actor to list */
 	ENGINE_API bool TryAddActorToList(AActor* InActor, bool bAddUnique);
 

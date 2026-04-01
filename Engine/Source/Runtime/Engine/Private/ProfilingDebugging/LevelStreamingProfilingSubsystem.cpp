@@ -388,6 +388,7 @@ void ULevelStreamingProfilingSubsystem::RecordLevelStreamingCountsToCSV()
 		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingVisible, NumLevelsMakingVisible, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsMakingInvisible, NumLevelsMakingInvisible, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(LevelStreaming, NumLevelsPendingPurge, FLevelStreamingGCHelper::GetNumLevelsPendingPurge(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(LevelStreaming, NumActorsPendingPurge, FLevelStreamingGCHelper::GetNumActorsPendingPurge(), ECsvCustomStatOp::Set);
 	}
 }
 #endif

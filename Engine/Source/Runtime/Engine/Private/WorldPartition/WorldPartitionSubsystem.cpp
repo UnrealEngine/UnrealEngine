@@ -152,6 +152,14 @@ static FAutoConsoleVariableRef CVarGLevelStreamingContinuouslyIncrementalGCWhile
 	ECVF_Default
 );
 
+int32 GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP = 0;	// Disabled by default
+static FAutoConsoleVariableRef CVarGLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP(
+	TEXT("wp.Runtime.LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP"),
+	GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP,
+	TEXT("Force a GC update when there's more than the number of specified Actors (from levels) pending purge."),
+	ECVF_Default
+);
+
 static FAutoConsoleCommandWithOutputDevice GDumpStreamingSourcesCmd(
 	TEXT("wp.Runtime.DumpStreamingSources"),
 	TEXT("Dumps active streaming sources to the log"),
@@ -584,9 +592,11 @@ void UWorldPartitionSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWo
 		if (GetWorld()->IsGameWorld())
 		{
 			LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+			LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 			LevelStreamingForceGCAfterLevelStreamedOut = GLevelStreamingForceGCAfterLevelStreamedOut;
 
 			GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurgeForWP;
+			GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurgeForWP;
 			GLevelStreamingForceGCAfterLevelStreamedOut = 0;
 		}
 	}
@@ -645,6 +655,7 @@ void UWorldPartitionSubsystem::OnWorldPartitionUninitialized(UWorldPartition* In
 		if (GetWorld()->IsGameWorld())
 		{
 			GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+			GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 			GLevelStreamingForceGCAfterLevelStreamedOut = LevelStreamingForceGCAfterLevelStreamedOut;
 		}
 

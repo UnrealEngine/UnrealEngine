@@ -24,11 +24,13 @@ int32 GLevelStreamingRouteActorInitializationGranularity = 10;
 int32 GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity = 0;
 int32 GLevelStreamingForceGCAfterLevelStreamedOut = 1;
 int32 GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = 1;
+int32 GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge = 0; // Disabled by default
 int32 GLevelStreamingAllowLevelRequestsWhileAsyncLoadingInMatch = 1;
 int32 GLevelStreamingMaxLevelRequestsAtOnceWhileInMatch = 0;
 int32 GLevelStreamingForceVerifyLevelsGotRemovedByGC = 0;
 int32 GLevelStreamingForceRouteActorInitializeNextFrame = 0;
 int32 GLevelStreamingLowMemoryPendingPurgeCount = MAX_int32;
+int32 GLevelStreamingLowMemoryActorsPendingPurgeCount = MAX_int32;
 
 static FAutoConsoleVariableRef CVarUseUnifiedTimeBudgetForStreaming(
 	TEXT("s.UseUnifiedTimeBudgetForStreaming"),
@@ -151,6 +153,13 @@ static FAutoConsoleVariableRef CVarContinuouslyIncrementalGCWhileLevelsPendingPu
 	ECVF_Default
 );
 
+static FAutoConsoleVariableRef CVarContinuouslyIncrementalGCWhileActorsPendingPurge(
+	TEXT("s.ContinuouslyIncrementalGCWhileActorsPendingPurge"),
+	GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge,
+	TEXT("Whether to repeatedly kick off incremental GC when there are actors (from levels) still waiting to be purged."),
+	ECVF_Default
+);
+
 static FAutoConsoleVariableRef CVarAllowLevelRequestsWhileAsyncLoadingInMatch(
 	TEXT("s.AllowLevelRequestsWhileAsyncLoadingInMatch"),
 	GLevelStreamingAllowLevelRequestsWhileAsyncLoadingInMatch,
@@ -172,6 +181,12 @@ static FAutoConsoleVariableRef CVarLevelStreamingLowMemoryPendingPurgeCount(
 	ECVF_Default
 );
 
+static FAutoConsoleVariableRef CVarLevelStreamingLowMemoryActorsPendingPurgeCount(
+	TEXT("s.LevelStreamingLowMemoryActorsPendingPurgeCount"),
+	GLevelStreamingLowMemoryActorsPendingPurgeCount,
+	TEXT("When system is in low memory state, if the number of actors from streaming levels to purge meets or exceeds this value, perform a 'soft' GC."),
+	ECVF_Default
+);
 
 UStreamingSettings::UStreamingSettings()
 	: Super()

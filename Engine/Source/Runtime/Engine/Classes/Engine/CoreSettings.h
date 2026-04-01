@@ -151,6 +151,8 @@ extern ENGINE_API float GLevelStreamingUnregisterComponentsTimeLimit;
 extern ENGINE_API int32 GLevelStreamingForceGCAfterLevelStreamedOut;
 /** Whether to kick off incremental GC when there are over the specified amount of levels still waiting to be purged. */
 extern ENGINE_API int32 GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+/** Whether to kick off incremental GC when there are over the specified amount of actors (from levels) still waiting to be purged. */
+extern ENGINE_API int32 GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 /** Enables level streaming requests while async loading (of anything) while the match is already in progress and no loading screen is up. */
 extern ENGINE_API int32 GLevelStreamingAllowLevelRequestsWhileAsyncLoadingInMatch;
 /** When we're already loading this many levels and actively in match, don't allow any more requests until one of those completes.  Set to zero to disable. */
@@ -161,6 +163,8 @@ extern ENGINE_API int32 GLevelStreamingForceVerifyLevelsGotRemovedByGC;
 extern ENGINE_API int32 GLevelStreamingForceRouteActorInitializeNextFrame;
 /** In a low memory situation, will kick off a 'soft' GC if the number of streaming levels pending purge meets or exceeds this count. */
 extern ENGINE_API int32 GLevelStreamingLowMemoryPendingPurgeCount;
+/** In a low memory situation, will kick off a 'soft' GC if the number of actors (from streaming levels) pending purge meets or exceeds this count. */
+extern ENGINE_API int32 GLevelStreamingLowMemoryActorsPendingPurgeCount;
 
 /**
 * Implements the settings for garbage collection.

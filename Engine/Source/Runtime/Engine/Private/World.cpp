@@ -5037,8 +5037,9 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 		GAdaptiveAddToWorld.BeginUpdate();
 	}
 
-	// Store current number of pending unload levels, it may change in loop bellow
+	// Store current number of pending unload levels (or actors), it may change in loop bellow
 	const int32 NumLevelsPendingPurge = FLevelStreamingGCHelper::GetNumLevelsPendingPurge();
+	const int32 NumActorsPendingPurge = FLevelStreamingGCHelper::GetNumActorsPendingPurge();
 
 	if (GLevelVisibilityPrioritySort >= 0)
 	{
@@ -5141,10 +5142,17 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 	}
 
 	const int32 CurrentNumLevelsPendingPurge = FLevelStreamingGCHelper::GetNumLevelsPendingPurge();
-	const bool bShouldPurgeLevels = GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge && CurrentNumLevelsPendingPurge >= GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+	const int32 CurrentNumActorsPendingPurge = FLevelStreamingGCHelper::GetNumActorsPendingPurge();
+	const bool bShouldPurgeLevels = 
+		(GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge && CurrentNumLevelsPendingPurge >= GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge) ||
+		(GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge && CurrentNumActorsPendingPurge >= GLevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge);
 
-	// Are we currently in a low memory situation and number of pending levels to purge meets or exceeds our threshold?
-	const bool bShouldDoLowMemoryGC = GIsLowMemory && CurrentNumLevelsPendingPurge >= GLevelStreamingLowMemoryPendingPurgeCount;
+
+	// Are we currently in a low memory situation and number of pending levels (or actors) to purge meets or exceeds our threshold?
+	const bool bShouldDoLowMemoryGC = GIsLowMemory && (
+		(CurrentNumLevelsPendingPurge >= GLevelStreamingLowMemoryPendingPurgeCount) ||
+		(CurrentNumActorsPendingPurge >= GLevelStreamingLowMemoryActorsPendingPurgeCount)
+		);
 
 	// Low memory GC takes precedence over Continuous GC condition
 	if (bShouldDoLowMemoryGC)
@@ -5159,12 +5167,16 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 		GEngine->ForceGarbageCollection(false);
 	}
 
-	// In case more levels has been requested to unload, force GC on next tick 
+	// In case more levels (or actors) have been requested to unload, force GC on next tick 
 	if (GLevelStreamingForceGCAfterLevelStreamedOut != 0)
 	{
 		if (NumLevelsPendingPurge < FLevelStreamingGCHelper::GetNumLevelsPendingPurge())
 		{
 			GEngine->ForceGarbageCollection(true); 
+		}
+		else if (NumActorsPendingPurge < FLevelStreamingGCHelper::GetNumActorsPendingPurge())
+		{
+			GEngine->ForceGarbageCollection(true);
 		}
 	}
 	if ( GAdaptiveAddToWorld.IsEnabled() )

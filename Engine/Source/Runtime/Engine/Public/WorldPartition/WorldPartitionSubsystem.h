@@ -222,6 +222,7 @@ private:
 
 	// GC backup values
 	int32 LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;
+	int32 LevelStreamingContinuouslyIncrementalGCWhileActorsPendingPurge;
 	int32 LevelStreamingForceGCAfterLevelStreamedOut;
 
 	// Tracks streaming levels of uninitialized world partition used to delay next initialization until they're done being removed
