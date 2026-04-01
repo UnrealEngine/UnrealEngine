@@ -1110,7 +1110,7 @@ bool FSceneView::UsesInstancedStereoShaders() const
 
 bool FSceneView::IsInstancedStereo() const
 {
-	return bIsInstancedStereoEnabled && ensure(IStereoRendering::IsStereoEyeView(*this));
+	return bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*this);
 }
 
 FRDGTextureDesc FSceneView::CreateStereoTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding Clear, ETextureCreateFlags Flags) const
