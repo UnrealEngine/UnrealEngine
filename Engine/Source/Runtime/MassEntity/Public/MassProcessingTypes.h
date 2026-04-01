@@ -5,7 +5,7 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityMacros.h"
 #include "MassProcessingTypes.generated.h"
 
 #define UE_API MASSENTITY_API

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "HierarchicalHashGrid2D.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "UObject/ObjectMacros.h"
 #include "MassLookAtTypes.generated.h"
 

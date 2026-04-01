@@ -10,7 +10,7 @@
 #include "MassEntityConcepts.h"
 #include "Subsystems/Subsystem.h"
 #include "MassEntityRelations.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 
 #define UE_API MASSENTITY_API
 

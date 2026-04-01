@@ -2,8 +2,8 @@
 
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
-#include "MassTestableEnsures.h"
-#include "MassEntityElementTypes.h"
+#include "Mass/TestableEnsures.h"
+#include "Mass/EntityElementTypes.h"
 #include "MassEntityRelations.h"
 #include "Misc/CoreDelegates.h"
 

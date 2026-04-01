@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "Misc/TVariant.h"
 #include "MassEntityCollection.h"
 #include "MassEntityTypes.h"

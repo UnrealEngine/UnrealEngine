@@ -6,7 +6,7 @@
 #include "MassSubsystemBase.h"
 #include "StateTreeExecutionContext.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "UObject/ObjectKey.h"

@@ -3,7 +3,7 @@
 #include "MassPrimitiveRenderStateHelper.h"
 
 #include "MassDestroyRenderStateContext.h"
-#include "MassEntityFragments.h"
+#include "Mass/EntityFragments.h"
 #include "MassEntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "PrimitiveComponentHelper.h"

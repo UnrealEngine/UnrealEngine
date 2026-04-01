@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityElementTypes.h"
+#include "Mass/EntityHandle.h"
 #include "PSOPrecacheValidation.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 
 #include "MassRenderStateHelper.generated.h"
 

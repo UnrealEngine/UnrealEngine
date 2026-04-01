@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassEntityTypes.h"
-#include "MassEntityHandle.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/EntityHandle.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassNavigationSubsystem.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

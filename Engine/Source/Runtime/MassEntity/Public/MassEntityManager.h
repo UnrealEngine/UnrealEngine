@@ -16,7 +16,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/FunctionFwd.h"
 #include "MassEntityManagerStorage.h"
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "MassRelationManager.h"
 #include "MassEntityRelations.h"
 #include "MassSparseElementsStorage.h"

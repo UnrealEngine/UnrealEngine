@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Containers/StaticArray.h"
-#include "MassEntityElementTypes.h"
-#include "MassEntityHandle.h"
-#include "MassArchetypeGroup.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityElementTypes.h"
+#include "Mass/EntityHandle.h"
+#include "Mass/ArchetypeGroup.h"
+#include "Mass/EntityMacros.h"
 #include "MassEntityRelations.generated.h"
 
 #define UE_API MASSENTITY_API

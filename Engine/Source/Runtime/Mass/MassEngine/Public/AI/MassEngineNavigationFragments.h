@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "AI/Navigation/NavigationElement.h"
 
 #include "MassEngineNavigationFragments.generated.h"

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassEntityTypes.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassEntityLinkFragments.h"
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
@@ -104,7 +104,7 @@ struct FMassSubsystemRequirements
 
 		// Compilation errors here like: 'GameThreadOnly': is not a member of 'TMassExternalSubsystemTraits<USmartObjectSubsystem>
 		// indicate that there is a missing header that defines the subsystem's trait or that you need to define one for that subsystem type.
-		// @see "MassExternalSubsystemTraits.h" for details
+		// @see "Mass/ExternalSubsystemTraits.h" for details
 
 		switch (AccessMode)
 		{

@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 
-#include "MassEntityFragments.generated.h"
+#include "EntityFragments.generated.h"
 
 USTRUCT()
 struct FTransformFragment : public FMassFragment

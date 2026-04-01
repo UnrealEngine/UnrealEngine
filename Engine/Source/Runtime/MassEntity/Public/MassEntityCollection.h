@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
 
 namespace UE::Mass

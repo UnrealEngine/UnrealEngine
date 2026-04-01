@@ -5,7 +5,7 @@
 #include "MassArchetypeData.h"
 #include "MassEntityUtils.h"
 #include "Containers/StridedView.h"
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 //-----------------------------------------------------------------------------
 // FMassArchetypeHandle

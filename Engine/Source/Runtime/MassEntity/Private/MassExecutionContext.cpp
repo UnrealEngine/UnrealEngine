@@ -7,7 +7,7 @@
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
 #endif // WITH_MASSENTITY_DEBUG
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 //-----------------------------------------------------------------------------
 // FMassExecutionContext

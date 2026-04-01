@@ -3,7 +3,7 @@
 #include "AITestsCommon.h"
 #include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

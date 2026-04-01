@@ -3,7 +3,7 @@
 #include "Mesh/MassEngineMeshFragments.h"
 
 #include "InstancedStaticMeshSceneProxyDesc.h"
-#include "MassEntityFragments.h"
+#include "Mass/EntityFragments.h"
 #include "StaticMeshSceneProxyDesc.h"
 
 struct FTransformFragment;

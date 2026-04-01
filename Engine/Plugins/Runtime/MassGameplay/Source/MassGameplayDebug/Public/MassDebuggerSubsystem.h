@@ -4,7 +4,7 @@
 
 #include "MassGameplayDebugTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "MassDebuggerSubsystem.generated.h"
 

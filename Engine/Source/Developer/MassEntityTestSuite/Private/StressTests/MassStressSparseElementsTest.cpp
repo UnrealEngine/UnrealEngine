@@ -4,7 +4,7 @@
 #include "MassArchetypeData.h"
 #include "MassEntityBuilder.h"
 #include "MassEntityManager.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityMacros.h"
 #include "MassEntityTestTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"

@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"

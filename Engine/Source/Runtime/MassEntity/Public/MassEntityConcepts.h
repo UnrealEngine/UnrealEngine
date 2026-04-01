@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/EntityElementTypes.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "Subsystems/Subsystem.h"
 
 

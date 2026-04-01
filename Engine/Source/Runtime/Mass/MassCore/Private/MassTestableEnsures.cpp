@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 

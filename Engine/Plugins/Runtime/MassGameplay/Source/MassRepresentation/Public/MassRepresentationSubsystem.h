@@ -11,7 +11,7 @@
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassRepresentationSubsystem.generated.h"
 
 class UMassVisualizationComponent;

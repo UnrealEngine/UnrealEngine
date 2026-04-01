@@ -2,9 +2,9 @@
 
 #pragma once 
 
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "MassEntityTraitBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassSpawnerInternalTypes.generated.h"
 
 class AMassSpawner;

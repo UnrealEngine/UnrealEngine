@@ -5,7 +5,7 @@
 #include "MassProcessor.h"
 #include "MassObserverProcessor.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassExecutor.h"
 #include "MassProcessingContext.h"
 #include "MassProcessingPhaseManager.h"

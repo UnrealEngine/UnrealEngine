@@ -4,7 +4,7 @@
 
 #include "Containers/StaticArray.h"
 #include "StructUtils/StructTypeBitSet.h"
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "Subsystems/Subsystem.h"
 
 #define UE_API MASSENTITY_API

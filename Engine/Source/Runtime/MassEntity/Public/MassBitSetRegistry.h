@@ -4,7 +4,7 @@
 
 #include "StructUtils/StructUtilsTypes.h"
 #include "TypeBitSetBuilder.h"
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "MassEntityConcepts.h"
 
 /** Specialization of TTypeBitSetTraits for FMassTag */

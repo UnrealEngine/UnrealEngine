@@ -14,7 +14,7 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Misc/MTAccessDetector.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSubsystemBase.h"
 #include "MassEntityTestTypes.generated.h"

@@ -3,7 +3,7 @@
 #include "MassEntityView.h"
 #include "MassEntityManager.h"
 #include "MassArchetypeData.h"
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityView)
 

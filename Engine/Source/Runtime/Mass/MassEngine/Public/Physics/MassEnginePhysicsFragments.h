@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 
 #include "MassEnginePhysicsFragments.generated.h"
 

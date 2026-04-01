@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityHandle.generated.h"
+#include "EntityHandle.generated.h"
 
 /**
  * A handle to a Mass entity. An entity is used in conjunction with the FMassEntityManager

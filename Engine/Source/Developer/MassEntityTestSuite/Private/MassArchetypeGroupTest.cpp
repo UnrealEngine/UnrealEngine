@@ -2,7 +2,7 @@
 
 #include "AITestsCommon.h"
 #include "MassEntityTestTypes.h"
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "MassExecutionContext.h"
 #include "Algo/Compare.h"
 

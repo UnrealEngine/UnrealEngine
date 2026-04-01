@@ -3,7 +3,7 @@
 #include "AI/MassEngineNavigationProcessors.h"
 
 #include "Engine/StaticMesh.h"
-#include "MassEntityFragments.h"
+#include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "MassExecutionContext.h"
 #include "Mesh/MassEngineMeshFragments.h"

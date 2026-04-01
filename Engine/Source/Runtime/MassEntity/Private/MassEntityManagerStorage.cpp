@@ -2,7 +2,7 @@
 
 #include "MassEntityManagerStorage.h"
 #include "MassEntityManagerConstants.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Templates/SharedPointer.h"
 #include "Async/UniqueLock.h"

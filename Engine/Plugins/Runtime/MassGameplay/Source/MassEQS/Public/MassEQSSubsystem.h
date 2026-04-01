@@ -6,7 +6,7 @@
 #include "EnvironmentQuery/EnvQueryNode.h"
 #include "MassEQSTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassEQSSubsystem.generated.h"
 
 /**

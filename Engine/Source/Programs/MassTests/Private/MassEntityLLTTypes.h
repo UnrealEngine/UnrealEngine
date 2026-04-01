@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassEntityTypes.h"
-#include "MassExternalSubsystemTraits.h"
-#include "MassEntityHandle.h"
+#include "Mass/ExternalSubsystemTraits.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityLLTTypes.generated.h"
 
 //-----------------------------------------------------------------------------

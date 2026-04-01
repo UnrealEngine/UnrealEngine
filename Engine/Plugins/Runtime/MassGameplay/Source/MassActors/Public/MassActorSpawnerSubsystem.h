@@ -12,7 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "StructUtils/StructView.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"

@@ -7,7 +7,7 @@
 #include "Engine/DataTable.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "InstanceDataTypes.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassLODTypes.h"
 #include "MassRepresentationTypes.h"
 #include "Math/MathFwd.h"

@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "MassProcessingTypes.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassExecutionContext.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassDebugger.h"
 #include "VisualLogger/VisualLogger.h"
 #endif // WITH_MASSENTITY_DEBUG

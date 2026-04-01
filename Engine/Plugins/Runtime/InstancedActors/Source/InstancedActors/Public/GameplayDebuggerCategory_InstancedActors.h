@@ -10,7 +10,7 @@
 
 #include "GameplayDebuggerCategory.h"
 #include "HAL/IConsoleManager.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 
 struct FMassEntityManager;
 

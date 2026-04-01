@@ -5,5 +5,5 @@
 #include "Misc/CoreMiscDefines.h"
 UE_DEPRECATED_HEADER(5.6, "Use MassExternalSubsystemTraits.h instead if you need it.")
 
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassEntityTypes.h"
-#include "MassEntityFragments.h"
+#include "Mass/EntityFragments.h"
 
 #include "MassCommonFragments.generated.h"
 

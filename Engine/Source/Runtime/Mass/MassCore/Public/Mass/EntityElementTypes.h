@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityElementTypes.generated.h"
+#include "EntityElementTypes.generated.h"
 
 USTRUCT()
 struct FMassElement

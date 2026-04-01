@@ -4,7 +4,7 @@
 
 #include "UObject/Class.h"
 #include "MassTypeManager.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityRelations.h"
 
 #define UE_API MASSENTITY_API

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GenericPlatform/GenericPlatformMath.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassElement.h"
 #include "StructUtils/StructView.h"
 #include "MassEntityConcepts.h"

@@ -5,7 +5,7 @@
 #include "MassCommonTypes.h"
 #include "IndexedHandle.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLODTypes.h"
 #include "MassProcessor.h"

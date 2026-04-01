@@ -4,7 +4,7 @@
 
 #include "MassDestroyRenderStateContext.h"
 #include "MassEngineTypes.h"
-#include "MassEntityFragments.h"
+#include "Mass/EntityFragments.h"
 #include "MassExecutionContext.h"
 #include "MassISMRenderStateHelper.h"
 #include "MassRenderStateHelper.h"

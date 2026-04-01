@@ -10,7 +10,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavQueryFilter.h"
 #include "Misc/MTAccessDetector.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 
 #ifndef WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 #define WITH_SMARTOBJECT_MT_INSTANCE_LOCK 0

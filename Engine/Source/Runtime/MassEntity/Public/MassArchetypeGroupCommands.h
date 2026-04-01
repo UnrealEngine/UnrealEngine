@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "MassCommands.h"
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG

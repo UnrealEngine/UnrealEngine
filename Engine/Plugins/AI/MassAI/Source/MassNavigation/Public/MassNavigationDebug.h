@@ -6,7 +6,7 @@
 
 #if WITH_MASSGAMEPLAY_DEBUG
 #include "MassDebugLogging.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 
 struct FMassExecutionContext;
 
