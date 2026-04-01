@@ -15,6 +15,7 @@
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataLegacyBridge.h"
 #include "ContentBrowserDelegates.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserTelemetry.h"
 #include "AssetViewContentSources.h"
@@ -531,6 +532,15 @@ public:
 
 	/** Change the delegate bound via the widget argument OnShouldFilterAsset after construction. */
 	UE_API void SetShouldFilterItem(FOnShouldFilterItem InCallback);
+
+	/**
+	 * Pass the active per-view search override instance to the asset view.
+	 * The asset view will intercept items at the publish step and wire publish-results back.
+	 * EXPERIMENTAL: This API is subject to change.
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_API void SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> InOverride);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
 	UE_API bool HasItemsPendingFilter() const;
@@ -1125,6 +1135,14 @@ private:
 
 	/** Called to check if an item should be filtered out by external code */
 	FOnShouldFilterItem OnShouldFilterItem;
+
+	/** Active per-view search override instance; when set, intercepts items at the publish step. */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverride;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	/** Called when the override is toggled; triggers a fresh frontend filter pass. */
+	void OnSearchOverrideToggled();
 
 	/** Called when the asset view is asked to start to create a temporary item */
 	FOnAssetViewNewItemRequested OnNewItemRequested;

@@ -18,7 +18,7 @@ class FSemanticSearchModule : public ISemanticSearchModule
 {
 public:
 	static FSemanticSearchModule& Get();
-	virtual TSharedPtr<IEmbeddingProvider> GetRegisteredEmbeddingProvider();
+	virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const override;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

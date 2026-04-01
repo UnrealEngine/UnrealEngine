@@ -135,3 +135,27 @@ const TArray<FContentBrowserModule::FWizard>& FContentBrowserModule::GetWizards(
 {
 	return Wizards;
 }
+
+bool FContentBrowserModule::RegisterAssetSearchOverride(TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride>&& InOverride)
+{
+	if (ActiveAssetSearchOverride.IsValid())
+	{
+		return false;
+	}
+
+	ActiveAssetSearchOverride = MoveTemp(InOverride);
+	// Next: Refresh existing content browsers?
+	return true;
+}
+
+void FContentBrowserModule::UnregisterAssetSearchOverride()
+{
+	ActiveAssetSearchOverride.Reset();
+	// Next: Refresh existing content browsers?
+}
+
+UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* FContentBrowserModule::GetActiveAssetSearchOverride() const
+{
+	return ActiveAssetSearchOverride.Get();
+}
+

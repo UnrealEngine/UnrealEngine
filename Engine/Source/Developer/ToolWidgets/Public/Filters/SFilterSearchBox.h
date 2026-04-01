@@ -69,6 +69,14 @@ public:
 	/** Handler for when the + Button next to a search is clicked */
 	SLATE_EVENT(FOnSaveSearchClicked, OnSaveSearchClicked)
 
+	/**
+	 * Optional widget to display on the right side of the search box, after the existing buttons.
+	 * EXPERIMENTAL: This API is subject to change.
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	SLATE_ARGUMENT(TSharedPtr<SWidget>, ExtraWidget)
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */

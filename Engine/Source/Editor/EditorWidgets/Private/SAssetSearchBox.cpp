@@ -97,6 +97,7 @@ void SAssetSearchBox::Construct( const FArguments& InArgs )
 				.OnKeyDownHandler(this, &SAssetSearchBox::HandleKeyDown)
 				.ShowSearchHistory(InArgs._ShowSearchHistory)
 				.OnSaveSearchClicked(InArgs._OnSaveSearchClicked)
+				.ExtraWidget(InArgs._ExtraWidget)
 			]
 			.MenuContent
 			(

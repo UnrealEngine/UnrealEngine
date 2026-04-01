@@ -214,7 +214,7 @@ void FSemanticSearchModule::OnAssetRemoved(const FAssetData& AssetData)
 	}
 }
 
-TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetRegisteredEmbeddingProvider()
+TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetEmbeddingProvider() const
 {
 	return RegisteredEmbeddingProvider;
 }

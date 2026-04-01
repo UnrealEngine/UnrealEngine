@@ -60,6 +60,14 @@ public:
 		/** Delegate to get the visibility of the search history chevron */
 		SLATE_EVENT(FGetSearchHistoryVisibility, GetSearchHistoryVisibility)
 
+		/**
+		 * Optional widget to display on the right side of the search box, after the existing buttons.
+		 * EXPERIMENTAL: This API is subject to change.
+		 */
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, ExtraWidget)
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	SLATE_END_ARGS()
 	
 	void Construct( const FArguments& InArgs );
@@ -147,7 +155,18 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		];
-	
+
+	if (InArgs._ExtraWidget.IsValid())
+	{
+		Box->AddSlot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				InArgs._ExtraWidget.ToSharedRef()
+			];
+	}
 }
 
 void SFilterSearchBoxImpl::SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler)
@@ -194,6 +213,7 @@ void SFilterSearchBox::Construct( const FArguments& InArgs )
 			.OnSearchHistoryClicked(this, &SFilterSearchBox::OnClickedSearchHistory)
 			.GetSearchHistoryVisibility(this, &SFilterSearchBox::GetSearchHistoryVisibility)
 			.OnSaveSearchClicked(InArgs._OnSaveSearchClicked)
+			.ExtraWidget(InArgs._ExtraWidget)
 		]
 		.MenuContent
 		(

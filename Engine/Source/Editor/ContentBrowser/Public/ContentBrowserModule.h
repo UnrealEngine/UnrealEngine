@@ -10,6 +10,7 @@
 #include "AssetTypeCategories.h"
 #include "IAssetTools.h"
 #include "Delegates/Delegate.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "HAL/PlatformCrt.h"
 #include "MRUFavoritesList.h"
@@ -237,6 +238,22 @@ public:
 	CONTENTBROWSER_API void UnregisterWizard(const FName WizardIdentifier);
 	CONTENTBROWSER_API const TArray<FWizard>& GetWizards() const;
 
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API bool RegisterAssetSearchOverride(TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride>&& InOverride);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API void UnregisterAssetSearchOverride();
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* GetActiveAssetSearchOverride() const;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 private:
 	TArray<FWizard> Wizards;
 	
@@ -290,4 +307,7 @@ private:
 
 	/** Extension used to provide a custom view to the Content Browser */
 	FCreateViewExtender ContentBrowserViewExtender;
+
+	/** The currently active asset search override, if any. Only one may be registered at a time. */
+	TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride> ActiveAssetSearchOverride = nullptr;
 };

@@ -23,6 +23,9 @@ namespace UE::SemanticSearch
 
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) = 0;
 
+		/** Returns the active embedding provider, or nullptr if none has been registered. */
+		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;
+
 		/** Set the vector index used for similarity search. Replaces any existing index. */
 		virtual void SetVectorIndex(TSharedPtr<IVectorIndex> InIndex) = 0;
 

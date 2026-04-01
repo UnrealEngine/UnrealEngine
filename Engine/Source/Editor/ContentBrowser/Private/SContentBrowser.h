@@ -7,6 +7,7 @@
 #include "Containers/MRUArray.h"
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDataMenuContexts.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDelegates.h"
 #include "Filters/CustomTextFilters.h"
@@ -338,6 +339,12 @@ private:
 
 	/** Called when the editable text needs to be set or cleared */
 	void SetSearchBoxText(const FText& InSearchText);
+
+	/** Clears the search box text and resets the filter pipeline; used when an asset search override is toggled. */
+	void ClearSearchText();
+
+	/** Forwards the user-searching state to the asset view */
+	void SetAssetViewUserSearching(bool bIsSearching);
 
 	/** Called by the editable text control when the search text is changed by the user */
 	void OnSearchBoxChanged(const FText& InSearchText);
@@ -723,6 +730,9 @@ private:
 		
 		/** The text box used to search for assets */
 		TSharedPtr<SAssetSearchBox> SearchBoxPtr;
+
+		/** Per-view instance of the active search override, if any */
+		TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverrideInstance;
 
 		/** Handles the search box sizing within the toolbar */
 		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetDesiredSizeSwitcher<EAxis::X>> SearchBoxSizeSwitcher;

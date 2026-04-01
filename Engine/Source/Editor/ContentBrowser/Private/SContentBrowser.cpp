@@ -136,6 +136,7 @@
 #include "ContentSources/Widgets/SContentSourcesView.h"
 #include "ContentSources/Widgets/SLegacyContentSource.h"
 #include "Experimental/ContentBrowserExtensionUtils.h"
+#include "Experimental/ContentBrowserSearchOverrideInternal.h"
 #include "Misc/EnumerateRange.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Trace/Detail/Channel.h"
@@ -1025,6 +1026,26 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 
 	LegacyContentSourceWidgets->AssetViewPtr->SetFilterBar(LegacyContentSourceWidgets->FilterListPtr);
 
+	// If a search override is registered, create a per-view instance and retrieve its toggle widget
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* ActiveOverride = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").GetActiveAssetSearchOverride())
+	{
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance = ActiveOverride->MakePerViewOverride();
+
+		// When the override is toggled, clear the search text and reset the filter pipeline.
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SContentBrowser::ClearSearchText);
+
+		// Pass the instance to the asset view so it can take over the last step of the filtering and the sort.
+		LegacyContentSourceWidgets->AssetViewPtr->SetAssetSearchOverride(LegacyContentSourceWidgets->AssetSearchOverrideInstance);
+	}
+
+	TSharedPtr<SWidget> SearchOverrideToggleWidget;
+	if (LegacyContentSourceWidgets->AssetSearchOverrideInstance.IsValid())
+	{
+		SearchOverrideToggleWidget = LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetOverrideModeToggleWidget();
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	LegacyContentSourceWidgets->SearchBoxPtr = SNew(SAssetSearchBox)
 				   .SuggestionListPlacement(EMenuPlacement::MenuPlacement_AboveAnchor) // Avoid showing suggestion on filtered content browser results...
 				   .HintText(this, &SContentBrowser::GetSearchAssetsHintText)
@@ -1036,6 +1057,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 				   .OnAssetSearchBoxSuggestionFilter(this, &SContentBrowser::OnAssetSearchSuggestionFilter)
 				   .OnAssetSearchBoxSuggestionChosen(this, &SContentBrowser::OnAssetSearchSuggestionChosen)
 				   .DelayChangeNotificationsWhileTyping(true)
+				   .ExtraWidget(SearchOverrideToggleWidget)
 				   .Visibility((Config != nullptr ? Config->bCanShowAssetSearch : true) ? EVisibility::Visible : EVisibility::Collapsed)
 				   .AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSearchAssets")));
 
@@ -2402,6 +2424,20 @@ void SContentBrowser::SetSearchText(const FText& InSearchText)
 	}
 }
 
+void SContentBrowser::ClearSearchText()
+{
+	SetSearchBoxText(FText::GetEmpty());
+	if (LegacyContentSourceWidgets->SearchBoxPtr)
+	{
+		LegacyContentSourceWidgets->SearchBoxPtr->SetText(FText::GetEmpty());
+	}
+}
+
+void SContentBrowser::SetAssetViewUserSearching(bool bIsSearching)
+{
+	LegacyContentSourceWidgets->AssetViewPtr->SetUserSearching(bIsSearching);
+}
+
 void SContentBrowser::SetSearchBoxText(const FText& InSearchText)
 {
 	// Has anything changed? (need to test case as the operators are case-sensitive)
@@ -2422,16 +2458,44 @@ void SContentBrowser::SetSearchBoxText(const FText& InSearchText)
 
 void SContentBrowser::OnSearchBoxChanged(const FText& InSearchText)
 {
-	SetSearchBoxText(InSearchText);
+	bool bOverrideHandled = false;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (LegacyContentSourceWidgets->AssetSearchOverrideInstance.IsValid() &&
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->OnSearchTextChanged(InSearchText);
+		bOverrideHandled = true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (!bOverrideHandled)
+	{
+		SetSearchBoxText(InSearchText);
+	}
 
 	// Broadcast 'search box changed' delegate
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>( TEXT("ContentBrowser") );
-	ContentBrowserModule.GetOnSearchBoxChanged().Broadcast(InSearchText, bIsPrimaryBrowser);	
+	ContentBrowserModule.GetOnSearchBoxChanged().Broadcast(InSearchText, bIsPrimaryBrowser);
 }
 
 void SContentBrowser::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
 {
-	SetSearchBoxText(InSearchText);
+	bool bOverrideHandled = false;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (LegacyContentSourceWidgets->AssetSearchOverrideInstance.IsValid() &&
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->OnSearchTextCommitted(InSearchText, CommitInfo);
+		bOverrideHandled = true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (!bOverrideHandled)
+	{
+		SetSearchBoxText(InSearchText);
+	}
 }
 
 FReply SContentBrowser::OnSearchKeyDown(const FGeometry& Geometry, const FKeyEvent& InKeyEvent)

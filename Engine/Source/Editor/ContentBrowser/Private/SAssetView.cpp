@@ -38,6 +38,7 @@
 #include "EditorWidgetsModule.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
+#include "Experimental/ContentBrowserSearchOverrideInternal.h"
 #include "Factories/Factory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -1032,7 +1033,7 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 		}
 	}
 
-	// Publish items which originally failed filtering and then were updated to pass it 
+	// Publish items which originally failed filtering and then were updated to pass it
 	for (int32 Index : ItemsPendingPriorityPublish)
 	{
 		if (ensureMsgf(!FilterState[Index].Published, TEXT("Priority-publish item %d was already published. PublishProgress: %d CanPublish: %d"), Index, PublishProgress, CanPublish))
@@ -2656,6 +2657,12 @@ void SAssetView::CalculateThumbnailHintColorAndOpacity()
 
 bool SAssetView::HasItemsPendingFilter() const
 {
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive() && (AssetSearchOverride->HasPendingResults() || !AssetSearchOverride->GetInternalApi().PublishedResults.IsEmpty()))
+	{
+		return true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	return Items->HasItemsPendingFilter();
 }
 
@@ -2679,6 +2686,18 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 	TArray<TSharedPtr<FAssetViewItem>> FilterResults;
 
 	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilterResults);
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+		{
+			AssetSearchOverride->OnItemsAvailable(MakeArrayView(FilterResults));
+			FilterResults.Reset();
+
+			FilterResults.Append(MoveTemp(AssetSearchOverride->GetInternalApi().PublishedResults));
+			AssetSearchOverride->GetInternalApi().PublishedResults.Reset();
+		}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 
 	// exclude duplicates
 	for (TSharedPtr<FAssetViewItem>& Result : FilterResults)
@@ -3781,7 +3800,15 @@ void SAssetView::RefreshFilteredItems()
 	const double RefreshFilteredItemsStartTime = FPlatformTime::Seconds();
 
 	OnInterruptFiltering();
-	
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+	{
+		UE::Editor::ContentBrowser::Extension::FInternalApiWrapper& SearchOverrideApi = AssetSearchOverride->GetInternalApi();
+		SearchOverrideApi.OnFilteringReset();
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	FilteredAssetItems.Reset();
 	AlreadyAddedOriginalAssets.Reset();
 	FilteredAssetItemTypeCounts.Reset();
@@ -4395,6 +4422,14 @@ bool SAssetView::PassesCurrentFrontendFilter(const FContentBrowserItem& Item) co
 void SAssetView::SortList(bool bSyncToSelection)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SAssetView::SortList);
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+	{
+		bPendingSortFilteredItems = false;
+		return;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	if ( !IsRenamingAsset() )
 	{
@@ -6882,6 +6917,23 @@ void SAssetView::SetFilterBar(TSharedPtr<SFilterList> InFilterBar)
 void SAssetView::SetShouldFilterItem(FOnShouldFilterItem InCallback)
 {
 	OnShouldFilterItem = MoveTemp(InCallback);
+	RequestQuickFrontendListRefresh();
+}
+
+void SAssetView::SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> InOverride)
+{
+	AssetSearchOverride = MoveTemp(InOverride);
+	if (AssetSearchOverride.IsValid())
+	{
+		AssetSearchOverride->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SAssetView::OnSearchOverrideToggled);
+		AssetSearchOverride->GetInternalApi().OnRequestSetUserSearching.BindSP(this, &SAssetView::SetUserSearching);
+		AssetSearchOverride->GetInternalApi().OnRequestQuickFrontendListRefresh.BindSP(this, &SAssetView::RequestQuickFrontendListRefresh);
+	}
+	RequestQuickFrontendListRefresh();
+}
+
+void SAssetView::OnSearchOverrideToggled()
+{
 	RequestQuickFrontendListRefresh();
 }
 

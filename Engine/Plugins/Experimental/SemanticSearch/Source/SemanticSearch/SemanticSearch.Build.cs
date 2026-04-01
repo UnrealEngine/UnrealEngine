@@ -18,7 +18,6 @@ public class SemanticSearch : ModuleRules
 				"AssetRegistry",
 				"Core",
 				"CoreUObject",
-				"DerivedDataCache",
 				"Engine",
 				"HTTP",
 				"ImageCore",
@@ -28,5 +27,10 @@ public class SemanticSearch : ModuleRules
 				"FAISS"
 			});
 
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"DerivedDataCache",
+			});
 	}
 }
