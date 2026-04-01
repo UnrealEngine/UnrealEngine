@@ -2779,6 +2779,7 @@ private:
 	friend class FVisibilityTaskData;
 
 	void PrepareViewStateForVisibility(const FSceneTexturesConfig& SceneTexturesConfig);
+	void PrepareViewStatePrevFrameViewInfo();
 
 	bool bShadowDepthRenderCompleted;
 

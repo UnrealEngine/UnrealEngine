@@ -5203,12 +5203,6 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 	bool bFreezeTemporalSequences = bFreezeTemporalHistories || CVarFreezeTemporalSequences.GetValueOnRenderThread() != 0;
 #endif
 
-	// Load this field once so it has a consistent value for all views (and to avoid the atomic load in the loop).
-	// While the value may not be perfectly in sync when we render other view families, this is ok as this
-	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
-	// Therefore it is acceptable for some view families to be a frame or so behind others.
-	uint32 CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter.Load();
-
 	// Setup motion blur parameters (also check for camera movement thresholds)
 	for(int32 ViewIndex = 0;ViewIndex < AllViews.Num();ViewIndex++)
 	{
@@ -5510,6 +5504,25 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 
 			View.ViewMatrices.HackAddTemporalAAProjectionJitter(FVector2D(SampleX * 2.0f / View.ViewRect.Width(), SampleY * -2.0f / View.ViewRect.Height()));
 		}
+	}
+}
+
+void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
+{
+	// Load this field once so it has a consistent value for all views (and to avoid the atomic load in the loop).
+	// While the value may not be perfectly in sync when we render other view families, this is ok as this
+	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
+	// Therefore it is acceptable for some view families to be a frame or so behind others.
+	uint32 CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter.Load();
+
+	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
+	{
+		FViewInfo& View = *AllViews[ViewIndex];
+		FSceneViewState* ViewState = View.ViewState;
+
+#if DO_CHECK || USING_CODE_ANALYSIS
+		check(View.VerifyMembersChecks());
+#endif
 
 		// Setup a new FPreviousViewInfo from current frame infos.
 		FPreviousViewInfo NewPrevViewInfo;

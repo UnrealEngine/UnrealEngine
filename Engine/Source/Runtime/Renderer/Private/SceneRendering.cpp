@@ -4312,6 +4312,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
+		// This must be done after ViewExtension->PreRenderView_RenderThread performs any updates to the camera position
+		PrepareViewStatePrevFrameViewInfo();
+
 		if (ViewFamily.EngineShowFlags.LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
 		{
 			const FPaniniProjectionConfig PaniniProjection = FPaniniProjectionConfig::ReadCVars();
