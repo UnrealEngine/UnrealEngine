@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commands/ECASaveCommands.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor.h"
+#include "EditorValidatorSubsystem.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
@@ -197,12 +200,60 @@ FECACommandResult FECACommand_SaveAllDirty::Execute(const TSharedPtr<FJsonObject
 	}
 
 	TSharedPtr<FJsonObject> Result = MakeResult();
-	Result->SetNumberField(TEXT("saved_count"), SavedCount);
-	Result->SetNumberField(TEXT("failed_count"), FailedCount);
-	Result->SetArrayField(TEXT("saved_packages"), SavedArray);
+
+	// Optional post-save validation
+	bool bValidate = false;
+	GetBoolParam(Params, TEXT("validate"), bValidate, false);
+	int32 ValidationErrors   = 0;
+	int32 ValidationWarnings = 0;
+	if (bValidate && SavedCount > 0)
+	{
+		UEditorValidatorSubsystem* ValidatorSubsystem = GEditor
+			? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>()
+			: nullptr;
+		if (ValidatorSubsystem)
+		{
+			FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry"));
+			if (AssetRegistryModule)
+			{
+				IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
+				TArray<FAssetData> AssetsToValidate;
+				for (const TSharedPtr<FJsonValue>& SavedVal : SavedArray)
+				{
+					FString PkgName;
+					if (SavedVal.IsValid() && SavedVal->TryGetString(PkgName))
+					{
+						TArray<FAssetData> Found;
+						AssetRegistry.GetAssetsByPackageName(FName(*PkgName), Found);
+						AssetsToValidate.Append(Found);
+					}
+				}
+				if (!AssetsToValidate.IsEmpty())
+				{
+					FValidateAssetsSettings ValidationSettings;
+					ValidationSettings.bSkipExcludedDirectories = false;
+					ValidationSettings.bCollectPerAssetDetails  = false;
+					ValidationSettings.bShowIfNoFailures        = false;
+					FValidateAssetsResults ValidationResults;
+					ValidatorSubsystem->ValidateAssetsWithSettings(AssetsToValidate, ValidationSettings, ValidationResults);
+					ValidationErrors   = ValidationResults.NumInvalid;
+					ValidationWarnings = ValidationResults.NumWarnings;
+				}
+			}
+		}
+	}
+
+	Result->SetNumberField(TEXT("saved_count"),   SavedCount);
+	Result->SetNumberField(TEXT("failed_count"),  FailedCount);
+	Result->SetArrayField (TEXT("saved_packages"), SavedArray);
 	if (FailedCount > 0)
 	{
 		Result->SetArrayField(TEXT("failed_packages"), FailedArray);
+	}
+	if (bValidate)
+	{
+		Result->SetNumberField(TEXT("validation_errors"),   ValidationErrors);
+		Result->SetNumberField(TEXT("validation_warnings"), ValidationWarnings);
 	}
 	return FECACommandResult::Success(Result);
 }

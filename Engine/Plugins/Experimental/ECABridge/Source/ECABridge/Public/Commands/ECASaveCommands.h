@@ -47,8 +47,16 @@ class FECACommand_SaveAllDirty : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("save_all_dirty"); }
-	virtual FString GetDescription() const override { return TEXT("Save all modified assets to disk"); }
+	virtual FString GetDescription() const override { return TEXT("Save all modified assets to disk. Pass validate:true to also run UE Data Validation on each saved asset and surface any validator errors in the result."); }
 	virtual FString GetCategory() const override { return TEXT("Asset"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("validate"), TEXT("bool"), TEXT("If true, run UE Data Validation on all saved assets after saving (same checks as Asset Check panel). Errors appear in 'validation_errors', warnings in 'validation_warnings' in the result."), false },
+		};
+	}
+
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };
 
