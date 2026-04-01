@@ -246,6 +246,8 @@ private:
 	/** The event that are registered by the view to the sources. */
 	TArray<FBoundEvent> BoundEvents;
 
+	TMap<TPair<int32 /* Source Index */, int32 /* Field Index */>, FDelegateHandle> RegisteredBindings;
+
 	UPROPERTY(VisibleAnywhere, Transient, Category = "View")
 	TArray<TObjectPtr<UMVVMViewExtension>> Extensions;
 
