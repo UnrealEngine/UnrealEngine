@@ -12,7 +12,6 @@ class UOptimusKernelSource :
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
 	void SetSource(FString const& InSource)
 	{
 		Source = InSource;
@@ -24,11 +23,8 @@ public:
 		return Source;
 	}
 	//~ End UComputeKernelSource Interface.
-#endif
 
 protected:
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FString Source;
-#endif
 };

@@ -20,10 +20,8 @@ class UComputeKernelSource : public UObject
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
 	/** Get kernel source code ready for HLSL compilation. */
 	virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
-#endif
 
 	/** Kernel entry point. */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Kernel")
@@ -33,7 +31,6 @@ public:
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Kernel")
 	FIntVector GroupSize = FIntVector(64, 1, 1);
 
-#if WITH_EDITORONLY_DATA
 	/** Base permutations exposed by the kernel. These will be extended by further permutations declared in any linked data providers. */
 	UPROPERTY(VisibleAnywhere, meta = (ShowOnlyInnerProperties), Category = "Kernel")
 	FComputeKernelPermutationSet PermutationSet;
@@ -53,7 +50,6 @@ public:
 	/* Named external outputs for the kernel. These must be fulfilled by linked data providers. */
 	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = "External")
 	TArray<FShaderFunctionDefinition> ExternalOutputs;
-#endif // WITH_EDITORONLY_DATA
 };
 
 /** Simple concrete implementation of UComputeKernelSource with contained source text property. */
@@ -63,17 +59,13 @@ class UComputeKernelSourceWithText final : public UComputeKernelSource
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITORONLY_DATA
 	/* Kernel source text. */
 	UPROPERTY(EditAnywhere, Category = "Kernel")
 	FString SourceText;
-#endif
 
-#if WITH_EDITOR
 	//~ Begin UComputeKernelSource Interface.
 	UE_API virtual FString GetSource() const override;
 	//~ End UComputeKernelSource Interface.
-#endif
 };
 
 #undef UE_API

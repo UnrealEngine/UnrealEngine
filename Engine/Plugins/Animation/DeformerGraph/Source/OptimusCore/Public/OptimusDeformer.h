@@ -300,9 +300,7 @@ public:
 
 	
 	/// Graph compilation
-#if WITH_EDITOR
 	UE_API bool Compile();
-#endif
 
 	/** Returns a multicast delegate that can be subscribed to listen for the start of compilation. */
 	FOptimusCompileBegin& GetCompileBeginDelegate()  { return CompileBeginDelegate; }
@@ -544,13 +542,11 @@ private:
 	UE_API void OnGraphRenamedOrRemoved(UOptimusNodeGraph* InGraph) const;
 	UE_API void UpdateFunctionReferenceNodeDisplayName(const FOptimusFunctionGraphIdentifier& InRenamedFunction);
 	
-#if WITH_EDITOR
 	/// Compile a node graph to a compute graph. Returns one or two complete compute graphs if compilation succeeded. 
 	UE_API FOptimusNodeGraphCompilationResult CompileNodeGraphToComputeGraphs(
 		const UOptimusNodeGraph *InNodeGraph,
 		TFunction<void(EOptimusDiagnosticLevel, FText, const UObject*)> InErrorReporter
 		);
-#endif
 
 	UE_API void OnDataTypeChanged(FName InTypeName);
 

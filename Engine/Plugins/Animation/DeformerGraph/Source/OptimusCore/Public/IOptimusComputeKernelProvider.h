@@ -71,7 +71,6 @@ class IOptimusComputeKernelProvider
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
 	/**
 	 * Return an UOptimusKernelSource object, from a compute kernel node state that implements
 	 * this interface.
@@ -90,7 +89,6 @@ public:
 		FOptimus_InterfaceBindingMap& OutInputDataBindings,
 		FOptimus_InterfaceBindingMap& OutOutputDataBindings
 	) const = 0;
-#endif
 
 	/** Returns the execution domain that this kernel should iterate over */
 	virtual FOptimusExecutionDomain GetExecutionDomain() const = 0;
