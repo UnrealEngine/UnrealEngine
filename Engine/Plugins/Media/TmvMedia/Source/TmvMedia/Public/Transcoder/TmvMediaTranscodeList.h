@@ -134,10 +134,16 @@ public:
 	//~ End UObject
 
 private:
+	/** Generates a unique new item name of the form "JobItem_N". */
+	FString GenerateNewItemName() const;
+
+	/** Generates a unique duplicate name for the given source name, e.g. "Foo_Dup", "Foo_Dup2". */
+	FString GenerateDuplicateName(const FString& InSourceName) const;
+
 	/** Main list of all job items. */
 	UPROPERTY()
 	TArray<FTmvMediaTranscodeListItem> Items;
-	
+
 	/** Delegate for item editing events. */
 	FOnItemEvent OnItemEvent;
 };
