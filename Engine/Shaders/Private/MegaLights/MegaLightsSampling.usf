@@ -460,10 +460,7 @@ void GenerateLightSamplesCS(
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("Weight sum : "));
 					Print(DebugContext, LightSampler.WeightSum, FontValue);
-				}
-
-				if (DebugContext.bIsActive)
-				{
+				
 					Newline(DebugContext);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("LightId | Weight | History | AsVis | Trace | UV"), FontSilver);
@@ -602,7 +599,7 @@ void GenerateLightSamplesCS(
 					{						
 						Newline(DebugContext);
 						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
-						Print(DebugContext, CandidateLightSample.Weight, FontValue);
+						Print(DebugContext, LightSample.Weight, FontValue);
 
 						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
 						uint VisibleInLastFrameMaskDebug = 0;

@@ -533,7 +533,7 @@ void ShadeLightSamplesCS(
 
 				RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
 				RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
-				RWShadingConfidence[ScreenCoord] = WeightRatioSum;
+				RWShadingConfidence[ScreenCoord] = UseShadingConfidence ? WeightRatioSum : 0.0;
 			}
 
 			if (DebugContext.bIsActive)
