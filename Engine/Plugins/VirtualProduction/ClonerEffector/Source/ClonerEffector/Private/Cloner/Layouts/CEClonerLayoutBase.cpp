@@ -355,7 +355,6 @@ void UCEClonerLayoutBase::PostLoad()
 	}
 
 #if WITH_EDITOR
-	extern CORE_API bool GIsEditor;
 	if (NiagaraSystem && !GIsEditor && UE::ClonerEffector::Private::CVarUpdateSystemAfterLoad.GetValueOnAnyThread())
 	{
 		// This is done in loading time to not pay this cost in activation time

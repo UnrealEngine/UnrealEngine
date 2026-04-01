@@ -498,7 +498,6 @@ void UCEClonerComponent::InitializeCloner()
 	bClonerInitialized = true;
 
 #if WITH_EDITOR
-	extern CORE_API bool GIsEditor;
 	if (GIsEditor)
 	{
 		OnVisualizerSpriteVisibleChanged();
@@ -1453,35 +1452,34 @@ void UCEClonerComponent::UpdateClonerMeshes()
 	if (ClonerTree.bItemAttachmentsDirty)
 	{
 		// Resize mesh array properly
-		if (MeshData.Num() > ClonerTree.RootItemAttachments.Num())
-		{
-			MeshData.SetNum(ClonerTree.RootItemAttachments.Num());
-		}
+		MeshData.SetNum(ClonerTree.RootItemAttachments.Num());
 
 		// Set baked meshes in mesh renderer array
 		for (TConstEnumerateRef<FCEClonerAttachmentRootItem> RootItem : EnumerateRange(ClonerTree.RootItemAttachments))
 		{
-			UStaticMesh* StaticMesh = RootItem->MergedBakedMesh.Get();
-			const int32 Index = RootItem.GetIndex();
+			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = MeshData[RootItem.GetIndex()];
 
-			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = !MeshData.IsValidIndex(Index) ? MeshData.AddDefaulted_GetRef() : MeshData[Index];
-			bMeshChanged |= MeshProperties.Mesh != StaticMesh;
-
-			if (StaticMesh && StaticMesh->GetNumTriangles(0) > 0)
+			UStaticMesh* TargetStaticMesh = RootItem->MergedBakedMesh.Get();
+			if (TargetStaticMesh && TargetStaticMesh->GetNumTriangles(0) <= 0)
 			{
-				MeshProperties.Mesh = StaticMesh;
+				TargetStaticMesh = nullptr;
 			}
-			else
-			{
-				MeshProperties.Mesh = nullptr;
-			}
+			bMeshChanged = bMeshChanged || MeshProperties.Mesh != TargetStaticMesh;
+			MeshProperties.Mesh = TargetStaticMesh;
 
 			if (const AActor* RootActor = RootItem->RootActor.Get())
 			{
 				if (const USceneComponent* SceneComponent = RootActor->GetRootComponent())
 				{
-					MeshProperties.Rotation = GlobalRotation + SceneComponent->GetRelativeRotation();
-					MeshProperties.Scale = GlobalScale * SceneComponent->GetRelativeScale3D();
+					const FRotator TargetRotation = GlobalRotation + SceneComponent->GetRelativeRotation();
+					const FVector TargetScale = GlobalScale * SceneComponent->GetRelativeScale3D();
+
+					bMeshChanged = bMeshChanged 
+						|| !MeshProperties.Rotation.Equals(TargetRotation)
+						|| !MeshProperties.Scale.Equals(TargetScale);
+
+					MeshProperties.Rotation = TargetRotation;
+					MeshProperties.Scale = TargetScale;
 				}
 			}
 		}
@@ -1491,16 +1489,22 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	for (const TObjectPtr<UCEClonerExtensionBase>& ActiveExtension : ActiveExtensions)
 	{
+		// Extensions can override mesh renderer meshes array
+		bMeshChanged |= ActiveExtension->OnUpdateClonerMeshes(MeshData);
+	}
+
+	bMeshChanged = bMeshChanged || ClonerTree.RootItemAttachments.Num() != MeshData.Num();
+	if (!bMeshChanged)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<UCEClonerExtensionBase>& ActiveExtension : ActiveExtensions)
+	{
 		ActiveExtension->OnClonerMeshesUpdated();
 	}
 
-	// Extensions could override mesh renderer meshes array
-	bMeshChanged |= ClonerTree.RootItemAttachments.Num() != MeshData.Num();
-
-	if (bMeshChanged)
-	{
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshData.Num())
-	}
+	UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshData.Num());
 
 	// Set new number of meshes in renderer
 	SetIntParameter(TEXT("MeshNum"), MeshData.Num());
