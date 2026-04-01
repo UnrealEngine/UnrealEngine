@@ -36,8 +36,6 @@ struct FCompression
 	*	NAME_Oodle	Unused
 	*/
 
-	CORE_API static void Init(void);
-
 	/** Time spent compressing data in cycles. */
 	CORE_API static TAtomic<uint64> CompressorTimeCycles;
 	/** Number of bytes before compression.		*/

@@ -2733,14 +2733,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	GLogConsole = GScopedLogConsole.Get();
 #endif
 
-	// init Oodle here ; note Decompressions are okay to run before this point
+	// init Oodle here
 	FOodleDataCompression::StartupPreInit();
-	
-#if WITH_ENGINE
-	// install named compression format modular features
-	// must be done after FCommandLine and DLL dirs are set up
-	FCompression::Init();
-#endif
 
 	{
 		SCOPED_BOOT_TIMING("LoadPreInitModules");

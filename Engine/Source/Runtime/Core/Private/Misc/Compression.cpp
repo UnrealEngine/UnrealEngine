@@ -487,16 +487,6 @@ uint32 FCompression::GetCompressorVersion(FName FormatName)
 	return 0;
 }
 
-void FCompression::Init(void)
-{
-	FScopeLock Lock(&CompressionFormatsCriticalSection);
-	
-	// CompressionFormatInitOnFirstUseFromLock is safe to call multiple times
-	FOodleDataCompression::CompressionFormatInitOnFirstUseFromLock();
-
-	// OodleDataCompressionFormatInitOnFirstUseFromLock added it to the ModularFeatures list
-}
-
 ICompressionFormat* FCompression::GetCompressionFormat(FName FormatName, bool bErrorOnFailure)
 {
 	FScopeLock Lock(&CompressionFormatsCriticalSection);
@@ -506,11 +496,11 @@ ICompressionFormat* FCompression::GetCompressionFormat(FName FormatName, bool bE
 	{
 		if ( FormatName == NAME_Oodle )
 		{
-			// CompressionFormatInitOnFirstUseFromLock is a nop if already done
-			// this should now usually be done by FCompression::Init from LaunchEngineLoop
-			// but we need to keep this init-on-first-use here for the test harness
+			// Oodle ICompressionFormat is created on first use :
 			// inside CompressionFormatsCriticalSection lock
 			FOodleDataCompression::CompressionFormatInitOnFirstUseFromLock();
+
+			// OodleDataCompressionFormatInitOnFirstUseFromLock added it to the ModularFeatures list
 		}
 
 		TArray<ICompressionFormat*> Features = IModularFeatures::Get().GetModularFeatureImplementations<ICompressionFormat>(COMPRESSION_FORMAT_FEATURE_NAME);
