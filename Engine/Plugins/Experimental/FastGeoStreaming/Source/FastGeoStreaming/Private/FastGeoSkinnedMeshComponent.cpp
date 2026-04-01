@@ -233,6 +233,26 @@ void FFastGeoSkinnedMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMateri
 			{
 				AddMaterial(SlotMat.MaterialInterface);
 			}
+			if (SlotMat.OverlayMaterialInterface)
+			{
+				AddMaterial(SlotMat.OverlayMaterialInterface);
+			}
+		}
+	}
+
+	// Component overlay material
+	const FSkinnedMeshSceneProxyDesc& Desc = GetSkinnedMeshSceneProxyDesc();
+	if (Desc.OverlayMaterial)
+	{
+		AddMaterial(Desc.OverlayMaterial);
+	}
+
+	// Component per-slot overlay materials
+	for (const TObjectPtr<UMaterialInterface>& Mat : Desc.MaterialSlotsOverlayMaterial)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
 		}
 	}
 }

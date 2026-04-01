@@ -216,6 +216,26 @@ void FFastGeoStaticMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMateria
 			{
 				AddMaterial(SlotMat.MaterialInterface);
 			}
+			if (SlotMat.OverlayMaterialInterface)
+			{
+				AddMaterial(SlotMat.OverlayMaterialInterface);
+			}
+		}
+	}
+
+	// Component overlay material
+	const FStaticMeshSceneProxyDesc& Desc = GetStaticMeshSceneProxyDesc();
+	if (Desc.OverlayMaterial)
+	{
+		AddMaterial(Desc.OverlayMaterial);
+	}
+
+	// Component per-slot overlay materials
+	for (const TObjectPtr<UMaterialInterface>& Mat : Desc.MaterialSlotsOverlayMaterial)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
 		}
 	}
 }
