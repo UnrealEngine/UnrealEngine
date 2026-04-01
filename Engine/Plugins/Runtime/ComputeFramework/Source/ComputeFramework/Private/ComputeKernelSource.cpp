@@ -4,8 +4,6 @@
 
 #include "Internationalization/Regex.h"
 
-#if WITH_EDITOR
-
 /** Strip regex escape characters that can be in EntryPoint since it is a user editable string. */
 static FString StripRegexCharacters(const FString& Input)
 {
@@ -70,5 +68,3 @@ FString UComputeKernelSourceWithText::GetSource() const
 
 	return SourceText;
 }
-
-#endif // WITH_EDITOR
