@@ -19,6 +19,7 @@
 
 #include "Internationalization/Regex.h"
 #include "Containers/StaticArray.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -65,6 +66,21 @@ void UPCGCustomHLSLSettings::PostLoad()
 		NumElementsX = NumElements2D_DEPRECATED.X;
 		NumElementsY = NumElements2D_DEPRECATED.Y;
 		NumElements2D_DEPRECATED = FIntPoint(0, 0);
+	}
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGCustomHLSLAttributeCreationSettingsToggle)
+	{
+		// For old nodes: enable the toggle if any output pin already has manually authored attribute keys,
+		// so existing settings remain visible after the upgrade. New nodes default to false (hidden).
+		bPerPinAttributeCreationSettings = false;
+		for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
+		{
+			if (OutputPin.PropertiesGPU.CreatedKernelAttributeKeys.Num() > 0)
+			{
+				bPerPinAttributeCreationSettings = true;
+				break;
+			}
+		}
 	}
 #endif
 
@@ -1213,12 +1229,16 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		// Static initialization to zero is allowed for pins that the kernel is not controlling, and is not currently implemented for textures.
 		Properties.PropertiesGPU.bShowInitializeToZeroSetting = !bInitModeDrivenByKernel
 			&& (!!(Properties.AllowedTypes & EPCGDataType::Point) || !!(Properties.AllowedTypes & EPCGDataType::Param));
+
+		// Show the legacy "Attributes to Create" array only when the user has explicitly opted in.
+		Properties.PropertiesGPU.bShowCreatedAttributesSettings = bPerPinAttributeCreationSettings;
 	}
 }
 
 void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 {
-	// Make sure all the output attributes are up-to-date on their identifiers.
+	// Keep identifiers on manually-authored CreatedKernelAttributeKeys in sync with their selectors.
+	// These authored entries are still respected (as a base that HLSL inference augments).
 	bool bMarkedDirty = false;
 	for (FPCGPinPropertiesGPU& OutputPin : OutputPins)
 	{

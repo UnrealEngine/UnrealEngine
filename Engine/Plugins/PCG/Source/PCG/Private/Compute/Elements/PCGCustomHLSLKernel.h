@@ -9,6 +9,17 @@
 
 #include "PCGCustomHLSLKernel.generated.h"
 
+/** Helper struct for serializing per-pin created attribute key lists. */
+USTRUCT()
+struct FPCGKernelAttributeKeyList
+{
+    GENERATED_BODY()
+
+public:
+    UPROPERTY()
+    TArray<FPCGKernelAttributeKey> Keys;
+};
+
 USTRUCT()
 struct FPCGParsedAttributeFunction
 {
@@ -139,7 +150,7 @@ protected:
 	// ~End UPCGComputeKernel interface
 
 	void InitEntryPoint();
-	void PopulateAttributeKeysFromPinSettings();
+	void PopulateAttributeKeys();
 	void ParseShaderSource();
 	void CreateParsedSources();
 	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
@@ -176,6 +187,11 @@ protected:
 
 	UPROPERTY()
 	FPCGPinDataLabels PinDataLabels;
+
+	/** Per-output-pin created attribute keys, combining manually authored CreatedKernelAttributeKeys and
+	 *  keys inferred from HLSL Set/AtomicAdd calls. Populated during editor init, serialized for runtime use. */
+	UPROPERTY()
+	TMap<FName, FPCGKernelAttributeKeyList> PinCreatedAttributeKeys;
 
 	/** Properties that need to be fully allocated per pin. Note, we use an integer instead of EPCGPointNativeProperties directly because bitflag enums don't serialize correctly. */
 	UPROPERTY()

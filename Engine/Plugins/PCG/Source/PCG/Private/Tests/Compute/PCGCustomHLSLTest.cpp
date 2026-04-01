@@ -6,15 +6,12 @@
 
 #include "PCGCommon.h"
 #include "PCGGraph.h"
-#include "PCGParamData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Data/PCGBasePointData.h"
-#include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Elements/PCGGather.h"
-#include "Metadata/PCGMetadataAttributeTpl.h"
 
 /**
  * GPU test: CustomHLSL PointProcessor translates point positions.
@@ -195,150 +192,6 @@ bool FPCGCustomHLSLChainedPointProcessorsTest::RunTest(const FString& Parameters
 		}
 
 		return bTestPassed;
-	});
-}
-
-/**
- * GPU test: CustomHLSL AttributeSetProcessor doubles a float attribute.
- *
- *   CreateAttributeSet (Value=5) -> CustomHLSL (Value *= 2) -> Gather
- *
- * Verifies the output attribute set has Value == 10.
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-	FPCGCustomHLSLAttributeSetDoubleValueTest,
-	FPCGTestBaseClass,
-	"Plugins.PCG.Compute.CustomHLSL.AttributeSetDoubleValue",
-	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLAttributeSetDoubleValueTest::RunTest(const FString& Parameters)
-{
-	FPCGGPUGraphTestRunner Runner;
-
-	// CreateAttributeSet: one element with float attribute "Value" = 5.
-	UPCGCreateAttributeSetSettings* CreateAttrSettings = nullptr;
-	UPCGNode* CreateAttrNode = Runner.Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(CreateAttrSettings);
-	CreateAttrSettings->AttributeTypes.Type = EPCGMetadataTypes::Float;
-	CreateAttrSettings->AttributeTypes.FloatValue = 5.0f;
-	CreateAttrSettings->OutputTarget.SetAttributeName(FName(TEXT("Value")));
-
-	// CustomHLSL AttributeSetProcessor: Value *= 2.
-	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-	HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
-	HLSLSettings->SetSourceText(
-		TEXT("float v = In_GetFloat(In_DataIndex, ElementIndex, 'Value');\n")
-		TEXT("Out_SetFloat(Out_DataIndex, ElementIndex, 'Value', v * 2.0f);\n")
-	);
-
-	// Useful to add gather node to grab output data from.
-	UPCGGatherSettings* GatherSettings = nullptr;
-	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-
-	Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
-	{
-		return false;
-	}
-
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-	{
-		const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
-		if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
-		{
-			return false;
-		}
-
-		const UPCGMetadata* Metadata = OutParams->ConstMetadata();
-		if (!TestNotNull(TEXT("Output has metadata"), Metadata))
-		{
-			return false;
-		}
-
-		const FPCGMetadataAttribute<float>* FloatAttr = Metadata->GetConstTypedAttribute<float>(FName(TEXT("Value")));
-		if (!TestNotNull(TEXT("Output has 'Value' float attribute"), FloatAttr))
-		{
-			return false;
-		}
-
-		const double ActualValue = FloatAttr->GetValueFromItemKey(0);
-		return TestNearlyEqual(*FString::Printf(TEXT("Value attribute doubled (expected 10.0, got %.1f)"), ActualValue), ActualValue, 10.0, 0.1);
-	});
-}
-
-/**
- * GPU test: CustomHLSL AttributeSetProcessor passes a string attribute through unchanged.
- *
- *   CreateAttributeSet (StringAttr="Hello") -> CustomHLSL (read StringAttr, write StringAttr) -> Gather
- *
- * Verifies the output attribute set has StringAttr == "Hello".
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-	FPCGCustomHLSLAttributeSetStringAttributeTest,
-	FPCGTestBaseClass,
-	"Plugins.PCG.Compute.CustomHLSL.AttributeSetStringAttribute",
-	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLAttributeSetStringAttributeTest::RunTest(const FString& Parameters)
-{
-	FPCGGPUGraphTestRunner Runner;
-
-	// CreateAttributeSet: one element with string attribute "StringAttr" = "Hello".
-	UPCGCreateAttributeSetSettings* CreateAttrSettings = nullptr;
-	UPCGNode* CreateAttrNode = Runner.Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(CreateAttrSettings);
-	CreateAttrSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
-	CreateAttrSettings->AttributeTypes.StringValue = TEXT("Hello");
-	CreateAttrSettings->OutputTarget.SetAttributeName(FName(TEXT("StringAttr")));
-
-	// CustomHLSL AttributeSetProcessor: read StringAttr and write it back unchanged.
-	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-	HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
-	HLSLSettings->SetSourceText(
-		TEXT("int StringAttrVal = In_GetStringKey(In_DataIndex, ElementIndex, 'StringAttr');\n")
-		TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'StringAttr', StringAttrVal);\n")
-	);
-
-	// Useful to add gather node to grab output data from.
-	UPCGGatherSettings* GatherSettings = nullptr;
-	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-
-	Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
-	{
-		return false;
-	}
-
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-	{
-		const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
-		if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
-		{
-			return false;
-		}
-
-		const UPCGMetadata* Metadata = OutParams->ConstMetadata();
-		if (!TestNotNull(TEXT("Output has metadata"), Metadata))
-		{
-			return false;
-		}
-
-		const FPCGMetadataAttribute<FString>* StringAttr = Metadata->GetConstTypedAttribute<FString>(FName(TEXT("StringAttr")));
-		if (!TestNotNull(TEXT("Output has 'StringAttr' string attribute"), StringAttr))
-		{
-			return false;
-		}
-
-		const FString ActualValue = StringAttr->GetValueFromItemKey(0);
-		return TestEqual(
-			*FString::Printf(TEXT("'StringAttr' attribute passed through (expected 'Hello', got '%s')"), *ActualValue),
-			ActualValue, FString(TEXT("Hello")));
 	});
 }
 

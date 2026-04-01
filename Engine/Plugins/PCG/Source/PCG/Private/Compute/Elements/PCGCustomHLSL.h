@@ -97,6 +97,9 @@ public:
 
 	/** Sets the kernel type and updates pin settings and declarations. */
 	void SetKernelType(EPCGKernelType InKernelType);
+
+	/** Sets bPerPinAttributeCreationSettings. When false (default), authored CreatedKernelAttributeKeys are ignored and only HLSL inference applies. */
+	void SetPerPinAttributeCreationSettings(bool bInValue) { bPerPinAttributeCreationSettings = bInValue; }
 #endif
 
 #if WITH_EDITOR
@@ -223,6 +226,10 @@ protected:
 	/** Mute uninitialized data errors. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bMuteUnwrittenPinDataErrors = false;
+
+	/** Expose a per-pin "Attributes to Create" array so attributes can be manually specified. Attributes written via Set calls in HLSL (e.g. Out_SetFloat) are now inferred automatically, so this is no longer required. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings")
+	bool bPerPinAttributeCreationSettings = false;
 
 #if WITH_EDITORONLY_DATA
 	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.

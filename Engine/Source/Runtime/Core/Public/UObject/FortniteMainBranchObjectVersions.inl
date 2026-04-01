@@ -805,5 +805,8 @@ FORTNITE_MAIN_VERSION(CompactDynamicDelegatePayloads, 263)
 // Added bone attachment serialization for UInstancedSkinnedMeshComponent
 FORTNITE_MAIN_VERSION(InstancedSkinnedMeshBoneAttachments, 264)
 
+// Added toggle to show/hide per-pin attribute creation settings on PCG Custom HLSL nodes
+FORTNITE_MAIN_VERSION(PCGCustomHLSLAttributeCreationSettingsToggle, 265)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

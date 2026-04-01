@@ -184,8 +184,12 @@ void UPCGCustomHLSLKernel::InitializeInternal()
 	Super::InitializeInternal();
 
 	InitEntryPoint();
-	PopulateAttributeKeysFromPinSettings();
+
+	// Must run before PopulateAttributeKeys to populate ParsedSources.
 	ParseShaderSource();
+
+	// Combine CreatedKernelAttributeKeys + inferred HLSL keys into PinCreatedAttributeKeys.
+	PopulateAttributeKeys();
 }
 #endif // WITH_EDITOR
 
@@ -316,10 +320,14 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		return nullptr;
 	}
 
-	// Add attributes that will be created for this pin on the GPU. This will stomp any existing attributes if they collide!
-	for (const FPCGKernelAttributeKey& CreatedKey : OutputPinProperties->PropertiesGPU.CreatedKernelAttributeKeys)
+	// Add attributes created for this output pin. PinCreatedAttributeKeys is pre-computed during editor init
+	// (in PopulateAttributeKeys) from both manually-authored CreatedKernelAttributeKeys and HLSL Set/AtomicAdd calls.
+	if (const FPCGKernelAttributeKeyList* CreatedKeyList = PinCreatedAttributeKeys.Find(InOutputPinLabel))
 	{
-		OutDataDesc->AddAttributeToAllData(CreatedKey, InBinding);
+		for (const FPCGKernelAttributeKey& CreatedKey : CreatedKeyList->Keys)
+		{
+			OutDataDesc->AddAttributeToAllData(CreatedKey, InBinding);
+		}
 	}
 
 	// Try to propagate string keys across node. Not trivial because there could be one or more string key attributes on input pins and on output pins,
@@ -805,25 +813,64 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 	}
 }
 
-void UPCGCustomHLSLKernel::PopulateAttributeKeysFromPinSettings()
+void UPCGCustomHLSLKernel::PopulateAttributeKeys()
 {
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
-	// Process each output pin for any new attributes they want to create.
-	for (const FPCGPinPropertiesGPU& OutputPin : CustomHLSLSettings->OutputPins)
+	PinCreatedAttributeKeys.Reset();
+
+	// Pass 1: seed from manually-authored CreatedKernelAttributeKeys on each output pin, but only when the user
+	// has explicitly enabled per-pin attribute creation settings. When disabled, only HLSL inference is used.
+	if (CustomHLSLSettings->bPerPinAttributeCreationSettings)
 	{
-		for (const FPCGKernelAttributeKey& AuthoredKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
+		for (const FPCGPinPropertiesGPU& OutputPin : CustomHLSLSettings->OutputPins)
 		{
-			if (AuthoredKey.IsValid())
+			for (const FPCGKernelAttributeKey& AuthoredKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
 			{
-				KernelAttributeKeys.AddUnique(AuthoredKey);
+				if (AuthoredKey.IsValid())
+				{
+					KernelAttributeKeys.AddUnique(AuthoredKey);
+					PinCreatedAttributeKeys.FindOrAdd(OutputPin.Label).Keys.AddUnique(AuthoredKey);
+				}
 			}
+		}
+	}
+
+	// Pass 2: augment with attributes inferred from HLSL Set/AtomicAdd calls in ParsedSources.
+	// ParseShaderSource() already added these to KernelAttributeKeys, but we also need them in PinCreatedAttributeKeys.
+	for (const FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)
+	{
+		for (const FPCGParsedAttributeFunction& AttrFunc : ParsedSource.AttributeFunctions)
+		{
+			const bool bIsSet = (AttrFunc.FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword);
+			const bool bIsAtomicAdd = (AttrFunc.FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword);
+			if (!bIsSet && !bIsAtomicAdd)
+			{
+				continue;
+			}
+
+			const FPCGKernelAttributeKey InferredKey(FPCGAttributePropertySelector::CreateSelectorFromString(AttrFunc.AttributeName), static_cast<EPCGKernelAttributeType>(AttrFunc.AttributeType));
+			if (!InferredKey.IsValid())
+			{
+				continue;
+			}
+
+			const FName PinLabel(*AttrFunc.PinLabel);
+			TArray<FPCGKernelAttributeKey>& PinKeys = PinCreatedAttributeKeys.FindOrAdd(PinLabel).Keys;
+			if (PinKeys.Contains(InferredKey))
+			{
+				continue;
+			}
+
+			PinKeys.Add(InferredKey);
 		}
 	}
 }
 
 void UPCGCustomHLSLKernel::ParseShaderSource()
 {
+	KernelAttributeKeys.Reset();
+
 	CreateParsedSources();
 
 	static const TArray<FString> AttributeTypeStrings =
