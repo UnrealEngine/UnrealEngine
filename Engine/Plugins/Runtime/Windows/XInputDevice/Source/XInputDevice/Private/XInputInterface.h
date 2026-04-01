@@ -70,6 +70,9 @@ public:
 	virtual void Tick( float DeltaTime ) override {};
 	virtual bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar ) { return false; }
 
+	// XInputGetState() is a stateless poll with no game-thread restrictions per Microsoft docs.
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
+
 private:
 
 	XInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& MessageHandler, bool bShouldBePrimaryDevice );

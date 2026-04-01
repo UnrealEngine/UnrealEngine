@@ -117,6 +117,8 @@ public:
 	{
 	}
 
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
+
 	virtual void Tick(float DeltaTime) override
 	{
 	}

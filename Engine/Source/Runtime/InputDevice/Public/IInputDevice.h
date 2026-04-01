@@ -10,6 +10,22 @@ enum class FForceFeedbackChannelType;
 struct FInputDeviceProperty;
 
 /**
+ * Governs which thread is allowed to call Tick() and SendControllerEvents() on an IInputDevice.
+ * Output methods (SetChannelValue, SetChannelValues, SetLightColor, SetDeviceProperty, haptics, etc.)
+ * are always called from the game thread regardless of this affinity declaration.
+ *
+ * Default is GameThreadOnly — existing third-party IInputDevice plugins require no changes.
+ */
+enum class EInputDeviceThreadAffinity : uint8
+{
+	/** Device must be ticked by the game thread. Safe for all legacy and Win32 message-pump devices. */
+	GameThreadOnly,
+
+	/** Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents() must be thread-safe. */
+	InputThreadSafe,
+};
+
+/**
  * Input device interface.
  * Useful for plugins/modules to support custom external input devices.
  */
@@ -23,6 +39,14 @@ public:
 
 	/** Poll for controller state and send events if needed */
 	virtual void SendControllerEvents() = 0;
+
+	/**
+	 * Returns the thread affinity for this input device — which thread is permitted to call
+	 * Tick() and SendControllerEvents(). Defaults to GameThreadOnly so existing devices
+	 * require no changes. Override and return InputThreadSafe only if both methods are
+	 * fully thread-safe (no game-thread-only APIs, no UObjects, no Slate calls).
+	 */
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const { return EInputDeviceThreadAffinity::GameThreadOnly; }
 
 	/** Set which MessageHandler will get the events from SendControllerEvents. */
 	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler ) = 0;

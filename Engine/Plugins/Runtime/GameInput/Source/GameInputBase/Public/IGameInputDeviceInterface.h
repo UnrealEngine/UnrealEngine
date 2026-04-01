@@ -32,6 +32,8 @@ public:
 protected:
 
 	//~ Begin IInputDevice interface
+	// GameInput polling is designed for multi-threaded access per Microsoft docs.
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
 	GAMEINPUTBASE_API virtual void Tick(float DeltaTime) override;
 	GAMEINPUTBASE_API virtual void SendControllerEvents() override;
 	GAMEINPUTBASE_API virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
