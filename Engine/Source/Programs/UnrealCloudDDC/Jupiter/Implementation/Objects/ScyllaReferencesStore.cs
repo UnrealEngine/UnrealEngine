@@ -744,8 +744,8 @@ namespace Jupiter.Implementation
 				try
 				{
 					Task addTask = _mapper.InsertAsync<ScyllaBucket>(new ScyllaBucket(ns, bucket));
-					addedBuckets.Add(bucket);
 					await addTask;
+					addedBuckets.Add(bucket);
 				}
 				catch (QueryExecutionException e)
 				{
