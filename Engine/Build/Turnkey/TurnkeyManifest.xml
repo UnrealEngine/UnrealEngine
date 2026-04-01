@@ -20,4 +20,14 @@
         <Source HostPlatform="Mac">https://redirector.gvt1.com/edgedl/android/studio/install/2024.1.2.13/android-studio-2024.1.2.13-mac.dmg</Source>
     </FileSource>
 
+    <FileSource>
+        <Platform>Android</Platform>
+        <Type>Misc</Type>
+        <Name>AndroidSDKCommandlineTools</Name>
+		<!-- Android SDK Command-line Tools 20.0 -->
+        <Source HostPlatform="Win64">https://dl.google.com/android/repository/commandlinetools-win-14742923_latest.zip</Source>
+        <Source HostPlatform="Linux">https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip</Source>
+		<Source HostPlatform="Mac">https://dl.google.com/android/repository/commandlinetools-mac-14742923_latest.zip</Source>
+    </FileSource>
+
 </TurnkeyManifest>
