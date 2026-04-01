@@ -527,6 +527,8 @@ void CORE_API CompressionFormatInitOnFirstUseFromLock()
 	if ( GlobalOodleDataCompressionFormat != nullptr )
 		return;
 
+	check( IsInGameThread() );
+
 	GlobalOodleDataCompressionFormat = CreateOodleDataCompressionFormat();
 }
 
