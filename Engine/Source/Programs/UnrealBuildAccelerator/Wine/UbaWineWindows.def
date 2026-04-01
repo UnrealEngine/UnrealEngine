@@ -21,6 +21,7 @@ EXPORTS
 	SocketSetSendBuf
 	SocketSetPriority
 	SocketRecv
+	SocketRecv2
 	SocketSend
 	SocketCheckConnect
 	SocketShouldPoll

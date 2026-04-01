@@ -130,6 +130,10 @@ extern "C" int WINAPI SocketRecv(uba::Socket s, void* data, int len)
 {
 	return uba::SocketRecv(s, data, len);
 }
+extern "C" int WINAPI SocketRecv2(uba::Socket s, uba::RecvBuf* bufs, int bufCount)
+{
+	return uba::SocketRecv2(s, bufs, bufCount);
+}
 extern "C" int WINAPI SocketSend(uba::Socket s, uba::SendBuf* bufs, int bufCount)
 {
 	return uba::SocketSend(s, bufs, bufCount);
