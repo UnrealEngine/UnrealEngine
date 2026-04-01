@@ -1,51 +1,51 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVRotateAxillaryBranchesSettings.h"
+#include "PVRotateBranchesSettings.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
-#define LOCTEXT_NAMESPACE "PVRotateAxillaryBranchesSettings"
+#define LOCTEXT_NAMESPACE "PVRotateBranchesSettings"
 
 #if WITH_EDITOR
-FText UPVRotateAxillaryBranchesSettings::GetDefaultNodeTitle() const
-{ 
-	return LOCTEXT("NodeTitle", "RotateAxillaryBranches"); 
+FText UPVRotateBranchesSettings::GetDefaultNodeTitle() const
+{
+	return LOCTEXT("NodeTitle", "RotateBranches");
 }
 
-FText UPVRotateAxillaryBranchesSettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
+FText UPVRotateBranchesSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
 		"Rotates the axillary branches around the apical direction of its parent branch."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 #endif
 
-FPCGDataTypeIdentifier UPVRotateAxillaryBranchesSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVRotateBranchesSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGDataTypeIdentifier UPVRotateAxillaryBranchesSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVRotateBranchesSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVRotateAxillaryBranchesSettings::CreateElement() const
+FPCGElementPtr UPVRotateBranchesSettings::CreateElement() const
 {
-	return MakeShared<FPVRotateAxillaryBranchesElement>();
+	return MakeShared<FPVRotateBranchesElement>();
 }
 
-bool FPVRotateAxillaryBranchesElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVRotateBranchesElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVRotateAxillaryBranchesElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVRotateBranchesElement::Execute);
 
 	check(InContext);
 
-	const UPVRotateAxillaryBranchesSettings* Settings = InContext->GetInputSettings<UPVRotateAxillaryBranchesSettings>();
+	const UPVRotateBranchesSettings* Settings = InContext->GetInputSettings<UPVRotateBranchesSettings>();
 	check(Settings);
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
@@ -56,7 +56,7 @@ bool FPVRotateAxillaryBranchesElement::ExecuteInternal(FPCGContext* InContext) c
 
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
-			FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(Settings->RotateAxillaryBranchesParams, OutCollection);
+			FPVRotateBranches::ApplyRotateBranches(Settings->RotateBranchesParams, OutCollection);
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);

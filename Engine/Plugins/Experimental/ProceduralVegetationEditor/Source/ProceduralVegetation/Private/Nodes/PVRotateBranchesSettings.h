@@ -3,17 +3,17 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
-#include "Implementations/PVRotateAxillaryBranches.h"
-#include "PVRotateAxillaryBranchesSettings.generated.h"
+#include "Implementations/PVRotateBranches.h"
+#include "PVRotateBranchesSettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVRotateAxillaryBranchesSettings : public UPVBaseSettings
+class UPVRotateBranchesSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationRotateAxillaryBranches")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationRotateBranches")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
@@ -28,11 +28,11 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "RotateAxillaryBranches", meta = (ShowOnlyInnerProperties, PCG_Overridable))
-	FPVRotateAxillaryBranchesParams RotateAxillaryBranchesParams;
+	UPROPERTY(EditAnywhere, Category = "RotateBranches", meta = (ShowOnlyInnerProperties, PCG_Overridable))
+	FPVRotateBranchesParams RotateBranchesParams;
 };
 
-class FPVRotateAxillaryBranchesElement : public FPVBaseElement
+class FPVRotateBranchesElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
