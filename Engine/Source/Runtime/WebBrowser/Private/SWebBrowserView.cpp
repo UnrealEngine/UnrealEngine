@@ -296,6 +296,40 @@ FReply SWebBrowserView::OnFocusReceived(const FGeometry& MyGeometry, const FFocu
 	return Reply;
 }
 
+void SWebBrowserView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnDragEnter(MyGeometry, DragDropEvent);
+	}
+}
+
+FReply SWebBrowserView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		return BrowserWindow->OnDragOver(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
+}
+
+void SWebBrowserView::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnDragLeave(DragDropEvent);
+	}
+}
+
+FReply SWebBrowserView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		return BrowserWindow->OnDrop(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
+}
+
 void SWebBrowserView::HandleWindowActivated()
 {
 	if (BrowserViewport.IsValid())

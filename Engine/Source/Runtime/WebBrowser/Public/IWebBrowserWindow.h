@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Input/CursorReply.h"
+#include "Input/DragAndDrop.h"
 #include "Input/Reply.h"
 #include "Widgets/SWindow.h"
 #include "SWebBrowser.h"
@@ -281,6 +282,39 @@ public:
 
 	/** Called when Capture lost */
 	virtual void OnCaptureLost() = 0;
+
+	/**
+	 * Notify the browser that a drag operation has entered the window.
+	 *
+	 * @param MyGeometry The Geometry of the browser
+	 * @param DragDropEvent Information about the drag event
+	 */
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) = 0;
+
+	/**
+	 * Notify the browser that a drag operation is moving over the window.
+	 *
+	 * @param MyGeometry The Geometry of the browser
+	 * @param DragDropEvent Information about the drag event
+	 * @return FReply indicating how the event was handled
+	 */
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) = 0;
+
+	/**
+	 * Notify the browser that a drag operation has left the window.
+	 *
+	 * @param DragDropEvent Information about the drag event
+	 */
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) = 0;
+
+	/**
+	 * Notify the browser that a drag operation has been released on it.
+	 *
+	 * @param MyGeometry The Geometry of the browser
+	 * @param DragDropEvent Information about the drag event
+	 * @return FReply indicating how the event was handled
+	 */
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) = 0;
 
 	/**
 	 * Returns true if the browser can navigate backwards.

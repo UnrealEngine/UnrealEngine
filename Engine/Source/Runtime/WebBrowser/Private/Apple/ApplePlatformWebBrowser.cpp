@@ -2150,4 +2150,26 @@ void FWebBrowserWindow::FloatingCloseButtonPressed()
 		OnFloatingCloseButtonPressed().Execute();
 	}
 }
+
+void FWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FWebBrowserWindow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}
+
+void FWebBrowserWindow::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FWebBrowserWindow::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}
 #endif

@@ -8,6 +8,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "PlatformHttp.h"
 #include "WebBrowserLog.h"
 
 #if WITH_CEF3
@@ -3154,6 +3155,147 @@ bool FCEFWebBrowserWindow::IsInDragRegion(const FIntPoint& Point)
 		}
 	}
 	return false;
+}
+
+void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (!IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<FExternalDragOperation> ExternalDragOp = DragDropEvent.GetOperationAs<FExternalDragOperation>();
+	if (!ExternalDragOp.IsValid())
+	{
+		return;
+	}
+
+	CefRefPtr<CefDragData> DragData = CefDragData::Create();
+
+	if (ExternalDragOp->HasFiles())
+	{
+		const TArray<FString>& Files = ExternalDragOp->GetFiles();
+		for (const FString& FilePath : Files)
+		{
+			DragData->AddFile(TCHAR_TO_WCHAR(*FilePath), CefString());
+		}
+	}
+
+	if (ExternalDragOp->HasText())
+	{
+		const FString& Text = ExternalDragOp->GetText();
+		if (Text.StartsWith(TEXT("file://")))
+		{
+			// Convert file URL to a local file path and add as a file:
+			// file://[/]C:/path/to/file -> C:/path/to/file (Windows)
+			// file://[/]path/to/file -> /path/to/file (Unix)
+			FString FilePath = Text.RightChop(7);
+			// Remove any left '/' in front of the Windows drive
+			if (FilePath.Len() >= 3 && FilePath[2] == TEXT(':'))
+			{
+				FilePath = FilePath.RightChop(1);
+			}
+			// Add any missing '/' in front of the Unix path
+			if (FilePath.Len() >= 2 && FilePath[1] != TEXT(':') && FilePath[0] != TEXT('/'))
+			{
+				FilePath.InsertAt(0, TEXT('/'));
+			}
+
+			// URL decode the path (handle %20 for spaces, etc.)
+			FilePath = FPlatformHttp::UrlDecode(FilePath);
+			FPaths::NormalizeFilename(FilePath);
+
+			DragData->AddFile(TCHAR_TO_WCHAR(*FilePath), CefString());
+		}
+		else if (Text.StartsWith(TEXT("http://")) || Text.StartsWith(TEXT("https://")))
+		{
+			DragData->SetLinkURL(TCHAR_TO_WCHAR(*Text));
+			DragData->SetLinkTitle(TCHAR_TO_WCHAR(*Text));
+		}
+		else
+		{
+			DragData->SetFragmentText(TCHAR_TO_WCHAR(*Text));
+		}
+	}
+
+	// Convert the mouse position to CEF coordinates
+	CefMouseEvent MouseEvent = GetCefMouseEvent(MyGeometry, DragDropEvent, false);
+
+	InternalCefBrowser->GetHost()->DragTargetDragEnter(DragData, MouseEvent, DRAG_OPERATION_COPY);
+}
+
+FReply FCEFWebBrowserWindow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (!IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FExternalDragOperation> ExternalDragOp = DragDropEvent.GetOperationAs<FExternalDragOperation>();
+	if (!ExternalDragOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Check if we have any supported drag data
+	if (!ExternalDragOp->HasFiles() && !ExternalDragOp->HasText())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Convert the mouse position to CEF coordinates
+	CefMouseEvent MouseEvent = GetCefMouseEvent(MyGeometry, DragDropEvent, false);
+
+	// Allow all common operations - CEF will determine what's actually allowed based on the drag data
+	CefBrowserHost::DragOperationsMask AllowedOps = static_cast<CefBrowserHost::DragOperationsMask>(
+		DRAG_OPERATION_COPY | DRAG_OPERATION_MOVE | DRAG_OPERATION_LINK);
+
+	InternalCefBrowser->GetHost()->DragTargetDragOver(MouseEvent, AllowedOps);
+
+	return FReply::Handled();
+}
+
+void FCEFWebBrowserWindow::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	if (!IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<FExternalDragOperation> ExternalDragOp = DragDropEvent.GetOperationAs<FExternalDragOperation>();
+	if (!ExternalDragOp.IsValid())
+	{
+		return;
+	}
+
+	InternalCefBrowser->GetHost()->DragTargetDragLeave();
+}
+
+FReply FCEFWebBrowserWindow::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (!IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FExternalDragOperation> ExternalDragOp = DragDropEvent.GetOperationAs<FExternalDragOperation>();
+	if (!ExternalDragOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Check if we have any supported drag data
+	if (!ExternalDragOp->HasFiles() && !ExternalDragOp->HasText())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Convert the mouse position to CEF coordinates
+	CefMouseEvent MouseEvent = GetCefMouseEvent(MyGeometry, DragDropEvent, false);
+
+	InternalCefBrowser->GetHost()->DragTargetDrop(MouseEvent);
+
+	return FReply::Handled();
 }
 
 #endif
