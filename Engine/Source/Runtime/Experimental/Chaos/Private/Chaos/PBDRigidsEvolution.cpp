@@ -38,7 +38,7 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarAccelerationStructureIsolateQueryOnlyObjects(TEXT("p.Chaos.AccelerationStructureIsolateQueryOnlyObjects"), AccelerationStructureIsolateQueryOnlyObjects, TEXT("Set to 1: QueryOnly Objects will not be moved to acceleration structures on the Physics Thread"));
 
 	CHAOS_API int32 AccelerationStructureSplitStaticAndDynamic = 1;
-	FAutoConsoleVariableRef CVarAccelerationStructureSplitStaticAndDynamic(TEXT("p.Chaos.AccelerationStructureSplitStaticDynamic"), AccelerationStructureSplitStaticAndDynamic, TEXT("Set to 1: Sort Dynamic and Static bodies into seperate acceleration structures, any other value will disable the feature"));
+	FAutoConsoleVariableRef CVarAccelerationStructureSplitStaticAndDynamic(TEXT("p.Chaos.AccelerationStructureSplitStaticDynamic"), AccelerationStructureSplitStaticAndDynamic, TEXT("Set to 1: Sort Dynamic and Static bodies into separate acceleration structures, any other value will disable the feature"));
 
 	CHAOS_API int32 AccelerationStructureUseDynamicTree = 1;
 	FAutoConsoleVariableRef CVarAccelerationStructureUseDynamicTree(TEXT("p.Chaos.AccelerationStructureUseDynamicTree"), AccelerationStructureUseDynamicTree, TEXT("Use a dynamic BVH tree structure for dynamic objects"));
@@ -1280,7 +1280,7 @@ namespace Chaos
 		const EObjectStateType InitialState = Particle->ObjectState();
 		Particle->SetSleepType(InSleepType);
 		const EObjectStateType ObjectState = Particle->ObjectState();
-		
+
 		if (FPBDRigidClusteredParticleHandle* ClusteredParticle = Particle->CastToClustered())
 		{
 			Particles.SetClusteredParticleSOA(ClusteredParticle);
@@ -1298,6 +1298,9 @@ namespace Chaos
 				Particles.MarkTransientDirtyParticle(Particle);
 			}
 		}
+
+		// Refresh cached sleep thresholds on the island node so that the island manager respects the new sleep type
+		IslandManager.UpdateParticleMaterial(Particle);
 	}
 
 	void FPBDRigidsEvolutionBase::DisableParticles(const TSet<FGeometryParticleHandle*>& InParticles)

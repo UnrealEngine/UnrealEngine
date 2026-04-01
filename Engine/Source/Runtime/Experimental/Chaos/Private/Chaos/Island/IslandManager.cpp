@@ -2691,6 +2691,14 @@ namespace Chaos::Private
 				continue;
 			}
 
+			// The particle SleepType may have changed since the node cached thresholds
+			// This is needed because we have API on the particle to SetSleepType which doesn't end up updating thresholds which is done when setting SleepType via FPBDRigidsEvolutionBase::SetParticleSleepType
+			if (Rigid->SleepType() == ESleepType::NeverSleep)
+			{
+				bWithinSleepThreshold = false;
+				break;
+			}
+
 			UpdateParticleSleepMetrics(*Rigid, Dt);
 
 			// Did we exceed the velocity threshold?
@@ -2868,6 +2876,14 @@ namespace Chaos::Private
 			if (Rigid == nullptr)
 			{
 				continue;
+			}
+
+			// The particle SleepType may have changed since the node cached thresholds
+			// This is needed because we have API on the particle to SetSleepType which doesn't end up updating thresholds which is done when setting SleepType via FPBDRigidsEvolutionBase::SetParticleSleepType
+			if (Rigid->SleepType() == ESleepType::NeverSleep)
+			{
+				bAllNodesSleeping = false;
+				break;
 			}
 
 			// Check the particle state against the thresholds
