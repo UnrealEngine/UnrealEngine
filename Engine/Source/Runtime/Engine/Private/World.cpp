@@ -10385,6 +10385,23 @@ FPrimaryAssetId UWorld::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
+static IInterface_PostProcessVolume* ResolvePPVEntry(
+	const UWorld::FPostProcessVolumeEntry& Entry,
+	TSharedPtr<IInterface_PostProcessVolume>& OutPinned)
+{
+	OutPinned = nullptr;
+	if (Entry.IsType<TWeakInterfacePtr<IInterface_PostProcessVolume>>())
+	{
+		return Entry.Get<TWeakInterfacePtr<IInterface_PostProcessVolume>>().Get();
+	}
+	if (Entry.IsType<TWeakPtr<IInterface_PostProcessVolume>>())
+	{
+		OutPinned = Entry.Get<TWeakPtr<IInterface_PostProcessVolume>>().Pin();
+		return OutPinned.Get();
+	}
+	return Entry.Get<IInterface_PostProcessVolume*>();
+}
+
 static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& PropertiesA, const FPostProcessVolumeProperties& PropertiesB, double SizeB)
 {
 	if (PropertiesA.Priority != PropertiesB.Priority)
@@ -10406,16 +10423,40 @@ static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& Properties
 	return PropertiesA.VolumeGuid < PropertiesB.VolumeGuid;
 }
 
-void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
+void UWorld::FPostProcessVolumeIterator::FIterator::AdvanceToValid()
 {
-	int32 NumVolumes = PostProcessVolumesWeak.Num();
-	FPostProcessVolumeProperties TargetProperties = InVolume->GetProperties();
+	PinnedPtr = nullptr;
+	Current = nullptr;
+	while (Index < Entries.Num())
+	{
+		const FPostProcessVolumeEntry& Entry = Entries[Index];
+		Current = ResolvePPVEntry(Entry, PinnedPtr);
+
+		if (Current)
+		{
+			break;
+		}
+		else
+		{
+			++Index;
+		}
+	}
+}
+
+void UWorld::InsertPostProcessVolumeEntry(FPostProcessVolumeEntry InVolume)
+{
+	TSharedPtr<IInterface_PostProcessVolume> InVolumeSharedPtr = nullptr;
+	IInterface_PostProcessVolume* InVolumeRaw = ResolvePPVEntry(InVolume, InVolumeSharedPtr);
+
+	int32 NumVolumes = PostProcessVolumeEntries.Num();
+	FPostProcessVolumeProperties TargetProperties = InVolumeRaw->GetProperties();
 	int32 InsertIndex = 0;
+	TSharedPtr<IInterface_PostProcessVolume> CurrentPinned;
 	// TODO: replace with binary search.
 	while (InsertIndex < NumVolumes)
 	{
-		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[InsertIndex].Get();
-		if (CurrentVolume == InVolume)
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[InsertIndex], CurrentPinned);
+		if (CurrentVolume == InVolumeRaw)
 		{
 			return;
 		}
@@ -10442,8 +10483,8 @@ void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 	// have been reached in the loop.
 	for (int32 Index = InsertIndex + 1; Index < NumVolumes; )
 	{
-		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[Index].Get();
-		if (CurrentVolume == InVolume)
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index], CurrentPinned);
+		if (CurrentVolume == InVolumeRaw)
 		{
 			return;
 		}
@@ -10459,18 +10500,49 @@ void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 		}
 	}
 
-	PostProcessVolumesWeak.Insert(TWeakInterfacePtr<IInterface_PostProcessVolume>(InVolume), InsertIndex);
+	PostProcessVolumeEntries.Insert(MoveTemp(InVolume), InsertIndex);
 	PostProcessVolumeCachedSizes.Insert(TargetProperties.Size, InsertIndex);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	PostProcessVolumes.Insert(InVolume, InsertIndex);
+	PostProcessVolumes.Insert(InVolumeRaw, InsertIndex);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
+{
+	check(InVolume);
+
+	// Is InVolume a UObject?
+	TWeakInterfacePtr<IInterface_PostProcessVolume> WeakInterfacePtr { InVolume };
+	if (WeakInterfacePtr.Get())
+	{
+		FPostProcessVolumeEntry Entry;
+		Entry.Set<TWeakInterfacePtr<IInterface_PostProcessVolume>>(WeakInterfacePtr);
+		InsertPostProcessVolumeEntry(MoveTemp(Entry));
+	}
+	else
+	{
+		// InVolume is not a UObject; store as a raw pointer.
+		FPostProcessVolumeEntry Entry;
+		Entry.Set<IInterface_PostProcessVolume*>(InVolume);
+		InsertPostProcessVolumeEntry(MoveTemp(Entry));
+	}
+}
+
+void UWorld::InsertPostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume)
+{
+	check(InVolume);
+
+	FPostProcessVolumeEntry Entry;
+	Entry.Set<TWeakPtr<IInterface_PostProcessVolume>>(InVolume.ToWeakPtr());
+	InsertPostProcessVolumeEntry(MoveTemp(Entry));
 }
 
 bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
-	for (int32 Index = 0, NumVolumes = PostProcessVolumesWeak.Num(); Index < NumVolumes; )
+	TSharedPtr<IInterface_PostProcessVolume> CurrentPinned;
+	for (int32 Index = 0, NumVolumes = PostProcessVolumeEntries.Num(); Index < NumVolumes; )
 	{
-		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[Index].Get();
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index], CurrentPinned);
 		if (!CurrentVolume) // stale entry, volume was destroyed
 		{
 			RemovePostProcessVolume(Index);
@@ -10492,7 +10564,7 @@ bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 
 void UWorld::RemovePostProcessVolume(int32 Index)
 {
-	PostProcessVolumesWeak.RemoveAt(Index);
+	PostProcessVolumeEntries.RemoveAt(Index);
 	PostProcessVolumeCachedSizes.RemoveAt(Index);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	PostProcessVolumes.RemoveAt(Index);
@@ -10686,12 +10758,9 @@ void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneVi
 	SceneView->FinalPostProcessDebugInfo.Reset();
 #endif
 
-	for (const TWeakInterfacePtr<IInterface_PostProcessVolume>& PPVolumeWeak : PostProcessVolumesWeak)
+	for (IInterface_PostProcessVolume& PPVolume : GetPostProcessVolumeIterator())
 	{
-		if (IInterface_PostProcessVolume* PPVolume = PPVolumeWeak.Get())
-		{
-			DoPostProcessVolume(PPVolume, ViewLocation, SceneView);
-		}
+		DoPostProcessVolume(&PPVolume, ViewLocation, SceneView);
 	}
 }
 

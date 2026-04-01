@@ -1271,15 +1271,9 @@ namespace UE
 
 		void DoPostProcessBlend(const FVector& InViewLocation, const UWorld* InWorld, const FMinimalViewInfo& InViewInfo, FSceneView* InOutView)
 		{
-			for (const TWeakInterfacePtr<IInterface_PostProcessVolume>& PPVolumeWeak : InWorld->GetPostProcessVolumes())
+			for (IInterface_PostProcessVolume& PPVolume : InWorld->GetPostProcessVolumeIterator())
 			{
-				IInterface_PostProcessVolume* PPVolume = PPVolumeWeak.Get();
-				if (!PPVolume)
-				{
-					continue;
-				}
-
-				const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
+				const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
 
 				// Skip any volumes which are disabled
 				if (!VolumeProperties.bIsEnabled)
@@ -1292,7 +1286,7 @@ namespace UE
 				if (!VolumeProperties.bIsUnbound)
 				{
 					float DistanceToPoint = 0.0f;
-					PPVolume->EncompassesPoint(InViewLocation, 0.0f, &DistanceToPoint);
+					PPVolume.EncompassesPoint(InViewLocation, 0.0f, &DistanceToPoint);
 
 					if (DistanceToPoint >= 0 && DistanceToPoint < VolumeProperties.BlendRadius)
 					{

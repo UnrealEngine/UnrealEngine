@@ -1909,30 +1909,97 @@ public:
 	DECLARE_EVENT_TwoParams(UWorld, FOnBeginPostProcessSettings, FVector, FSceneView*);
 	FOnBeginPostProcessSettings OnBeginPostProcessSettings;
 
-	/** Inserts a post process volume into the world in priority order */
+	// Storing PPVs safely is somewhat awkward due to historical API decisions.
+	// We want to store IInterface_PostProcessVolume*, but callers do not always properly call the Remove function,
+	// which leads to dangling pointers.
+	// Most PPVs are UObject-based, and so can use TWeakInterfacePtr to detect object expiration.
+	// However, some usages implement IInterface_PostProcessVolume directly without the UObject inheritance, 
+	// in which case TWeakInterfacePtr doesn't work. For these cases we have TWeakPtr as a safe option.
+	// The API signature historically allows for passing a raw pointer though, so we also support those cases for now.
+	// TLDR: Variant type for PPV storage: UObject-based PPVs use TWeakInterfacePtr (detects stale entries),
+	// non-UObject shared-ownership PPVs use TWeakPtr (detects stale entries),
+	// non-UObject raw pointer PPVs are assumed always valid.
+	using FPostProcessVolumeEntry = TVariant<
+		TWeakInterfacePtr<IInterface_PostProcessVolume>,
+		TWeakPtr<IInterface_PostProcessVolume>,
+		IInterface_PostProcessVolume*>;
+
+	/** Iterator range over post process volumes in ascending priority order, filtering out invalid/expired entries. */
+	struct FPostProcessVolumeIterator
+	{
+		struct FSentinel {};
+
+		struct FIterator
+		{
+			FIterator(const TConstArrayView<FPostProcessVolumeEntry> InEntries, int32 InIndex)
+				: Entries(InEntries), Index(InIndex)
+			{
+				AdvanceToValid();
+			}
+
+			IInterface_PostProcessVolume& operator*() const { return *Current; }
+
+			FIterator& operator++()
+			{
+				++Index;
+				AdvanceToValid();
+				return *this;
+			}
+
+			bool operator!=(FSentinel) const { return Current != nullptr; }
+
+		private:
+			UE_API void AdvanceToValid();
+
+			const TConstArrayView<FPostProcessVolumeEntry> Entries;
+			int32 Index;
+			TSharedPtr<IInterface_PostProcessVolume> PinnedPtr;
+			IInterface_PostProcessVolume* Current = nullptr;
+		};
+
+		explicit FPostProcessVolumeIterator(const TArray<FPostProcessVolumeEntry>& InEntries)
+			: Entries(InEntries)
+		{}
+
+		FIterator begin() const { return FIterator(Entries, 0); }
+		FSentinel end() const { return {}; }
+
+	private:
+		const TConstArrayView<FPostProcessVolumeEntry> Entries;
+	};
+
+	/** Inserts a non-UObject post process volume with shared ownership into the world in priority order */
+	UE_API void InsertPostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume);
+
+	/** Inserts a UObject-based post process volume into the world in priority order */
 	UE_API void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
 	/** Removes a post process volume from the world.  Returns true if it was successfully removed. */
 	UE_API bool RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
-	
+
+	bool RemovePostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume)
+	{
+		return RemovePostProcessVolume(InVolume.Get());
+	}
+
 	/** Called when a scene view for this world needs the worlds post process settings computed */
 	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
 
-	/** Return an array of post processing volumes, sorted in ascending order of priority. */
-	const TArray<TWeakInterfacePtr<IInterface_PostProcessVolume>>& GetPostProcessVolumes() const
+	/** Returns an iterator over post process volumes in ascending priority order, filtering out invalid entries. */
+	FPostProcessVolumeIterator GetPostProcessVolumeIterator() const
 	{
-		return PostProcessVolumesWeak;
+		return FPostProcessVolumeIterator(PostProcessVolumeEntries);
 	}
 
-	UE_DEPRECATED(5.8, "Use GetPostProcessVolumes() instead")
+	UE_DEPRECATED(5.8, "Use GetPostProcessVolumeIterator() instead")
 	TArray<IInterface_PostProcessVolume*> PostProcessVolumes;
 
 
 private:
-	/** Must be identical to `PostProcessVolumes`. TWeakInterfacePtr is used here to detect stale (destroyed) volumes that were not removed. */
-	TArray<TWeakInterfacePtr<IInterface_PostProcessVolume>> PostProcessVolumesWeak;
+	TArray<FPostProcessVolumeEntry> PostProcessVolumeEntries;
+	void InsertPostProcessVolumeEntry(FPostProcessVolumeEntry InVolume);
 	void RemovePostProcessVolume(int32 Index); // do not make public, indices are unstable
-	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumes above. */
+	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumeEntries above. */
 	TArray<double> PostProcessVolumeCachedSizes;
 public:
 
