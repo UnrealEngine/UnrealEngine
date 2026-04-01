@@ -310,6 +310,13 @@ private:
 	mutable FInterpCurveVector ProjectedSplineCurve;
 	mutable FCriticalSection ProjectedSplineCurveMutex;
 
+	/** Delegate handle for listening to undo/redo on the spline component */
+	FDelegateHandle OnSplineTransactedHandle;
+
+	/** Register/unregister the OnObjectTransacted listener for the spline component */
+	void RegisterSplineTransactedDelegate();
+	void UnregisterSplineTransactedDelegate();
+
 	friend class MegaMeshSplineModifierLocals::FBackgroundOp; // for FSharedData
 };
 } // namespace UE::MeshPartition

@@ -22,6 +22,7 @@
 #include "CleaningOps/RemeshMeshOp.h"
 #include "Curves/CurveFloat.h"
 #include "Kismet2/ComponentEditorUtils.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SplineUtil.h"
@@ -97,6 +98,7 @@ USplineModifier::USplineModifier()
 
 USplineModifier::~USplineModifier()
 {
+	UnregisterSplineTransactedDelegate();
 }
 
 void USplineModifier::PreEditChange(FProperty* InPropertyAboutToChange)
@@ -162,11 +164,13 @@ void USplineModifier::InitializeModifier()
 
 	if (TemplateSplineComponentName.IsEmpty())
 	{
+		RegisterSplineTransactedDelegate();
 		return;
 	}
 
 	if (SplinePtr.IsValid() && SplinePtr->GetName() == TemplateSplineComponentName)
 	{
+		RegisterSplineTransactedDelegate();
 		return;
 	}
 
@@ -181,20 +185,55 @@ void USplineModifier::InitializeModifier()
 			if ((SplineComponent->GetName() == TemplateSplineComponentName) && (SplineComponent->GetOwner() == GetOwner()))
 			{
 				SetSplineComponent(SplineComponent);
+				// SetSplineComponent calls RegisterSplineTransactedDelegate
 				return;
 			}
 		}
 	}
+
+	RegisterSplineTransactedDelegate();
 }
 
 void USplineModifier::UninitializeModifier()
 {
+	UnregisterSplineTransactedDelegate();
+
 	if (EdgeFalloffCurve && EdgeFalloffUpdateHandle.IsValid())
 	{
 		EdgeFalloffCurve->OnUpdateCurve.Remove(EdgeFalloffUpdateHandle);
 	}
 
 	Super::UninitializeModifier();
+}
+
+void USplineModifier::RegisterSplineTransactedDelegate()
+{
+	UnregisterSplineTransactedDelegate();
+
+	const USplineComponent* const Spline = GetSplineComponent();
+	if (!Spline)
+	{
+		return;
+	}
+
+	OnSplineTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddLambda(
+		[this, Spline](UObject* Object, const FTransactionObjectEvent& Transaction)
+		{
+			if (Object == Spline && Transaction.GetEventType() == ETransactionObjectEventType::UndoRedo)
+			{
+				CurrentCachedData.Reset();
+				OnChanged(ComputeBounds(), EChangeType::StateChange);
+			}
+		});
+}
+
+void USplineModifier::UnregisterSplineTransactedDelegate()
+{
+	if (OnSplineTransactedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectTransacted.Remove(OnSplineTransactedHandle);
+		OnSplineTransactedHandle.Reset();
+	}
 }
 
 void USplineModifier::PostEditComponentMove(bool bFinished)
@@ -252,6 +291,8 @@ void USplineModifier::SetSplineComponent(USplineComponent* Spline, bool bUpdate)
 		// silent mode
 		SplinePtr = TSoftObjectPtr<USplineComponent>(FSoftObjectPath(Spline));
 	}
+
+	RegisterSplineTransactedDelegate();
 }
 
 void USplineModifier::BP_SetSplineComponent(USplineComponent* InSplineComponent)
