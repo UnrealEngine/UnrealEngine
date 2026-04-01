@@ -313,3 +313,66 @@ public:
 
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };
+
+/**
+ * Create a complete Widget Blueprint from a JSON spec in a single call.
+ * The spec describes the widget hierarchy, slot properties, optional MVVM viewmodels,
+ * and bindings. This replaces the N-call pattern (create_umg_widget_blueprint + N×add_child_widget
+ * + N×set_slot_property + set_widget_viewmodel + N×add_viewmodel_binding).
+ *
+ * Spec format:
+ *   widget_path     — destination path (e.g. "/Game/UI/WBP_MyWidget")
+ *   parent_class    — optional parent class name (default: UserWidget)
+ *   widgets         — array of widget descriptors (see below)
+ *   viewmodels      — optional array of {name, class} viewmodel contexts
+ *   bindings        — optional array of {widget_name, property, vm_name, vm_property}. All bindings use OneWayToDestination mode. Use add_viewmodel_binding for other modes or conversion functions.
+ *
+ * Widget descriptor fields:
+ *   name, class, is_variable, slot (h_align, v_align, padding, size_rule, size_value, anchors, offsets),
+ *   brush (asset_path, tint, draw_as), post_buffer (buffers, blur_strength), children[]
+ */
+class FECACommand_CreateWidgetFromSpec : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("create_widget_from_spec"); }
+	virtual FString GetDescription() const override { return TEXT("Create a complete Widget Blueprint (hierarchy + slots + MVVM) from a single JSON spec. Replaces the N-call create/add/set pattern with one call. Package/blueprint creation failures are fatal; all other errors (bad widget class, missing parent, etc.) are collected and returned while the blueprint is still saved."); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"),  TEXT("string"), TEXT("Destination asset path (e.g. /Game/UI/WBP_MyWidget)"), true },
+			{ TEXT("parent_class"), TEXT("string"), TEXT("Parent class name (default: UserWidget)"), false },
+			{ TEXT("widgets"),      TEXT("array"),  TEXT("Widget hierarchy descriptors. Each entry: {name, class, is_variable, slot:{h_align,v_align,padding,size_rule,size_value,anchors,offsets}, children:[...], brush:{asset_path,tint,draw_as}, post_buffer:{buffers,blur_strength}}"), false },
+			{ TEXT("viewmodels"),   TEXT("array"),  TEXT("ViewModel contexts: [{class, name(optional)}]. 'name' is informational only \u2014 the context is always registered under the class short name in FN_Main. Bindings must use the class short name in vm_name."), false },
+			{ TEXT("bindings"),          TEXT("array"),  TEXT("MVVM bindings: [{widget_name, property, vm_name, vm_property}]. All bindings use OneWayToDestination mode. For other modes or conversion functions, use add_viewmodel_binding after creation."), false },
+			{ TEXT("design_size_mode"), TEXT("string"), TEXT("Designer canvas size mode: FillScreen, Custom (UE default if omitted), or Desired"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Set the designer canvas size and mode on a Widget Blueprint.
+ * Affects how the widget appears in the WBP designer view.
+ */
+class FECACommand_SetWidgetDesignSize : public IECACommand
+{
+public:
+	virtual FString GetName()        const override { return TEXT("set_widget_design_size"); }
+	virtual FString GetDescription() const override { return TEXT("Set the designer canvas size (DesignTimeSize) and mode on a Widget Blueprint. Use mode='Custom' with size_x/size_y, 'FillScreen', or 'Desired'."); }
+	virtual FString GetCategory()    const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("size_x"),      TEXT("number"), TEXT("Design canvas width in pixels (e.g. 1920)"), false },
+			{ TEXT("size_y"),      TEXT("number"), TEXT("Design canvas height in pixels (e.g. 353)"), false },
+			{ TEXT("mode"),        TEXT("string"), TEXT("Design size mode: Custom, FillScreen, or Desired"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
