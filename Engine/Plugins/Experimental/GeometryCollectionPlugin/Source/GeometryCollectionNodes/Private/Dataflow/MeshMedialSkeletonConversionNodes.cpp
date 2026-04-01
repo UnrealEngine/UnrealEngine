@@ -35,7 +35,10 @@ namespace MeshMedialSkeletonConversionLocals
 
 	void SetSkeletonConversionOptions(UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions& OutOptions,
 		EDataflowMedialSkeletonConversionEdgeWeightMethod EdgeWeightMethod,
-		EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod)
+		EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod,
+		EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod,
+		const FVector& RootSelectionPoint,
+		const FVector& RootSelectionDirection)
 	{
 		using namespace UE::Geometry::MedialAxis;
 		switch (EdgeWeightMethod)
@@ -58,7 +61,27 @@ namespace MeshMedialSkeletonConversionLocals
 		case EDataflowMedialSkeletonConversionMergeDisconnectedMethod::ConnectClosestBones:
 			OutOptions.MergeDisconnectedMethod = FMedialSkeletonToTreeSkeletonOptions::EMergeDisconnectedMethod::ConnectClosestBones;
 			break;
-		}	
+		}
+		switch (SelectRootMethod)
+		{
+		case EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint:
+			OutOptions.SelectRootMethod = FMedialSkeletonToTreeSkeletonOptions::ESelectRootMethod::ClosestToPoint;
+			break;
+		case EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection:
+			OutOptions.SelectRootMethod = FMedialSkeletonToTreeSkeletonOptions::ESelectRootMethod::FarthestInDirection;
+			break;
+		case EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToBoundsCenter:
+			OutOptions.SelectRootMethod = FMedialSkeletonToTreeSkeletonOptions::ESelectRootMethod::ClosestToBoundsCenter;
+			break;
+		case EDataflowMedialSkeletonConversionSelectRootMethod::LargestSphere:
+			OutOptions.SelectRootMethod = FMedialSkeletonToTreeSkeletonOptions::ESelectRootMethod::LargestSphere;
+			break;
+		case EDataflowMedialSkeletonConversionSelectRootMethod::ArrayOrder:
+			OutOptions.SelectRootMethod = FMedialSkeletonToTreeSkeletonOptions::ESelectRootMethod::ArrayOrder;
+			break;
+		}
+		OutOptions.RootSelectionPoint = FVector3d(RootSelectionPoint);
+		OutOptions.RootSelectionDirection = FVector3d(RootSelectionDirection);
 	}
 
 	void SetSkinBindSettings(UE::Geometry::SkinBinding::FBindSettings& OutSettings, EDataflowBindSkeletonMethod BindMethod, float Stiffness, int32 MaxInfluences, int32 VoxelRes)
@@ -132,7 +155,7 @@ void FConvertMedialSkeletonToAnimationSkeletonDataflowNode::Evaluate(UE::Dataflo
 		TArray<FTransform> Poses;
 
 		UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
-		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod);
+		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
 		const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
 		Options.ToHierarchy(InMedialSkeleton.Skeleton, AvoidIntersectingMeshBVH, Parents, Poses, Options, UseRootIndex);
 
@@ -237,7 +260,7 @@ void FSkinMeshViaMedialSkeleton::Evaluate(UE::Dataflow::FContext& Context, const
 			FDynamicMesh3& DynMesh = OutMesh->GetMeshRef();
 
 			UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
-			MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod);
+			MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
 			const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
 			Options.ToDynamicMeshSkeleton(InMedialSkeleton.Skeleton, DynMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Options, UseRootIndex);
 	

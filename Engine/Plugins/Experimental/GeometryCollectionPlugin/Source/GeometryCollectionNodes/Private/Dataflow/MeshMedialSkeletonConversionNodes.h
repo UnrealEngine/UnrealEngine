@@ -33,6 +33,21 @@ enum class EDataflowMedialSkeletonConversionMergeDisconnectedMethod : uint8
 };
 
 UENUM()
+enum class EDataflowMedialSkeletonConversionSelectRootMethod : uint8
+{
+	// Select the cluster closest to the RootSelectionPoint
+	ClosestToPoint,
+	// Select the cluster farthest in the RootSelectionDirection
+	FarthestInDirection,
+	// Select the cluster closest to the bounding box center of the medial skeleton
+	ClosestToBoundsCenter,
+	// Select the cluster with the largest medial sphere radius
+	LargestSphere,
+	// Select the first cluster (index 0)
+	ArrayOrder
+};
+
+UENUM()
 enum class EDataflowBindSkeletonMethod : uint8
 {
 	// Computes the binding strength by computing the Euclidean distance to the closest set of bones,
@@ -69,6 +84,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Options")
 	EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod = EDataflowMedialSkeletonConversionMergeDisconnectedMethod::ConnectClosestBones;
+
+	/** Method to automatically select the root cluster when RootClusterIndex is not specified */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod = EDataflowMedialSkeletonConversionSelectRootMethod::ArrayOrder;
+
+	/** When SelectRootMethod is ClosestToPoint, find the closest cluster to this point */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
+	FVector RootSelectionPoint = FVector::ZeroVector;
+
+	/** When SelectRootMethod is FarthestInDirection, the direction to search along */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
+	FVector RootSelectionDirection = FVector(0, 0, -1);
 
 	/** If non-negative, the index of the medial axis cluster (sphere) to use as the root of the Skeleton */
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
@@ -140,6 +167,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Options")
 	EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod = EDataflowMedialSkeletonConversionMergeDisconnectedMethod::ConnectClosestBones;
+
+	/** Method to automatically select the root cluster when RootClusterIndex is not specified */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod = EDataflowMedialSkeletonConversionSelectRootMethod::ArrayOrder;
+
+	/** When SelectRootMethod is ClosestToPoint, find the closest cluster to this point */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
+	FVector RootSelectionPoint = FVector::ZeroVector;
+
+	/** When SelectRootMethod is FarthestInDirection, the direction to search along */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
+	FVector RootSelectionDirection = FVector(0, 0, -1);
 
 	/** If non-negative, the index of the medial axis cluster (sphere) to use as the root of the Skeleton */
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
