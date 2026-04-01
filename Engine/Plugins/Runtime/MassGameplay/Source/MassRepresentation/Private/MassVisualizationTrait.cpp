@@ -160,7 +160,7 @@ void UMassVisualizationTrait::SanitizeParams(FMassRepresentationParameters& InOu
 
 void UMassVisualizationTrait::SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid /*= false*/, const bool bSkinnedMeshDeterminedInvalid /*= false*/) const
 {
-	if (bStaticMeshDeterminedInvalid || (StaticMeshInstanceDesc.IsValid() == false))
+	if (bStaticMeshDeterminedInvalid)
 	{
 		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
 		{
@@ -171,7 +171,7 @@ void UMassVisualizationTrait::SanitizeMeshParams(FMassRepresentationParameters& 
 		}
 	}
 
-	if (bSkinnedMeshDeterminedInvalid || (SkinnedMeshInstanceDesc.IsValid() == false))
+	if (bSkinnedMeshDeterminedInvalid)
 	{
 		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
 		{
