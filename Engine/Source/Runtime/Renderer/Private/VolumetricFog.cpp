@@ -244,11 +244,6 @@ static int32 GetVolumetricFogGridSizeZ()
 	return FMath::Max(1, GVolumetricFogGridSizeZ);
 }
 
-static bool IsMobileVolumetricFog(const FStaticShaderPlatform Platform)
-{
-	return IsMobilePlatform(Platform) && !MobileSupportsSM5MaterialNodes(Platform);
-}
-
 static FIntPoint GetVolumetricFogTextureResourceRes(const FViewInfo& View)
 {
 	// Allocate texture using scene render targets size so we do not reallocate every frame when dynamic resolution is used in order to avoid resources allocation hitches.
@@ -418,6 +413,15 @@ static bool SetupInjectShadowedLocalLightCommonParameters(
 	return true;
 }
 
+static bool PlatformSupportsShadowedLocalLights(FStaticShaderPlatform Platform)
+{
+	if (IsMobilePlatform(Platform))
+	{
+		return (IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform));
+	}
+	return true;
+}
+
 /** Shader that adds direct lighting contribution from the given light to the current volume lighting cascade. */
 class FInjectShadowedLocalLightPS : public FGlobalShader
 {
@@ -459,7 +463,13 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return !IsMobileVolumetricFog(Parameters.Platform);
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FVirtualShadowMap>() && !DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return PlatformSupportsShadowedLocalLights(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1206,7 +1216,7 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 			PermutationVector.Set<FMegaLights>(false);
 		}
 
-		if (PermutationVector.Get<FLumenGI>())
+		if (PermutationVector.Get<FLumenGI>() || !DoesPlatformSupportDistanceFieldAO(ShaderPlatform))
 		{
 			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
 		}
@@ -1219,25 +1229,16 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		if (PermutationVector.Get< FUbershader>())
 		{
 			PermutationVector.Set<FTemporalReprojection>(true);
-			PermutationVector.Set<FDistanceFieldSkyOcclusion>(true);
+			PermutationVector.Set<FDistanceFieldSkyOcclusion>(DoesPlatformSupportDistanceFieldAO(ShaderPlatform));
 			PermutationVector.Set<FLumenGI>(FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(ShaderPlatform));
 			PermutationVector.Set<FVirtualShadowMap>(DoesPlatformSupportVirtualShadowMaps(ShaderPlatform));
-			PermutationVector.Set<FRaytracedShadowsVolume>(true);
+			PermutationVector.Set<FRaytracedShadowsVolume>(ShouldCompileRayTracingShadersForProject(ShaderPlatform));
 			PermutationVector.Set<FSampleLightFunctionAtlas>(true);
 			PermutationVector.Set<FMegaLights>(MegaLights::ShouldCompileShaders(ShaderPlatform));
 			PermutationVector.Set<FLightSoftFading>(true);
 			PermutationVector.Set<FSuperSampling>(true);
 		}
 
-		if (IsMobileVolumetricFog(FStaticShaderPlatform(ShaderPlatform)))
-		{
-			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
-			PermutationVector.Set<FTemporalReprojection>(false);
-			PermutationVector.Set<FSampleLightFunctionAtlas>(false);
-			PermutationVector.Set<FMegaLights>(false);
-			PermutationVector.Set<FRaytracedShadowsVolume>(false);
-			PermutationVector.Set<FVirtualShadowMap>(false);
-		}
 		return PermutationVector;
 	}
 
@@ -1252,32 +1253,16 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FUbershader>())
 		{
-			if (IsMobileVolumetricFog(FStaticShaderPlatform(Parameters.Platform)))
-			{
-				return 
-					GetIfSupported<FLumenGI>(PermutationVector, FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(Parameters.Platform)) &&
-					PermutationVector.Get<FTemporalReprojection>()==0 &&
-					PermutationVector.Get<FDistanceFieldSkyOcclusion>()==0 &&
-					PermutationVector.Get<FVirtualShadowMap>()==0 &&
-					PermutationVector.Get<FRaytracedShadowsVolume>()==0 &&
-					PermutationVector.Get<FSampleLightFunctionAtlas>()==0 &&
-					PermutationVector.Get<FMegaLights>()==0 &&
-					PermutationVector.Get<FLightSoftFading>() &&
-					PermutationVector.Get<FSuperSampling>();
-			}
-			else
-			{
-				return 
-					GetIfSupported<FLumenGI>(PermutationVector, FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(Parameters.Platform)) &&
-					GetIfSupported<FMegaLights>(PermutationVector, MegaLights::ShouldCompileShaders(Parameters.Platform)) &&
-					GetIfSupported<FVirtualShadowMap>(PermutationVector, DoesPlatformSupportVirtualShadowMaps(Parameters.Platform)) &&
-					PermutationVector.Get<FRaytracedShadowsVolume>() &&
-					PermutationVector.Get<FTemporalReprojection>() &&
-					PermutationVector.Get<FDistanceFieldSkyOcclusion>() &&
-					PermutationVector.Get<FSampleLightFunctionAtlas>() &&
-					PermutationVector.Get<FLightSoftFading>() &&
-					PermutationVector.Get<FSuperSampling>();
-			}
+			return 
+				GetIfSupported<FLumenGI>(PermutationVector, FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(Parameters.Platform)) &&
+				GetIfSupported<FMegaLights>(PermutationVector, MegaLights::ShouldCompileShaders(Parameters.Platform)) &&
+				GetIfSupported<FVirtualShadowMap>(PermutationVector, DoesPlatformSupportVirtualShadowMaps(Parameters.Platform)) &&
+				GetIfSupported<FDistanceFieldSkyOcclusion>(PermutationVector, DoesPlatformSupportDistanceFieldAO(Parameters.Platform)) &&
+				GetIfSupported<FRaytracedShadowsVolume>(PermutationVector, ShouldCompileRayTracingShadersForProject(Parameters.Platform)) &&
+				PermutationVector.Get<FTemporalReprojection>() &&
+				PermutationVector.Get<FSampleLightFunctionAtlas>() &&
+				PermutationVector.Get<FLightSoftFading>() &&
+				PermutationVector.Get<FSuperSampling>();
 		}
 		
 		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
@@ -1357,10 +1342,6 @@ class FVolumetricFogFinalIntegrationCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FVolumetricFogFinalIntegrationCS, "/Engine/Private/VolumetricFog.usf", "FinalIntegrationCS", SF_Compute);
 
-bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Platform)
-{
-	return !IsMobileVolumetricFog(Platform);
-}
 bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
 	return ShouldRenderFog(ViewFamily)
@@ -1512,14 +1493,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	{
 		return;
 	}
-	const bool bIsMobilePlatform = IsMobileVolumetricFog(Scene->GetShaderPlatform());
-	// FVolumetricFogLightScatteringCS::FTemporalReprojection permutation is disabled on mobile
-	if (bIsMobilePlatform)
-	{
-		GVolumetricFogJitter = 0;
-		GVolumetricFogTemporalReprojection = 0;
-		GVolumetricFogInjectShadowedLightsSeparately = 0;
-	}
+	
 	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
@@ -1629,9 +1603,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
 		}
 
-
-		// Mobile has limited capacities with SRV binding so do not enable atlas sampling on there.
-		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog) && !bIsMobilePlatform;
+		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog);
 
 		const bool bUseTemporalReprojection =
 			GVolumetricFogTemporalReprojection
@@ -1916,7 +1888,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			float CloudShadowmap_FarDepthKm = 0.0f;
 			float CloudShadowmap_Strength = 0.0f;
 			FRDGTexture* CloudShadowmap_RDGTexture = BlackDummyTexture;
-			if (CloudInfo && AtmosphericDirectionalLightIndex >= 0 && AtmosphereLightProxy && !bIsMobilePlatform)
+			if (CloudInfo && AtmosphericDirectionalLightIndex >= 0 && AtmosphereLightProxy)
 			{
 				CloudShadowmap_RDGTexture = GraphBuilder.RegisterExternalTexture(View.VolumetricCloudShadowExtractedRenderTarget[AtmosphericDirectionalLightIndex]);
 				CloudWorldToLightClipShadowMatrix = CloudInfo->GetVolumetricCloudCommonShaderParameters().CloudShadowmapTranslatedWorldToLightClipMatrix[AtmosphericDirectionalLightIndex];
@@ -1956,8 +1928,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				&& SupportsDistanceFieldAO(View.GetFeatureLevel(), View.GetShaderPlatform())
 				&& bUseGlobalDistanceField
 				&& Views.Num() == 1
-				&& View.IsPerspectiveProjection()
-				&& !IsMobileVolumetricFog(View.GetShaderPlatform());
+				&& View.IsPerspectiveProjection();
 
 			const int32 SuperSampleCount = FVolumetricFogLightScatteringCS::GetSuperSampleCount(GVolumetricFogHistoryMissSupersampleCount);
 			check(PassParameters->VolumetricFogParameters.HistoryMissSuperSampleCount == SuperSampleCount);

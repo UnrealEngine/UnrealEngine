@@ -678,12 +678,6 @@ RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platf
 	return bForcedDepthPrepass;
 }
 
-RENDERCORE_API bool MobileSupportsSM5MaterialNodes(const FStaticShaderPlatform Platform)
-{
-	static FShaderPlatformCachedIniValue<bool> MobileSupportsSM5MaterialNodesIniValue(TEXT("r.Mobile.SupportsSM5MaterialNodes"));
-	return IsMobilePlatform(Platform) && (MobileSupportsSM5MaterialNodesIniValue.Get(Platform) != 0);
-}
-
 RENDERCORE_API bool ShouldForceFullDepthPass(const FStaticShaderPlatform Platform)
 {
 	if (IsMobilePlatform(Platform))

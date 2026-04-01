@@ -4398,12 +4398,6 @@ static TAutoConsoleVariable<int32> CVarMobileDesiredResY(
 	TEXT("Desired mobile Y resolution (shortest axis) (non-zero == use for Y, calculate X to retain aspect ratio)"),
 	ECVF_Default);
 
-static TAutoConsoleVariable<int32> CVarMobileSupportsSM5MaterialNodes(
-	TEXT("r.Mobile.SupportsSM5MaterialNodes"),
-	0,
-	TEXT("Whether SM5 material nodes can be utilized or not by the mobile renderer on a specific platform (disabled by default)."),
-	ECVF_ReadOnly);
-
 static TAutoConsoleVariable<int32> CVarLWCTruncateMode(
 	TEXT("r.MaterialEditor.LWCTruncateMode"),
 	2,

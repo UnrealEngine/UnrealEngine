@@ -392,6 +392,7 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily,
 	bShouldRenderCustomDepth = false;
 	bRequiresShadowProjections = false;
 	bEnableDistanceFieldAO = false;
+	bShouldRenderVolumetricFog = false;
 	bIsFullDepthPrepassEnabled = (Scene->EarlyZPassMode == DDM_AllOpaque || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
 	bIsMaskedOnlyDepthPrepassEnabled = Scene->EarlyZPassMode == DDM_MaskedOnly;
 	bEnableClusteredLocalLights = MobileForwardEnableLocalLights(ShaderPlatform);
@@ -580,7 +581,9 @@ void FMobileSceneRenderer::InitViews(
 	TaskDatas.VisibilityTaskData->ProcessRenderThreadTasks();
 	TaskDatas.VisibilityTaskData->FinishGatherDynamicMeshElements(BasePassDepthStencilAccess, InstanceCullingManager, VirtualTextureUpdater);
 
-	if (ShouldRenderVolumetricFog() && bRendererOutputFinalSceneColor)
+	// Volumetric fog requires a full depth before lighting
+	bShouldRenderVolumetricFog = ShouldRenderVolumetricFog() && (bIsFullDepthPrepassEnabled || (bDeferredShading && !MobileAllowFramebufferFetch(ShaderPlatform)));
+	if (bShouldRenderVolumetricFog && bRendererOutputFinalSceneColor)
 	{
 		SetupVolumetricFog();
 	}
@@ -1374,7 +1377,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		// Run local fog volume initialization before base pass and volumetric fog for all the culled instance instance data to be ready.
-		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, ShouldRenderVolumetricFog(), bUseHalfResLocalFogVolume);
+		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, bShouldRenderVolumetricFog, bUseHalfResLocalFogVolume);
 
 		if (bRendererOutputFinalSceneColor && Views.Num() > 0)
 		{
@@ -1678,13 +1681,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			GraphBuilder.AddDispatchHint();
 			ExternalAccessQueue.Submit(GraphBuilder);
 		}
-
-		if (ShouldRenderVolumetricFog())
-		{
-			ComputeVolumetricFog(GraphBuilder, SceneTextures);
-		}
 	}
-
 
 	if (bIsFullDepthPrepassEnabled)
 	{
@@ -1692,6 +1689,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bShouldRenderHZB)
 		{
 			RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
+		}
+
+		if (bShouldRenderVolumetricFog && bRendererOutputFinalSceneColor)
+		{
+			ComputeVolumetricFog(GraphBuilder, SceneTextures);
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
@@ -2874,6 +2876,11 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	if (bShouldRenderHZB && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Target);
+	}
+
+	if (bShouldRenderVolumetricFog && !bIsFullDepthPrepassEnabled)
+	{
+		ComputeVolumetricFog(GraphBuilder, SceneTextures);
 	}
 
 	BasePassRenderTargets.Enumerate([](FRenderTargetBinding& RenderTarget) {

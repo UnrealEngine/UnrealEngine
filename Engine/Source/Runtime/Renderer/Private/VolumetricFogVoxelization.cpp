@@ -33,6 +33,11 @@ FAutoConsoleVariableRef CVarVolumetricFogVoxelizationShowOnlyPassIndex(
 	ECVF_RenderThreadSafe
 	);
 
+static bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Platform)
+{
+	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform);
+}
+
 static FORCEINLINE int32 GetVoxelizationSlicesPerPass(EShaderPlatform Platform)
 {
 	return RHISupportsGeometryShaders(Platform) ? GVolumetricFogVoxelizationSlicesPerGSPass : 1;

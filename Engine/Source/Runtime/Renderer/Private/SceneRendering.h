@@ -3083,6 +3083,7 @@ private:
 	bool bRequiresShadowProjections;
 	bool bAdrenoOcclusionMode;
 	bool bEnableDistanceFieldAO;
+	bool bShouldRenderVolumetricFog;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
 	FDecalVisibilityTaskData* DecalVisibilityTaskData = nullptr;
