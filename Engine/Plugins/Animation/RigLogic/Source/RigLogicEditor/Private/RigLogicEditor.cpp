@@ -9,6 +9,7 @@
 #include "ISettingsModule.h"
 #include "DNAAssetUserData.h"
 #include "DNA.h"
+#include "CoordinateSystemCustomization.h"
 #include "PropertyEditorModule.h"
 #include "Misc/Paths.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -25,6 +26,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogRigLogicEditor, Log, All);
 void FRigLogicEditor::StartupModule()
 {
 	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GetAssetRegistryTagsForDNA);
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		TEXT("CoordinateSystem"),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCoordinateSystemCustomization::MakeInstance)
+	);
 }
 
 void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Context)
@@ -75,6 +82,11 @@ void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Conte
 
 void FRigLogicEditor::ShutdownModule()
 {
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("CoordinateSystem"));
+	}
 }
 
 
