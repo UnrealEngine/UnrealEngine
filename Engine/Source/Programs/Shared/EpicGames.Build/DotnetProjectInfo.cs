@@ -136,6 +136,36 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 		};
 		Project project = Project.FromFile(file.FullName, projectOptions);
 
+		HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
+			.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+		if (targetFrameworks.Count > 0)
+		{
+			Dictionary<string, string> innerProps = project.GlobalProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+#if NET10_0_OR_GREATER
+			if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net10.0"))
+			{
+				innerProps["TargetFramework"] = "net10.0";
+			}
+#endif
+#if NET9_0_OR_GREATER
+			if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net9.0"))
+			{
+				innerProps["TargetFramework"] = "net9.0";
+			}
+#endif
+#if NET8_0_OR_GREATER
+			if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net8.0"))
+			{
+				innerProps["TargetFramework"] = "net8.0";
+			}
+#endif
+			if (!innerProps.ContainsKey("TargetFramework"))
+			{
+				innerProps["TargetFramework"] = targetFrameworks.Order().Last();
+			}
+			project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
+		}
+
 		Dictionary<string, string> properties = project.Properties.ToDictionary(p => p.Name, p => p.EvaluatedValue);
 
 		DirectoryReference projectDirectory = file.Directory;
