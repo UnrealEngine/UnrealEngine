@@ -33,7 +33,7 @@ public:
 	SLATEIMENGINE_API void EnqueueCommand(FCanvasDrawCommand&& InDrawCommand);
 
 	UFUNCTION()
-	void ProcessCommands(UCanvas* InCanvas, int32 InWidth, int32 InHeight);
+	SLATEIMENGINE_API void ProcessCommands(UCanvas* InCanvas, int32 InWidth, int32 InHeight);
 
 protected:
 	ESlateIMEngineCanvasUpdateType UpdateType;
