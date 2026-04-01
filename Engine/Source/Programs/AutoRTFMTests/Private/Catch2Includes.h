@@ -27,6 +27,7 @@ namespace Catch::Benchmark
     template <typename Fn, typename... Args>
     AUTORTFM_DISABLE inline auto invoke_deoptimized(Fn&& fn, Args&&... args) -> std::enable_if_t<std::is_same<void, decltype(fn(args...))>::value>;
 
+    struct AUTORTFM_DISABLE Benchmark;
     struct AUTORTFM_DISABLE Chronometer;
 
     namespace Detail { struct AUTORTFM_DISABLE BenchmarkFunction; }

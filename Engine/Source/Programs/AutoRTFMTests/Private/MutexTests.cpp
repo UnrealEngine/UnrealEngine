@@ -8,6 +8,7 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
+#include "Async/TransactionallySafeMutexPool.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -107,6 +108,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	};
 	
+	int NumLocksUsed = UE::Private::TransactionallySafeMutexPool::GetNumUsed();
+
 	SECTION("Construct Outside Transaction")
 	{
 		MutexType Mutex;
@@ -122,6 +125,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			UE::TScopeLock Lock(Mutex);
 		});
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("Construct Inside Transaction")
 	{
@@ -139,6 +144,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		});
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	SECTION("IsLocked Outside Transaction")
 	{
 		MutexType Mutex;
@@ -149,6 +156,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		Mutex.Unlock();
 		RequireNotLocked(Mutex);
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("IsLocked Inside Transaction")
 	{
@@ -166,6 +175,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 		RequireNotLocked(Mutex);
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("Inside Transaction Used In Nested Transaction")
 	{
@@ -214,6 +225,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		});
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	SECTION("In Static Local Initializer")
 	{
 		struct AUTORTFM_ENABLE MyStruct final
@@ -221,9 +234,13 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			MutexType Mutex;
 		};
 
-		auto Lambda = [] AUTORTFM_ENABLE
+		auto Lambda = [&NumLocksUsed] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
+
+			// The above line above allocates a new lock, so update our count.
+			NumLocksUsed = UE::Private::TransactionallySafeMutexPool::GetNumUsed();
+
 			UE::TScopeLock _(Mine.Mutex);
 			return 42;
 		};
@@ -243,6 +260,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 		REQUIRE(42 == Lambda());
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("In Static Local Initializer Called From Open")
 	{
@@ -251,9 +270,13 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			MutexType Mutex;
 		};
 
-		auto Lambda = [] AUTORTFM_ENABLE
+		auto Lambda = [&NumLocksUsed] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
+
+			// The above line above allocates a new lock, so update our count.
+			NumLocksUsed = UE::Private::TransactionallySafeMutexPool::GetNumUsed();
+
 			UE::TScopeLock _(Mine.Mutex);
 			return 42;
 		};
@@ -273,6 +296,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 		REQUIRE(42 == Lambda());
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("Delete Heap Allocated Mutex")
 	{
@@ -389,6 +414,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
 		SECTION("Lock Within, Unlock Outside")
@@ -405,6 +432,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
 	{
@@ -423,6 +452,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
 		SECTION("Lock Outside, Unlock Within")
@@ -439,6 +470,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
@@ -474,6 +507,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
 	{
 		SECTION("TryLock, Unlock, TryLock")
@@ -507,6 +542,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
@@ -543,6 +580,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
 	{
 		SECTION("Unlock, TryLock, Unlock")
@@ -578,6 +617,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
 		SECTION("Lock Outside, Unlock & Lock Within")
@@ -595,6 +636,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
@@ -617,6 +660,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
@@ -642,6 +687,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
@@ -712,6 +759,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	SECTION("In On-Commit")
 	{
@@ -873,6 +922,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	SECTION("In On-Abort")
 	{
 		SECTION("Transact(Check-On-Abort, Lock, Check-On-Abort, Abort)")
@@ -1007,6 +1058,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	SECTION("Locked Mutex In Destructed Object")
 	{
 		struct AUTORTFM_ENABLE MyStruct final
@@ -1015,6 +1068,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 			~MyStruct()
 			{
+				// This zeroes out the mutex's state pointer, causing it to leak; real code shouldn't do this!
 				memset(this, 0, sizeof(MyStruct));
 			}
 		};
@@ -1027,7 +1081,12 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			Mine.reset();
 			REQUIRE(!Mine);
 		});
+
+		// The lock inside MyStruct is now permanently leaked. We account for this pool size increase here.
+		NumLocksUsed = UE::Private::TransactionallySafeMutexPool::GetNumUsed();
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsMixedOpenCloseLocking)
 	{
@@ -1048,6 +1107,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsMixedOpenCloseLocking && bSupportsTryLockInTransaction)
 	{
 		SECTION("Closed TryLock Then Open Unlock")
@@ -1066,6 +1127,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bSupportsMixedOpenCloseLocking)
 	{
@@ -1086,6 +1149,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bSupportsMixedOpenCloseLocking && bSupportsTryLockInTransaction)
 	{
 		SECTION("Open TryLock Then Closed Unlock")
@@ -1104,6 +1169,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bIsRecursive)
 	{
@@ -1127,6 +1194,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsRecursive)
 	{
 		SECTION("Lock(Lock())")
@@ -1144,6 +1213,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bIsRecursive)
 	{
@@ -1167,6 +1238,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsRecursive)
 	{
 		SECTION("Transact(Lock(Lock(), Abort))")
@@ -1189,6 +1262,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsRecursive)
 	{
 		SECTION("Transact(Lock(Transact(Lock(), Abort)))")
@@ -1210,6 +1285,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bIsShared && bIsRecursive)
 	{
@@ -1234,6 +1311,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotSharedLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bIsShared && bIsRecursive)
 	{
@@ -1261,6 +1340,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsShared && bIsRecursive)
 	{
 		SECTION("Transact(SharedLock(SharedLock(Abort)))")
@@ -1285,6 +1366,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotSharedLocked(Mutex);
 		}
 	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
 	if constexpr (bIsShared && bIsRecursive)
 	{
@@ -1311,6 +1394,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	}
 
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsShared && bIsRecursive)
 	{
 		SECTION("Transact(SharedLock(Transact(SharedLock(), Abort)))")
@@ -1335,5 +1420,126 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			RequireNotLocked(Mutex);
 			RequireNotSharedLocked(Mutex);
 		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	SECTION("Benchmarks")
+	{
+		constexpr int Iterations = 10000;
+
+		BENCHMARK("Commit: Loop(Transact(Ctor, Lock, Unlock, Dtor))")
+		{
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					MutexType Mutex;
+					Mutex.Lock();
+					Mutex.Unlock();
+				});
+			}
+		};
+
+		BENCHMARK("Commit: Transact(Loop(Ctor, Lock, Unlock, Dtor))")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					MutexType Mutex;
+					Mutex.Lock();
+					Mutex.Unlock();
+				}
+			});
+		};
+
+		BENCHMARK("Commit: Transact(Loop(Lock, Unlock))")
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex.Lock();
+					Mutex.Unlock();
+				}
+			});
+		};
+
+		BENCHMARK("Commit: Transact(Loop(Lock), Loop(Unlock))")
+		{
+			MutexType Mutex[Iterations];
+			AutoRTFM::Testing::Commit([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex[Index].Lock();
+				}
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex[Index].Unlock();
+				}
+			});
+		};
+
+		BENCHMARK("Abort: Loop(Transact(Ctor, Lock, Unlock, Dtor))")
+		{
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					MutexType Mutex;
+					Mutex.Lock();
+					Mutex.Unlock();
+					AutoRTFM::AbortTransaction();
+				});
+			}
+		};
+
+		BENCHMARK("Abort: Transact(Loop(Ctor, Lock, Unlock, Dtor))")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					MutexType Mutex;
+					Mutex.Lock();
+					Mutex.Unlock();
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		};
+
+		BENCHMARK("Abort: Transact(Loop(Lock, Unlock))")
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Abort([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex.Lock();
+					Mutex.Unlock();
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		};
+
+		BENCHMARK("Abort: Transact(Loop(Lock), Loop(Unlock))")
+		{
+			MutexType Mutex[Iterations];
+			AutoRTFM::Testing::Abort([&]
+			{
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex[Index].Lock();
+				}
+				for (int Index = 0; Index < Iterations; ++Index)
+				{
+					Mutex[Index].Unlock();
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		};
 	}
 }

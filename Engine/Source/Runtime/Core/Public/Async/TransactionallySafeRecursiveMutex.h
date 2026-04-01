@@ -6,6 +6,7 @@
 #include "Async/RecursiveMutex.h"
 
 #if UE_AUTORTFM
+#include "Async/TransactionallySafeMutexPool.h"
 #include "AutoRTFM/OpenWrapper.h"
 #include "Templates/SharedPointer.h"
 #endif
@@ -34,83 +35,95 @@ namespace UE
 // modifications we should make.
 struct FTransactionallySafeRecursiveMutexDefinition final
 {
-	FTransactionallySafeRecursiveMutexDefinition() : State(MakeShared<FState>())
+	FTransactionallySafeRecursiveMutexDefinition() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
 	{
+	}
+
+	~FTransactionallySafeRecursiveMutexDefinition()
+	{
+		// Normally, State should never be null, but test "Locked Mutex In Destructed Object" expects
+		// that we can memzero a mutex safely. This doesn't crash, but leaks the mutex's State pointer.
+		if (State)
+		{
+			State->ReleaseOnCommit();
+			State = nullptr;
+		}
 	}
 
 	void Lock()
 	{
-		if (!AutoRTFM::IsIdle())
-		{
-			UE_AUTORTFM_OPEN
-			{
-				// The transactional system which can increment TransactionalLockCount
-				// is always single-threaded, thus this is safe to check without atomicity.
-				if (0 == State->TransactionalLockCount)
-				{
-					State->Mutex.Lock();
-				}
-
-				State->TransactionalLockCount += 1;
-			};
-
-			// We explicitly copy the state here for the case that `this` was stack
-			// allocated and has already died before the on-abort is hit.
-			AutoRTFM::OnAbort([State = AutoRTFM::TOpenWrapper{this->State}]
-			{
-				ensure(0 != State.Object->TransactionalLockCount);
-
-				State.Object->TransactionalLockCount -= 1;
-
-				if (0 == State.Object->TransactionalLockCount)
-				{
-					State.Object->Mutex.Unlock();
-				}
-			});
-		}
-		else
+		if (AutoRTFM::IsIdle())
 		{
 			State->Mutex.Lock();
 			ensure(0 == State->TransactionalLockCount);
+		}
+		else if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN
+			{
+				// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+				// stack and ends up being overwritten before the on-abort is hit.
+				State->Acquire();
+				State->LockTransactionalLock();
+			};
+
+			AutoRTFM::OnAbort([State = this->State]
+			{
+				// Undo the lock if the transaction is aborted.
+				State->UnlockTransactionalLock();
+			});
+
+			State->ReleaseOnComplete();
+		}
+		else
+		{
+			// We're inside a transaction, but not in the closed.
+			State->LockTransactionalLock();
 		}
 	}
 
 	void Unlock()
 	{
-		if (!AutoRTFM::IsIdle())
-		{
-			// We explicitly copy the state here for the case that `this` was stack
-			// allocated and has already died before the on-commit is hit.
-			AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
-			{
-				ensure(0 != State.Object->TransactionalLockCount);
-
-				State.Object->TransactionalLockCount -= 1;
-
-				if (0 == State.Object->TransactionalLockCount)
-				{
-					State.Object->Mutex.Unlock();
-				}
-			});
-		}
-		else
+		if (AutoRTFM::IsIdle())
 		{
 			ensure(0 == State->TransactionalLockCount);
 			State->Mutex.Unlock();
+		}
+		else if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN
+			{
+				// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+				// stack and ends up being overwritten before the on-commit is hit.
+				State->Acquire();
+			};
+
+			AutoRTFM::OnCommit([State = this->State]
+			{
+				// We don't want to actually unlock the transactional mutex until the transaction reaches commit.
+				State->UnlockTransactionalLock();
+			});
+
+			State->ReleaseOnComplete();
+		}
+		else
+		{
+			// We're inside a transaction, but not in the closed.
+			State->UnlockTransactionalLock();
 		}
 	}
 
 	[[nodiscard]] bool TryLock()
 	{
-		if (!AutoRTFM::IsIdle())
-		{
-			// TODO: implement transactional TryLock. #jira SOL-8303
-			return false;
-		}
-		else
+		if (AutoRTFM::IsIdle())
 		{
 			ensure(0 == State->TransactionalLockCount);
 			return State->Mutex.TryLock();
+		}
+		else
+		{
+			// TODO: implement transactional TryLock. #jira SOL-8303
+			return false;
 		}
 	}
 
@@ -119,18 +132,85 @@ private:
 
 	struct FState final
 	{
-		UE::FRecursiveMutex Mutex;
-		uint32 TransactionalLockCount = 0;
-
 		FState() = default;
-		
 		~FState()
 		{
 			ensure(0 == TransactionalLockCount);
+			checkSlow(0 == RefCount);
+		}
+
+		UE::FRecursiveMutex Mutex;
+		uint32 TransactionalLockCount = 0;
+		uint32 RefCount = 1;
+
+		AUTORTFM_DISABLE void LockTransactionalLock()
+		{
+			// The transactional system which can increment TransactionalLockCount
+			// is always single-threaded, thus this is safe to check without atomicity.
+			if (0 == TransactionalLockCount)
+			{
+				Mutex.Lock();
+			}
+
+			TransactionalLockCount += 1;
+		}
+
+		AUTORTFM_DISABLE void UnlockTransactionalLock()
+		{
+			ensure(TransactionalLockCount > 0);
+
+			TransactionalLockCount -= 1;
+			if (TransactionalLockCount == 0)
+			{
+				Mutex.Unlock();
+			}
+		}
+
+		AUTORTFM_DISABLE void Acquire()
+		{
+			RefCount += 1;
+		}
+
+		void ReleaseOnComplete()
+		{
+			checkSlow(RefCount > 0);
+
+			if (AutoRTFM::IsClosed())
+			{
+				AutoRTFM::OnComplete([this]
+				{
+					ReleaseImmediately();
+				});
+			}
+			else
+			{
+				ReleaseImmediately();
+			}
+		}
+
+		void ReleaseOnCommit()
+		{
+			checkSlow(RefCount > 0);
+
+			AutoRTFM::OnCommit([this]
+			{
+				ReleaseImmediately();
+			});
+		}
+
+		AUTORTFM_DISABLE void ReleaseImmediately()
+		{
+			checkSlow(RefCount > 0);
+
+			RefCount -= 1;
+			if (RefCount == 0)
+			{
+				UE::Private::TransactionallySafeMutexPool::Delete(this);
+			}
 		}
 	};
 
-	TSharedPtr<FState> State;
+	FState* State = nullptr;
 };
 
 using FTransactionallySafeRecursiveMutex = ::UE::FTransactionallySafeRecursiveMutexDefinition;
