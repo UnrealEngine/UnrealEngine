@@ -1796,5 +1796,74 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(JobStepBatchError.NoLongerNeeded, job.Batches[0].Error, "Old batch should be marked NoLongerNeeded when step is retried");
 			Assert.AreEqual(JobStepBatchError.None, job.Batches[1].Error, "New batch should have no error");
 		}
+
+		[TestMethod]
+		public async Task UpdateGraphWhileBatchRunningPreservesDependenciesAsync()
+		{
+			// Regression test: When UpdateGraphForHorde runs while a batch is already executing
+			// (due to RunEarly), nodes added to that batch with dependencies on nodes in new
+			// (later) batches must stay in Waiting state. Previously, RefreshDependentJobSteps
+			// built the stepForNode dictionary incrementally during iteration, so dependencies
+			// in later batches were invisible and the step was incorrectly marked Ready.
+
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			// Initial graph: single group with a RunEarly node
+			List<NewGroup> initialGroups = [];
+			NewGroup cookGroup = AddGroup(initialGroups);
+			AddNode(cookGroup, "Cook", null, n => { n.RunEarly = true; });
+
+			IGraph graph1 = await GraphCollection.AppendAsync(baseGraph, initialGroups);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Cook");
+			options.Arguments.Add("-Target=Download Artifacts");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), _streamId, _templateId1, ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0); // Setup Build
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			job = Deref(await job.TryUpdateGraphAsync(graph1));
+
+			// Cook batch should be Ready due to RunEarly (Setup Build + Cook)
+			Assert.HasCount(2, job.Batches);
+			Assert.AreEqual(JobStepBatchState.Ready, job.Batches[1].State); // Cook batch
+
+			// Start the Cook batch and step (simulating RunEarly agent pickup)
+			job = await RunBatchAsync(job, 1);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+			Assert.AreEqual(JobStepBatchState.Running, job.Batches[1].State);
+			Assert.AreEqual(JobStepState.Running, job.Batches[1].Steps[0].State);
+
+			// Now build an updated graph that adds a new node in a new group (Upload Artifacts)
+			// and a dependent node in Cook's group. The Upload Artifacts group must be declared
+			// first so the graph can resolve the dependency reference; but at runtime the
+			// new batch for Upload Artifacts will be appended AFTER the existing Running batch,
+			// which is the core of the bug.
+			List<NewGroup> updatedGroups = [];
+
+			NewGroup uploadGroup = AddGroup(updatedGroups);
+			AddNode(uploadGroup, "Upload Artifacts", null);
+
+			NewGroup cookGroupUpdated = AddGroup(updatedGroups);
+			AddNode(cookGroupUpdated, "Cook", null, n => { n.RunEarly = true; });
+			AddNode(cookGroupUpdated, "Download Artifacts", ["Upload Artifacts"]);
+
+			IGraph graph2 = Deref(await GraphCollection.AppendAsync(baseGraph, updatedGroups));
+
+			// Update the graph while the Cook batch is Running
+			job = Deref(await job.TryUpdateGraphAsync(graph2));
+
+			Assert.HasCount(3, job.Batches);
+			// Upload Artifacts has no dependencies and should be Ready.
+			Assert.AreEqual(JobStepState.Ready, job.Batches[2].Steps[0].State);
+			// Download Artifacts should remain Waiting until Upload Artifacts completes.
+			// If this is Ready, the dependency was silently dropped during graph update.
+			Assert.AreEqual(JobStepState.Waiting, job.Batches[1].Steps[1].State);
+		}
 	}
 }

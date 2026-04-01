@@ -2693,7 +2693,21 @@ namespace HordeServer.Jobs
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
 			if (job.Batches != null)
 			{
+				// First pass: build a complete mapping of nodes to steps so that dependency lookups
+				// are not affected by the order batches appear in the list. This fixes a bug where
+				// steps in earlier batches could have their dependencies missed when those dependencies
+				// were in batches appended later (e.g. during a graph update while a batch is Running).
 				Dictionary<INode, JobStepDocument> stepForNode = new Dictionary<INode, JobStepDocument>();
+				foreach (JobStepBatchDocument batch in job.Batches)
+				{
+					foreach (JobStepDocument step in batch.Steps)
+					{
+						INode node = graph.Groups[batch.GroupIdx].Nodes[step.NodeIdx];
+						stepForNode[node] = step;
+					}
+				}
+
+				// Second pass: evaluate dependencies and update step/batch states
 				for (int loopBatchIdx = 0; loopBatchIdx < job.Batches.Count; loopBatchIdx++)
 				{
 					int batchIdx = loopBatchIdx; // For lambda capture
@@ -2768,8 +2782,6 @@ namespace HordeServer.Jobs
 							updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].Outcome, newOutcome));
 							JobAudit(job.Id, logger, jobAudit, "Setting step {StepId} outcome to {StepOutcome}", step.Id, newOutcome);
 						}
-
-						stepForNode[node] = step;
 					}
 
 					if (batch.State == JobStepBatchState.Waiting || batch.State == JobStepBatchState.Ready)
