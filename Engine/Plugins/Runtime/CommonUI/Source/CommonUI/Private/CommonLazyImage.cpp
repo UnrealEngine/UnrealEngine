@@ -172,6 +172,10 @@ void UCommonLazyImage::SetBrushFromLazyDisplayAsset(const TSoftObjectPtr<UObject
 					{
 						StrongThis->SetBrushFromTexture(AsTexture, bMatchTextureSize);
 					}
+					else if (TScriptInterface<ISlateTextureAtlasInterface> AsAtlasInterface = LazyObject.Get())
+					{
+						StrongThis->SetBrushFromAtlasInterface(AsAtlasInterface, bMatchTextureSize);
+					}
 					else if (UMaterialInterface* AsMaterial = Cast<UMaterialInterface>(LazyObject.Get()))
 					{
 						StrongThis->SetBrushFromMaterial(AsMaterial);
