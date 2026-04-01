@@ -1216,6 +1216,9 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		/** Find a tab spawner by name. */
 		SLATE_API const TSharedPtr<const FTabSpawnerEntry> FindTabSpawnerFor(FName TabId) const;
 
+	    /** Return whether there are any temporarily sidebarred tabs **/
+		SLATE_API bool HasSidebaredTabs() const;
+	
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 		SLATE_API bool HasPanelDrawer(const TSharedPtr<SWindow>& ParentWindow) const;
 

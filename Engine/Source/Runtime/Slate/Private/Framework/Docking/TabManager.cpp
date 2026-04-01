@@ -3255,6 +3255,11 @@ const TSharedPtr<const FTabSpawnerEntry> FTabManager::FindTabSpawnerFor(FName Ta
 		: TSharedPtr<const FTabSpawnerEntry>();
 }
 
+bool FTabManager::HasSidebaredTabs() const
+{
+	return !TemporarilySidebaredTabs.IsEmpty();
+}
+
 int32 FTabManager::FindTabInCollapsedAreas( const FTabMatcher& Matcher )
 {
 	for ( int32 CollapsedDockAreaIndex=0; CollapsedDockAreaIndex < CollapsedDockAreas.Num(); ++CollapsedDockAreaIndex )
