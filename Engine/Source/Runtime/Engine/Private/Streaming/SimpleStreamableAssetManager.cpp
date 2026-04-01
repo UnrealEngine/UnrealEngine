@@ -71,6 +71,7 @@ void FSimpleStreamableAssetManager::Shutdown()
 {
 	check(Instance != nullptr);
 	delete Instance;
+	Instance = nullptr;
 }
 
 void FSimpleStreamableAssetManager::Process()
