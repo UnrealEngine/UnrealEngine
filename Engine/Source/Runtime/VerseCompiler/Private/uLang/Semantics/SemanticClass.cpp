@@ -230,7 +230,7 @@ const CClass* CClass::FindInitialConcreteBase() const
 
 bool CClass::HasCastableAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._castableClass, GetProgram());
+    return _Definition->_EffectAttributable.HasAttributeClassHack(GetProgram()._castableClass, GetProgram());
 }
 
 const CNominalType* CClass::FindExplicitlyCastableBase() const
