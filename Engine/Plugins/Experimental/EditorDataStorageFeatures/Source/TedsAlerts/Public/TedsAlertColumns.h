@@ -60,12 +60,18 @@ USTRUCT(meta = (DisplayName = "Child alert"))
 struct FTedsChildAlertColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	
+
 	uint16 Counts[static_cast<size_t>(FTedsAlertColumnType::MAX)];
+
+	/** How many direct contributing children (leaf alerts or intermediate nodes) have propagated to this row. */
+	uint16 ProcessedChildCount = 0;
+
+	/** Expected number of direct contributing children. Set at reset time by the "Count alert children" processor. */
+	uint16 NumAlertChildren = 0;
 };
 
 /**
- * Column that holdes info about the hierarchy an alert is participating in
+ * Column that holds info about the hierarchy an alert is participating in
  */
 USTRUCT(meta = (DisplayName = "Alert Hierarchy Column"))
 struct FTedsAlertHierarchyColumn final : public FEditorDataStorageColumn

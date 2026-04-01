@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "TedsAlertColumns.h"
@@ -37,31 +39,42 @@ public:
 	void RegisterAlertHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FName& InHierarchyName);
 
 private:
-	static const FName AlertConditionName;
+	// Per-hierarchy condition names and propagation counter.
+	// Stored as a unique_ptr so the address of PendingPropagations is stable after the map grows.
+	struct FAlertHierarchyConditions
+	{
+		FName AlertPropagationStartConditionName;
+		FName AlertPropagationConditionName;
+		FName AlertPropagationFinishedConditionName;
+		// Counts how many nodes still need to propagate their alert counts to their parent.
+		// Decremented by "Propagate child alerts"; when it hits 0 propagation is complete for this wave.
+		std::atomic<int32> PendingPropagations{0};
+	};
+	TMap<FName, TUniquePtr<FAlertHierarchyConditions>> HierarchyConditions;
+
+	// All per-hierarchy AlertPropagationStartConditionNames, captured by non-hierarchy queries so they can
+	// activate every registered hierarchy when a global alert change occurs.
+	TArray<FName> AllAlertPropagationStartConditionNames;
 
 	UE::Editor::DataStorage::TableHandle ChainTable = UE::Editor::DataStorage::InvalidTableHandle;
 	UE::Editor::DataStorage::TableHandle UnsortedChainTable = UE::Editor::DataStorage::InvalidTableHandle;
-	
+
 	UE::Editor::DataStorage::QueryHandle SortedAlertsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle UnsortedAlertsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle AlertActionQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle AlertHierarchyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ChildAlertColumnReadWriteQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
-	// Keep track of hierarchies we have already registered observers for to avoid duplicates
-	TSet<FName> RegisteredHierarchies;
-
 	void RegisterSubQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterOnRemoveQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
-	void RegisterChildAlertUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	// Hierarchy update queries, these currently have to be registered per hierarchy since a query can only access one hierarchy and it isn't possible
 	// to right a query that can dynamically pick which hierarchy to use.
-	void RegisterOnAddHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle);
-	void RegisterOnRemoveHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle);
-	void RegisterParentUpdatesHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle);
-	void RegisterChildAlertHierarchyUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FName& InHierarchyName, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle);
+	void RegisterOnAddHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, const FName& InAlertPropagationStartConditionName);
+	void RegisterOnRemoveHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, const FName& InAlertPropagationStartConditionName);
+	void RegisterParentUpdatesHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, const FName& InAlertPropagationStartConditionName);
+	void RegisterChildAlertHierarchyUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FName& InHierarchyName, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, FAlertHierarchyConditions* InConditions);
 
 	static void AssignAlert(
 		UE::Editor::DataStorage::ISubqueryContext& TargetContext, UE::Editor::DataStorage::RowHandle TargetRow, FTedsAlertColumn& Target,
@@ -83,10 +96,5 @@ private:
 
 	static void AddChildAlertsToHierarchy(
 		UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle Parent, UE::Editor::DataStorage::FHierarchyHandle HierarchyHandle);
-	static void IncrementParents(
-		UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle Row, FTedsAlertColumnType AlertType,
-		int32 ChildAlertQueryIndex);
-	static bool MoveToNextParent(
-		UE::Editor::DataStorage::RowHandle& Parent, UE::Editor::DataStorage::IQueryContext& Context);
 	static void ResetChildAlertCounters(FTedsChildAlertColumn& ChildAlert);
 };
