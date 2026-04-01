@@ -114,8 +114,16 @@ public:
 	virtual void Deinitialize() override;
 	//~ End WorldSubsystem
 
-	// Serialization
-	bool SerializeTo(TArray<uint8>& OutPayload);
+	// Save game utility functions
+
+	// Serialize the persistent properties of all streaming levels of the current map to byte array. This can be put in a SaveGame's property to save to file.
+	// @param bForceUpdate If true, will iterate all visible streaming levels to update their persistence data. Recommended for saving latest world snapshot.
+	UFUNCTION(BlueprintCallable, Category = "Level Streaming Persistence")
+	bool SerializeTo(TArray<uint8>& OutPayload, const bool bForceUpdate = false);
+
+	// Deserialize the persistent properties of all streaming levels of the current map from byte array. The payload should be from an earlier SerializeTo call, 
+	// from the same world partition map, but it can be from an earlier play session.
+	UFUNCTION(BlueprintCallable, Category = "Level Streaming Persistence")
 	bool InitializeFrom(const TArray<uint8>& InPayload);
 
 	// Sets property value and creates the entry if necessary, returns true on success.
@@ -143,6 +151,11 @@ private:
 	// Level streaming visibility callbacks
 	void OnLevelBeginMakingInvisible(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LoadedLevel);
 	void OnLevelBeginMakingVisible(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LoadedLevel);
+
+	// Iterate all currently visible streaming levels to record the persistent properties of objects. Normally, these values are only updated 
+	// for a level when it is made invisible. Call this to make sure that the latest gameplay state of all streaming levels, visible and invisible, 
+	// is stored in the manager. You can then serialize this data, for example for save game purposes, by calling SerializeTo.
+	void UpdateVisibleLevelsPersistentPropertyValues();
 
 	// Save persistent properties
 	bool SaveLevelPersistentPropertyValues(const ULevel* InLevel);

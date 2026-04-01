@@ -281,6 +281,34 @@ bool ULevelStreamingPersistenceManager::SaveLevelPersistentPropertyValues(const 
 	return SavedCount > 0;
 }
 
+void ULevelStreamingPersistenceManager::UpdateVisibleLevelsPersistentPropertyValues()
+{
+	if (IsEnabled())
+	{
+		// Iterate all of the world's levels
+		UWorld* World = GetWorld();
+		for (ULevel* Level : World->GetLevels())
+		{
+			// Only refresh visible levels. If the level is not visible, it's state should be up-to-date already. 
+			// It would have been updated when the level was made invisible.
+			if (Level->bIsVisible)
+			{
+				// Only refresh levels if they already have an entry in LevelsPropertyValues. If the level is
+				// eligible for persistence, an entry for it should have been made when it became visible.
+				const FString LevelPathName = Level->GetPathName();
+				if (LevelsPropertyValues.Contains(LevelPathName))
+				{
+					SaveLevelPersistentPropertyValues(Level);
+				}
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogLevelStreamingPersistenceManager, Warning, TEXT("Call to UpdateVisibleLevelsPersistentPropertyValues ignored because persistence is disabled by cvar"));
+	}
+}
+
 void ULevelStreamingPersistenceManager::OnLevelBeginMakingVisible(UWorld* World, const ULevelStreaming* InStreamingLevel, ULevel* InLoadedLevel)
 {
 	if (IsValid(InLoadedLevel) && (World == GetWorld()) && IsEnabled())
@@ -613,8 +641,14 @@ bool ULevelStreamingPersistenceManager::DiffWithSnapshot(const UObject* InObject
 	return false;
 }
 
-bool ULevelStreamingPersistenceManager::SerializeTo(TArray<uint8>& OutPayload)
+bool ULevelStreamingPersistenceManager::SerializeTo(TArray<uint8>& OutPayload, const bool bForceUpdate)
 {
+	// If requested, iterate all visible levels to ensure their latest state is stored, before serializing that.
+	if (bForceUpdate)
+	{
+		UpdateVisibleLevelsPersistentPropertyValues();
+	}
+
 	// Serialize to archive and gather custom versions
 	TArray<uint8> PayloadData;
 	FMemoryWriter PayloadAr(PayloadData, true);
