@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "BindableValue/UAFBindableTypes.h"
 
 #include "UAFScalePlayRate.generated.h"
@@ -15,12 +15,9 @@ namespace UE::UAF
 {
 	// Anim node shared data for scaling the play rate of a child
 	USTRUCT(DisplayName = "Scale Play Rate")
-	struct FUAFScalePlayRateData : public FUAFAnimNodeData
+	struct FUAFScalePlayRateData : public FUAFModifierAnimNodeData
 	{
 		GENERATED_BODY()
-
-		UPROPERTY(EditAnywhere, Category = "Data")
-		TInstancedStruct<FUAFAnimNodeData> Child;
 
 		UPROPERTY(EditAnywhere, Category = "Data")
 		FBindableFloat PlayRateMultiplier = 1.0f;
@@ -30,7 +27,7 @@ namespace UE::UAF
 	};
 
 	// Anim node instance for scaling the play rate of a child
-	struct FUAFScalePlayRate : public FUAFAnimNode
+	struct FUAFScalePlayRate : public FUAFModifierAnimNode
 	{
 		UE_API FUAFScalePlayRate(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateData& InData);
 

@@ -6,7 +6,6 @@
 #include "TwoBoneIK.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -627,30 +626,18 @@ void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 ///////////////////////////////////////////////////////////
 // FUAFStrafeWarpingNode
 FUAFStrafeWarpingNode::FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingData& Data)
-	: FUAFAnimNode(Context)
+	: FUAFModifierAnimNode(Context)
 {
 	InitializeAs<FUAFStrafeWarpingNode>(Context);
+	InitializeModifier(Context, Data);
 
-	if (const FUAFAnimNodeData* ChildData = Data.Child.GetPtr())
-	{
-		if (FUAFAnimNodePtr Child = ChildData->CreateInstance(Context))
-		{
-			AddChild(MoveTemp(Child));
-		}
-	}
-
-	if (HasChildren())
+	if (HasChild())
 	{
 		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
 		PostAnimOp.SharedData = &Data;
 
 		SetPostAnimOp(&PostAnimOp);
-	}
-	else
-	{
-		// We have no child, output the bind pose
-		SetPostAnimOp(FUAFNullAnimOp::Get());
 	}
 }
 

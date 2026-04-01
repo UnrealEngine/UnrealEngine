@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
 #include "UAF/AnimOps/UAFSteeringAnimOp.h"
 #include "UAFSteeringNode.generated.h"
 
@@ -15,12 +15,9 @@ namespace UE::UAF
 {
 
 USTRUCT(DisplayName = "Steering")
-struct FUAFSteeringNodeData : public FUAFAnimNodeData
+struct FUAFSteeringNodeData : public FUAFModifierAnimNodeData
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Data")
-	TInstancedStruct<FUAFAnimNodeData> Child;
 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FBindableFloat Alpha = 1.0f;
@@ -62,7 +59,7 @@ struct FUAFSteeringNodeData : public FUAFAnimNodeData
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-class FUAFSteeringNode : public FUAFAnimNode
+class FUAFSteeringNode : public FUAFModifierAnimNode
 {
 public:
 	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeData& InData);

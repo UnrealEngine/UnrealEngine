@@ -2,22 +2,18 @@
 
 #pragma once
 
-#include "AnimationRuntime.h"
 #include "AnimNextExecuteContext.h"
-#include "Animation/AnimSequence.h"
-#include "EvaluationVM/EvaluationProgram.h"
-#include "Factory/AnimAssetParams.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 
 #include "RigUnit_RunAnimNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
+// TODO: Remove me once old content has been resaved
 USTRUCT()
 struct FUAFAnimNodeReference
 {
@@ -49,9 +45,9 @@ struct FRigUnit_RunAnimNode : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	UE_API void Execute();
 
-	// The AnimNode to run
+	// The anim node to run
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
-	FUAFAnimNodeReference AnimNode;
+	UE::UAF::FUAFAnimNodeDataEx AnimNode;
 
 	// LOD to run at. If this is -1 then the reference pose's source LOD will be used
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))

@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "HistoryCollectorTraitData.h"
 #include "PoseSearch/PoseSearchHistory.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
 
 #include "UAFPoseHistoryNode.generated.h"
 
@@ -58,13 +58,12 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 	TArray<FName> CollectedCurves;
 };
 
-struct FUAFPoseHistoryNode : public FUAFAnimNode
+struct FUAFPoseHistoryNode : public FUAFModifierAnimNode
 {
-	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData* InData);
+	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData& InData);
 
 	// FUAFAnimNode impl
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 	
 	#if UAF_TRACE_ENABLED
     	virtual FString GetDebugName() const override;
@@ -82,12 +81,9 @@ private:
 
 
 USTRUCT(DisplayName = "Pose History")
-struct FUAFPoseHistoryNodeData : public FUAFAnimNodeData
+struct FUAFPoseHistoryNodeData : public FUAFModifierAnimNodeData
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Data",  meta = (ExcludeBaseStruct))
-	TInstancedStruct<FUAFAnimNodeData> ChildNode;
 
 	// todo: this should be some sort of output binding when we build that system
 	UPROPERTY(EditAnywhere, Category = "NodeData")

@@ -156,7 +156,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 
 void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 {
-	return BlendStack->FUAFAnimNode::GetInterface(Id);
+	return BlendStack->GetInterface(Id);
 }
 
 void FUAFChooserPlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
@@ -262,7 +262,7 @@ void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
 
 UObject* FAnimNodeResult::ChooseObject(FChooserEvaluationContext& Context) const
 {
-	if (const FUAFAnimNodeData* NodeDataPtr = NodeData.GetPtr())
+	if (const FUAFAnimNodeData* NodeDataPtr = NodeData.Get().GetPtr())
 	{
 		if (Context.Params.Num() >= 2)
 		{
@@ -290,12 +290,12 @@ FAnimNodeResult::EIteratorStatus FAnimNodeResult::IterateObjects(FChooserEvaluat
 	{
 		if (FUAFChooserPlayerNodeSettings* Settings = Context.Params[1].GetPtr<FUAFChooserPlayerNodeSettings>())
 		{
-			Settings->AnimNodeData = NodeData.GetPtr();
+			Settings->AnimNodeData = NodeData.Get().GetPtr();
 		}
 	}
 	if (NodeData.IsValid())
 	{
-		if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get().GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDataHasAsset>())
 		{
 			return Callback.Execute(HasAsset->GetAsset());
 		}

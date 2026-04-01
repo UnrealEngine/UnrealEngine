@@ -41,14 +41,14 @@ FRigUnit_RunAnimNode_Execute()
 		return;
 	}
 	
-	if (!AnimNode.NodeData.IsValid())
+	if (!AnimNode.IsValid())
 	{
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
 		return;
 	}
 
 #if UAF_TRACE_ENABLED
-	if (WorkData.DebugInstanceId ==0)
+	if (WorkData.DebugInstanceId == 0)
 	{
 		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
 		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
@@ -91,7 +91,7 @@ FRigUnit_RunAnimNode_Execute()
 	if (WorkData.AnimNodeInstance == nullptr)
 	{
 		// allocate AnimNode instance
-		WorkData.AnimNodeInstance = AnimNode.NodeData.Get().CreateInstance(Context);
+		WorkData.AnimNodeInstance = AnimNode.Get()->CreateInstance(Context);
 	}
 
 	TRACE_UAF_MODULE(ModuleInstance);

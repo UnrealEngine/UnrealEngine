@@ -4,8 +4,8 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 
 // @todo: remove this include and move common data into a separate header
@@ -77,12 +77,9 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 };
 
 USTRUCT(DisplayName = "Strafe Warping")
-struct FUAFStrafeWarpingData : public FUAFAnimNodeData
+struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Data")
-	TInstancedStruct<FUAFAnimNodeData> Child;
 
 	// Current strength of the skeletal control
 	UPROPERTY(EditAnywhere, Category = Alpha)
@@ -169,7 +166,7 @@ struct FUAFStrafeWarpingData : public FUAFAnimNodeData
 };
 
 // This node modifies an animation pose to orientate towards a desired move direction 
-struct FUAFStrafeWarpingNode : FUAFAnimNode
+struct FUAFStrafeWarpingNode : FUAFModifierAnimNode
 {
 	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingData& InData);
 

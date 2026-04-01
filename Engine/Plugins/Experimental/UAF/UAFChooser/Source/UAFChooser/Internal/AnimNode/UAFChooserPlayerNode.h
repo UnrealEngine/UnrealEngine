@@ -9,7 +9,7 @@
 #include "ChooserTypes.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodes/UAFBlendStack.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
@@ -90,7 +90,7 @@ struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
 	UPROPERTY(EditAnywhere, Category = "Chooser")
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
 
-	UAFCHOOSER_API virtual UObject* GetAsset() const override { return Chooser; }
+	virtual UObject* GetAsset() const override { return Chooser; }
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
@@ -102,7 +102,7 @@ struct FAnimNodeResult : public FObjectChooserBase
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (ExcludeBaseStruct))
-	TInstancedStruct<FUAFAnimNodeData> NodeData;
+	FUAFAnimNodeDataEx NodeData;
 
 	// FObjectChooserBase interface
 	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
@@ -113,7 +113,7 @@ struct FAnimNodeResult : public FObjectChooserBase
 	{
 		if (NodeData.IsValid())
 		{
-			if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get().GetInterface<IUAFAnimNodeDataHasAsset>())
+			if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDataHasAsset>())
 			{
 				return HasAsset->GetAsset();
 			}

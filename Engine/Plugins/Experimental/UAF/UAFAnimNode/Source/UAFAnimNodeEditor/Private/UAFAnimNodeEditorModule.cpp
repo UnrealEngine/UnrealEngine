@@ -12,6 +12,8 @@
 #include "RewindDebugger/UAFAnimOpTrack.h"
 #include "RewindDebugger/UAFSequenceInfoTrack.h"
 #include "UAFAnimNodeDataFactory.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDataExDetails.h"
 #include "UAF/AnimNodes/UAFSequencePlayer.h"
 #include "RewindDebugger/UAFAnimNodeTrack.h"
 
@@ -41,11 +43,13 @@ void FModule::StartupModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	CachedSequenceTraceInfoName = FUAFSequenceTraceInfo::StaticStruct()->GetFName();
-
+	PropertiesToUnregisterOnShutdown.Add(FUAFSequenceTraceInfo::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		CachedSequenceTraceInfoName,
+		PropertiesToUnregisterOnShutdown.Last(),
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FUAFSequenceTraceInfoCustomization>(); }));
+
+	PropertiesToUnregisterOnShutdown.Add(FUAFAnimNodeDataEx::StaticStruct()->GetFName());
+	PropertyModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FUAFAnimNodeDataExDetails::MakeInstance));
 
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFModulesTrackCreator);
@@ -62,10 +66,12 @@ void FModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFTransitionTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(CachedSequenceTraceInfoName);
+		for (const FName& PropertyName : PropertiesToUnregisterOnShutdown)
+		{
+			PropertyModule->UnregisterCustomPropertyTypeLayout(PropertyName);
+		}
 	}
 
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);

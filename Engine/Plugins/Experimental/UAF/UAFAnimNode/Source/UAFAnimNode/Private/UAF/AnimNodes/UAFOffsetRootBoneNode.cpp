@@ -11,17 +11,11 @@ FUAFAnimNodePtr FUAFOffsetRootBoneNodeData::CreateInstance(FUAFAnimGraphUpdateCo
 }
 
 FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeData& InData)
-	: FUAFAnimNode(Context), Data(&InData)
+	: FUAFModifierAnimNode(Context)
+	, Data(&InData)
 {
 	InitializeAs<FUAFOffsetRootBoneNode>(Context);
-
-	if (const FUAFAnimNodeData* ChildData = InData.Child.GetPtr())
-	{
-		if (FUAFAnimNodePtr Child = ChildData->CreateInstance(Context))
-		{
-			AddChild(MoveTemp(Child));
-		}
-	}
+	InitializeModifier(Context, InData);
 
 	// Copy non-latent (constant) properties from data to AnimOp
 	OffsetRootBoneAnimOp.bClampToTranslationVelocity = InData.bClampToTranslationVelocity;

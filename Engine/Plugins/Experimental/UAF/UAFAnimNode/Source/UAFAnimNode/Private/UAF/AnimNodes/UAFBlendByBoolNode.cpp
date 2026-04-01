@@ -21,14 +21,14 @@ FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, co
 	{
 		if (Data->TrueNode.IsValid())
 		{
-			TransitionTo(Context, Data->TrueNode.Get().CreateInstance(Context));
+			TransitionTo(Context, Data->TrueNode.Get()->CreateInstance(Context));
 		}
 	}
 	else
 	{
 		if (Data->FalseNode.IsValid())
 		{
-			TransitionTo(Context, Data->FalseNode.Get().CreateInstance(Context));
+			TransitionTo(Context, Data->FalseNode.Get()->CreateInstance(Context));
 		}
 	}
 }
@@ -48,14 +48,14 @@ void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		{
 			if (Data->TrueNode.IsValid())
 			{
-				TransitionTo(Context, Data->TrueNode.Get().CreateInstance(Context), Data->Transition.GetPtr());
+				TransitionTo(Context, Data->TrueNode.Get()->CreateInstance(Context), Data->Transition.GetPtr());
 			}
 		}
 		else
 		{
 			if (Data->FalseNode.IsValid())
 			{
-				TransitionTo(Context, Data->FalseNode.Get().CreateInstance(Context), Data->Transition.GetPtr());
+				TransitionTo(Context, Data->FalseNode.Get()->CreateInstance(Context), Data->Transition.GetPtr());
 			}
 		}
 	}
@@ -81,7 +81,7 @@ UStruct* FUAFBlendByBoolNode::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFBlendByBoolNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	if (EvaluationFrequency == EBlendByBoolEvaluationFrequency::OnCreate)
+	if (EvaluationFrequency == EBlendByBoolEvaluationFrequency::OnCreate || !BoolValue.HasBinding())
 	{
 		bool bValue = BoolValue.GetValue(Context.GetVariablesOwner());
 
@@ -89,14 +89,14 @@ FUAFAnimNodePtr FUAFBlendByBoolNodeData::CreateInstance(FUAFAnimGraphUpdateConte
 		{
 			if (TrueNode.IsValid())
 			{
-				return TrueNode.Get().CreateInstance(Context);
+				return TrueNode.Get()->CreateInstance(Context);
 			}
 		}
 		else
 		{
 			if (FalseNode.IsValid())
 			{
-				return FalseNode.Get().CreateInstance(Context);
+				return FalseNode.Get()->CreateInstance(Context);
 			}
 		}
 		return FUAFAnimNodePtr();

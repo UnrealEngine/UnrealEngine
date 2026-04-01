@@ -85,7 +85,7 @@ namespace UE::UAF
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
 		template<typename InterfaceType> [[nodiscard]] InterfaceType* GetInterface();
 		template<typename InterfaceType> [[nodiscard]] const InterfaceType* GetInterface() const;
-		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeInterfaceId Id);
+		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) = 0;
 
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
@@ -241,6 +241,7 @@ namespace UE::UAF
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
 	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext)
 	{
 	}
@@ -390,11 +391,6 @@ namespace UE::UAF
 	inline const InterfaceType* FUAFAnimNode::GetInterface() const
 	{
 		return static_cast<const InterfaceType*>(const_cast<FUAFAnimNode*>(this)->GetInterface(InterfaceType::InterfaceId));
-	}
-
-	inline void* FUAFAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id)
-	{
-		return nullptr;
 	}
 
 	inline void FUAFAnimNode::AddRef() const

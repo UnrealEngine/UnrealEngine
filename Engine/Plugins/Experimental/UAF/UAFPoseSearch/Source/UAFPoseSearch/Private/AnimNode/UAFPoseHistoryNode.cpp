@@ -174,24 +174,14 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	(void)Evaluator.GetOrCreateStack<FPoseHistoryEvaluationHelper>(POSE_HISTORY_STACK_NAME).Pop();
 }
 	
-FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData* InData)
-	: FUAFAnimNode(Context)
-	, Data(InData)
+FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData& InData)
+	: FUAFModifierAnimNode(Context)
+	, Data(&InData)
 {
 	InitializeAs<FUAFPoseHistoryNode>(Context);
+	InitializeModifier(Context, InData);
 
-	if (ensure(InData))
-	{
-		if (InData->ChildNode.IsValid())
-		{
-			if (FUAFAnimNodePtr Child = InData->ChildNode.Get().CreateInstance(Context))
-			{
-				AddChild(Child);
-			}
-		}
-	}
-
-	if (HasChildren())
+	if (HasChild())
 	{
 		PoseHistory = MakeShared<UE::PoseSearch::FGenerateTrajectoryPoseHistory>();
 
@@ -199,11 +189,11 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 		PreAnimOp.SetDebugOwner(this);
 
 		PostAnimOp.PoseHistory = PoseHistory;
-		PostAnimOp.CollectedBones = InData->Settings.CollectedBones;
-		PostAnimOp.CollectedCurves = InData->Settings.CollectedCurves;
-		PostAnimOp.bStoreScales = InData->Settings.bStoreScales;
-		PostAnimOp.PoseCount = InData->Settings.PoseCount;
-		PostAnimOp.SamplingInterval = InData->Settings.SamplingInterval;
+		PostAnimOp.CollectedBones = InData.Settings.CollectedBones;
+		PostAnimOp.CollectedCurves = InData.Settings.CollectedCurves;
+		PostAnimOp.bStoreScales = InData.Settings.bStoreScales;
+		PostAnimOp.PoseCount = InData.Settings.PoseCount;
+		PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
 		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
 
@@ -214,18 +204,13 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 		SetPreAnimOp(&PreAnimOp);
 		SetPostAnimOp(&PostAnimOp);
 	}
-	else
-	{
-		// We have no child, output the bind pose
-		SetPostAnimOp(FUAFNullAnimOp::Get());
-	}
 }
 
 void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
 
-	if (!HasChildren())
+	if (!HasChild())
 	{
 		// this should never happen...
 		return;
@@ -249,26 +234,16 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	PostAnimOp.DeltaTime = GraphContext.GetDeltaTime();
 }
 
-void* FUAFPoseHistoryNode::GetInterface(UE::UAF::FUAFAnimNodeInterfaceId Id)
-{
-	if (HasChildren())
-	{
-		return GetChildAt(0)->GetInterface(Id);
-	}
-
-	return nullptr;
-}
-
 FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNode<FUAFPoseHistoryNode>(Context, this);
+	return MakeAnimNode<FUAFPoseHistoryNode>(Context, *this);
 }
 
 void* FUAFPoseHistoryNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)
 {
-	if (ChildNode.IsValid())
+	if (Child.IsValid())
 	{
-		return ChildNode.GetMutable().GetInterface(Id);
+		return Child->GetInterface(Id);
 	}
 
 	return nullptr;

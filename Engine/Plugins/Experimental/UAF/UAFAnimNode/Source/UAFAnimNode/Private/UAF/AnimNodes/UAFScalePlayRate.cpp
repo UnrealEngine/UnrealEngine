@@ -10,23 +10,11 @@
 namespace UE::UAF
 {
 	FUAFScalePlayRate::FUAFScalePlayRate(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateData& Data)
-		: FUAFAnimNode(Context)
+		: FUAFModifierAnimNode(Context)
 		, PlayRateMultiplier(Data.PlayRateMultiplier)
 	{
 		InitializeAs<FUAFScalePlayRate>(Context);
-
-		if (const FUAFAnimNodeData* ChildData = Data.Child.GetPtr())
-		{
-			if (FUAFAnimNodePtr Child = ChildData->CreateInstance(Context))
-			{
-				AddChild(MoveTemp(Child));
-			}
-		}
-
-		if (!HasChildren())
-		{
-			SetPostAnimOp(FUAFNullAnimOp::Get());
-		}
+		InitializeModifier(Context, Data);
 	}
 
 	void FUAFScalePlayRate::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -40,7 +28,6 @@ namespace UE::UAF
 	{
 		Context.PopPlayRate();
 	}
-
 
 #if UAF_TRACE_ENABLED
 	FString FUAFScalePlayRate::GetDebugName() const

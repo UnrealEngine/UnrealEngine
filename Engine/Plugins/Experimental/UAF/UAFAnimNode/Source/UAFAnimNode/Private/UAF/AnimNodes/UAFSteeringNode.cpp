@@ -2,7 +2,6 @@
 
 #include "UAF/AnimNodes/UAFSteeringNode.h"
 
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/AnimNodes/IUAFRootMotionProvider.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 
@@ -14,25 +13,21 @@ FUAFAnimNodePtr FUAFSteeringNodeData::CreateInstance(FUAFAnimGraphUpdateContext&
 }
 
 FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeData& InData)
-	: FUAFAnimNode(Context), Data(&InData)
+	: FUAFModifierAnimNode(Context)
+	, Data(&InData)
 {
 	InitializeAs<FUAFSteeringNode>(Context);
+	InitializeModifier(Context, InData);
 	
-	if (const FUAFAnimNodeData* ChildData = InData.Child.GetPtr())
+	if (FUAFAnimNodePtr Child = GetChild())
 	{
-		if (FUAFAnimNodePtr Child = ChildData->CreateInstance(Context))
-		{
-			// Update interfaces
-			SteeringAnimOp.RootMotionProvider = Child->GetInterface<IUAFRootMotionProvider>();
-			SteeringAnimOp.Timeline = Child->GetInterface<IUAFAnimNodeTimeline>();
-
-			AddChild(MoveTemp(Child));
-		}
+		// Update interfaces
+		SteeringAnimOp.RootMotionProvider = Child->GetInterface<IUAFRootMotionProvider>();
+		SteeringAnimOp.Timeline = Child->GetInterface<IUAFAnimNodeTimeline>();
 	}
 
 	SteeringAnimOp.HostObject = Context.GetHostObject();
 	SetPostAnimOp(&SteeringAnimOp);
-
 }
 
 #if UAF_TRACE_ENABLED
@@ -71,7 +66,7 @@ void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 
 	SteeringAnimOp.DeltaTime = GraphContext.GetDeltaTime();
 
-	if (FUAFAnimNodePtr Child = GetChildAt(0))
+	if (FUAFAnimNodePtr Child = GetChild())
 	{
 		// Update interfaces: they can change in PreUpdate for e.g. transitions
 		SteeringAnimOp.RootMotionProvider = Child->GetInterface<IUAFRootMotionProvider>();

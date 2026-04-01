@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodes/UAFBlendStack.h"
 
@@ -41,11 +41,11 @@ namespace UE::UAF
 
 		// Child Node to instantiate if input bool is true
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		TInstancedStruct<FUAFAnimNodeData> TrueNode;
+		FUAFAnimNodeDataEx TrueNode;
 
 		// Child Node to instantiate if input bool is false
 		UPROPERTY(EditAnywhere, Category = "NodeData")
-		TInstancedStruct<FUAFAnimNodeData> FalseNode;
+		FUAFAnimNodeDataEx FalseNode;
 
 		// Transition and blend data for transitioning between child nodes
 		UPROPERTY(EditAnywhere, Category = "NodeData")

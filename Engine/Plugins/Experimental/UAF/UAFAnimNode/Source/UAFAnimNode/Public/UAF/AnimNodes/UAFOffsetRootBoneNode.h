@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
 #include "UAF/AnimOps/UAFOffsetRootBoneAnimOp.h"
 #include "UAFOffsetRootBoneNode.generated.h"
 
@@ -22,13 +22,9 @@ namespace UE::UAF
  * e.g. during plant turns. It can lead to less foot sliding in a motion matching setup.
  */
 USTRUCT(DisplayName = "Offset Root Bone")
-struct FUAFOffsetRootBoneNodeData : public FUAFAnimNodeData
+struct FUAFOffsetRootBoneNodeData : public FUAFModifierAnimNodeData
 {
 	GENERATED_BODY()
-
-	// Input pose to be processed
-	UPROPERTY(EditAnywhere, Category = "Data")
-	TInstancedStruct<FUAFAnimNodeData> Child;
 
 	// Current strength of the skeletal control
 	UPROPERTY(EditAnywhere, Category = Alpha)
@@ -105,7 +101,7 @@ struct FUAFOffsetRootBoneNodeData : public FUAFAnimNodeData
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-class FUAFOffsetRootBoneNode : public FUAFAnimNode
+class FUAFOffsetRootBoneNode : public FUAFModifierAnimNode
 {
 public:
 	UE_API FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeData& InData);

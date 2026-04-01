@@ -25,13 +25,13 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 {
 	Chooser::FAnimNodeResult*  AnimNodeResult = static_cast<FAnimNodeResult*>(Value);
 
-	FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.GetMutablePtr();
+	const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr();
 
 	UObject* Asset = nullptr;
 
 	if (AnimNodeData)
 	{
-		if (IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
 		{
 			Asset = HasAsset->GetAsset();
 		}
@@ -66,9 +66,9 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			)
 		.ObjectPath_Lambda([AnimNodeResult]()
 			{
-				if (FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.GetMutablePtr())
+				if (const FUAFAnimNodeData* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
 				{
-					if (IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
+					if (const IUAFAnimNodeDataHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
 					{
 						if (UObject* Asset = HasAsset->GetAsset())
 						{
@@ -87,11 +87,11 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			
 			if (Asset)
 			{
-				AnimNodeResult->NodeData = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(Asset);
+				AnimNodeResult->NodeData.SetBase(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(Asset));
 			}
 			else
 			{
-				AnimNodeResult->NodeData.Reset();
+				AnimNodeResult->NodeData.SetBase(TInstancedStruct<FUAFAnimNodeData>());
 			}
 				
 			ValueChanged.ExecuteIfBound();
