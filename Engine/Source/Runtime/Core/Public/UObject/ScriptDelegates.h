@@ -46,6 +46,7 @@
 	#include "Concepts/UObject.h"
 	#include "Templates/Tuple.h"
 	#include "Traits/FunctionArity.h"
+	#include "UObject/DelegatePayloadSchema.h"
 	#include "UObject/NativeTypeToPropertyType.h"
 	#include "UObject/UObjectHierarchyFwd.h"
 	#include "UObject/WeakObjectPtrTemplatesFwd.h"
@@ -167,6 +168,9 @@ namespace UE::Core::Private
 		// Payloads are always binary, even within structured text archives.
 		virtual void Serialize(FArchive& Ar) const = 0;
 
+		// Returns the CoreUObject-neutral schema describing the payload's field types.
+		virtual const FDelegatePayloadSchema& GetSchema() const = 0;
+
 		virtual ~IDynamicDelegatePayload() = 0;
 	};
 
@@ -228,6 +232,14 @@ namespace UE::Core::Private
 			checkSlow(!Ar.IsLoading());
 
 			// TODO - implement serialization.
+		}
+
+		const FDelegatePayloadSchema& GetSchema() const override
+		{
+			// Stub — TDynamicDelegatePayload is replaced by FDynamicDelegatePropertyPayload (CoreUObject) in Step 3,
+			// which builds the full schema with parameter names from the UFunction at bind time.
+			static const FDelegatePayloadSchema Schema;
+			return Schema;
 		}
 
 	private:
