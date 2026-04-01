@@ -14278,6 +14278,13 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 
 		int32 CustomExpressionIndex = CustomExpressions.Num();
 		FString Code = Custom->Code;
+
+		// Detect clip() or discard. These conditionally kill pixels and may require additional shader permutations. 
+		if (Custom->HasPixelDiscard())
+		{
+			MaterialCompilationOutput.bUsesCustomHLSLPixelDiscard = true;
+		}
+
 		if (!Code.Contains(TEXT("return")))
 		{
 			Code = FString("return ") + Code + TEXT(";");

@@ -6086,15 +6086,12 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 	bUsesTemporalResponsiveness = InCompilationOutput.bUsesTemporalResponsiveness;
 	bUsesMotionVectorWorldOffset = InCompilationOutput.bUsesMotionVectorWorldOffset;
 	
-	// Need to consider whether opacity mask is used when calculating WritesEveryPixel().
+	// Consider whether opacity mask is actually used when calculating WritesEveryPixel().
+	// Treat the case where a custom HLSL expression is discarding pixels as equivalent to the use of opacity mask here.
 	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
-	// Temporarily assume bUsesOpacityMask is true while we fix issues that come from not detecting the use of clip() in the shader.
-	const bool bUsesOpacityMask = true; // InCompilationOutput.bUsesOpacityMask
-	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, !bUsesOpacityMask);
-	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, !bUsesOpacityMask);
-	
-	// Also override blend mode if opacity mask is not used.
-	BlendMode = BlendMode == BLEND_Masked && !bUsesOpacityMask ? BLEND_Opaque : BlendMode;
+	const bool bUsesOpacityMaskOrDiscard = InCompilationOutput.bUsesOpacityMask || InCompilationOutput.bUsesCustomHLSLPixelDiscard;
+	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
+	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
 }
 
 FCompilationShaderParameters::FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)

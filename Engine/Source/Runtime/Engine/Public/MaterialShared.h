@@ -1084,6 +1084,10 @@ public:
 
 	/** True if the opacity mask isn't constant 1.0 (after constant folding). */
 	LAYOUT_BITFIELD(uint8, bUsesOpacityMask, 1);
+
+	/** True if any UMaterialExpressionCustom compiled into this material uses clip() or discard
+	    to conditionally discard pixels, making it behave like an opacity mask. */
+	LAYOUT_BITFIELD(uint8, bUsesCustomHLSLPixelDiscard, 1);
 };
 
 struct FDebugShaderPipelineInfo

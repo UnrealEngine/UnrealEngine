@@ -2,11 +2,15 @@
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialCustom.h"
 
-#include "Templates/Casts.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Images/SImage.h"
-#include "MaterialGraph/MaterialGraphNode_Custom.h"
 #include "GraphEditorSettings.h"
+#include "MaterialGraph/MaterialGraphNode_Custom.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Styling/AppStyle.h"
+#include "Templates/Casts.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 void SGraphNodeMaterialCustom::Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode)
 {
@@ -34,6 +38,7 @@ void SGraphNodeMaterialCustom::Construct(const FArguments& InArgs, class UMateri
 void SGraphNodeMaterialCustom::CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox)
 {
 	UMaterialGraphNode_Custom* CustomNode = CastChecked<UMaterialGraphNode_Custom>(GraphNode);
+	WeakCustomExpression = Cast<UMaterialExpressionCustom>(MaterialNode->MaterialExpression);
 
 	TAttribute<FText> GetText;
 	GetText.BindUObject(CustomNode, &UMaterialGraphNode_Custom::GetHlslText);
@@ -71,6 +76,17 @@ void SGraphNodeMaterialCustom::CreateBelowPinControls(TSharedPtr<SVerticalBox> M
 			PreviewBox.ToSharedRef()
 		]
 	];
+
+	MainBox->AddSlot()
+	.AutoHeight()
+	.Padding(FMargin(10.f, 0.f, 10.f, 5.f))
+	[
+		SNew(STextBlock)
+		.Text(NSLOCTEXT("MaterialEditor", "CustomNodePixelDiscard", "The code contains clip() or discard instructions."))
+		.ToolTipText(NSLOCTEXT("MaterialEditor", "CustomNodePixelDiscardWarning_Tooltip", "Use Blend Mode Masked to create supporting shaders.\nUse ContainsClipInstruction=No to override if this is a false positive."))
+		.Visibility(this, &SGraphNodeMaterialCustom::PixelDiscardVisibility)
+		.AutoWrapText(true)
+	];
 }
 
 EVisibility SGraphNodeMaterialCustom::CodeVisibility() const
@@ -84,6 +100,16 @@ EVisibility SGraphNodeMaterialCustom::CodeVisibility() const
 	ECheckBoxState State = CastedNode->IsCodeViewChecked();
 
 	return (State == ECheckBoxState::Checked) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SGraphNodeMaterialCustom::PixelDiscardVisibility() const
+{
+	UMaterialExpressionCustom const* CustomExpression = WeakCustomExpression.Get();
+	if (CustomExpression == nullptr)
+	{
+		return EVisibility::Collapsed;
+	}
+	return CustomExpression->HasPixelDiscard() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SGraphNodeMaterialCustom::CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox)

@@ -12932,6 +12932,12 @@ void UMaterialExpressionCustom::GetIncludeFilePaths(TSet<FString>& OutIncludeFil
 {
 	OutIncludeFilePaths.Append(IncludeFilePaths);
 }
+
+bool UMaterialExpressionCustom::HasPixelDiscard() const
+{
+	return ContainsClipInstruction == CMCI_Yes ||
+		(ContainsClipInstruction == CMCI_Search && (Code.Contains(TEXT("clip("), ESearchCase::CaseSensitive) || Code.Contains(TEXT("discard"), ESearchCase::CaseSensitive)));
+}
 #endif // WITH_EDITOR
 
 void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
