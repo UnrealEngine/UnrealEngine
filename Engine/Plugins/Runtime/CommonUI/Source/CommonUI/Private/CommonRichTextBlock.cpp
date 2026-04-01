@@ -269,7 +269,7 @@ private:
 	TSharedRef<SWidget> CreateIconWidget(const FInlineIconEntry& Entry, const FTextBlockStyle& TextStyle, float IconScale, bool bTintIcon)
 	{
 #if UE_BUILD_SHIPPING
-		if (!Entry.ResourceObject)
+		if (Entry.ResourceObject.IsNull())
 		{
 			// Just be blank in shipping if there's no texture
 			return SNullWidget::NullWidget;
