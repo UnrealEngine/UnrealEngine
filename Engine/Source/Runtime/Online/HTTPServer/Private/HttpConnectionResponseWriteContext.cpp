@@ -28,7 +28,7 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	{
 		const bool bResponseIsStream = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream);
 
-		if (!bResponseIsStream || !Response->StreamingBodyQueue.IsValid())
+		if (!bResponseIsStream && !Response->StreamingBodyQueue.IsValid())
 		{
 			// Affix Content-Length Header
 			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
