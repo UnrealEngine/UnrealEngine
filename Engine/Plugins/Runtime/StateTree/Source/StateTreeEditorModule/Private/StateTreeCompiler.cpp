@@ -916,6 +916,7 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 
 	CompactState.bHasCustomTickRate = State.bHasCustomTickRate && StateTree->Schema->IsScheduledTickAllowed();
 	CompactState.CustomTickRate = FMath::Max(State.CustomTickRate, 0.0f);
+	CompactState.bCopyParameterBindingsOnTick = State.bCopyParameterBindingsOnTick;
 	if (CompactState.bHasCustomTickRate && State.CustomTickRate < 0.0f)
 	{
 		Log.Reportf(EMessageSeverity::Warning, TEXT("The custom tick rate has to be greater than or equal to 0."));

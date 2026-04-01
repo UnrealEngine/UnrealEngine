@@ -449,6 +449,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State", meta=(InlineEditConditionToggle))
 	bool bHasCustomTickRate = false;
 
+	/**
+	 * If true, state parameter bindings are copied each task tick, not only when the state is entered or exited.
+	 * Has no effect on ScheduledTick.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "State")
+	bool bCopyParameterBindingsOnTick = false;
+
 	/** Parameters of this state. If the state is linked to another state or asset, the parameters are for the linked state. */
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	FStateTreeStateParameters Parameters;

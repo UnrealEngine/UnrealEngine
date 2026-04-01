@@ -65,6 +65,8 @@ FStateTreeCustomVersion
 		AddedBindingToEvents,
 		// Added checking parent states' prerequisites when activating child state directly.
 		AddedCheckingParentsPrerequisites,
+		// Added Tick Parameter Binding.
+		TickParameterBindings,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

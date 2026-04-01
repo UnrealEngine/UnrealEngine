@@ -1029,6 +1029,13 @@ struct FCompactStateTreeState
 	/** If set to true, the state has a custom tick rate. */
 	UPROPERTY()
 	uint8 bHasCustomTickRate : 1 = false;
+
+	/**
+	 * If true, state parameter bindings are copied on each task tick.
+	 * Parameters bindings are always copied on state enter and state exit.
+	 */
+	UPROPERTY()
+	uint8 bCopyParameterBindingsOnTick : 1 = false;
 };
 
 USTRUCT()

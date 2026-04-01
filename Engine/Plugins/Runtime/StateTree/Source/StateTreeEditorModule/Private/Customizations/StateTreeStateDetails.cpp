@@ -109,6 +109,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const TSharedPtr<IPropertyHandle> RequiredEventToEnterProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter));
 	const TSharedPtr<IPropertyHandle> CheckPrerequisitesProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCheckPrerequisitesWhenActivatingChildDirectly));
 	const TSharedPtr<IPropertyHandle> WeightProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Weight));
+	const TSharedPtr<IPropertyHandle> CopyParameterBindingsOnTickProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCopyParameterBindingsOnTick));
 
 	// Never show enabled
 	EnabledProperty->MarkHiddenByCustomization();
@@ -361,6 +362,10 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		TSharedRef<FStateTreeStateParametersInstanceDataDetails> InstanceDetails =
 			MakeShareable(new FStateTreeStateParametersInstanceDataDetails(ParametersProperty, ParametersProperty, PropUtils, bFixedLayout, ID, WeakEditorData, WeakState));
 		ParametersCategory.AddCustomBuilder(InstanceDetails);
+
+		// Tick Parameter Bindings option
+		CopyParameterBindingsOnTickProperty->MarkHiddenByCustomization();
+		ParametersCategory.AddProperty(CopyParameterBindingsOnTickProperty);
 	}
 
 	// Enter conditions

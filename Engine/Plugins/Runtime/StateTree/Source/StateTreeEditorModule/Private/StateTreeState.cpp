@@ -15,6 +15,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeState)
 
+namespace UE::StateTree::Editor
+{
+	bool bCopyParameterBindingsOnTickByDefault = false;
+	FAutoConsoleVariableRef CVarTickParameterBindingsByDefault(
+		TEXT("StateTree.Editor.TickParameterBindingsByDefault"),
+		bCopyParameterBindingsOnTickByDefault,
+		TEXT("Default value for 'Tick Parameter Bindings' on newly created states.")
+	);
+}
 
 //////////////////////////////////////////////////////////////////////////
 // FStateTreeStateParameters
@@ -84,6 +93,7 @@ UStateTreeState::UStateTreeState(const FObjectInitializer& ObjectInitializer)
 	{
 		ID = FGuid::NewGuid();
 		Parameters.ID = FGuid::NewGuid();
+		bCopyParameterBindingsOnTick = UE::StateTree::Editor::bCopyParameterBindingsOnTickByDefault;
 	}
 }
 
@@ -376,6 +386,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	constexpr int32 AddedTransitionIdsVersion = FStateTreeCustomVersion::AddedTransitionIds;
 	constexpr int32 OverridableStateParametersVersion = FStateTreeCustomVersion::OverridableStateParameters;
 	constexpr int32 AddedCheckingParentsPrerequisitesVersion = FStateTreeCustomVersion::AddedCheckingParentsPrerequisites;
+	constexpr int32 TickParameterBindingsVersion = FStateTreeCustomVersion::TickParameterBindings;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (CurrentStateTreeCustomVersion < AddedTransitionIdsVersion)
@@ -404,7 +415,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		bCheckPrerequisitesWhenActivatingChildDirectly = false;
 	}
-	
+
+	if (CurrentStateTreeCustomVersion < TickParameterBindingsVersion)
+	{
+		// For backward compatibility: Linked and LinkedAsset states always ticked parameter bindings before this option was added.
+		bCopyParameterBindingsOnTick = (Type == EStateTreeStateType::Linked || Type == EStateTreeStateType::LinkedAsset);
+	}
+
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
