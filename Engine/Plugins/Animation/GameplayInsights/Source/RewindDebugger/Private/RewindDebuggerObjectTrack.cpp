@@ -299,7 +299,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 		const TRange<double> Existence = GameplayProvider->GetObjectRecordingLifetime(ObjectId);
 
-		ExistenceRange->Windows.SetNum(0, EAllowShrinking::No);
+		ExistenceRange->EventWindows.SetNum(0, EAllowShrinking::No);
 		if (Existence.HasLowerBound() && Existence.HasUpperBound())
 		{
 			double EndTime = Existence.GetUpperBoundValue();
@@ -307,7 +307,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 			{
 				EndTime = GameplayProvider->GetRecordingDuration();
 			}
-			ExistenceRange->Windows.Add({ Existence.GetLowerBoundValue(), EndTime, LOCTEXT("Object Existence","Object Existence"), LOCTEXT("Object Existence","Object Existence"), FLinearColor(0.1f,0.11f,0.1f) });
+			ExistenceRange->EventWindows.Add({ Existence.GetLowerBoundValue(), EndTime, LOCTEXT("Object Existence","Object Existence"), LOCTEXT("Object Existence","Object Existence"), FLinearColor(0.1f,0.11f,0.1f) });
 		}
 
 		if (!bIconSearched)

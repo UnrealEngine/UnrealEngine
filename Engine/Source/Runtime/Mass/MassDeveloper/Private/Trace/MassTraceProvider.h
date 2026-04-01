@@ -27,12 +27,8 @@ class FMassTraceProvider
 	: public IMassTraceProvider
 	, public IEditableMassTraceProvider
 {
-	struct Constants
-	{
-		static constexpr uint64 EntityEventsPageSize = 65536;
-	};
 public:
-	explicit FMassTraceProvider(TraceServices::IAnalysisSession& Session);
+	explicit FMassTraceProvider(TraceServices::IAnalysisSession& InSession);
 	virtual ~FMassTraceProvider() override = default;
 
 	//~ Read operations
@@ -101,12 +97,10 @@ public:
 
 	virtual void AppendRegionBegin(const TCHAR* Name, uint64 ID, double Time) override;
 	virtual void AppendRegionBegin(const TCHAR* Name, double Time) override;
-	virtual void AppendRegionEnd(const TCHAR* ID, double Time) override;
+	virtual void AppendRegionEnd(const TCHAR* Name, double Time) override;
 	virtual void AppendRegionEnd(const uint64 ID, double Time) override;
 
 	virtual void OnAnalysisSessionEnded() override;
-
-	//////////////////////////////////////////////////
 
 private:
 	/** Update the depth member of a region to allow overlapping regions to be displayed on separate lanes. */

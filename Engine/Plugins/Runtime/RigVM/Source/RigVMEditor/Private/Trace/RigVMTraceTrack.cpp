@@ -104,12 +104,12 @@ bool FRewindDebuggerRigVMExecuteTrack::UpdateInternal()
 	{
 		EventUpdateRequested = 0;
 	
-		EventData->Points.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(1,EAllowShrinking::No);
+		EventData->EventPoints.SetNum(0,EAllowShrinking::No);
+		EventData->EventWindows.SetNum(1,EAllowShrinking::No);
 
-		EventData->Windows[0].Color = FLinearColor::White;
-		EventData->Windows[0].TimeStart = DBL_MAX;
-		EventData->Windows[0].TimeEnd = DBL_MIN;
+		EventData->EventWindows[0].Color = FLinearColor::White;
+		EventData->EventWindows[0].TimeStart = DBL_MAX;
+		EventData->EventWindows[0].TimeEnd = DBL_MIN;
 
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	
@@ -120,9 +120,9 @@ bool FRewindDebuggerRigVMExecuteTrack::UpdateInternal()
 				if (ExecuteData.HostId == HostId)
 				{
 					const double StartRecordingTime = TraceToRecordingTime(InStartTime);
-					EventData->Windows[0].TimeStart = FMath::Min(StartRecordingTime, EventData->Windows[0].TimeStart);
-					EventData->Windows[0].TimeEnd = FMath::Max(StartRecordingTime, EventData->Windows[0].TimeEnd);
-					//EventData->Points.Add({TraceToRecordingTime(InStartTime), FText(), FText(), FLinearColor::White});
+					EventData->EventWindows[0].TimeStart = FMath::Min(StartRecordingTime, EventData->EventWindows[0].TimeStart);
+					EventData->EventWindows[0].TimeEnd = FMath::Max(StartRecordingTime, EventData->EventWindows[0].TimeEnd);
+					//EventData->EventPoints.Add({TraceToRecordingTime(InStartTime), FText(), FText(), FLinearColor::White});
 				}
 				return TraceServices::EEventEnumerate::Continue;
 			});

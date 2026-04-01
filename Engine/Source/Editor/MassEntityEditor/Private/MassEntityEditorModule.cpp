@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityEditorModule.h"
+
+#include "Features/IModularFeatures.h"
+#include "IRewindDebuggerTrackCreator.h"
 #include "MassEditorStyle.h"
 #include "Modules/ModuleManager.h"
+#include "Trace/MassEntityTrack.h"
+#include "Trace/MassRewindDebuggerIntegration.h"
 #if WITH_UNREAL_DEVELOPER_TOOLS
-#include "MessageLogModule.h"
 #include "Engine/World.h"
 #include "Logging/MessageLog.h"
 #include "MassDebugger.h"
 #include "MassEntityEditor.h"
+#include "MessageLogModule.h"
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
 
 #define LOCTEXT_NAMESPACE "Mass"
@@ -17,6 +22,8 @@ IMPLEMENT_MODULE(FMassEntityEditorModule, MassEntityEditor)
 
 void FMassEntityEditorModule::StartupModule()
 {
+	using namespace UE::Mass;
+
 	MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 	ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
@@ -27,17 +34,39 @@ void FMassEntityEditorModule::StartupModule()
 	FMessageLogInitializationOptions InitOptions;
 	InitOptions.bShowPages = true;
 	InitOptions.bShowFilters = true;
-	MessageLogModule.RegisterLogListing(UE::Mass::Editor::MessageLogPageName
-		, FText::FromName(UE::Mass::Editor::MessageLogPageName), InitOptions);
+	MessageLogModule.RegisterLogListing(Editor::MessageLogPageName
+		, FText::FromName(Editor::MessageLogPageName), InitOptions);
 
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddStatic(&FMassEntityEditorModule::OnWorldCleanup);
 
 	FModuleManager::Get().LoadModule("MassEntityDebugger");
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
+
+	// RewindDebugger integration
+	RuntimeExtension = MakeUnique<FMassRewindDebuggerRuntimeExtension>();
+	EntityTrackCreator = MakeUnique<Trace::FEntityTrackCreator>();
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	ModularFeatures.RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
+	ModularFeatures.RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, EntityTrackCreator.Get());
 }
 
 void FMassEntityEditorModule::ShutdownModule()
 {
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+	// Unregister RewindDebugger integration
+	if (RuntimeExtension.IsValid())
+	{
+		ModularFeatures.UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
+	}
+	if (EntityTrackCreator.IsValid())
+	{
+		ModularFeatures.UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, EntityTrackCreator.Get());
+	}
+	RuntimeExtension.Reset();
+	EntityTrackCreator.Reset();
+
 	ProcessorClassCache.Reset();
 	MenuExtensibilityManager.Reset();
 	ToolBarExtensibilityManager.Reset();

@@ -71,7 +71,7 @@ FUAFAnimOpTrack::~FUAFAnimOpTrack()
 void FUAFAnimOpTrack::Initialize()
 {
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
-	ExistenceRange->Windows.Add({0,0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f,0.15f,0.11f)});
+	ExistenceRange->EventWindows.Add({0,0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f,0.15f,0.11f)});
 	
    	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
    	FDetailsViewArgs DetailsViewArgs;

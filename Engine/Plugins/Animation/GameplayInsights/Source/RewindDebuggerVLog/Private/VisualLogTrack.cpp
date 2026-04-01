@@ -100,8 +100,8 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::UpdateEventPointsInternal);
 			EventUpdateRequested = 0;
 
-			EventData->Points.SetNum(0, EAllowShrinking::No);
-			EventData->Windows.SetNum(0);
+			EventData->EventPoints.SetNum(0, EAllowShrinking::No);
+			EventData->EventWindows.SetNum(0);
 
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 
@@ -113,7 +113,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 							{
 								if (Element.Category == Category)
 								{
-									EventData->Points.Add({ InMessage.TimeStamp,GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description),Element.GetFColor() });
+									EventData->EventPoints.Add({ InMessage.TimeStamp,GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description),Element.GetFColor() });
 								}
 							}
 							for (const FVisualLogLine& Line : InMessage.LogLines)
@@ -121,7 +121,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 								if (Line.Category == Category)
 								{
 									// No Description from log lines.
-									EventData->Points.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
+									EventData->EventPoints.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;

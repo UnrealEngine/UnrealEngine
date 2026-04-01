@@ -80,9 +80,9 @@ bool FNotifyTrack::UpdateInternal()
 		TRACE_CPUPROFILER_EVENT_SCOPE(FNotifiesTrack::UpdateEventPointsInternal);
 		EventUpdateRequested = 0;
 		
-		auto& EventPoints = EventData->Points;
+		auto& EventPoints = EventData->EventPoints;
 		EventPoints.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(0);
+		EventData->EventWindows.SetNum(0);
 
 		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
@@ -94,7 +94,7 @@ bool FNotifyTrack::UpdateInternal()
 				{
 					if (InMessage.NameId == NotifyTrackId.NameId && MakeTrackType(InMessage.NotifyEventType) == NotifyTrackId.Type)
 					{
-						SEventTimelineView::FTimelineEventData::EventPoint Point;
+						SEventTimelineView::FTimelineEventData::FEventPoint Point;
 						Point.Time = InMessage.RecordingTime;
 						Point.Color = MakeNotifyColor(InMessage.NameId);
 						EventPoints.Add(Point);
@@ -112,11 +112,11 @@ bool FNotifyTrack::UpdateInternal()
 				{
 					if (InMessage.NameId == NotifyTrackId.NameId && MakeTrackType(InMessage.NotifyEventType) == NotifyTrackId.Type)
 					{
-						SEventTimelineView::FTimelineEventData::EventWindow Window;
+						SEventTimelineView::FTimelineEventData::FEventWindow Window;
 						Window.TimeStart = InMessage.RecordingTime;
 						Window.TimeEnd = InMessage.RecordingTime + InMessage.Duration;
 						Window.Color = MakeNotifyColor(InMessage.NameId);
-						EventData->Windows.Add(Window);
+						EventData->EventWindows.Add(Window);
 					}
 				}
 				

@@ -16,28 +16,33 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"InputCore",
-					"AssetTools",
-					"UnrealEd",
-					"Slate",
-					"SlateCore",
-					"PropertyEditor",
-					"MassCore",
 					"MassEntity",
-					"DetailCustomizations",
-					"ComponentVisualizers",
-					"Projects",
-					"EditorSubsystem",
+					"SlateCore",
+					"UnrealEd",
 				}
 			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"RenderCore",
-					"GraphEditor",
-					"KismetWidgets",
 					"AIGraph",
+					"AssetTools",
+					"ComponentVisualizers",
+					"DetailCustomizations",
+					"EditorSubsystem",
+					"GraphEditor",
+					"InputCore",
+					"KismetWidgets",
+					"MassCore",
+					"MassDeveloper",
+					"Projects",
+					"PropertyEditor",
+					"RenderCore",
+					"RewindDebuggerInterface",
+					"RewindDebuggerRuntimeInterface",
+					"Slate",
 					"ToolMenus",
+					"TraceLog",
+					"TraceServices",
 				}
 			);
 

@@ -65,8 +65,8 @@ bool FFieldNotifyTrack::UpdateInternal()
 		TRACE_CPUPROFILER_EVENT_SCOPE(FFieldNotifyTrack::UpdateEventPointsInternal);
 		EventUpdateRequested = 0;
 		
-		EventData->Points.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(0);
+		EventData->EventPoints.SetNum(0,EAllowShrinking::No);
+		EventData->EventWindows.SetNum(0);
 
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		
@@ -74,7 +74,7 @@ bool FFieldNotifyTrack::UpdateInternal()
 			{
 				if (EvaluationData.FieldNotifyId == Self->FieldNotifyId)
 				{
-					Self->EventData->Points.Add({ InStartTime, FText(), FText(), FLinearColor::White });
+					Self->EventData->EventPoints.Add({ InStartTime, FText(), FText(), FLinearColor::White });
 				}
 			});
 	}

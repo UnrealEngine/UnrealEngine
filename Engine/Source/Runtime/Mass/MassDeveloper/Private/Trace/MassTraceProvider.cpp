@@ -13,12 +13,13 @@ DEFINE_LOG_CATEGORY(LogMassTrace)
 
 namespace UE::Mass::Trace
 {
+static constexpr uint64 EntityEventsPageSize = 65536;
 
 thread_local TraceServices::FProviderLock::FThreadLocalState GMassInsightsProviderLockState;
 
 FMassTraceProvider::FMassTraceProvider(TraceServices::IAnalysisSession& InSession)
 	: Session(InSession)
-	, EntityEvents(InSession.GetLinearAllocator(), Constants::EntityEventsPageSize)
+	, EntityEvents(InSession.GetLinearAllocator(), EntityEventsPageSize)
 {
 }
 

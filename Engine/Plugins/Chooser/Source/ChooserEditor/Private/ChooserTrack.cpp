@@ -82,8 +82,8 @@ bool FChooserTrack::UpdateInternal()
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChooserTrack::UpdateEventPointsInternal);
 		EventUpdateRequested = 0;
 		
-		EventData->Points.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(0);
+		EventData->EventPoints.SetNum(0,EAllowShrinking::No);
+		EventData->EventWindows.SetNum(0);
 
 		TraceServices::FProviderReadScopeLock ProviderReadScope(*ChooserProvider);
 		ChooserProvider->ReadChooserEvaluationTimeline(ObjectId, [this, StartTime, EndTime](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
@@ -92,7 +92,7 @@ bool FChooserTrack::UpdateInternal()
 			{
 				if (ChooserEvaluationData.ChooserId == ChooserId)
 				{
-					EventData->Points.Add({InStartTime, FText(), FText(), FLinearColor::White});
+					EventData->EventPoints.Add({InStartTime, FText(), FText(), FLinearColor::White});
 				}
 				return TraceServices::EEventEnumerate::Continue;
 			});

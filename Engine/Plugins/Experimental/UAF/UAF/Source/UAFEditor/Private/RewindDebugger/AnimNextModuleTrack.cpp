@@ -82,7 +82,7 @@ FAnimNextModuleTrack::~FAnimNextModuleTrack()
 void FAnimNextModuleTrack::Initialize()
 {
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
-	ExistenceRange->Windows.Add({0,0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f,0.15f,0.11f)});
+	ExistenceRange->EventWindows.Add({0,0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f,0.15f,0.11f)});
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -205,9 +205,9 @@ bool FAnimNextModuleTrack::UpdateInternal()
 					}
 				}
 
-				ExistenceRange->Windows.SetNum(1, EAllowShrinking::No);
-				ExistenceRange->Windows[0].TimeStart = Data->StartTime;
-				ExistenceRange->Windows[0].TimeEnd = Data->EndTime;
+				ExistenceRange->EventWindows.SetNum(1, EAllowShrinking::No);
+				ExistenceRange->EventWindows[0].TimeStart = Data->StartTime;
+				ExistenceRange->EventWindows[0].TimeEnd = Data->EndTime;
 			}
 		}
 	}
