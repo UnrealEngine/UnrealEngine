@@ -5,6 +5,7 @@
 
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
@@ -382,29 +383,48 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 						.Padding(0.0f, 5.0f)
 						.AutoHeight()
 						[
-							SNew(SSlider)
+							SNew(SNumericEntryBox<float>)
+							.AllowSpin(true)
+							.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+							.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
 							.MinValue(MinValue)
 							.MaxValue(MaxValue)
-							.Value_Lambda([WeakMetaHumanCharacterEditorViewport]
+							.MinSliderValue(MinValue)
+							.MaxSliderValue(MaxValue)
+							.MaxFractionalDigits(2)
+							.LinearDeltaSensitivity(1.0)
+							.PreventThrottling(true)
+							.Value_Lambda([WeakMetaHumanCharacterEditorViewport]() -> TOptional<float>
 							{
-								float Value = 0.0f;
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
 									{
 										return MetaHumanCharacter->ViewportSettings.LightRotation;
 									}
 								}
-								return Value;
+								return TOptional<float>();
 							})
-							.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport, LightRotationProperty](float NewValue)
+							.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue)
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-									check(MetaHumanCharacter);
-									UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
-									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									{
+										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+									}
+								}
+							})
+							.OnValueCommitted_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue, ETextCommit::Type InType)
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									{
+										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+									}
 								}
 							})
 						]
