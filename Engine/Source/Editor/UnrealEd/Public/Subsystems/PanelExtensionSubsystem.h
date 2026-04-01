@@ -43,6 +43,12 @@ public:
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+template <>
+struct TWidgetTypeTraits<class SExtensionPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SExtensionPanel : public SCompoundWidget
 {
 public:

@@ -54,6 +54,12 @@ protected:
 	FTSTicker::FDelegateHandle HoldPressHandle;
 };
 
+template <>
+struct TWidgetTypeTraits<SCheckBoxStack>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 FReply SCheckBoxStack::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	if ( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )

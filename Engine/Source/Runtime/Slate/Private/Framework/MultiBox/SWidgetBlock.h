@@ -66,6 +66,12 @@ private:
 
 
 
+template <>
+struct TWidgetTypeTraits<class SWidgetBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Arbitrary Widget MultiBlock widget
  */
