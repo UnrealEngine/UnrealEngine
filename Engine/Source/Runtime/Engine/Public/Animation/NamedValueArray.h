@@ -268,9 +268,16 @@ struct FNamedValueArrayUtils
 		const int32 NumElements0 = InOutValueArray0.Num();	// ValueArray1 elements remain constant, but ValueArray0 can have entries added.
 		const int32 NumElements1 = InValueArray1.Num();
 
-		// Early out if we have no elements to union
+		// Nothing to merge, just run the predicate on every elements.
 		if (NumElements1 == 0)
 		{
+			InOutValueArray0.SortElementsIfRequired();
+			ElementTypeParam DefaultElement;
+			for (auto& Element : InOutValueArray0.Elements)
+			{
+				DefaultElement.Name = Element.Name;
+				InPredicate(Element, DefaultElement, UE::Anim::ENamedValueUnionFlags::ValidArg0);
+			}
 			return;
 		}
 
