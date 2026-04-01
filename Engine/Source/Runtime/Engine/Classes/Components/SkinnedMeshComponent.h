@@ -383,7 +383,7 @@ public:
 	ENGINE_API virtual int32 GetMeshDeformerMaxLOD() const;
 
 #if WITH_EDITORONLY_DATA
-private:
+protected:
 	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 public:
 	/**
