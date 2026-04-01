@@ -13,9 +13,12 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "StructUtils/PropertyBag.h"
 #include "PropertyPathHelpers.h"
+#include "Logging/MessageLog.h"
+#include "Misc/UObjectToken.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Engine/Engine.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/WorldSettings.h"
 #include "UObject/Package.h"
 
@@ -1023,6 +1026,18 @@ void ULevelStreamingPersistentPropertiesInfo::Initialize()
 			if (const UClass* Class = Property->GetOwnerClass())
 			{
 				OutClassesProperties.FindOrAdd(Class).Add(Property);
+
+#if WITH_EDITOR
+				// Blueprint variables must be marked as instance edit able to support persistence, otherwise in PIE the persisted value 
+				// will be reset to default during RerunConstructionScripts. Only affects PIE which reruns construction scripts at runtime.
+				if (Property->HasAnyPropertyFlags(EPropertyFlags::CPF_DisableEditOnInstance) && Cast<UBlueprintGeneratedClass>(Class) != nullptr)
+				{
+					FString WarningMessage = FString::Printf(TEXT("Make variable '%s' in '%s' Instance Editable to support persistence. "), *Property->GetName(), *Class->GetName());
+					FMessageLog MessageLog("LoadErrors");
+					MessageLog.Warning(FText::FromString(WarningMessage))->AddToken(FUObjectToken::Create(Class->GetPackage()));
+					MessageLog.Open(EMessageSeverity::Warning);
+				}
+#endif
 			}
 		}
 		else
