@@ -35,6 +35,7 @@ REGISTER_ECA_COMMAND(FECACommand_GetSelectedActors)
 
 REGISTER_ECA_COMMAND(FECACommand_TakeDepthScreenshot)
 REGISTER_ECA_COMMAND(FECACommand_TakeGameplayScreenshot)
+REGISTER_ECA_COMMAND(FECACommand_CloseEditor)
 REGISTER_ECA_COMMAND(FECACommand_RunConsoleCommand)
 REGISTER_ECA_COMMAND(FECACommand_GetCVar)
 REGISTER_ECA_COMMAND(FECACommand_GetLevelInfo)
@@ -525,10 +526,50 @@ FECACommandResult FECACommand_TakeGameplayScreenshot::Execute(const TSharedPtr<F
 
 		Source = TEXT("editor_viewport");
 	}
+	else if (Target == TEXT("widget_designer"))
+	{
+		// Capture the widget blueprint editor window for the specified widget_path.
+		FString WidgetPath;
+		GetStringParam(Params, TEXT("widget_path"), WidgetPath, false);
+		FString AssetName = FPaths::GetBaseFilename(WidgetPath);
+		if (AssetName.IsEmpty())
+		{
+			return FECACommandResult::Error(TEXT("widget_designer target requires widget_path"));
+		}
+
+		// Match the exact window title "AssetName Designer" to avoid false positives
+		// when one asset name is a substring of another (e.g. "WBP_Button" vs "WBP_ButtonGroup").
+		const FString ExpectedTitle = AssetName + TEXT(" Designer");
+		TSharedPtr<SWindow> DesignerWindow;
+		TArray<TSharedRef<SWindow>> AllWindows;
+		FSlateApplication::Get().GetAllVisibleWindowsOrdered(AllWindows);
+		for (const TSharedRef<SWindow>& Win : AllWindows)
+		{
+			if (Win->GetTitle().ToString() == ExpectedTitle)
+			{
+				DesignerWindow = Win;
+				break;
+			}
+		}
+		if (!DesignerWindow.IsValid())
+		{
+			return FECACommandResult::Error(FString::Printf(
+				TEXT("No widget designer window found with title '%s'. Open the WBP in the editor first."), *ExpectedTitle));
+		}
+		FIntVector Size;
+		bool bSuccess = FSlateApplication::Get().TakeScreenshot(DesignerWindow.ToSharedRef(), Bitmap, Size);
+		if (!bSuccess || Bitmap.Num() == 0)
+		{
+			return FECACommandResult::Error(TEXT("Failed to capture widget designer window."));
+		}
+		Width  = Size.X;
+		Height = Size.Y;
+		Source = TEXT("widget_designer");
+	}
 	else
 	{
 		return FECACommandResult::Error(FString::Printf(
-			TEXT("Unknown target '%s'. Valid targets: 'pie', 'editor_viewport', 'editor_window'."), *Target));
+			TEXT("Unknown target '%s'. Valid targets: 'pie', 'editor_viewport', 'editor_window', 'widget_designer'."), *Target));
 	}
 
 	if (Bitmap.Num() == 0)
@@ -847,5 +888,39 @@ FECACommandResult FECACommand_GetPlayState::Execute(const TSharedPtr<FJsonObject
 	}
 	Result->SetStringField(TEXT("state"), State);
 	
+	return FECACommandResult::Success(Result);
+}
+
+
+//------------------------------------------------------------------------------
+// CloseEditor
+//------------------------------------------------------------------------------
+FECACommandResult FECACommand_CloseEditor::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	bool bSaveDirty = true;
+	GetBoolParam(Params, TEXT("save_dirty"), bSaveDirty, false);
+
+	bool bSaveSucceeded = true;
+	if (bSaveDirty)
+	{
+		// SaveDirtyPackages(bSaveMapPackages, bSaveContentPackages) — 2-arg overload
+		bSaveSucceeded = UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	}
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetBoolField(TEXT("save_dirty"), bSaveDirty);
+	Result->SetBoolField(TEXT("save_succeeded"), bSaveSucceeded);
+
+	if (bSaveDirty && !bSaveSucceeded)
+	{
+		Result->SetStringField(TEXT("status"), TEXT("aborted_save_failed"));
+		return FECACommandResult::Error(TEXT("Save failed — editor exit aborted to prevent data loss."));
+	}
+
+	Result->SetStringField(TEXT("status"), TEXT("exit_requested"));
+
+	// FEngineLoop::AppExit / GIsRequestingExit — clean shutdown that respects the message loop.
+	FPlatformMisc::RequestExit(/*bForce=*/false);
+
 	return FECACommandResult::Success(Result);
 }

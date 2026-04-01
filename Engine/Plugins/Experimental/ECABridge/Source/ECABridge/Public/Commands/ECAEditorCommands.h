@@ -88,24 +88,26 @@ public:
 
 /**
  * Take a screenshot of the active viewport, game window, or editor window.
- * Supports three capture targets:
- *   "pie"             - Game window via FSlateApplication::TakeScreenshot (full composited with all UI)
- *   "editor_viewport" - Editor 3D viewport via GetViewportScreenShot (render target only, no Slate)
- *   "editor_window"   - Full editor window via FSlateApplication::TakeScreenshot (all panels, tabs, graphs)
+ * Supports four capture targets:
+ *   "pie"              - Game window via FSlateApplication::TakeScreenshot (full composited with all UI)
+ *   "editor_viewport"  - Editor 3D viewport via GetViewportScreenShot (render target only, no Slate)
+ *   "editor_window"    - Full editor window via FSlateApplication::TakeScreenshot (all panels, tabs, graphs)
+ *   "widget_designer"  - Widget Blueprint designer canvas (Blueprint editor must already be open; requires widget_path)
  * Auto-detects: if PIE is running uses "pie", otherwise uses "editor_viewport".
  */
 class FECACommand_TakeGameplayScreenshot : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("take_gameplay_screenshot"); }
-	virtual FString GetDescription() const override { return TEXT("Take a screenshot of the game viewport, editor viewport, or the full editor window. By default auto-detects: captures the PIE game window (with all Slate/UMG/HUD overlays) if playing, otherwise captures the editor 3D viewport. Use the 'target' parameter to explicitly choose what to capture, including 'editor_window' for the full editor UI (Blueprint graphs, widget hierarchies, Details panels, etc)."); }
+	virtual FString GetDescription() const override { return TEXT("Take a screenshot of the game viewport, editor viewport, full editor window, or Widget Blueprint designer canvas. By default auto-detects: captures the PIE game window (with all Slate/UMG/HUD overlays) if playing, otherwise captures the editor 3D viewport. Use the 'target' parameter to explicitly choose what to capture, including 'editor_window' for the full editor UI (Blueprint graphs, widget hierarchies, Details panels, etc) or 'widget_designer' to capture a Widget Blueprint's designer canvas (Blueprint editor must already be open)."); }
 	virtual FString GetCategory() const override { return TEXT("Editor"); }
 	
 	virtual TArray<FECACommandParam> GetParameters() const override
 	{
 		return {
 			{ TEXT("file_path"), TEXT("string"), TEXT("Path to save the screenshot PNG. If not specified, saves to project Saved/Screenshots/ with a timestamp filename."), false },
-			{ TEXT("target"), TEXT("string"), TEXT("What to capture: 'pie' (game window with UI overlays), 'editor_viewport' (3D viewport only), or 'editor_window' (full editor UI including all panels/tabs). If not specified, auto-detects: PIE window if playing, otherwise editor viewport."), false }
+			{ TEXT("target"), TEXT("string"), TEXT("What to capture: 'pie' (game window with UI overlays), 'editor_viewport' (3D viewport only), 'editor_window' (full editor UI including all panels/tabs), or 'widget_designer' (Widget Blueprint designer canvas — Blueprint editor must already be open, requires widget_path). If not specified, auto-detects: PIE window if playing, otherwise editor viewport."), false },
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Asset path of the Widget Blueprint to capture. The Blueprint editor must already be open. Required when target is 'widget_designer'."), false }
 		};
 	}
 	
@@ -242,5 +244,28 @@ public:
 	virtual FString GetDescription() const override { return TEXT("Get the current Play in Editor state"); }
 	virtual FString GetCategory() const override { return TEXT("Editor"); }
 	
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Request the editor to exit gracefully. By default saves all dirty assets first,
+ * then calls FPlatformMisc::RequestExit(false) for a clean shutdown without the
+ * auto-restart behavior that 'quit' console command can trigger.
+ * Pass save_dirty=false to skip saving and exit immediately.
+ */
+class FECACommand_CloseEditor : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("close_editor"); }
+	virtual FString GetDescription() const override { return TEXT("Gracefully close the Unreal Editor. By default saves all dirty assets first, then requests a clean exit. Pass save_dirty=false to skip saving and exit immediately."); }
+	virtual FString GetCategory() const override { return TEXT("Editor"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("save_dirty"), TEXT("bool"), TEXT("If true (default), saves all dirty packages before exiting"), false },
+		};
+	}
+
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };
