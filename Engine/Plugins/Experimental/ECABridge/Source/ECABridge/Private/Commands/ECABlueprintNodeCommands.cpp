@@ -23,6 +23,7 @@
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_ExecutionSequence.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Select.h"
 #include "K2Node_SwitchEnum.h"
@@ -629,10 +630,24 @@ FECACommandResult FECACommand_AddBlueprintFunctionNode::Execute(const TSharedPtr
 	
 	if (!TargetClass.IsEmpty())
 	{
-		UClass* SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("/Script/Engine.%s"), *TargetClass));
-		if (!SpecificClass)
+		// Try common module paths for the class
+		UClass* SpecificClass = nullptr;
+		for (const FString& ModulePath : TArray<FString>{
+			TEXT("/Script/UMG"),
+			TEXT("/Script/Engine"),
+			TEXT("/Script/CoreUObject"),
+			TEXT("/Script/SlateCore"),
+			TEXT("/Script/Slate"),
+		})
 		{
-			SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("/Script/CoreUObject.%s"), *TargetClass));
+			SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *TargetClass));
+			if (!SpecificClass)
+			{
+				// Try with U prefix stripped
+				FString StrippedName = TargetClass.StartsWith(TEXT("U")) ? TargetClass.Mid(1) : TargetClass;
+				SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *StrippedName));
+			}
+			if (SpecificClass) break;
 		}
 		// Fallback: search all loaded modules for the class by name
 		if (!SpecificClass)
@@ -1415,10 +1430,18 @@ FECACommandResult FECACommand_BatchEditBlueprintNodes::Execute(const TSharedPtr<
 			
 			if (!TargetClass.IsEmpty())
 			{
-				UClass* SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("/Script/Engine.%s"), *TargetClass));
-				if (!SpecificClass)
+				UClass* SpecificClass = nullptr;
+				for (const FString& ModulePath : TArray<FString>{
+					TEXT("/Script/UMG"), TEXT("/Script/Engine"),
+					TEXT("/Script/CoreUObject"), TEXT("/Script/SlateCore"), TEXT("/Script/Slate")})
 				{
-					SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("/Script/CoreUObject.%s"), *TargetClass));
+					SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *TargetClass));
+					if (!SpecificClass)
+					{
+						FString Stripped = TargetClass.StartsWith(TEXT("U")) ? TargetClass.Mid(1) : TargetClass;
+						SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *Stripped));
+					}
+					if (SpecificClass) break;
 				}
 				if (SpecificClass)
 				{
@@ -1457,6 +1480,28 @@ FECACommandResult FECACommand_BatchEditBlueprintNodes::Execute(const TSharedPtr<
 				ClassesToSearch.Add(USceneComponent::StaticClass());
 				ClassesToSearch.Add(UPrimitiveComponent::StaticClass());
 				ClassesToSearch.Add(Blueprint->ParentClass);
+
+				// Add target_class if specified — resolve by name across common module paths
+				if (!TargetClass.IsEmpty())
+				{
+					UClass* SpecificClass = nullptr;
+					for (const FString& ModulePath : TArray<FString>{
+						TEXT("/Script/UMG"), TEXT("/Script/Engine"),
+						TEXT("/Script/CoreUObject"), TEXT("/Script/SlateCore"), TEXT("/Script/Slate")})
+					{
+						SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *TargetClass));
+						if (!SpecificClass)
+						{
+							FString Stripped = TargetClass.StartsWith(TEXT("U")) ? TargetClass.Mid(1) : TargetClass;
+							SpecificClass = FindObject<UClass>(nullptr, *FString::Printf(TEXT("%s.%s"), *ModulePath, *Stripped));
+						}
+						if (SpecificClass) break;
+					}
+					if (!SpecificClass)
+						SpecificClass = FindFirstObject<UClass>(*TargetClass, EFindFirstObjectOptions::NativeFirst);
+					if (SpecificClass)
+						ClassesToSearch.Add(SpecificClass);
+				}
 				
 				// Add Geometry Script library classes
 				static const TCHAR* GeometryScriptClassPaths[] = {
@@ -1748,9 +1793,24 @@ FECACommandResult FECACommand_BatchEditBlueprintNodes::Execute(const TSharedPtr<
 			// and PostPlacedNewNode has run; the finalization block skips ADP when Pins.Num() > 0.
 			CreatedNode = CreateWidgetNode;
 		}
+		else if (NodeType == TEXT("branch") || NodeType == TEXT("if") || NodeType == TEXT("ifthenelse"))
+		{
+			UK2Node_IfThenElse* BranchNode = NewObject<UK2Node_IfThenElse>(Graph);
+			CreatedNode = BranchNode;
+		}
+		else if (NodeType == TEXT("select"))
+		{
+			UK2Node_Select* SelectNode = NewObject<UK2Node_Select>(Graph);
+			CreatedNode = SelectNode;
+		}
+		else if (NodeType == TEXT("sequence"))
+		{
+			UK2Node_ExecutionSequence* SequenceNode = NewObject<UK2Node_ExecutionSequence>(Graph);
+			CreatedNode = SequenceNode;
+		}
 		else
 		{
-			Errors.Add(FString::Printf(TEXT("Node '%s': Unknown type '%s'. Valid types: event, custom_event, function, variable_get, variable_set, self, component, input_action, cast, macro, create_widget"), *TempId, *NodeType));
+			Errors.Add(FString::Printf(TEXT("Node '%s': Unknown type '%s'. Valid types: event, custom_event, function, variable_get, variable_set, self, component, input_action, cast, macro, create_widget, branch, select, sequence"), *TempId, *NodeType));
 			continue;
 		}
 		
@@ -1766,6 +1826,13 @@ FECACommandResult FECACommand_BatchEditBlueprintNodes::Execute(const TSharedPtr<
 				CreatedNode->AllocateDefaultPins();
 			}
 			EnsureBPNodeHasValidGuid(CreatedNode);
+			// Flow-control nodes (branch/select/sequence) need ReconstructNode after pin allocation
+			// to fully initialize their pin configuration (matches AddBlueprintFlowControlNode behaviour).
+			if (NodeType == TEXT("branch") || NodeType == TEXT("if") || NodeType == TEXT("ifthenelse") ||
+			    NodeType == TEXT("select") || NodeType == TEXT("sequence"))
+			{
+				CreatedNode->ReconstructNode();
+			}
 			
 			TempIdToNode.Add(TempId, CreatedNode);
 			

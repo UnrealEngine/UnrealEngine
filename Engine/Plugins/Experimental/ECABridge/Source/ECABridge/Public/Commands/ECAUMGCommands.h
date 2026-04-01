@@ -175,7 +175,7 @@ class FECACommand_GetWidgetInfo : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("get_widget_info"); }
-	virtual FString GetDescription() const override { return TEXT("Get information about a Widget Blueprint"); }
+	virtual FString GetDescription() const override { return TEXT("Get information about a Widget Blueprint including the full widget list with parent, class, is_variable, slot_type, and inline slot layout properties (padding, alignment, size rule, anchors)."); }
 	virtual FString GetCategory() const override { return TEXT("UMG"); }
 	
 	virtual TArray<FECACommandParam> GetParameters() const override

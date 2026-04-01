@@ -588,34 +588,122 @@ FECACommandResult FECACommand_GetWidgetInfo::Execute(const TSharedPtr<FJsonObjec
 	{
 		return FECACommandResult::Error(TEXT("Missing required parameter: widget_path"));
 	}
-	
+
 	UWidgetBlueprint* WidgetBlueprint = LoadUMGWidgetBlueprintByPath(WidgetPath);
 	if (!WidgetBlueprint)
 	{
 		return FECACommandResult::Error(FString::Printf(TEXT("Widget Blueprint not found: %s"), *WidgetPath));
 	}
-	
+
+	// Helper: FMargin → JSON {left,top,right,bottom}
+	auto MarginJson = [](const FMargin& M) -> TSharedPtr<FJsonObject>
+	{
+		TSharedPtr<FJsonObject> J = MakeShared<FJsonObject>();
+		J->SetNumberField(TEXT("left"),   M.Left);
+		J->SetNumberField(TEXT("top"),    M.Top);
+		J->SetNumberField(TEXT("right"),  M.Right);
+		J->SetNumberField(TEXT("bottom"), M.Bottom);
+		return J;
+	};
+
+	// Build a JSON object for a single widget including inline slot data.
+	// Returns: name, class, is_variable, parent, slot_type, and all slot layout properties.
+	auto WidgetToJson = [&MarginJson](UWidget* Widget) -> TSharedPtr<FJsonObject>
+	{
+		TSharedPtr<FJsonObject> W = MakeShared<FJsonObject>();
+		W->SetStringField(TEXT("name"),        Widget->GetName());
+		// For Blueprint-generated classes, return the full object path (e.g. /Game/UI/WBP_Foo.WBP_Foo_C)
+		// so create_widget_from_spec can resolve them via LoadClass. For native classes, GetName() is sufficient.
+		UClass* WidgetClass = Widget->GetClass();
+		FString ClassName = WidgetClass->IsNative()
+			? WidgetClass->GetName()
+			: WidgetClass->GetPathName();
+		W->SetStringField(TEXT("class"), ClassName);
+		W->SetBoolField  (TEXT("is_variable"), Widget->bIsVariable);
+
+		UPanelWidget* Parent = Widget->GetParent();
+		W->SetStringField(TEXT("parent"), Parent ? Parent->GetName() : TEXT(""));
+
+		// Child index within parent — needed to reconstruct correct order
+		if (Parent)
+		{
+			int32 ChildIdx = INDEX_NONE;
+			for (int32 i = 0; i < Parent->GetChildrenCount(); ++i)
+			{
+				if (Parent->GetChildAt(i) == Widget) { ChildIdx = i; break; }
+			}
+			W->SetNumberField(TEXT("child_index"), ChildIdx);
+		}
+
+		// Brush data for Image widgets
+		if (UImage* Img = Cast<UImage>(Widget))
+		{
+			const FSlateBrush& Brush = Img->GetBrush();
+			TSharedPtr<FJsonObject> BrushJ = MakeShared<FJsonObject>();
+			if (UObject* Resource = Brush.GetResourceObject())
+				BrushJ->SetStringField(TEXT("asset_path"), Resource->GetPathName());
+			const FLinearColor Tint = Brush.TintColor.GetSpecifiedColor();
+			TSharedPtr<FJsonObject> TintJ = MakeShared<FJsonObject>();
+			TintJ->SetNumberField(TEXT("r"), Tint.R);
+			TintJ->SetNumberField(TEXT("g"), Tint.G);
+			TintJ->SetNumberField(TEXT("b"), Tint.B);
+			TintJ->SetNumberField(TEXT("a"), Tint.A);
+			BrushJ->SetObjectField(TEXT("tint"), TintJ);
+			W->SetObjectField(TEXT("brush"), BrushJ);
+		}
+		if (UPanelSlot* Slot = Widget->Slot)
+		{
+			W->SetStringField(TEXT("slot_type"), Slot->GetClass()->GetName());
+
+			// Use reflection to read Padding, h_align, v_align where available
+			// (Avoids depending on private slot headers not available in FN_Main)
+			if (FStructProperty* PaddingProp = CastField<FStructProperty>(Slot->GetClass()->FindPropertyByName(TEXT("Padding"))))
+			{
+				if (FMargin* PaddingPtr = PaddingProp->ContainerPtrToValuePtr<FMargin>(Slot))
+				{
+					W->SetObjectField(TEXT("padding"), MarginJson(*PaddingPtr));
+				}
+			}
+			if (FByteProperty* HProp = CastField<FByteProperty>(Slot->GetClass()->FindPropertyByName(TEXT("HorizontalAlignment"))))
+				W->SetStringField(TEXT("h_align"), StaticEnum<EHorizontalAlignment>()->GetNameStringByValue((int64)HProp->GetPropertyValue_InContainer(Slot)));
+			if (FByteProperty* VProp = CastField<FByteProperty>(Slot->GetClass()->FindPropertyByName(TEXT("VerticalAlignment"))))
+				W->SetStringField(TEXT("v_align"), StaticEnum<EVerticalAlignment>()->GetNameStringByValue((int64)VProp->GetPropertyValue_InContainer(Slot)));
+
+			// CanvasPanel: layout, auto_size, z_order via public API
+			if (UCanvasPanelSlot* CpS = Cast<UCanvasPanelSlot>(Slot))
+			{
+				const FAnchorData& Layout = CpS->GetLayout();
+				TSharedPtr<FJsonObject> AnchorsJ = MakeShared<FJsonObject>();
+				AnchorsJ->SetNumberField(TEXT("min_x"), Layout.Anchors.Minimum.X);
+				AnchorsJ->SetNumberField(TEXT("min_y"), Layout.Anchors.Minimum.Y);
+				AnchorsJ->SetNumberField(TEXT("max_x"), Layout.Anchors.Maximum.X);
+				AnchorsJ->SetNumberField(TEXT("max_y"), Layout.Anchors.Maximum.Y);
+				W->SetObjectField(TEXT("anchors"),  AnchorsJ);
+				W->SetObjectField(TEXT("offsets"),  MarginJson(Layout.Offsets));
+				W->SetBoolField  (TEXT("auto_size"), CpS->GetAutoSize());
+				W->SetNumberField(TEXT("z_order"),   CpS->GetZOrder());
+			}
+		}
+
+		return W;
+	};
+
 	TSharedPtr<FJsonObject> Result = MakeResult();
-	Result->SetStringField(TEXT("name"), WidgetBlueprint->GetName());
-	Result->SetStringField(TEXT("path"), WidgetBlueprint->GetPathName());
+	Result->SetStringField(TEXT("name"),         WidgetBlueprint->GetName());
+	Result->SetStringField(TEXT("path"),         WidgetBlueprint->GetPathName());
 	Result->SetStringField(TEXT("parent_class"), WidgetBlueprint->ParentClass ? WidgetBlueprint->ParentClass->GetName() : TEXT("None"));
-	
-	// Get widgets in tree
+
 	TArray<TSharedPtr<FJsonValue>> WidgetsArray;
 	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
 	if (WidgetTree)
 	{
-		WidgetTree->ForEachWidget([&WidgetsArray](UWidget* Widget)
+		WidgetTree->ForEachWidget([&WidgetsArray, &WidgetToJson](UWidget* Widget)
 		{
-			TSharedPtr<FJsonObject> WidgetJson = MakeShared<FJsonObject>();
-			WidgetJson->SetStringField(TEXT("name"), Widget->GetName());
-			WidgetJson->SetStringField(TEXT("class"), Widget->GetClass()->GetName());
-			WidgetJson->SetBoolField(TEXT("is_variable"), Widget->bIsVariable);
-			WidgetsArray.Add(MakeShared<FJsonValueObject>(WidgetJson));
+			WidgetsArray.Add(MakeShared<FJsonValueObject>(WidgetToJson(Widget)));
 		});
 	}
-	Result->SetArrayField(TEXT("widgets"), WidgetsArray);
+	Result->SetArrayField(TEXT("widgets"),      WidgetsArray);
 	Result->SetNumberField(TEXT("widget_count"), WidgetsArray.Num());
-	
+
 	return FECACommandResult::Success(Result);
 }
