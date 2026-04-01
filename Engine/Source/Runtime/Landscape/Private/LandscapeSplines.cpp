@@ -549,11 +549,17 @@ void ULandscapeSplinesComponent::CheckSplinesValid()
 	for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
 	{
 		ensureMsgf(ControlPoint->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
-		for (const FLandscapeSplineConnection& Connection : ControlPoint->ConnectedSegments)
+
+		for (auto ConnectionIt = ControlPoint->ConnectedSegments.CreateIterator(); ConnectionIt; ++ConnectionIt)
 		{
-			if (Connection.Segment)
+			if (ensureMsgf((ConnectionIt->Segment != nullptr),
+				TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s : null segment : removing connection"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null")))
 			{
-				ensureMsgf(Connection.Segment->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+				ensureMsgf(ConnectionIt->Segment->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+			}
+			else
+			{
+				ConnectionIt.RemoveCurrent();
 			}
 		}
 	}
