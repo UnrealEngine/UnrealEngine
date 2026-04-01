@@ -209,7 +209,7 @@ bool FPackagePreloader::TryPreload()
 	{
 		if (AsyncRequest || IsPreloaded())
 		{
-			if (AsyncRequest && !AsyncRequest->bHasFinished)
+			if (AsyncRequest && !AsyncRequest->IsCompleted())
 			{
 				// In case of async loading, the object can be found while still being asynchronously serialized, we need
 				// to wait until the callback is called and the async request is completely done.
@@ -228,6 +228,11 @@ bool FPackagePreloader::TryPreload()
 		{
 			return true;
 		}
+		else if (AsyncRequest && AsyncRequest->IsFailed())
+		{
+			SetIsPreloadAttempted(true);
+			return true;
+		}
 	}
 
 	if (PackageData.IsGenerated())
@@ -239,6 +244,15 @@ bool FPackagePreloader::TryPreload()
 	}
 	if (IsAsyncLoadingMultithreaded())
 	{
+		if (AsyncRequest && AsyncRequest->IsCompleted() && !IsPackageLoaded())
+		{
+			// The AsyncRequest previously finished, but we garbage collected and removed the package from memory
+			// before we had a chance to test IsPackageLoaded. Restart the AsyncRequest.
+			AsyncRequest.Reset();
+			// We will bump it back up down below.
+			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, false);
+		}
+
 		if (!AsyncRequest.IsValid())
 		{
 			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
@@ -249,16 +263,42 @@ bool FPackagePreloader::TryPreload()
 
 			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, true);
 			AsyncRequest = MakeShared<FAsyncRequest>();
-			AsyncRequest->RequestID = LoadPackageAsync(
+			int32 RequestID = LoadPackageAsync(
 				PackageData.GetFileName().ToString(),
 				FLoadPackageAsyncDelegate::CreateLambda(
-					[AsyncRequest = AsyncRequest](const FName&, UPackage*, EAsyncLoadingResult::Type)
+					[AsyncRequest = AsyncRequest, PackageName = this->PackageData.GetPackageName()]
+					(const FName&, UPackage* LoadedPackage, EAsyncLoadingResult::Type)
 					{
-						AsyncRequest->bHasFinished = true;
+						if (!LoadedPackage)
+						{
+							// PackageLoad failed, mark the preload as complete; UCookOnTheFlyServer::LoadPackageInQueue will
+							// call LoadPackage and handle the error.
+							AsyncRequest->SetFailed();
+						}
+						else if (LoadedPackage->GetFName() != PackageName)
+						{
+							// The PackageName is not the name that we loaded. This can happen due to CoreRedirects.
+							// Do not attempt to handle this here in the preloader; just mark the preload complete.
+							// UCookOnTheFlyServer::LoadPackageInQueue will call LoadPackage and will detect the renamed
+							// package there and will handle the update of the cooker.
+							AsyncRequest->SetFailed();
+						}
+						else if (!FPackagePreloader::IsPackageLoaded(PackageName))
+						{
+							UE_LOG(LogCook, Error,
+								TEXT("Package %s finished loading asynchronously, but IsPackageLoaded returned false. We will try to recover, but this error is unexpected."),
+								*PackageName.ToString());
+							AsyncRequest->SetFailed();
+						}
+						else
+						{
+							AsyncRequest->SetSucceeded();
+						}
 					}
 				),
 				32 /* Use arbitrary higher priority for preload as we're going to need them very soon */
 			);
+			AsyncRequest->SetRequestID(RequestID);
 		}
 
 		// always return false so we continue to check the status of the load until IsPackageLoaded().
@@ -342,10 +382,10 @@ void FPackagePreloader::ClearPreload()
 {
 	if (AsyncRequest)
 	{
-		if (!AsyncRequest->bHasFinished)
+		if (!AsyncRequest->IsCompleted())
 		{
-			FlushAsyncLoading(AsyncRequest->RequestID);
-			check(AsyncRequest->bHasFinished);
+			FlushAsyncLoading(AsyncRequest->GetRequestID());
+			check(AsyncRequest->IsCompleted());
 		}
 		PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, false);
 		AsyncRequest.Reset();
@@ -442,12 +482,17 @@ void FPackagePreloader::OnPackageLeaveLoadState()
 
 bool FPackagePreloader::IsPackageLoaded() const
 {
-	return IsPackageLoaded(PackageData);
+	return IsPackageLoaded(PackageData.GetPackageName());
 }
 
 bool FPackagePreloader::IsPackageLoaded(const FPackageData& InPackageData)
 {
-	return FindObjectFast<UPackage>(nullptr, InPackageData.GetPackageName()) != nullptr;
+	return IsPackageLoaded(InPackageData.GetPackageName());
+}
+
+bool FPackagePreloader::IsPackageLoaded(FName InPackageName)
+{
+	return FindObjectFast<UPackage>(nullptr, InPackageName) != nullptr;
 }
 
 void FPackagePreloader::IncrementCountFromRequestedLoads()

@@ -45,7 +45,8 @@ public:
 	bool IsPackageLoaded() const;
 	/** Return whether the given PackageData's package is loaded. */
 	static bool IsPackageLoaded(const FPackageData& InPackageData);
-	int32 GetCountFromRequestedLoads(); 
+	static bool IsPackageLoaded(FName InPackageName);
+	int32 GetCountFromRequestedLoads();
 
 	/**
 	 * State transition function that calls OnEnter/OnExit functions and (optionally) removes and adds the
@@ -79,8 +80,26 @@ private:
 	 */
 	struct FAsyncRequest
 	{
+	public:
+		bool IsSucceeded() const;
+		bool IsFailed() const;
+		bool IsCompleted() const;
+
+		void SetSucceeded();
+		void SetFailed();
+
+		int32 GetRequestID() const;
+		void SetRequestID(int32 InRequestID);
+
+	private:
+		enum ECompletionState : uint8
+		{
+			Incomplete,
+			Failed,
+			Succeeded
+		};
 		int32 RequestID{ 0 };
-		std::atomic<bool> bHasFinished{ false };
+		std::atomic<ECompletionState> CompletionState{ ECompletionState::Incomplete };
 	};
 
 	/** Used during DFS of the import graph. */
@@ -302,6 +321,41 @@ inline bool FPackagePreloader::IsImportsGathered() const
 inline void FPackagePreloader::SetIsImportsGathered(bool bValue)
 {
 	bImportsGathered = bValue;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsSucceeded() const
+{
+	return CompletionState.load() == ECompletionState::Succeeded;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsFailed() const
+{
+	return CompletionState.load() == ECompletionState::Failed;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsCompleted() const
+{
+	return CompletionState.load() != ECompletionState::Incomplete;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetSucceeded()
+{
+	CompletionState = ECompletionState::Succeeded;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetFailed()
+{
+	CompletionState = ECompletionState::Failed;
+}
+
+inline int32 FPackagePreloader::FAsyncRequest::GetRequestID() const
+{
+	return RequestID;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetRequestID(int32 InRequestID)
+{
+	RequestID = InRequestID;
 }
 
 }
