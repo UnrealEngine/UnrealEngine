@@ -17,12 +17,13 @@ void SFloatingSpacePicker_Base::Construct(const FArguments& InArgs, bool bIsEdit
 	
 	WeakDisplayedRig = InArgs._DisplayedRig;
 	SelectedControls = InArgs._SelectedControls;
+	bAsMenuEntry = InArgs._AsMenuEntry;
 	
 	SRigSpacePickerWidget::Construct(
 		SRigSpacePickerWidget::FArguments()
 		.Hierarchy(InArgs._DisplayedRig->GetHierarchy())
 		.Controls(SelectedControls)
-		.Title(LOCTEXT("PickSpace", "Pick Space"))
+		.Title(bAsMenuEntry ? FText::GetEmpty() : LOCTEXT("PickSpace", "Pick Space"))
 		.AllowDelete(bIsEditingDirectly)
 		.AllowReorder(bIsEditingDirectly)
 		.AllowAdd(bIsEditingDirectly)

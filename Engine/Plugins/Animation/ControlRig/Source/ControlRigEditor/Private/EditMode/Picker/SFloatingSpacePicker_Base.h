@@ -31,6 +31,8 @@ public:
 		SLATE_ARGUMENT(TArray<FRigElementKey>, SelectedControls)
 		/** Required. The rig that we're picking for. */
 		SLATE_ARGUMENT(UControlRig*, DisplayedRig)
+		/** Whether this widget is going to be added as a menu entry. */
+		SLATE_ARGUMENT(bool, AsMenuEntry)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, bool bIsEditingDirectly);

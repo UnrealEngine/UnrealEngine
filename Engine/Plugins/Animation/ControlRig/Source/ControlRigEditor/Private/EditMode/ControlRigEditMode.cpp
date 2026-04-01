@@ -95,6 +95,7 @@
 #include "Transform/TransformableHandleUtils.h"
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
+#include "Picker/SFloatingSpacePicker_Base.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
@@ -3563,6 +3564,7 @@ void FControlRigEditMode::SetAnimLayerPassthroughKey()
 void FControlRigEditMode::OpenTabMenu()
 {
 	using namespace UE::ControlRigBlutility;
+	using namespace UE::ControlRigEditor;
 	
 	if (!SupportUtilityActions())
 	{
@@ -3597,10 +3599,13 @@ void FControlRigEditMode::OpenTabMenu()
 
 	// add space picker widget
 	{
-		FUIAction Action = FUIAction( FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenSpacePickerWidget) );
-		const FText Label = LOCTEXT("SpacePicker", "Space Picker");
-		const FText ToolTipText = LOCTEXT("SpacePicker Tooltip", "Switch Space");
-		MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+		constexpr bool bWidgetAsMenuEntry = true;
+		if (TSharedPtr<SFloatingSpacePicker_Base> SpacePicker = GetSpacePickerManager().CreateSpacePicker(bWidgetAsMenuEntry))
+		{
+			MenuBuilder.BeginSection("SpacePicker", LOCTEXT("SpacePicker", "Switch Space"));
+			MenuBuilder.AddWidget(SpacePicker.ToSharedRef(), FText::GetEmpty());
+			MenuBuilder.EndSection();
+		}
 	}
 
 	// add utility actions
@@ -3631,15 +3636,19 @@ void FControlRigEditMode::OpenTabMenu()
 
 void FControlRigEditMode::OpenSpacePickerWidget()
 {
-	using namespace UE::ControlRigEditor;
+	GetSpacePickerManager().SummonSpacePickerAtCursor();
+}
 
-	// Lazily create it. If you need access to it outside OpenSpacePickerWidget, consider refactoring creation to be when this mode is created.
+UE::ControlRigEditor::FFloatingSpacePickerManager& FControlRigEditMode::GetSpacePickerManager()
+{
+	using namespace UE::ControlRigEditor;
+	
 	if (!FloatingSpacePickerManager)
 	{
 		FloatingSpacePickerManager = MakePimpl<FFloatingSpacePickerManager>(*this);
 	}
 	
-	FloatingSpacePickerManager->SummonSpacePickerAtCursor();
+	return *FloatingSpacePickerManager;
 }
 
 static void ToggleTool(const FString& InToolName)

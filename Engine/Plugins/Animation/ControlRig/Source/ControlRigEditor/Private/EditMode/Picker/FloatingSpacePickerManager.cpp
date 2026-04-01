@@ -38,7 +38,7 @@ void FFloatingSpacePickerManager::CloseSpacePicker()
 	}
 }
 
-TSharedPtr<SFloatingSpacePicker_Base> FFloatingSpacePickerManager::CreateSpacePicker()
+TSharedPtr<SFloatingSpacePicker_Base> FFloatingSpacePickerManager::CreateSpacePicker(const bool bAsMenuEntry) const
 {
 	using namespace UE::ControlRigEditor;
 	const FInitialSpacePickerSelection InitialSelection = DetermineInitialSpacePickerSelection(OwningMode);
@@ -51,7 +51,8 @@ TSharedPtr<SFloatingSpacePicker_Base> FFloatingSpacePickerManager::CreateSpacePi
 	{
 		return SNew(SFloatingSpacePicker_AssetEditor)
 			.SelectedControls(InitialSelection.SelectedControls)
-			.DisplayedRig(InitialSelection.RuntimeRig);
+			.DisplayedRig(InitialSelection.RuntimeRig)
+			.AsMenuEntry(bAsMenuEntry);
 	}
 	else
 	{
@@ -62,7 +63,8 @@ TSharedPtr<SFloatingSpacePicker_Base> FFloatingSpacePickerManager::CreateSpacePi
 		});
 		return SNew(SFloatingSpacePicker_LevelEditor, MoveTemp(SequencerAttr))
 			.SelectedControls(InitialSelection.SelectedControls)
-			.DisplayedRig(InitialSelection.RuntimeRig);
+			.DisplayedRig(InitialSelection.RuntimeRig)
+			.AsMenuEntry(bAsMenuEntry);
 	}
 }
 }

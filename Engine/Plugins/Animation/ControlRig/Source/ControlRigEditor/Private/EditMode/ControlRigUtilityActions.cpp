@@ -8,6 +8,7 @@
 #include "BlutilityMenuExtensions.h"
 #include "Components/SceneComponent.h"
 #include "ControlRig.h"
+#include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
 #include "EditorUtilityAssetPrototype.h"
 #include "IControlRigObjectBinding.h"
@@ -20,16 +21,10 @@
 namespace UE::ControlRigBlutility
 {
 
-static bool bSupportUtilityActions = false;
-static FAutoConsoleVariableRef CVarCustomizableTabMenu(
-   TEXT("AnimMode.SupportUtilityActions"),
-   bSupportUtilityActions,
-   TEXT("Enables the tab menu customization so that users can register contextual utility actions.")
-   );
-
 bool SupportUtilityActions()
 {
-	return bSupportUtilityActions;
+	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	return Settings ? Settings->bSupportUtilityActions : false;
 }
 
 bool IsControlSelectable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
@@ -153,7 +148,7 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 	const TArrayView<TWeakObjectPtr<UControlRig>>& InRigs)
 {
 	FControlRigUtilityActions Actions;
-	if (!bSupportUtilityActions)
+	if (!SupportUtilityActions())
 	{
 		return Actions;
 	}

@@ -441,13 +441,11 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastMovieSceneSig;
 
-	/**
-	 * Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.
-	 * 
-	 * We create this lazily because it's only used in OpenSpacePickerWidget.
-	 * If in the future this is needed in more locations, we should consider creating it when this mode is created.
-	 */
+	/**  Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.  */
 	TPimplPtr<UE::ControlRigEditor::FFloatingSpacePickerManager> FloatingSpacePickerManager;
+	
+	/** Lazy creation of the picker manager. */
+	UE::ControlRigEditor::FFloatingSpacePickerManager& GetSpacePickerManager();
 
 	/** The scope for the interaction, one per manipulated Control rig */
 	TMap<UControlRig*, TUniquePtr<FControlRigInteractionScope>> InteractionScopes;

@@ -110,6 +110,12 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
 	bool bIndirectSliderMovementShouldSnapSliderToMouse = false;
 
+	/**
+	 * Enables the tab menu customization so that users can register contextual utility actions.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Workflow")
+	bool bSupportUtilityActions = true;
+	
 	/** Delegate broadcasted whenever GizmoScale is modified */
 	FGizmoScaleSet GizmoScaleDelegate;
 

@@ -27,6 +27,9 @@ public:
 	/** Closes the space picker if it currently is being shown. */
 	void CloseSpacePicker();
 
+	/** Creates the space picker depending on the FControlRigEditMode::AreEditingControlRigDirectly. */
+	TSharedPtr<SFloatingSpacePicker_Base> CreateSpacePicker(const bool bAsMenuEntry = false) const;
+	
 private:
 
 	/** The edit mode that owns us. Needed to display some information about the space picker. */
@@ -34,9 +37,6 @@ private:
 
 	/** The window that contained the last created space picker. If still valid, we replace the window. */
 	TWeakPtr<SWindow> WeakWindow;
-
-	/** Creates the space picker depending on the FControlRigEditMode::AreEditingControlRigDirectly. */
-	TSharedPtr<SFloatingSpacePicker_Base> CreateSpacePicker();
 };
 }
 

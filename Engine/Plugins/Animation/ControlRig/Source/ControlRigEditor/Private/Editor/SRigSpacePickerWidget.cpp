@@ -373,6 +373,10 @@ FReply SRigSpacePickerWidget::OnKeyDown( const FGeometry& MyGeometry, const FKey
 		{
 			CloseDialog();
 		}
+		else if (bAsMenuEntry)
+		{
+			FSlateApplication::Get().DismissAllMenus();
+		}
 		return FReply::Handled();
 	}
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
@@ -618,6 +622,10 @@ FReply SRigSpacePickerWidget::HandleElementSpaceClicked(FRigElementKey InKey)
 	if(DialogWindow.IsValid())
 	{
 		CloseDialog();
+	}
+	else if (bAsMenuEntry)
+	{
+		FSlateApplication::Get().DismissAllMenus();
 	}
 	
 	return FReply::Handled();

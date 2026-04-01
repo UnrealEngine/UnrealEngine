@@ -102,6 +102,10 @@ public:
 	UE_API virtual void PostRedo(bool bSuccess);
 	// End FEditorUndoClient interface
 	
+protected:
+	// Has it been added as a menu entry.
+	bool bAsMenuEntry = false;
+	
 private:
 
 	enum ESpacePickerType
