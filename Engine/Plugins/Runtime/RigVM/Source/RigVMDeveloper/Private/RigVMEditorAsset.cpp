@@ -4136,6 +4136,14 @@ void IRigVMEditorAssetInterface::RefreshAllNodes()
 		return;
 	}
 	
+	// The only time we need to refresh EdGraph is when this asset is being opened in an editor,
+	// which can only happen on Game thread. We need a check here because this function can be called from
+	// AsyncLoadingThread while this asset itself is going through PostLoad() on GameThread, 
+	// if this asset is a BP asset and a dependency of another BP that is getting async loaded, such as an AnimBP, 
+	if (!IsInGameThread())
+	{
+		return;
+	}
 	
 	// Avoid refreshing EdGraph if PostLoad() hasn't been called, since reconstruct node later
 	// can access model data that hasn't been fully loaded. And it is ok to skip here because
