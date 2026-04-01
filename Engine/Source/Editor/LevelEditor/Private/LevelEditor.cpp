@@ -398,7 +398,11 @@ private:
 	FGeometry CachedGeometry;
 };
 
-
+template <>
+struct TWidgetTypeTraits<SProjectBadge>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& InArgs )
 {

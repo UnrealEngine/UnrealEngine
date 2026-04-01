@@ -37,6 +37,13 @@ namespace SWindowTitleBarDefs
 }
 
 
+template <>
+struct TWidgetTypeTraits<class SAppIconWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
 /** Widget that represents the app icon + system menu button, usually drawn in the top left of a Windows app */
 class SAppIconWidget
 	: public SCompoundWidget

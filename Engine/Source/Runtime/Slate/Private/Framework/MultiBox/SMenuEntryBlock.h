@@ -17,6 +17,12 @@
 
 class FActiveTimerHandle;
 
+template <>
+struct TWidgetTypeTraits<class SMenuEntryBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Menu entry MultiBlock
  */
