@@ -5219,6 +5219,15 @@ bool FSlateApplication::OnMouseDown( const TSharedPtr< FGenericWindow >& Platfor
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
+	// Update PressedMouseButtons before constructing the event so that the value-copy
+	// snapshot in FPointerEvent reflects the post-press state. The matching Add inside
+	// ProcessMouseButtonDownEvent becomes a no-op for this path (TSet is idempotent)
+	// but is still needed for touch events that call ProcessMouseButtonDownEvent directly.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Add(Key);
+	}
+
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
@@ -5943,6 +5952,12 @@ bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& 
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
+	// Update PressedMouseButtons before constructing the event — same reasoning as OnMouseDown.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Add(Key);
+	}
+
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
 		CursorPointerIndex,
@@ -6034,6 +6049,15 @@ bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button, const FVect
 	}
 
 	FKey Key = TranslateMouseButtonToKey( Button );
+
+	// Update PressedMouseButtons before constructing the event so the value-copy snapshot
+	// reflects the post-release state (button is no longer down). The matching Remove inside
+	// ProcessMouseButtonUpEvent becomes a no-op for this path but is still needed for touch
+	// events routed via ProcessTouchEndedEvent -> ProcessMouseButtonUpEvent directly.
+	if (GetUserIndexForMouse() == CursorUserIndex)
+	{
+		PressedMouseButtons.Remove(Key);
+	}
 
 	FPointerEvent MouseEvent(
 		GetUserIndexForMouse(),
@@ -7465,6 +7489,13 @@ EDropEffect::Type FSlateApplication::OnDragDrop(const TSharedPtr< FGenericWindow
 
 	if (GetCursorUser()->IsDragDropping())
 	{
+		// Update PressedMouseButtons before constructing the synthesized mouse-up event so
+		// the value-copy snapshot reflects the post-release state. Same reasoning as OnMouseUp.
+		if (GetUserIndexForMouse() == CursorUserIndex)
+		{
+			PressedMouseButtons.Remove(EKeys::LeftMouseButton);
+		}
+
 		FPointerEvent MouseEvent(
 			GetUserIndexForMouse(),
 			CursorPointerIndex,
