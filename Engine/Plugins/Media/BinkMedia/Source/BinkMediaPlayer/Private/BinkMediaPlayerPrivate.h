@@ -6,6 +6,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "AudioMixerDevice.h"
 #include "RHIFwd.h"
+#include "PixelFormat.h"
 
 #if PLATFORM_ANDROID
 #include <android/log.h>
@@ -18,8 +19,6 @@
 #include "egttypes.h"
 #include "binktiny.h"
 #include "BinkRHI.h"
-
-enum EPixelFormat : uint8;
 
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
