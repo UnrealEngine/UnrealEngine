@@ -169,9 +169,11 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			{
 				FMetaHumanPipelineBuiltData ItemBuiltData;
 				ItemBuiltData.SlotName = Item.SlotName;
+				ItemBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Bodies/{0}"), { PrincipalAsset->GetName() });
+				ItemBuiltData.Metadata.Emplace(BodyBuildOutput.BodyMesh, ItemBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}"), { PrincipalAsset->GetName() }));
+
+				// Note that BodyBuildOutput can't be accessed after this point, due to the MoveTemp
 				ItemBuiltData.BuildOutput = MoveTemp(ItemBuildOutput);
-				// TODO: Is Metadata required? Note that there will be generated textures etc as well
-				//ItemBuiltData.Metadata.
 
 				BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(ItemPath, MoveTemp(ItemBuiltData));
 

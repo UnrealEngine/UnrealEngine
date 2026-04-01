@@ -56,6 +56,8 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
 	FMetaHumanPipelineBuiltData& OutfitBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
+	OutfitBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Outfits/{0}"), { LoadedAsset->GetName() });
+
 	FMetaHumanCrowdOutfitBuildOutput& OutfitBuildOutput = OutfitBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdOutfitBuildOutput>();
 
 	UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>();
@@ -108,6 +110,9 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 			}
 
 			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
+			// Try to keep the asset name short by leaving the outfit name out of it, since the 
+			// outfit name is already part of the folder path.
+			OutfitBuiltData.Metadata.Emplace(OutfitMesh, OutfitBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Outfit_{0}"), { Pair.Key.ToAssetNameString() }));
 		}
 	}
 

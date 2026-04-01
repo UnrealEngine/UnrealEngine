@@ -843,6 +843,8 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
 	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
+	GroomBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Grooms/{0}"), { LoadedAsset->GetName() });
+
 	FMetaHumanCrowdGroomBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdGroomBuildOutput>();
 
 	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
@@ -1043,16 +1045,25 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			CardSkelMesh->Build();
 
 			// Store materials in metadata
+			int32 MaterialIndex = 0;
 			for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
 			{
 				if (Material.MaterialInterface)
 				{
-					GroomBuiltData.Metadata.Emplace(Material.MaterialInterface, TEXT("Grooms"), Material.MaterialInterface->GetName());
+					GroomBuiltData.Metadata.Emplace(
+						Material.MaterialInterface, 
+						GroomBuiltData.DefaultUnpackSubfolder, 
+						FString::Format(TEXT("MI_Groom_{0}_{1}"), { Job.TargetMesh->GetName(), MaterialIndex }));
+				
+					MaterialIndex++;
 				}
 			}
 
 			GroomBuildOutput.ItemToGroomData.Emplace(Job.TargetItemKey, CardSkelMesh);
-			GroomBuiltData.Metadata.Emplace(CardSkelMesh, TEXT("Grooms"), CardSkelMesh->GetName());
+
+			// Try to keep the asset name short by leaving the groom name out of it, since the 
+			// groom name is already part of the folder path.
+			GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { Job.TargetMesh->GetName() }));
 		}
 	}
 

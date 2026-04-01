@@ -63,8 +63,7 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 	{
 		const UObject* DirectSubobjectOfAsset = *It;
 
-		if (!DirectSubobjectOfAsset
-			|| DirectSubobjectOfAsset->IsA<UBlueprintGeneratedClass>()
+		if (DirectSubobjectOfAsset->IsA<UBlueprintGeneratedClass>()
 			|| DirectSubobjectOfAsset->HasAnyFlags(RF_ClassDefaultObject))
 		{
 			It.RemoveCurrent();
@@ -77,6 +76,103 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 	// assets to the same path.
 	TSet<FString> UnpackedAssetPaths;
 
+	// Pre-processing pass: for each item (including sub-items), discover the assets referenced from
+	// its built data and compute a fallback unpack path based on the item name. These are used 
+	// during the failsafe catch-all at the end of this function to give a meaningful unpack path to
+	// any assets that weren't unpacked by their item's pipeline or explicit metadata.
+	//
+	// This pass is needed to avoid incorrectly attributing assets to the wrong item when one 
+	// item's built data references an asset owned by another item (e.g. a groom referencing a head
+	// mesh).
+	TMap<UObject*, FString> FallbackUnpackPaths;
+	{
+		// Pass 1: collect all objects explicitly claimed by any item's metadata.
+		TMap<UObject*, FMetaHumanPaletteItemPath> MetadataClaimedObjects;
+		for (const FMetaHumanPipelineBuiltDataCollectionPair& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
+		{
+			for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : Item.Value.Metadata)
+			{
+				if (AssetMetadata.Object)
+				{
+					MetadataClaimedObjects.Add(AssetMetadata.Object, Item.Key);
+				}
+			}
+		}
+
+		// Pass 2: for each item, discover referenced assets, but don't follow references through
+		// objects claimed by other items' metadata.
+		for (const FMetaHumanPipelineBuiltDataCollectionPair& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
+		{
+			const FInstancedStruct& BuildOutput = Item.Value.BuildOutput;
+			if (!BuildOutput.IsValid())
+			{
+				continue;
+			}
+
+			// Get the non-recursive (direct) references from this item's built data.
+			TSet<UObject*> DirectRefs = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfTopLevelAssetFromStruct(
+				BuildOutput.GetScriptStruct(),
+				BuildOutput.GetMemory(),
+				Collection,
+				/* bRecursive */ false);
+
+			// Filter out objects claimed by other items' metadata, so we don't follow references
+			// through them and incorrectly attribute their dependencies to this item.
+			TArray<UObject*> RootsToExpand;
+			for (UObject* Ref : DirectRefs)
+			{
+				const FMetaHumanPaletteItemPath* ClaimingItem = MetadataClaimedObjects.Find(Ref);
+				if (ClaimingItem && *ClaimingItem != Item.Key)
+				{
+					// This object is explicitly claimed by another item's metadata; skip it.
+					continue;
+				}
+
+				RootsToExpand.Add(Ref);
+			}
+
+			// Recursively expand from the unclaimed roots to discover transitive dependencies.
+			TSet<UObject*> ItemAssets = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfTopLevelAssetFromRoots(
+				RootsToExpand,
+				Collection,
+				/* bRecursive */ true);
+
+			// Also include the direct roots themselves.
+			ItemAssets.Append(TSet<UObject*>(RootsToExpand));
+
+			// Determine the base path for fallback unpacking of this item's assets.
+			FString ItemUnpackBase;
+			if (!Item.Value.DefaultUnpackSubfolder.IsEmpty())
+			{
+				if (Item.Value.bDefaultSubfolderIsAbsolute)
+				{
+					ItemUnpackBase = Item.Value.DefaultUnpackSubfolder;
+				}
+				else
+				{
+					ItemUnpackBase = UnpackFolder / Item.Value.DefaultUnpackSubfolder;
+				}
+			}
+			else
+			{
+				const FString ItemSubfolder = Item.Key.GetPathEntry(Item.Key.GetNumPathEntries() - 1).ToAssetNameString();
+				ItemUnpackBase = UnpackFolder / ItemSubfolder;
+			}
+
+			for (UObject* Asset : ItemAssets)
+			{
+				// Only add a fallback path for objects that don't already have one, so that the first
+				// item to reference an asset "wins".
+				if (!FallbackUnpackPaths.Contains(Asset))
+				{
+					FallbackUnpackPaths.Add(Asset, ItemUnpackBase / Asset->GetName());
+				}
+			}
+		}
+	}
+
+	// Now invoke the item pipelines to perform any bespoke unpacking operations, and unpack any
+	// assets with explicit metadata entries. 
 	for (const FMetaHumanPipelineBuiltDataCollectionPair& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
 	{
 		// Only process items directly owned by the collection, i.e. not sub-items
@@ -148,9 +244,7 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 		}
 	}
 
-	// Unpack any remaining objects that weren't caught by the per-item unpacking above.
-	//
-	// This is a failsafe catch-all that shouldn't be needed under normal circumstances.
+	// Unpack any remaining objects that weren't caught by the per-item unpacking above
 	for (UObject* Obj : AllAssetsToUnpack)
 	{
 		if (Obj->GetOuter() != Collection)
@@ -159,9 +253,18 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 			continue;
 		}
 
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Log, "Unpacking generated object {Obj} with no metadata", Obj->GetFullName());
+		FString AssetPackagePath;
 
-		FString AssetPackagePath = UnpackFolder / Obj->GetName();
+		if (const FString* FallbackPath = FallbackUnpackPaths.Find(Obj))
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Log, "Unpacking generated object {Obj} using fallback path from referencing item", Obj->GetFullName());
+			AssetPackagePath = *FallbackPath;
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Log, "Unpacking generated object {Obj} with no metadata", Obj->GetFullName());
+			AssetPackagePath = UnpackFolder / Obj->GetName();
+		}
 
 		if (!UE::MetaHuman::UnpackUtilities::TryUnpackObject(Obj, Collection, AssetPackagePath, UnpackedAssetPaths))
 		{

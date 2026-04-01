@@ -40,5 +40,18 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
+
+	/**
+	 * If set, specifies the default sub-directory that this item's assets should be unpacked to
+	 * when no explicit metadata entry exists for them.
+	 *
+	 * Has no influence on assets that have explicit metadata entries.
+	 */
+	UPROPERTY()
+	FString DefaultUnpackSubfolder;
+
+	/** If true, treat DefaultUnpackSubfolder as an absolute package path rather than a relative one. */
+	UPROPERTY()
+	bool bDefaultSubfolderIsAbsolute = false;
 #endif
 };

@@ -73,9 +73,12 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdHeadEditorPipeline::
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
 	FMetaHumanPipelineBuiltData& HeadBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
+	HeadBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Heads/{0}"), { LoadedAsset->GetName() });
+
 	FMetaHumanCrowdHeadBuildOutput& HeadBuildOutput = HeadBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdHeadBuildOutput>();
 
 	HeadBuildOutput.HeadMesh = HeadMesh;
+	HeadBuiltData.Metadata.Emplace(HeadMesh, HeadBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}"), { LoadedAsset->GetName() }));
 
 	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
