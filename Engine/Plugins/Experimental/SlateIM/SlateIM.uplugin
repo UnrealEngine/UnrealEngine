@@ -22,17 +22,7 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "SlateIMEngine",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "SlateIMInGame",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "SlateIMBlueprint",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}

@@ -2,7 +2,6 @@
 
 
 #include "SImGraph.h"
-#include "SlateIMParameters.h"
 
 SLATE_IMPLEMENT_WIDGET(SImGraph)
 
@@ -36,29 +35,29 @@ void SImGraph::EndGraph()
 	}
 }
 
-void SImGraph::AddLineGraph(const TArrayView<FVector2D>& Points, const SlateIM::FGraphLinePointsParams& Params)
+void SImGraph::AddLineGraph(const TArrayView<FVector2D>& Points, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& XViewRange, const FDoubleRange& YViewRange)
 {
-	ensure(Params.XViewRange.HasLowerBound() && Params.XViewRange.HasUpperBound());
-	ensure(Params.YViewRange.HasLowerBound() && Params.YViewRange.HasUpperBound());
+	ensure(XViewRange.HasLowerBound() && XViewRange.HasUpperBound());
+	ensure(YViewRange.HasLowerBound() && YViewRange.HasUpperBound());
 	
-	FSlateIMLineGraphData& LineGraph = GetNextLineGraph(Params.LineColor, Params.LineThickness, Params.XViewRange, Params.YViewRange);
+	FSlateIMLineGraphData& LineGraph = GetNextLineGraph(LineColor, LineThickness, XViewRange, YViewRange);
 	LineGraph.NormalizedPoints.Reserve(Points.Num());
 
 	for (const FVector2D& Point : Points)
 	{
 		LineGraph.NormalizedPoints.Emplace(
-			(Point.X - Params.XViewRange.GetLowerBound().GetValue()) / (Params.XViewRange.GetUpperBound().GetValue() - Params.XViewRange.GetLowerBound().GetValue()),
-			(Point.Y - Params.YViewRange.GetLowerBound().GetValue()) / (Params.YViewRange.GetUpperBound().GetValue() - Params.YViewRange.GetLowerBound().GetValue()));
+			(Point.X - XViewRange.GetLowerBound().GetValue()) / (XViewRange.GetUpperBound().GetValue() - XViewRange.GetLowerBound().GetValue()),
+			(Point.Y - YViewRange.GetLowerBound().GetValue()) / (YViewRange.GetUpperBound().GetValue() - YViewRange.GetLowerBound().GetValue()));
 	}
 }
 
-void SImGraph::AddLineGraph(const TArrayView<double>& Values, const SlateIM::FGraphLineValuesParams& Params)
+void SImGraph::AddLineGraph(const TArrayView<double>& Values, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& ViewRange)
 {
-	ensure(Params.ViewRange.HasLowerBound() && Params.ViewRange.HasUpperBound());
+	ensure(ViewRange.HasLowerBound() && ViewRange.HasUpperBound());
 
-	const FDoubleRange XViewRange = FDoubleRange(0.0, static_cast<double>(Values.Num()));
+	const FDoubleRange XViewRange = FDoubleRange(0, static_cast<double>(Values.Num()));
 	
-	FSlateIMLineGraphData& LineGraph = GetNextLineGraph(Params.LineColor, Params.LineThickness, XViewRange, Params.ViewRange);
+	FSlateIMLineGraphData& LineGraph = GetNextLineGraph(LineColor, LineThickness, XViewRange, ViewRange);
 	LineGraph.NormalizedPoints.Reserve(Values.Num());
 
 	double XValue = 0.0;
@@ -66,7 +65,7 @@ void SImGraph::AddLineGraph(const TArrayView<double>& Values, const SlateIM::FGr
 	{
 		LineGraph.NormalizedPoints.Emplace(
 			(XValue - XViewRange.GetLowerBound().GetValue()) / (XViewRange.GetUpperBound().GetValue() - XViewRange.GetLowerBound().GetValue()),
-			(Value - Params.ViewRange.GetLowerBound().GetValue()) / (Params.ViewRange.GetUpperBound().GetValue() - Params.ViewRange.GetLowerBound().GetValue()));
+			(Value - ViewRange.GetLowerBound().GetValue()) / (ViewRange.GetUpperBound().GetValue() - ViewRange.GetLowerBound().GetValue()));
 
 		XValue += 1.0;
 	}
@@ -128,6 +127,5 @@ FSlateIMLineGraphData& SImGraph::GetNextLineGraph(const FLinearColor& LineColor,
 	NewLineGraph.LineThickness = LineThickness;
 	NewLineGraph.XViewRange = XViewRange;
 	NewLineGraph.YViewRange = YViewRange;
-
 	return LineGraphs.Emplace_GetRef(MoveTemp(NewLineGraph));
 }

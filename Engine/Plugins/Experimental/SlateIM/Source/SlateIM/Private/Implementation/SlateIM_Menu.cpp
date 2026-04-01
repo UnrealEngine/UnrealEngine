@@ -105,7 +105,7 @@ namespace SlateIM
 
 		SlateIM::Padding(0);
 
-		if (Button(InMenuName, {.Style = &FSlateIMStyle::Get().GetWidgetStyle<FButtonStyle>("SlateIM.MenuButton")}))
+		if (Button(InMenuName, &FSlateIMStyle::Get().GetWidgetStyle<FButtonStyle>("SlateIM.MenuButton")))
 		{
 			if (TSharedPtr<SImContextMenuAnchor> Menu = FSlateIMManager::Get().GetCurrentMenuRoot())
 			{
@@ -144,41 +144,26 @@ namespace SlateIM
 
 	bool AddMenuButton(const FStringView& RowText, const FStringView& ToolTipText)
 	{
-		return AddMenuButton(RowText, {.ToolTipText = ToolTipText});
-	}
-
-	bool AddMenuButton(const FStringView& RowText, const FMenuButtonParams& Params)
-	{
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuButton(RowText, Params.ToolTipText);
+		return Anchor->AddMenuButton(RowText, ToolTipText);
 	}
 
 	bool AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
 	{
-		return AddMenuToggleButton(RowText, InOutCurrentState, {.ToolTipText = ToolTipText});
-	}
-
-	bool AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FMenuButtonParams& Params)
-	{
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuToggleButton(RowText, InOutCurrentState, Params.ToolTipText);
+		return Anchor->AddMenuToggleButton(RowText, InOutCurrentState, ToolTipText);
 	}
 
 	bool AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
 	{
-		return AddMenuCheckButton(RowText, InOutCurrentState, {.ToolTipText = ToolTipText});
-	}
-
-	bool AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FMenuButtonParams& Params)
-	{
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuCheckButton(RowText, InOutCurrentState, Params.ToolTipText);
+		return Anchor->AddMenuCheckButton(RowText, InOutCurrentState, ToolTipText);
 	}
 
 	void BeginSubMenu(const FStringView& SubMenuText)

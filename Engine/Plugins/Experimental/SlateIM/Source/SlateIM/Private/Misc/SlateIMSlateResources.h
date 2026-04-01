@@ -2,6 +2,9 @@
  
 #pragma once
 
+// Entire file is WITH_ENGINE
+#if WITH_ENGINE
+
 #include "Styling/SlateBrush.h"
 #include "Types/ISlateMetaData.h"
 #include "UObject/Object.h"
@@ -84,3 +87,5 @@ namespace SlateIM
 		virtual bool IsOfTypeImpl(const FName& Type) const override { return GetTypeId() == Type || Super::IsOfTypeImpl(Type); }
 	};
 }
+
+#endif // WITH_ENGINE
