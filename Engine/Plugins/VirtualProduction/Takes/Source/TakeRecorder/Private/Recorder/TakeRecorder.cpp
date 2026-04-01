@@ -30,6 +30,7 @@
 #include "Tickable.h"
 #include "Stats/Stats.h"
 #include "SequencerSettings.h"
+#include "ITakeRecorderSourcesManager.h"
 
 // Engine includes
 #include "GameFramework/WorldSettings.h"
@@ -853,7 +854,7 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 
 	FQualifiedFrameTime RecordTime = GetRecordTime();
 	
-	UTakeRecorderSources* Sources = SequenceAsset->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(SequenceAsset);
 	if (!Parameters.bDisableRecordingAndSave)
 	{
 		CurrentFrameTime = Sources->TickRecording(SequenceAsset, RecordTime, DeltaTime);
@@ -892,7 +893,7 @@ void UTakeRecorder::PreRecord()
 	
 	State = ETakeRecorderState::PreRecord;
 
-	UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 	check(Sources);
 	UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
 
@@ -1061,7 +1062,7 @@ void UTakeRecorder::Start()
 			Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
 		}
 	}
-	UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 	check(Sources);
 
 	UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
@@ -1201,7 +1202,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 
 		if (!Parameters.bDisableRecordingAndSave)
 		{
-			UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
+			UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(SequenceAsset);
 			check(Sources);
 			Sources->StopRecording(SequenceAsset, bCancelled);
 		}

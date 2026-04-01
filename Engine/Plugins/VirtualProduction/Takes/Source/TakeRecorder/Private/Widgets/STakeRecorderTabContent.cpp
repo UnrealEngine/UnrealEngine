@@ -14,6 +14,7 @@
 #include "LevelSequence.h"
 #include "Recorder/TakeRecorderPanel.h"
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
+#include "ITakeRecorderSourcesManager.h"
 
 // Analytics
 #include "EngineAnalytics.h"
@@ -300,7 +301,7 @@ UTakeRecorderSources* STakeRecorderTabContent::GetSources() const
 		LevelSequence = Panel->GetLevelSequence();
 	}
 
-	return LevelSequence ? LevelSequence->FindMetaData<UTakeRecorderSources>() : nullptr;
+	return ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 }
 
 void STakeRecorderTabContent::StartRecording() const

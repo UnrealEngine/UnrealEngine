@@ -17,6 +17,7 @@
 #include "Widgets/STakeRecorderSources.h"
 #include "TakeRecorderModule.h"
 #include "LevelSequence.h"
+#include "ITakeRecorderSourcesManager.h"
 
 // Core includes
 #include "Modules/ModuleManager.h"
@@ -195,7 +196,7 @@ void SLevelSequenceTakeEditor::CheckForNewLevelSequence()
 	{
 		CachedLevelSequence = NewLevelSequence;
 
-		UTakeRecorderSources* Sources = NewLevelSequence ? NewLevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
+		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(NewLevelSequence);
 
 		SourcesWidget->SetSourceObject(Sources);
 		bRequestDetailsRefresh = true;
@@ -227,7 +228,7 @@ TSharedRef<SWidget> SLevelSequenceTakeEditor::OnGenerateSourcesMenu()
 	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
 	{
 		ULevelSequence*       LevelSequence = LevelSequenceAttribute.Get();
-		UTakeRecorderSources* Sources       = LevelSequence ? LevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
+		UTakeRecorderSources* Sources       = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(LevelSequence);
 
 		if (Sources)
 		{
@@ -268,7 +269,7 @@ TSharedRef<SWidget> SLevelSequenceTakeEditor::OnGenerateSourcesMenu()
 void SLevelSequenceTakeEditor::AddSourceFromClass(TSubclassOf<UTakeRecorderSource> SourceClass)
 {
 	ULevelSequence*       LevelSequence = LevelSequenceAttribute.Get();
-	UTakeRecorderSources* Sources       = LevelSequence ? LevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources       = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(LevelSequence);
 
 	if (*SourceClass && Sources)
 	{
@@ -282,7 +283,7 @@ void SLevelSequenceTakeEditor::AddSourceFromClass(TSubclassOf<UTakeRecorderSourc
 bool SLevelSequenceTakeEditor::CanAddSourceFromClass(TSubclassOf<UTakeRecorderSource> SourceClass)
 {
 	ULevelSequence*       LevelSequence = LevelSequenceAttribute.Get();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(LevelSequence);
 
 	if (*SourceClass && Sources)
 	{

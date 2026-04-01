@@ -17,6 +17,7 @@
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "UObject/SavePackage.h"
+#include "ITakeRecorderSourcesManager.h"
 
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
 
@@ -69,7 +70,7 @@ public:
 		{
 			if (const AActor* Actor = Cast<AActor>(Obj))
 			{
-				if (const UTakeRecorderSources* Sources = LevelSequence->FindMetaData<UTakeRecorderSources>())
+				if (const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence))
 				{
 					return Sources->IsActorPossessable(Actor);
 				}

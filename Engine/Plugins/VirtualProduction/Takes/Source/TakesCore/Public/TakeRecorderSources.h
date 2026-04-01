@@ -45,7 +45,10 @@ namespace UE::TakeRecorderSources
 	
 
 /**
- * A list of sources to record for any given take. Stored as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>
+ * A list of sources to record for any given take. 
+ * Is stored and looked up against a level sequence using the ITakeRecorderSourcesManager.
+ * Note that within an editor environment, ITakeRecorderSourcesManager will store the sources object
+ * as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UTakeRecorderSources : public UObject

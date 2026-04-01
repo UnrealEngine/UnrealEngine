@@ -26,6 +26,7 @@
 #include "TakesCoreBlueprintLibrary.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/TakeRecorderNamingTokensData.h"
+#include "ITakeRecorderSourcesManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSubsystemImplementation)
 
@@ -172,7 +173,7 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 
 		ULevelSequence* LevelSequence = TransientPreset->GetLevelSequence();
 
-		UTakeRecorderSources* BaseSources = InData.BaseSequence->FindMetaData<UTakeRecorderSources>();
+		UTakeRecorderSources* BaseSources = ITakeRecorderSourcesManager::GetChecked().FindSources(InData.BaseSequence);
 		if (BaseSources && LevelSequence)
 		{
 			LevelSequence->CopyMetaData(BaseSources);
@@ -287,7 +288,7 @@ bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, b
 	TGuardValue<bool> ReentrantGuard(bStartedRecording, true);
 
 	ULevelSequence*       LevelSequence = GetLevelSequence();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 	
 	if (LevelSequence && Sources)
 	{
@@ -409,7 +410,7 @@ void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 
 	if (const ULevelSequence* CurrentLevelSequence = GetLevelSequence())
 	{
-		BaseSources = CurrentLevelSequence->FindMetaData<UTakeRecorderSources>();
+		BaseSources = ITakeRecorderSourcesManager::GetChecked().FindSources(CurrentLevelSequence);
 	}
 
 	SuppliedLevelSequence = nullptr;
@@ -491,7 +492,7 @@ void UTakeRecorderSubsystemImplementation::ClearSources()
 UTakeRecorderSources* UTakeRecorderSubsystemImplementation::GetSources() const
 {
 	ULevelSequence* LevelSequence = GetLevelSequence();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindOrAddMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(LevelSequence);
 	return Sources;
 }
 
@@ -692,7 +693,7 @@ bool UTakeRecorderSubsystemImplementation::MarkFrame()
 
 		FMovieSceneMarkedFrame MarkedFrame;
 
-		const UTakeRecorderSources* Sources = LevelSequence->FindMetaData<UTakeRecorderSources>();
+		const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 		if (Sources && Sources->GetSettings().bStartAtCurrentTimecode)
 		{
 			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate)), DisplayRate, TickResolution).FloorToFrame();

@@ -13,6 +13,7 @@
 #include "TakesCoreLog.h"
 #include "TakesUtils.h"
 #include "Tracks/MovieSceneActorReferenceTrack.h"
+#include "ITakeRecorderSourcesManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneActorReferenceTrackRecorder)
 
@@ -259,7 +260,7 @@ FMovieSceneActorReferenceKey UMovieSceneActorReferenceTrackRecorder::ActorToRefe
 			FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
 			if (!ParentActorId.IsValid())
 			{
-				UTakeRecorderSources* Sources = TargetLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
+				UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(TargetLevelSequence);
 				TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
 				check(TargetLevelSequence);
 				ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);

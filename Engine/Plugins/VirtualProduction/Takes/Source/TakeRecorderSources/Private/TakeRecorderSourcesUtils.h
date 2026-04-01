@@ -18,6 +18,8 @@
 #include "MovieSceneSequenceID.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 
+#include "ITakeRecorderSourcesManager.h"
+
 class UWorld;
 class ULevelSequence;
 class UMovieScene;
@@ -38,7 +40,7 @@ namespace TakeRecorderSourcesUtils
 		}
 
 		// Otherwise any of the source's worlds
-		UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 		for (auto Source : Sources->GetSources())
 		{
 			if (Source->IsA<UTakeRecorderActorSource>())
@@ -221,7 +223,7 @@ namespace TakeRecorderSourcesUtils
 			return nullptr;
 		}
 		
-		UTakeRecorderSources* Sources = InLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
+		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InLevelSequence);
 
 		UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
 		ActorSource->Target = InActor;

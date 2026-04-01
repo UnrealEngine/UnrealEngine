@@ -22,6 +22,7 @@
 #include "LevelSequence.h"
 #include "Algo/Find.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "ITakeRecorderSourcesManager.h"
 
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
@@ -544,7 +545,7 @@ void STakeRecorderCockpit::UpdateRecordError()
 		return;
 	}
 
-	UTakeRecorderSources* SourcesContainer = Sequence->FindMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* SourcesContainer = ITakeRecorderSourcesManager::GetChecked().FindSources(Sequence);
 	bool bValidSources = false;
 	if (SourcesContainer)
 	{
@@ -1028,7 +1029,7 @@ bool STakeRecorderCockpit::IsLocked() const
 void STakeRecorderCockpit::OnToggleRecording(ECheckBoxState)
 {
 	ULevelSequence*       LevelSequence = TakeRecorderSubsystem->GetLevelSequence();
-	UTakeRecorderSources* Sources = LevelSequence ? LevelSequence->FindMetaData<UTakeRecorderSources>() : nullptr;
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 
 	UTakeRecorder* CurrentRecording = UTakeRecorder::GetActiveRecorder();
 	if (CurrentRecording)

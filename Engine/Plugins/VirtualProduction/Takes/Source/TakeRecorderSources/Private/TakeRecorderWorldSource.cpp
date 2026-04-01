@@ -13,7 +13,7 @@
 
 #include "ISequencer.h"
 #include "MovieSceneFolder.h"
-
+#include "ITakeRecorderSourcesManager.h"
 
 #include "ILevelSequenceEditorToolkit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -49,7 +49,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 {
 	TArray<UTakeRecorderSource*> NewSources;
 
-	UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 
 	// Get the first PIE world's world settings
 	UWorld* World = TakeRecorderSourcesUtils::GetSourceWorld(InSequence);
@@ -169,7 +169,7 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 		return;
 	}
 
-	UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 
 	TArray<AActor*> ActorsBeingRecorded;
 	if (WorldSource.IsValid() && WorldSource.Get()->Target.IsValid())
