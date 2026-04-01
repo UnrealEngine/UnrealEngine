@@ -5,6 +5,7 @@
 
 #include "Misc/SlateIMLogging.h"
 #include "Misc/SlateIMManager.h"
+#include "Misc/SlateIMSlateResources.h"
 #include "Misc/SlateIMSlotData.h"
 #include "Misc/SlateIMWidgetScope.h"
 #include "Widgets/Input/SSearchableComboBox.h"
@@ -35,34 +36,45 @@ namespace SlateIM
 
 	void Text(const FStringView& InText, FSlateColor Color, const FTextBlockStyle* TextStyle /*= nullptr*/)
 	{
+		Text(InText, {.Color = Color, .Style = TextStyle});
+	}
+
+	void Text(const FStringView& InText, const FTextParams& Params)
+	{
 		FWidgetScope<STextBlock> Scope;
-		TSharedPtr<STextBlock> TextBlock = Scope.GetOrCreate([&InText, Color, TextStyle] ()
+		TSharedPtr<STextBlock> TextBlock = Scope.GetOrCreate([&InText, Params] ()
 			{
 				TSharedPtr<STextBlock> TextBlock =
 					SNew(STextBlock)
 					.AutoWrapText(true)
 					.Text(FText::FromStringView(InText))
-					.ColorAndOpacity(Color);
+					.ColorAndOpacity(Params.Color);
 
-				if (TextStyle)
+				if (Params.Style)
 				{
-					TextBlock->SetTextStyle(TextStyle);
+					TextBlock->SetTextStyle(Params.Style);
 				}
 				return TextBlock;
 			});
 
-		Scope.HashData(Color);
-		Scope.HashData(TextStyle);
+		Scope.HashData(Params.Color);
+		Scope.HashData(Params.Style);
 		Scope.HashStringView(InText);
-		if(Scope.IsDataHashDirty())
+
+		if (Scope.IsDataHashDirty())
 		{
 			TextBlock->SetText(FText::FromStringView(InText));
-			TextBlock->SetTextStyle(TextStyle);
-			TextBlock->SetColorAndOpacity(Color);
+			TextBlock->SetTextStyle(Params.Style);
+			TextBlock->SetColorAndOpacity(Params.Color);
 		}
 	}
 
 	bool EditableText(FString& InOutText, const FStringView& HintText, const FEditableTextBoxStyle* TextStyle)
+	{
+		return EditableText(InOutText, {.HintText = HintText, .Style = TextStyle});
+	}
+
+	bool EditableText(FString& InOutText, const FEditableTextParams& Params)
 	{
 		FWidgetScope<SEditableTextBox> Scope;
 		TSharedPtr<SEditableTextBox> EditableText = Scope.GetWidget();
@@ -70,9 +82,9 @@ namespace SlateIM
 
 		bool bWasActivated = false;
 
-		Scope.HashData(TextStyle);
+		Scope.HashData(Params.Style);
 		Scope.HashStringView(InOutText);
-		Scope.HashStringView(HintText);
+		Scope.HashStringView(Params.HintText);
 
 		if (!EditableText)
 		{
@@ -82,7 +94,7 @@ namespace SlateIM
 				SNew(SEditableTextBox)
 				.MinDesiredWidth(MinWidth)
 				.Text(FText::FromStringView(InOutText))
-				.HintText(FText::FromStringView(HintText))
+				.HintText(FText::FromStringView(Params.HintText))
 				.OnTextChanged_Lambda([ActivationData](const FText& NewText)
 				{
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
@@ -92,9 +104,9 @@ namespace SlateIM
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
-			if (TextStyle)
+			if (Params.Style)
 			{
-				EditableText->SetStyle(TextStyle);
+				EditableText->SetStyle(Params.Style);
 			}
 			
 			Scope.UpdateWidget(EditableText);
@@ -107,8 +119,8 @@ namespace SlateIM
 
 			if (bIsHashDirty)
 			{
-				EditableText->SetStyle(TextStyle);
-				EditableText->SetHintText(FText::FromStringView(HintText));
+				EditableText->SetStyle(Params.Style);
+				EditableText->SetHintText(FText::FromStringView(Params.HintText));
 			}
 			
 			if (bWasActivated)
@@ -126,7 +138,7 @@ namespace SlateIM
 		return bWasActivated;
 	}
 
-	void Image_Internal(const FSlateColor& ColorAndOpacity, FVector2D DesiredSize, TFunctionRef<const FSlateBrush*(const TSharedRef<SImage>&)> GetBrush)
+	void Image_Internal(const FImageParams& Params, TFunctionRef<const FSlateBrush*(const TSharedRef<SImage>&)> GetBrush)
 	{
 		FWidgetScope<SImage> Scope(Defaults::Padding, HAlign_Left, VAlign_Top);
 		TSharedPtr<SImage> ImageWidget = Scope.GetWidget();
@@ -135,8 +147,8 @@ namespace SlateIM
 		{
 			ImageWidget =
 				SNew(SImage)
-				.ColorAndOpacity(ColorAndOpacity)
-				.DesiredSizeOverride(DesiredSize == FVector2D::ZeroVector ? TOptional<FVector2D>() : DesiredSize);
+				.ColorAndOpacity(Params.ColorAndOpacity)
+				.DesiredSizeOverride(Params.DesiredSize == FVector2D::ZeroVector ? TOptional<FVector2D>() : Params.DesiredSize);
 
 			ImageWidget->SetImage(GetBrush(ImageWidget.ToSharedRef()));
 			Scope.UpdateWidget(ImageWidget);
@@ -144,29 +156,49 @@ namespace SlateIM
 		else
 		{
 			ImageWidget->SetImage(GetBrush(ImageWidget.ToSharedRef()));
-			ImageWidget->SetColorAndOpacity(ColorAndOpacity);
-			ImageWidget->SetDesiredSizeOverride(DesiredSize == FVector2D::ZeroVector ? TOptional<FVector2D>() : DesiredSize);
+			ImageWidget->SetColorAndOpacity(Params.ColorAndOpacity);
+			ImageWidget->SetDesiredSizeOverride(Params.DesiredSize == FVector2D::ZeroVector ? TOptional<FVector2D>() : Params.DesiredSize);
 		}
 	}
 
 	void Image(const FSlateBrush* ImageBrush, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
-		Image_Internal(ColorAndOpacity, DesiredSize, [ImageBrush](const TSharedRef<SImage>&) { return ImageBrush; });
+		Image_Internal({.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize}, [ImageBrush](const TSharedRef<SImage>&) { return ImageBrush; });
+	}
+
+	void Image(const FSlateBrush* ImageBrush, const FImageParams& Params)
+	{
+		Image_Internal(Params, [ImageBrush](const TSharedRef<SImage>&) { return ImageBrush; });
 	}
 
 	void Image(const FName ImageStyleName, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
-		Image(FAppStyle::Get().GetBrush(ImageStyleName), ColorAndOpacity, DesiredSize);
+		Image(FAppStyle::Get().GetBrush(ImageStyleName), {.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize});
+	}
+
+	void Image(const FName ImageStyleName, const FImageParams& Params)
+	{
+		Image(FAppStyle::Get().GetBrush(ImageStyleName), Params);
 	}
 
 	void Image(const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
+		Image({.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize});
+	}
+
+	void Image(const FImageParams& Params)
+	{
 		static FSlateBrush DefaultBrush;
-		Image(&DefaultBrush, ColorAndOpacity, DesiredSize);
+		Image(&DefaultBrush, Params);
 	}
 
 #if WITH_ENGINE
 	void Image(UTexture2D* ImageTexture, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
+	{
+		Image(ImageTexture, {.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize});
+	}
+
+	void Image(UTexture2D* ImageTexture, const FImageParams& Params)
 	{
 		auto MakeTextureBrush = [ImageTexture]() -> FSlateBrush
 		{
@@ -180,7 +212,7 @@ namespace SlateIM
 			return FSlateNoResource();
 		};
 		
-		Image_Internal(ColorAndOpacity, DesiredSize, [&MakeTextureBrush, ImageTexture](const TSharedRef<SImage>& ImageWidget)
+		Image_Internal(Params, [&MakeTextureBrush, ImageTexture](const TSharedRef<SImage>& ImageWidget)
 		{
 			TSharedPtr<FUObjectImageResource> Resource = ImageWidget->GetMetaData<FUObjectImageResource>();
 			if (!Resource)
@@ -199,6 +231,11 @@ namespace SlateIM
 
 	void Image(UTextureRenderTarget2D* ImageRenderTarget, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
+		Image(ImageRenderTarget, {.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize});
+	}
+
+	void Image(UTextureRenderTarget2D* ImageRenderTarget, const FImageParams& Params)
+	{
 		auto MakeRTBrush = [ImageRenderTarget]() -> FSlateBrush
 		{
 			if (ImageRenderTarget)
@@ -211,7 +248,7 @@ namespace SlateIM
 			return FSlateNoResource();
 		};
 		
-		Image_Internal(ColorAndOpacity, DesiredSize, [&MakeRTBrush, ImageRenderTarget](const TSharedRef<SImage>& ImageWidget)
+		Image_Internal(Params, [&MakeRTBrush, ImageRenderTarget](const TSharedRef<SImage>& ImageWidget)
 		{
 			TSharedPtr<FUObjectImageResource> Resource = ImageWidget->GetMetaData<FUObjectImageResource>();
 			if (!Resource)
@@ -230,7 +267,12 @@ namespace SlateIM
 
 	void Image(UMaterialInterface* ImageMaterial, FVector2D BrushSize, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
-		auto MakeMaterialBrush = [ImageMaterial, &BrushSize]() -> FSlateBrush
+		Image(ImageMaterial, BrushSize, {.ColorAndOpacity = ColorAndOpacity, .DesiredSize = DesiredSize});
+	}
+
+	void Image(UMaterialInterface* ImageMaterial, FVector2D BrushSize, const FImageParams& Params)
+	{
+		auto MakeMaterialBrush = [ImageMaterial, BrushSize]() -> FSlateBrush
 		{
 			if (ImageMaterial)
 			{
@@ -239,7 +281,7 @@ namespace SlateIM
 			return FSlateNoResource();
 		};
 		
-		Image_Internal(ColorAndOpacity, DesiredSize, [&MakeMaterialBrush, ImageMaterial](const TSharedRef<SImage>& ImageWidget)
+		Image_Internal(Params, [&MakeMaterialBrush, ImageMaterial](const TSharedRef<SImage>& ImageWidget)
 		{
 			TSharedPtr<FUObjectImageResource> Resource = ImageWidget->GetMetaData<FUObjectImageResource>();
 			if (!Resource)
@@ -259,11 +301,26 @@ namespace SlateIM
 
 	bool Button(const FStringView& InText, const FButtonStyle* InStyle)
 	{
+		return Button(InText, {.Style = InStyle});
+	}
+
+	bool Button(const FStringView& InText, const bool bEnabled, const FButtonStyle* InStyle)
+	{
+		return Button(InText, {.bEnabled = bEnabled, .Style = InStyle});
+	}
+
+	bool Button(const FStringView& InText, const FButtonParams& Params)
+	{
+		if (!Params.bEnabled)
+		{
+			BeginDisabledState();
+		}
+
 		FWidgetScope<SImButton> Scope;
 		TSharedPtr<SImButton> ButtonWidget = Scope.GetWidget();
 
 		Scope.HashStringView(InText);
-		Scope.HashData(InStyle);
+		Scope.HashData(Params.Style);
 
 		bool bWasClicked = false;
 		if (!ButtonWidget)
@@ -278,9 +335,9 @@ namespace SlateIM
 
 			ButtonWidget->SetText(InText);
 
-			if (InStyle)
+			if (Params.Style)
 			{
-				ButtonWidget->SetButtonStyle(InStyle);
+				ButtonWidget->SetButtonStyle(Params.Style);
 			}
 
 			Scope.UpdateWidget(ButtonWidget);
@@ -292,38 +349,32 @@ namespace SlateIM
 			if (Scope.IsDataHashDirty())
 			{
 				ButtonWidget->SetText(InText);
-				if (InStyle)
+				if (Params.Style)
 				{
-					ButtonWidget->SetButtonStyle(InStyle);
+					ButtonWidget->SetButtonStyle(Params.Style);
 				}
 			}
+		}
+
+		if (!Params.bEnabled)
+		{
+			EndDisabledState();
 		}
 
 		return bWasClicked;
 	}
 
-	bool Button(const FStringView& InText, const bool bEnabled, const FButtonStyle* InStyle)
+
+	bool CheckBox(const FStringView& InLabel, bool& InOutCurrentState, const FCheckBoxStyle* CheckBoxStyle)
 	{
-		if (!bEnabled)
-		{
-			BeginDisabledState();
-		}
-
-		const bool bResult = Button(InText, InStyle);
-
-		if (!bEnabled)
-		{
-			EndDisabledState();
-		}
-
-		return bResult;
+		return CheckBox(InOutCurrentState, {.Label = InLabel, .CheckBoxStyle = CheckBoxStyle});
 	}
 
-	bool CheckBox(const FStringView& InText, bool& InOutCurrentState, const FCheckBoxStyle* CheckBoxStyle)
+	bool CheckBox(bool& InOutCurrentState, const FCheckBoxParams& Params)
 	{
 		ECheckBoxState CurrentEnumState = InOutCurrentState ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 
-		const bool bValueChanged = CheckBox(InText, CurrentEnumState, CheckBoxStyle);
+		const bool bValueChanged = CheckBox(CurrentEnumState, Params);
 		if (bValueChanged)
 		{
 			InOutCurrentState = CurrentEnumState == ECheckBoxState::Checked;
@@ -332,15 +383,20 @@ namespace SlateIM
 		return bValueChanged;
 	}
 
-	bool CheckBox(const FStringView& InText, ECheckBoxState& InOutCurrentState, const FCheckBoxStyle* CheckBoxStyle)
+	bool CheckBox(const FStringView& InLabel, ECheckBoxState& InOutCurrentState, const FCheckBoxStyle* CheckBoxStyle)
+	{
+		return CheckBox(InOutCurrentState, {.Label = InLabel, .CheckBoxStyle = CheckBoxStyle});
+	}
+
+	bool CheckBox(ECheckBoxState& InOutCurrentState, const FCheckBoxParams& Params)
 	{
 		FWidgetScope<SImCheckBox> Scope;
 		TSharedPtr<SImCheckBox> CheckboxWidget = Scope.GetWidget();
 
 		bool bValueChanged = false;
 
-		Scope.HashStringView(InText);
-		Scope.HashData(CheckBoxStyle);
+		Scope.HashStringView(Params.Label);
+		Scope.HashData(Params.CheckBoxStyle);
 
 		if (!CheckboxWidget)
 		{
@@ -352,11 +408,11 @@ namespace SlateIM
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
-			CheckboxWidget->SetText(FText::FromStringView(InText));
+			CheckboxWidget->SetText(FText::FromStringView(Params.Label));
 
-			if (CheckBoxStyle)
+			if (Params.CheckBoxStyle)
 			{
-				CheckboxWidget->SetStyle(CheckBoxStyle);
+				CheckboxWidget->SetStyle(Params.CheckBoxStyle);
 			}
 
 			Scope.UpdateWidget(CheckboxWidget);
@@ -375,10 +431,10 @@ namespace SlateIM
 
 			if (Scope.IsDataHashDirty())
 			{
-				CheckboxWidget->SetText(FText::FromStringView(InText));
-				if (CheckBoxStyle)
+				CheckboxWidget->SetText(FText::FromStringView(Params.Label));
+				if (Params.CheckBoxStyle)
 				{
-					CheckboxWidget->SetStyle(CheckBoxStyle);
+					CheckboxWidget->SetStyle(Params.CheckBoxStyle);
 				}
 			}
 		}
@@ -387,12 +443,12 @@ namespace SlateIM
 	}
 
 	template<typename NumericType>
-	bool SpinBox_Internal(NumericType& InOutValue, TOptional<NumericType> Min, TOptional<NumericType> Max, const FSpinBoxStyle* SpinBoxStyle = nullptr)
+	bool SpinBox_Internal(NumericType& InOutValue, const FSpinBoxParams<NumericType>& Params)
 	{
 		FWidgetScope<SSpinBox<NumericType>> Scope(Defaults::Padding, Defaults::HAlign, Defaults::VAlign, Defaults::bAutoSize, Defaults::InputWidgetWidth);
 		TSharedPtr<SSpinBox<NumericType>> SpinBoxWidget = Scope.GetWidget();
 
-		Scope.HashData(SpinBoxStyle);
+		Scope.HashData(Params.Style);
 
 		class FSpinBoxState : public ISlateMetaData
 		{
@@ -408,8 +464,8 @@ namespace SlateIM
 			TWeakPtr<FSlateIMWidgetActivationMetadata> ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr();
 			SpinBoxWidget =
 				SNew(SSpinBox<NumericType>)
-				.MinValue(Min)
-				.MaxValue(Max)
+				.MinValue(Params.Min)
+				.MaxValue(Params.Max)
 				.Value(InOutValue)
 				.OnBeginSliderMovement_Lambda([SpinBoxState](){ SpinBoxState->bIsChanging = true; })
 				.OnEndSliderMovement_Lambda([SpinBoxState, ActivationData](NumericType NewVal)
@@ -429,15 +485,15 @@ namespace SlateIM
 			SpinBoxWidget->AddMetadata(SpinBoxState);
 			Scope.UpdateWidget(SpinBoxWidget);
 
-			if (SpinBoxStyle)
+			if (Params.Style)
 			{
-				SpinBoxWidget->SetWidgetStyle(SpinBoxStyle);
+				SpinBoxWidget->SetWidgetStyle(Params.Style);
 			}
 		}
 		else
 		{
-			SpinBoxWidget->SetMinValue(Min);
-			SpinBoxWidget->SetMaxValue(Max);
+			SpinBoxWidget->SetMinValue(Params.Min);
+			SpinBoxWidget->SetMaxValue(Params.Max);
 
 			bValueChanged = Scope.IsActivatedThisFrame();
 			if (bValueChanged)
@@ -453,9 +509,9 @@ namespace SlateIM
 				}
 			}
 
-			if (SpinBoxStyle && Scope.IsDataHashDirty())
+			if (Params.Style && Scope.IsDataHashDirty())
 			{
-				SpinBoxWidget->SetWidgetStyle(SpinBoxStyle);
+				SpinBoxWidget->SetWidgetStyle(Params.Style);
 				SpinBoxWidget->InvalidateStyle();
 			}
 		}
@@ -466,51 +522,74 @@ namespace SlateIM
 
 	bool SpinBox(float& InOutValue, TOptional<float> Min, TOptional<float> Max, const FSpinBoxStyle* SpinBoxStyle)
 	{
-		return SpinBox_Internal<float>(InOutValue, Min, Max, SpinBoxStyle);
+		return SpinBox_Internal<float>(InOutValue, {.Min = Min, .Max = Max, .Style = SpinBoxStyle});
 	}
 
 	bool SpinBox(double& InOutValue, TOptional<double> Min, TOptional<double> Max, const FSpinBoxStyle* SpinBoxStyle)
 	{
-		return SpinBox_Internal<double>(InOutValue, Min, Max, SpinBoxStyle);
+		return SpinBox_Internal<double>(InOutValue, {.Min = Min, .Max = Max, .Style = SpinBoxStyle});
 	}
 
 	bool SpinBox(int32& InOutValue, TOptional<int32> Min, TOptional<int32> Max, const FSpinBoxStyle* SpinBoxStyle)
 	{
-		return SpinBox_Internal<int32>(InOutValue, Min, Max, SpinBoxStyle);
+		return SpinBox_Internal<int32>(InOutValue, {.Min = Min, .Max = Max, .Style = SpinBoxStyle});
+	}
+
+	template<>
+	bool SpinBox<float>(float& InOutValue, const FSpinBoxParams<float>& Params)
+	{
+		return SpinBox_Internal<float>(InOutValue, Params);
+	}
+
+	template<>
+	bool SpinBox<double>(double& InOutValue, const FSpinBoxParams<double>& Params)
+	{
+		return SpinBox_Internal<double>(InOutValue, Params);
+	}
+
+	template<>
+	bool SpinBox<int32>(int32& InOutValue, const FSpinBoxParams<int32>& Params)
+	{
+		return SpinBox_Internal<int32>(InOutValue, Params);
 	}
 
 	bool Slider(float& InOutValue, float Min, float Max, float Step, const FSliderStyle* SliderStyle /*= nullptr*/)
 	{
+		return Slider(InOutValue, {.Min = Min, .Max = Max, .Step = Step, .Style = SliderStyle});
+	}
+
+	bool Slider(float& InOutValue, const FSliderParams& Params)
+	{
 		FWidgetScope<SSlider> Scope(Defaults::Padding, Defaults::HAlign, Defaults::VAlign, Defaults::bAutoSize, Defaults::InputWidgetWidth);
 		TSharedPtr<SSlider> SliderWidget = Scope.GetWidget();
 
-		Scope.HashData(SliderStyle);
+		Scope.HashData(Params.Style);
 
 		bool bValueChanged = false;
 		if (!SliderWidget)
 		{
 			SliderWidget =
 				SNew(SSlider)
-				.MinValue(Min)
-				.MaxValue(Max)
-				.StepSize(Step)
+				.MinValue(Params.Min)
+				.MaxValue(Params.Max)
+				.StepSize(Params.Step)
 				.Value(InOutValue)
 				.OnValueChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](float NewVal)
 				{
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
-			if (SliderStyle)
+			if (Params.Style)
 			{
-				SliderWidget->SetStyle(SliderStyle);
+				SliderWidget->SetStyle(Params.Style);
 			}
 
 			Scope.UpdateWidget(SliderWidget);
 		}
 		else
 		{
-			SliderWidget->SetMinAndMaxValues(Min, Max);
-			SliderWidget->SetStepSize(Step);
+			SliderWidget->SetMinAndMaxValues(Params.Min, Params.Max);
+			SliderWidget->SetStepSize(Params.Step);
 
 			bValueChanged = Scope.IsActivatedThisFrame();
 			if (bValueChanged)
@@ -522,9 +601,9 @@ namespace SlateIM
 				SliderWidget->SetValue(InOutValue);
 			}
 			
-			if (Scope.IsDataHashDirty() && SliderStyle)
+			if (Scope.IsDataHashDirty() && Params.Style)
 			{
-				SliderWidget->SetStyle(SliderStyle);
+				SliderWidget->SetStyle(Params.Style);
 			}
 		}
 
@@ -533,10 +612,15 @@ namespace SlateIM
 
 	void ProgressBar(TOptional<float> Percent, const FProgressBarStyle* ProgressBarStyle /*= nullptr*/)
 	{
+		ProgressBar(Percent, {.Style = ProgressBarStyle});
+	}
+
+	void ProgressBar(TOptional<float> Percent, const FProgressBarParams& Params)
+	{
 		FWidgetScope<SProgressBar> Scope(Defaults::Padding, Defaults::HAlign, Defaults::VAlign, Defaults::bAutoSize, Defaults::InputWidgetWidth);
 		TSharedPtr<SProgressBar> ProgressBarWidget = Scope.GetWidget();
 
-		Scope.HashData(ProgressBarStyle);
+		Scope.HashData(Params.Style);
 
 		if (!ProgressBarWidget)
 		{
@@ -544,9 +628,9 @@ namespace SlateIM
 				SNew(SProgressBar)
 				.Percent(Percent);
 
-			if (ProgressBarStyle)
+			if (Params.Style)
 			{
-				ProgressBarWidget->SetStyle(ProgressBarStyle);
+				ProgressBarWidget->SetStyle(Params.Style);
 			}
 
 			Scope.UpdateWidget(ProgressBarWidget);
@@ -555,14 +639,14 @@ namespace SlateIM
 		{
 			ProgressBarWidget->SetPercent(Percent);
 			
-			if (Scope.IsDataHashDirty() && ProgressBarStyle)
+			if (Scope.IsDataHashDirty() && Params.Style)
 			{
-				ProgressBarWidget->SetStyle(ProgressBarStyle);
+				ProgressBarWidget->SetStyle(Params.Style);
 			}
 		}
 	}
 
-	bool SearchableComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
+	bool SearchableComboBox_Impl(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
 	{
 		FWidgetScope<SSearchableComboBox> Scope;
 		TSharedPtr<SSearchableComboBox> ComboWidget = Scope.GetWidget();
@@ -591,7 +675,7 @@ namespace SlateIM
 			SAssignNew(ComboWidget, SSearchableComboBox)
 			.OptionsSource(&WidgetIMData->Data)
 			.InitiallySelectedItem(WidgetIMData->Data.IsValidIndex(InOutSelectedItemIndex) ? WidgetIMData->Data[InOutSelectedItemIndex] : nullptr)
-			.ComboBoxStyle(InComboStyle ? InComboStyle : &FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox"))
+			.ComboBoxStyle(Params.Style ? Params.Style : &FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox"))
 			.Content()[ComboText]
 			.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 			{
@@ -628,7 +712,7 @@ namespace SlateIM
 		else
 		{
 			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
-			if (bForceRefresh)
+			if (Params.bForceRefresh)
 			{
 				ComboBoxData->Data = BuildComboOptions();
 				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
@@ -652,12 +736,17 @@ namespace SlateIM
 		return bValueChanged;
 	}
 
-	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
+	bool SearchableComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
+	{
+		return SearchableComboBox_Impl(ComboItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
+	}
+
+	bool ComboBox_Impl(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
 	{
 		FWidgetScope<STextComboBox> Scope;
 		TSharedPtr<STextComboBox> ComboWidget = Scope.GetWidget();
 
-		Scope.HashData(InComboStyle);
+		Scope.HashData(Params.Style);
 		Scope.HashData(InOutSelectedItemIndex);
 		
 		using FComboBoxData = FSlateIMDataStore<TArray<TSharedPtr<FString>>>;
@@ -688,9 +777,9 @@ namespace SlateIM
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
-			if (InComboStyle)
+			if (Params.Style)
 			{
-				ComboWidget->SetStyle(InComboStyle);
+				ComboWidget->SetStyle(Params.Style);
 			}
 			
 			ComboWidget->AddMetadata(WidgetIMData);
@@ -700,7 +789,7 @@ namespace SlateIM
 		else
 		{
 			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
-			if (bForceRefresh)
+			if (Params.bForceRefresh)
 			{
 				ComboBoxData->Data = BuildComboOptions();
 				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
@@ -729,14 +818,34 @@ namespace SlateIM
 					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
 				}
 
-				ComboWidget->SetStyle(InComboStyle);
+				ComboWidget->SetStyle(Params.Style);
 			}
 		}
 
 		return bValueChanged;
 	}
 
+	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
+	{
+		return ComboBox_Impl(ComboItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
+	}
+
+	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
+	{
+		if (Params.bSearchable)
+		{
+			return SearchableComboBox_Impl(ComboItems, InOutSelectedItemIndex, Params);
+		}
+
+		return ComboBox_Impl(ComboItems, InOutSelectedItemIndex, Params);
+	}
+
 	bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FTableViewStyle* InStyle)
+	{
+		return SelectionList(ListItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InStyle});
+	}
+
+	bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, const FSelectionListParams& Params)
 	{
 		SCOPED_NAMED_EVENT_TEXT("SlateIM::SelectionList", FColorList::Goldenrod);
 		using ListViewType = SListView<TSharedPtr<FString>>;
@@ -745,7 +854,7 @@ namespace SlateIM
 		FWidgetScope<ListViewType> Scope;
 		TSharedPtr<ListViewType> ListWidget = Scope.GetWidget();
 
-		Scope.HashData(InStyle);
+		Scope.HashData(Params.Style);
 
 		auto BuildListItems = [&]()
 		{
@@ -764,7 +873,7 @@ namespace SlateIM
 			TSharedRef<FListViewData> ListViewData = MakeShared<FListViewData>(BuildListItems());
 			ListWidget = SNew(ListViewType)
 				.SelectionMode(ESelectionMode::Single)
-				.ListViewStyle(InStyle)
+				.ListViewStyle(Params.Style)
 				.ListItemsSource(&(ListViewData->Data))
 				.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 				{
@@ -791,7 +900,7 @@ namespace SlateIM
 		else
 		{
 			TSharedPtr<FListViewData> ListViewData = ListWidget->GetMetaData<FListViewData>();
-			if (bForceRefresh)
+			if (Params.bForceRefresh)
 			{
 				ListViewData->Data = BuildListItems();
 				ListWidget->RequestListRefresh();
@@ -819,7 +928,7 @@ namespace SlateIM
 
 			if (Scope.IsDataHashDirty())
 			{
-				ListWidget->SetStyle(InStyle);
+				ListWidget->SetStyle(Params.Style);
 			}
 		}
 

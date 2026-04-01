@@ -85,6 +85,11 @@ namespace SlateIM
 #if WITH_ENGINE
 	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportRootLayout& Layout)
 	{
+		return BeginViewportRoot(UniqueName, ViewportClient, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportParams& Params)
+	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
 			return false;
@@ -113,7 +118,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -121,6 +126,11 @@ namespace SlateIM
 	}
 
 	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportRootLayout& Layout)
+	{
+		return BeginViewportRoot(UniqueName, LocalPlayer, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportParams& Params)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -150,7 +160,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -159,6 +169,11 @@ namespace SlateIM
 
 #if WITH_EDITOR
 	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportRootLayout& Layout)
+	{
+		return BeginViewportRoot(UniqueName, AssetViewport, {.Layout = Layout});
+	}
+
+	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportParams& Params)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -188,7 +203,7 @@ namespace SlateIM
 			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
 
-		ViewportRoot->UpdateViewport(Layout);
+		ViewportRoot->UpdateViewport(Params.Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
