@@ -2628,9 +2628,21 @@ namespace PerfSummaries
 						}
 					}
 
+					string fullStringValue = stringValue;
 					if (stringValue.Length > maxStringLength)
 					{
 						stringValue = TableUtil.SafeTruncateHtmlTableValue(stringValue, maxStringLength);
+						// Show full value on hover for truncated cells
+						string sanitizedFull = TableUtil.SanitizeHtmlString(fullStringValue).Replace("'", "&#39;");
+						int titleIndex = attributes.FindIndex(a => a.StartsWith("title="));
+						if (titleIndex >= 0)
+						{
+							attributes[titleIndex] = "title='" + sanitizedFull + "'";
+						}
+						else
+						{
+							attributes.Add("title='" + sanitizedFull + "'");
+						}
 					}
 					if (bSpreadsheetFriendlyStrings && !column.isNumeric)
 					{

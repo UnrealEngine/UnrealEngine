@@ -15964,6 +15964,15 @@
             <param name="cancellationToken">Cancellation token for the operation</param>
             <returns></returns>
         </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.GetBatchLogEventsAsync(EpicGames.Horde.Logs.GetBatchLogEventsRequest,System.Threading.CancellationToken)">
+            <summary>
+            Get events for multiple log files in a single request.
+            Set <see cref="P:EpicGames.Horde.Logs.GetBatchLogEventsRequest.Count"/> to 0 to retrieve only the per-log totals
+            without downloading any event payloads.
+            </summary>
+            <param name="request">Log IDs, optional severity filter, and optional per-log event count limit</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
         <member name="M:EpicGames.Horde.HordeHttpClient.GetGraphAsync(EpicGames.Horde.Jobs.JobId,System.Threading.CancellationToken)">
             <summary>
             Get graph of the given job
@@ -16599,6 +16608,11 @@
         </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.HashedIssueHandler.GetIssues">
             <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.HashedIssueHandler.GetStringProperty(EpicGames.Horde.Issues.IssueEvent,System.String)">
+            <summary>
+            Gets a string property value from the event's JSON properties
+            </summary>
         </member>
         <member name="T:EpicGames.Horde.Issues.Handlers.IgnoredIssueHandler">
             <summary>
@@ -18531,6 +18545,11 @@
             Whether to automatically run RCA processing for issues in this workflow
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Issues.IWorkflow.AutoRcaSlackEnabled">
+            <summary>
+            Whether to post auto-RCA results to the issue's Slack triage thread
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Issues.IWorkflow.MaxMentions">
             <summary>
             Maximum number of people to mention on a triage thread
@@ -18690,6 +18709,9 @@
             <inheritdoc cref="P:EpicGames.Horde.Issues.IWorkflow.EscalateRootCauseAnalysisTimes"/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AutoRcaEnabled">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AutoRcaSlackEnabled">
             <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.MaxMentions">
@@ -30979,7 +31001,7 @@
         </member>
         <member name="P:EpicGames.Horde.Users.GetDashboardFeaturesResponse.ShowTests">
             <summary>
-            Show automated tests on the server menu
+            Show automated tests (legacy) on the server menu
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Users.GetDashboardFeaturesResponse.ShowAccounts">
