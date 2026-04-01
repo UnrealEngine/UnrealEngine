@@ -21,6 +21,7 @@ class UAnimBank;
 struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
 struct FBoneAttachmentSocket;
+class FInstancedMeshComponentBodies;
 
 USTRUCT()
 struct FSkinnedMeshInstanceData
@@ -53,7 +54,7 @@ struct FSkinnedMeshInstanceData
 	}
 };
 
-UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
+UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,"Components|Activation"), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
 class UInstancedSkinnedMeshComponent : public USkinnedMeshComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -163,6 +164,28 @@ public:
 	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
 	//~ End USceneComponent Interface
 
+	//~ Begin UPrimitiveComponent Interface
+	ENGINE_API virtual UBodySetup* GetBodySetup() override;
+	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
+	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+	ENGINE_API virtual void RecreateInstanceBody(int32 InstanceBodyIndex) override;
+	ENGINE_API virtual bool CanEditSimulatePhysics() override;
+	ENGINE_API virtual bool LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params) override;
+	ENGINE_API virtual bool SweepComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FQuat& ShapeWorldRotation, const FCollisionShape& CollisionShape, bool bTraceComplex) override;
+	ENGINE_API virtual bool OverlapComponent(const FVector& Pos, const FQuat& Rot, const FCollisionShape& CollisionShape) const override;
+	ENGINE_API virtual bool ComponentOverlapComponentImpl(UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const FCollisionQueryParams& Params) override;
+	ENGINE_API virtual bool ComponentOverlapMultiImpl(TArray<FOverlapResult>& OutOverlaps, const UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const FComponentQueryParams& Params, const FCollisionObjectQueryParams& ObjectQueryParams) const override;
+	ENGINE_API virtual void OnActorEnableCollisionChanged() override;
+	ENGINE_API virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
+	ENGINE_API virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
+protected:
+	ENGINE_API virtual void OnCreatePhysicsState() override;
+	ENGINE_API virtual void OnDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
+	//~ End UPrimitiveComponent Interface
+
+public:
 	//~ Begin USkinnedMeshComponent Interface
 	virtual const Nanite::FResources* GetNaniteResources() const;
 	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
@@ -332,6 +355,13 @@ protected:
 	TBitArray<> SelectedInstances;
 #endif
 
+	/** Don't create any collision when this bool is set */
+	UPROPERTY()
+	uint8 bDisableCollision : 1;
+
+	/** Per-instance physics bodies manager. */
+	TUniquePtr<FInstancedMeshComponentBodies> InstancePhysicsBodies;
+
 	bool bIsInstanceDataApplyCompleted = true;
 
 	void CreateHitProxyData(TArray<TRefCountPtr<HHitProxy>>& HitProxies);
@@ -353,6 +383,20 @@ private:
 
 	/** Sets up new instance data to sensible defaults, creates physics counterparts if possible. */
 	void SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 AnimationIndex);
+
+	/** Create all physics body instances for all instances. */
+	void CreateAllInstanceBodies();
+	/** Destroy all physics body instances. */
+	void ClearAllInstanceBodies();
+	/** Update a single instance's physics body transform. */
+	void UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport);
+
+	/** Build a merged UBodySetup that aggregates collision from all bones in the physics asset. */
+	void BuildMergedBodySetup();
+
+	/** Cached merged body setup combining collision from all physics asset bones. */
+	UPROPERTY(Transient)
+	TObjectPtr<UBodySetup> MergedBodySetup;
 
 	static ENGINE_API bool ShouldForceRefPose();
 	static ENGINE_API bool ShouldUseAnimationBounds();

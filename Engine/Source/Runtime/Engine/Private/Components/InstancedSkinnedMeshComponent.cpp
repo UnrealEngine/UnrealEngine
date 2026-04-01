@@ -8,6 +8,7 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Elements/SMInstance/SMInstanceElementData.h" // For SMInstanceElementDataUtil::SMInstanceElementsEnabled
 #include "Elements/SMInstance/SMInstanceElementId.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "HitProxies.h"
 #include "NaniteSceneProxy.h"
@@ -28,6 +29,15 @@
 #include "InstancedSkinnedMeshComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
+#include "InstancedMeshComponentBodies.h"
+#include "AnimationRuntime.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+#include "WorldCollision.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Chaos/PhysicsObjectInterface.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -68,14 +78,18 @@ UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& He
 : Super(Helper)
 , bInheritPerInstanceData(false)
 , bUseGpuLodSelection(true)
+, bDisableCollision(false)
+, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
 }
 
-UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer) 
-: Super(ObjectInitializer) 
+UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
 , bInheritPerInstanceData(false)
 , bUseGpuLodSelection(true)
+, bDisableCollision(false)
+, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
 }
@@ -401,9 +415,10 @@ void UInstancedSkinnedMeshComponent::SetupNewInstanceData(FSkinnedMeshInstanceDa
 	InOutNewInstanceData.Transform = InInstanceTransform;
 	InOutNewInstanceData.AnimationIndex = InAnimationIndex;
 
-	if (bPhysicsStateCreated)
+	if (bPhysicsStateCreated && !IsAsyncDestroyPhysicsStateRunning())
 	{
-		// ..
+		const FTransform WorldTransform = FTransform(InInstanceTransform) * GetComponentTransform();
+		InstancePhysicsBodies->Insert(InInstanceIndex, WorldTransform);
 	}
 }
 
@@ -995,8 +1010,20 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 
 void UInstancedSkinnedMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
-	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+	Super::OnUpdateTransform(UpdateTransformFlags | EUpdateTransformFlags::SkipPhysicsUpdate, Teleport);
 	InstanceDataManager.PrimitiveTransformChanged();
+
+	const bool bTeleport = TeleportEnumToFlag(Teleport);
+	const bool bUpdateBodies = bPhysicsStateCreated && !(EUpdateTransformFlags::SkipPhysicsUpdate & UpdateTransformFlags);
+
+	if (bUpdateBodies)
+	{
+		for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
+		{
+			const FTransform NewInstanceTransform(FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform());
+			UpdateInstanceBodyTransform(InstanceIndex, NewInstanceTransform, bTeleport);
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -1204,6 +1231,7 @@ FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& Lo
 
 void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
 {
+	MergedBodySetup = nullptr;
 	MarkRenderStateDirty();
 }
 
@@ -1533,6 +1561,11 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 	SelectedInstances.Empty();
 #endif
 	InstanceDataManager.ClearInstances();
+
+	if (bPhysicsStateCreated)
+	{
+		ClearAllInstanceBodies();
+	}
 }
 
 struct HSkinnedMeshInstance : public HHitProxy
@@ -1642,13 +1675,13 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 		return false;
 	}
 	InstanceDataManager.RemoveAtSwap(InstanceIndex);
-	
+
 	// remove instance
 	if (!bInstanceAlreadyRemoved)
 	{
 		InstanceData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
 	}
-	
+
 	if (InstanceCustomData.IsValidIndex(InstanceIndex * NumCustomDataFloats))
 	{
 		InstanceCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
@@ -1690,6 +1723,12 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 		{
 			MarkBoneAttachmentBindingDirty(InstanceIndex);
 		}
+	}
+
+	// update the physics state
+	if (bPhysicsStateCreated && InstancePhysicsBodies->IsValidIndex(InstanceIndex))
+	{
+		InstancePhysicsBodies->RemoveAtSwap(InstanceIndex);
 	}
 
 	return true;
@@ -1740,4 +1779,246 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshCo
 	}
 
 	return MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
+}
+
+// ---- Physics / Collision ----
+
+UBodySetup* UInstancedSkinnedMeshComponent::GetBodySetup()
+{
+	if (!MergedBodySetup)
+	{
+		BuildMergedBodySetup();
+	}
+	return MergedBodySetup;
+}
+
+void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
+{
+	MergedBodySetup = nullptr;
+
+	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
+	USkinnedAsset* const Asset = GetSkinnedAsset();
+	if (!Asset || !PhysicsAsset || PhysicsAsset->SkeletalBodySetups.IsEmpty())
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkeleton = Asset->GetRefSkeleton();
+	const TArray<FTransform>& BoneSpaceTransforms = RefSkeleton.GetRawRefBonePose();
+	const int32 NumBones = BoneSpaceTransforms.Num();
+
+	// Pre-compute component-space ref-pose transforms for all bones
+	TArray<FTransform> CachedComponentSpaceTransforms;
+	TArray<bool> CachedTransformReady;
+	CachedComponentSpaceTransforms.SetNumUninitialized(NumBones);
+	CachedTransformReady.SetNumZeroed(NumBones);
+
+	MergedBodySetup = NewObject<UBodySetup>(this);
+
+	// Copy properties from the first valid body setup (collision trace flag, phys material, etc.)
+	for (USkeletalBodySetup* SkelBodySetup : PhysicsAsset->SkeletalBodySetups)
+	{
+		if (SkelBodySetup)
+		{
+			MergedBodySetup->CopyBodyPropertiesFrom(SkelBodySetup);
+			break;
+		}
+	}
+
+	// Clear geometry — we'll rebuild it with transformed elements from all bones
+	MergedBodySetup->AggGeom.EmptyElements();
+
+	for (USkeletalBodySetup* SkelBodySetup : PhysicsAsset->SkeletalBodySetups)
+	{
+		if (!SkelBodySetup)
+		{
+			continue;
+		}
+
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(SkelBodySetup->BoneName);
+		if (BoneIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FTransform& BoneTransform = FAnimationRuntime::GetComponentSpaceTransformWithCache(
+			RefSkeleton, BoneSpaceTransforms, BoneIndex,
+			CachedComponentSpaceTransforms, CachedTransformReady);
+
+		MergedBodySetup->AddCollisionFrom(SkelBodySetup->AggGeom);
+
+		// Transform the newly appended elements by the bone's component-space ref-pose transform
+		for (int32 ShapeType = 0; ShapeType < EAggCollisionShape::Unknown; ++ShapeType)
+		{
+			const EAggCollisionShape::Type Type = static_cast<EAggCollisionShape::Type>(ShapeType);
+			const int32 PrevCount = SkelBodySetup->AggGeom.GetElementCount(Type);
+			const int32 TotalCount = MergedBodySetup->AggGeom.GetElementCount(Type);
+			for (int32 ElemIndex = TotalCount - PrevCount; ElemIndex < TotalCount; ++ElemIndex)
+			{
+				FKShapeElem* Elem = MergedBodySetup->AggGeom.GetElement(Type, ElemIndex);
+				if (Elem)
+				{
+					MergedBodySetup->AggGeom.VisitShapeAndContainer(*Elem, [&BoneTransform](auto& TypedElem, auto&)
+					{
+						if constexpr (requires { TypedElem.SetTransform(FTransform::Identity); })
+						{
+							TypedElem.SetTransform(TypedElem.GetTransform() * BoneTransform);
+						}
+					});
+				}
+			}
+		}
+	}
+
+	MergedBodySetup->bNeverNeedsCookedCollisionData = true;
+	MergedBodySetup->CreatePhysicsMeshes();
+}
+
+bool UInstancedSkinnedMeshComponent::ShouldCreatePhysicsState() const
+{
+	return !bDisableCollision && (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreation())) && !IsBeingDestroyed() && GetSkinnedAsset() && IsCollisionEnabled();
+}
+
+void UInstancedSkinnedMeshComponent::CreateAllInstanceBodies()
+{
+	const int32 NumInstances = InstanceData.Num();
+	if (GetBodySetup() == nullptr)
+	{
+		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("Instance Skinned Mesh Component unable to create InstanceBodies!"));
+		return;
+	}
+	
+	TArray<FTransform> WorldTransforms;
+	WorldTransforms.SetNumUninitialized(NumInstances);
+	for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+	{
+		WorldTransforms[InstanceIndex] = FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform();
+	}
+
+	InstancePhysicsBodies->CreateAll(WorldTransforms);	
+}
+
+void UInstancedSkinnedMeshComponent::ClearAllInstanceBodies()
+{
+	InstancePhysicsBodies->ClearAll();
+}
+
+void UInstancedSkinnedMeshComponent::UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport)
+{
+	check(bPhysicsStateCreated);
+
+	InstancePhysicsBodies->UpdateTransform(InstanceIndex, WorldSpaceInstanceTransform, bTeleport);
+}
+
+void UInstancedSkinnedMeshComponent::OnCreatePhysicsState()
+{
+	check(InstancePhysicsBodies->Num() == 0);
+
+	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
+	if (!PhysScene)
+	{
+		return;
+	}
+
+	CreateAllInstanceBodies();
+	USceneComponent::OnCreatePhysicsState();
+}
+
+void UInstancedSkinnedMeshComponent::OnDestroyPhysicsState()
+{
+	USceneComponent::OnDestroyPhysicsState();
+	ClearAllInstanceBodies();
+}
+
+void UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
+{
+	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
+
+	if (BodyInstance.bNotifyRigidBodyCollision)
+	{
+		if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
+		{
+			PhysScene->UnRegisterForCollisionEvents(this);
+		}
+	}
+
+	InstancePhysicsBodies->BeginAsyncDestroy();
+}
+
+bool UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
+{
+	USceneComponent::OnAsyncDestroyPhysicsState(Timeout);
+
+	InstancePhysicsBodies->AsyncDestroy();
+	return true;
+}
+
+FBodyInstance* UInstancedSkinnedMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
+{
+	return InstancePhysicsBodies->GetBodyInstance(Index);
+}
+
+void UInstancedSkinnedMeshComponent::RecreateInstanceBody(int32 InstanceBodyIndex)
+{
+	if (InstanceData.IsValidIndex(InstanceBodyIndex))
+	{
+		const FTransform InstanceTM = FTransform(InstanceData[InstanceBodyIndex].Transform) * GetComponentTransform();
+		InstancePhysicsBodies->Recreate(InstanceBodyIndex, InstanceTM);
+	}
+}
+
+Chaos::FPhysicsObject* UInstancedSkinnedMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
+{
+	return InstancePhysicsBodies->GetPhysicsObjectById(Id);
+}
+
+TArray<Chaos::FPhysicsObject*> UInstancedSkinnedMeshComponent::GetAllPhysicsObjects() const
+{
+	return InstancePhysicsBodies->GetAllPhysicsObjects();
+}
+
+bool UInstancedSkinnedMeshComponent::CanEditSimulatePhysics()
+{
+	return false;
+}
+
+bool UInstancedSkinnedMeshComponent::LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params)
+{
+	return InstancePhysicsBodies->LineTrace(OutHit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial);
+}
+
+bool UInstancedSkinnedMeshComponent::SweepComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FQuat& ShapeWorldRotation, const FCollisionShape& CollisionShape, bool bTraceComplex)
+{
+	return InstancePhysicsBodies->Sweep(OutHit, Start, End, ShapeWorldRotation, CollisionShape, bTraceComplex);
+}
+
+bool UInstancedSkinnedMeshComponent::OverlapComponent(const FVector& Pos, const FQuat& Rot, const FCollisionShape& CollisionShape) const
+{
+	return InstancePhysicsBodies->Overlap(Pos, Rot, CollisionShape);
+}
+
+bool UInstancedSkinnedMeshComponent::ComponentOverlapComponentImpl(UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const FCollisionQueryParams& Params)
+{
+	if (PrimComp->IsA<UInstancedSkinnedMeshComponent>())
+	{
+		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support InstancedSkinnedMesh vs InstancedSkinnedMesh overlap"), *PrimComp->GetPathName());
+		return false;
+	}
+
+	return InstancePhysicsBodies->OverlapComponent(PrimComp->GetBodyInstance(), Pos, Quat);
+}
+
+bool UInstancedSkinnedMeshComponent::ComponentOverlapMultiImpl(TArray<FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params, const struct FCollisionObjectQueryParams& ObjectQueryParams) const
+{
+	OutOverlaps.Reset();
+
+	return InstancePhysicsBodies->OverlapMulti(OutOverlaps, Pos, Rot, TestChannel, Params, ObjectQueryParams);
+}
+
+void UInstancedSkinnedMeshComponent::OnActorEnableCollisionChanged()
+{
+	if (IsRegistered() && GetSkinnedAsset())
+	{
+		RecreatePhysicsState();
+	}
 }

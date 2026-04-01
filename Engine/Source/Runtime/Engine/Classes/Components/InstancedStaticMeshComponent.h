@@ -34,6 +34,7 @@ class FInstancedShadowMap2D;
 class FStaticMeshInstanceData;
 class FISMInstanceUpdateChangeSet;
 struct FInstanceUpdateComponentDesc;
+class FInstancedMeshComponentBodies;
 
 USTRUCT()
 struct FInstancedStaticMeshInstanceData
@@ -485,8 +486,6 @@ private:
 	/** Current cached conservativ bounds. */
 	FBox CachedConservativeInstanceBounds;
 
-	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
-	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 public:
 
 #if WITH_EDITOR
@@ -509,7 +508,11 @@ public:
 	 *  for deselecting instances. */
 	EInstanceDeletionReason DeletionState = EInstanceDeletionReason::NotDeleting;
 #endif
-	/** Physics representation of the instance bodies. */
+
+	/** Returns the per-instance physics bodies array. */
+	ENGINE_API const TArray<FBodyInstance*>& GetInstanceBodies() const;
+
+	UE_DEPRECATED(5.8, "This member is no longer used. Use GetInstanceBodies() instead.")
 	TArray<FBodyInstance*> InstanceBodies;
 
 	//~ Begin UActorComponent Interface
@@ -693,6 +696,9 @@ protected:
 	int32 NumPendingLightmaps;
 
 	FPrimitiveInstanceDataManager PrimitiveInstanceDataManager;
+	
+	/** Per-instance physics bodies manager. */
+	TUniquePtr<FInstancedMeshComponentBodies> InstancePhysicsBodies;
 
 	void InvalidateCachedBounds();
 
@@ -750,8 +756,9 @@ protected:
 	ENGINE_API virtual void GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& InstanceData) const;
 
 	/** Initializes the body instance for the specified instance of the static mesh. */
+	UE_DEPRECATED(5.8, "Use InstancePhysicsBodies instead.")
 	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InBodyInstance);
-
+	UE_DEPRECATED(5.8, "Use InstancePhysicsBodies instead.")
 	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance, FBodyInstance* ReferenceBodyInstance, bool bRuntimeBodyInstance, UBodySetup* BodySetup);
 
 	/** The mappings for all the instances of this component. */

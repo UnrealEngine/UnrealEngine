@@ -44,6 +44,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
+#include "InstancedMeshComponentBodies.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "UObject/UObjectIterator.h"
@@ -246,7 +247,7 @@ class FISMExecHelper : public FSelfRegisteringExec
 
 				if(ISMComponent->ShouldCreatePhysicsState())
 				{
-					const TArray<FBodyInstance*>& Bodies = ISMComponent->InstanceBodies;
+					const TArray<FBodyInstance*>& Bodies = ISMComponent->GetInstanceBodies();
 					if(Bodies.Num() == 0)
 					{
 						continue;
@@ -2350,6 +2351,7 @@ UInstancedStaticMeshComponent::UInstancedStaticMeshComponent(const FObjectInitia
 	: Super(ObjectInitializer)
 	, bIsInstanceDataApplyCompleted(true)
 	, PrimitiveInstanceDataManager(this)
+	, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 {
 	Mobility = EComponentMobility::Movable;
 	BodyInstance.bSimulatePhysics = false;
@@ -2381,6 +2383,7 @@ UInstancedStaticMeshComponent::UInstancedStaticMeshComponent(FVTableHelper& Help
 	: Super(Helper)
 	, bIsInstanceDataApplyCompleted(true)
 	, PrimitiveInstanceDataManager(this)
+	, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 {
 }
 
@@ -2565,13 +2568,14 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 	}
 }
 
+const TArray<FBodyInstance*>& UInstancedStaticMeshComponent::GetInstanceBodies() const
+{
+	return InstancePhysicsBodies->GetBodies();
+}
+
 FBodyInstance* UInstancedStaticMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
 {
-	if (Index != INDEX_NONE && InstanceBodies.IsValidIndex(Index))
-	{
-		return const_cast<FBodyInstance*>(InstanceBodies[Index]);
-	}
-	return  const_cast<FBodyInstance*>(&BodyInstance); // If no index is specified we return the primitive component body instance instead
+	return InstancePhysicsBodies->GetBodyInstance(Index);
 }
 
 FPrimitiveSceneProxy* UInstancedStaticMeshComponent::CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
@@ -2842,37 +2846,23 @@ void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyIns
 	}
 
 	check(InstanceIdx < PerInstanceSMData.Num());
-	check(InstanceIdx < InstanceBodies.Num());
+	check(InstanceIdx < InstancePhysicsBodies->Num());
 	check(InstanceBodyInstance);
 	check(ReferenceBodyInstance);
 	check(BodySetup);
 
-	// Get transform of the instance
-	FTransform InstanceTransform = FTransform(PerInstanceSMData[InstanceIdx].Transform) * GetComponentTransform();
-
-	if(bRuntimeBodyInstance)
-	{
-		InstanceBodyInstance->CopyRuntimeBodyInstancePropertiesFrom(ReferenceBodyInstance);
-	}
-	else
-	{
-		InstanceBodyInstance->CopyBodyInstancePropertiesFrom(ReferenceBodyInstance);
-	}
-
-	
-	InstanceBodyInstance->InstanceBodyIndex = InstanceIdx; // Set body index 
-
-	// make sure we never enable bSimulatePhysics for ISMComps
-	InstanceBodyInstance->bSimulatePhysics = false;
-
-	// Create physics body instance.
-	InstanceBodyInstance->bAutoWeld = false;	//We don't support this for instanced meshes.
-	InstanceBodyInstance->InitBody(BodySetup, InstanceTransform, this, GetWorld()->GetPhysicsScene(), nullptr);
+	const FTransform InstanceTransform = FTransform(PerInstanceSMData[InstanceIdx].Transform) * GetComponentTransform();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	InstancePhysicsBodies->InitInstanceBody(InstanceBodyInstance, ReferenceBodyInstance, InstanceIdx, InstanceTransform,
+		bRuntimeBodyInstance, BodySetup);	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	InitInstanceBody(InstanceIdx, InstanceBodyInstance, &BodyInstance, false, GetBodySetup());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
@@ -2883,68 +2873,22 @@ void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
 	STAT(FScopeCycleCounter Context(StatId);)
 
 	const int32 NumBodies = PerInstanceSMData.Num();
-	check(InstanceBodies.Num() == 0);
 
-	if (UBodySetup* BodySetup = GetBodySetup())
+	UBodySetup* BodySetup = GetBodySetup();
+	if (!BodySetup)
 	{
-		FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
-
-		if (!BodyInstance.GetOverrideWalkableSlopeOnInstance())
-		{
-			BodyInstance.SetWalkableSlopeOverride(BodySetup->WalkableSlopeOverride, false);
-		}
-
-		InstanceBodies.SetNumUninitialized(NumBodies);
-
-		// Sanitized array does not contain any nulls
-		TArray<FBodyInstance*> InstanceBodiesSanitized;
-		InstanceBodiesSanitized.Reserve(NumBodies);
-
-		TArray<FTransform> Transforms;
-	    Transforms.Reserve(NumBodies);
-	    for (int32 i = 0; i < NumBodies; ++i)
-	    {
-			const FTransform InstanceTM = FTransform(PerInstanceSMData[i].Transform) * GetComponentTransform();
-			if (InstanceTM.GetScale3D().IsNearlyZero())
-			{
-				InstanceBodies[i] = nullptr;
-			}
-			else
-			{
-				FBodyInstance* Instance = new FBodyInstance;
-
-				InstanceBodiesSanitized.Add(Instance);
-				InstanceBodies[i] = Instance;
-				Instance->CopyBodyInstancePropertiesFrom(&BodyInstance);
-				Instance->InstanceBodyIndex = i; // Set body index 
-				Instance->bAutoWeld = false;
-
-				// make sure we never enable bSimulatePhysics for ISMComps
-				Instance->bSimulatePhysics = false;
-
-				if (Mobility == EComponentMobility::Movable)
-				{
-					Instance->InitBody(BodySetup, InstanceTM, this, PhysScene, nullptr );
-				}
-				else
-				{
-					Transforms.Add(InstanceTM);
-				}
-			}
-	    }
-
-		if (InstanceBodiesSanitized.Num() > 0 && Mobility != EComponentMobility::Movable)
-		{
-			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, this, GetWorld()->GetPhysicsScene());
-		}
-	}
-	else
-	{
-		// In case we get into some bad state where the BodySetup is invalid but bPhysicsStateCreated is true,
-		// issue a warning and add nullptrs to InstanceBodies.
 		UE_LOG(LogStaticMesh, Warning, TEXT("Instance Static Mesh Component unable to create InstanceBodies!"));
-		InstanceBodies.AddZeroed(NumBodies);
+		return;
 	}
+
+	TArray<FTransform> WorldTransforms;
+	WorldTransforms.SetNumUninitialized(NumBodies);
+	for (int32 i = 0; i < NumBodies; ++i)
+	{
+		WorldTransforms[i] = FTransform(PerInstanceSMData[i].Transform) * GetComponentTransform();
+	}
+
+	InstancePhysicsBodies->CreateAll(WorldTransforms);
 }
 
 void UInstancedStaticMeshComponent::ClearAllInstanceBodies()
@@ -2953,23 +2897,14 @@ void UInstancedStaticMeshComponent::ClearAllInstanceBodies()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_ClearAllInstanceBodies);
 	STAT(FScopeCycleCounter Context(StatId);)
 
-	for (FBodyInstance*& Instance : InstanceBodies)
-	{
-		if (Instance)
-		{
-			Instance->TermBody();
-			delete Instance;
-		}
-	}
-
-	InstanceBodies.Empty();
+	InstancePhysicsBodies->ClearAll();
 }
 
 
 void UInstancedStaticMeshComponent::OnCreatePhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnCreatePhysicsState)
-	check(InstanceBodies.Num() == 0);
+	check(InstancePhysicsBodies->Num() == 0);
 
 	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
 
@@ -3015,9 +2950,7 @@ void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(T
 		}
 	}
 
-	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
-	check(AsyncDestroyPhysicsStatePayload.IsEmpty());
-	AsyncDestroyPhysicsStatePayload = MoveTemp(InstanceBodies);
+	InstancePhysicsBodies->BeginAsyncDestroy();
 
 	bNavigationRelevant = IsNavigationRelevant();
 }
@@ -3026,7 +2959,7 @@ void UInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
 
-	for (FBodyInstance* Body : InstanceBodies)
+	for (FBodyInstance* Body : *InstancePhysicsBodies)
 	{
 		if (Body)
 		{
@@ -3040,37 +2973,18 @@ bool UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeou
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState);
 	USceneComponent::OnAsyncDestroyPhysicsState(Timeout);
 
-	check(InstanceBodies.IsEmpty());
-	for (FBodyInstance*& Instance : AsyncDestroyPhysicsStatePayload)
-	{
-		if (Instance)
-		{
-			Instance->TermBody();
-			delete Instance;
-		}
-	}
-	AsyncDestroyPhysicsStatePayload.Empty();
+	InstancePhysicsBodies->AsyncDestroy();
 	return true;
 }
 
 Chaos::FPhysicsObject* UInstancedStaticMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
 {
-	if (!InstanceBodies.IsValidIndex(Id) || !InstanceBodies[Id] || !InstanceBodies[Id]->GetPhysicsActor())
-	{
-		return nullptr;
-	}
-	return InstanceBodies[Id]->GetPhysicsActor()->GetPhysicsObject();
+	return InstancePhysicsBodies->GetPhysicsObjectById(Id);
 }
 
 TArray<Chaos::FPhysicsObject*> UInstancedStaticMeshComponent::GetAllPhysicsObjects() const
 {
-	TArray<Chaos::FPhysicsObject*> Objects;
-	Objects.Reserve(InstanceBodies.Num());
-	for (int32 Index = 0; Index < InstanceBodies.Num(); ++Index)
-	{
-		Objects.Add(GetPhysicsObjectById(Index));
-	}
-	return Objects;
+	return InstancePhysicsBodies->GetAllPhysicsObjects();
 }
 
 bool UInstancedStaticMeshComponent::CanEditSimulatePhysics()
@@ -4147,42 +4061,15 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 	const int32 LastInstanceIndex = PerInstanceSMData.Num();
 
 	// update the physics state
-	if (bPhysicsStateCreated && InstanceBodies.IsValidIndex(InstanceIndex))
+	if (bPhysicsStateCreated && InstancePhysicsBodies->IsValidIndex(InstanceIndex))
 	{
-		FBodyInstance*& InstanceBody = InstanceBodies[InstanceIndex];
+		if (bUseRemoveAtSwap)
 		{
-			// Not having a body is a valid case when our physics state cannot be created (see CreateAllInstanceBodies)
-			if(InstanceBody)
-			{
-				InstanceBody->TermBody();
-				delete InstanceBody;
-				InstanceBody = nullptr;
-			}
-
-			if (bUseRemoveAtSwap && InstanceIndex != LastInstanceIndex)
-			{
-				// swap in the last instance body if we have one
-				InstanceBodies.RemoveAtSwap(InstanceIndex);
-
-				// Update the Instance body index to the new swapped location
-				if (InstanceBodies[InstanceIndex])
-				{
-					InstanceBodies[InstanceIndex]->InstanceBodyIndex = InstanceIndex;
-				}
-			}
-			else
-			{
-				InstanceBodies.RemoveAt(InstanceIndex);
-
-				// Re-target instance indices for shifting of array.
-				for (int32 Index = InstanceIndex; Index < InstanceBodies.Num(); ++Index)
-				{
-					if (InstanceBodies[Index])
-					{
-						InstanceBodies[Index]->InstanceBodyIndex = Index;
-					}
-				}
-			}
+			InstancePhysicsBodies->RemoveAtSwap(InstanceIndex);
+		}
+		else
+		{
+			InstancePhysicsBodies->RemoveAt(InstanceIndex);
 		}
 	}
 
@@ -4366,60 +4253,18 @@ void UInstancedStaticMeshComponent::UpdateComponentTransform(EUpdateTransformFla
 
 void UInstancedStaticMeshComponent::RecreateInstanceBody(int32 InstanceBodyIndex)
 {
-	if (InstanceBodies.IsValidIndex(InstanceBodyIndex))
+	if (PerInstanceSMData.IsValidIndex(InstanceBodyIndex))
 	{
-		FBodyInstance* Body = InstanceBodies[InstanceBodyIndex];
-		if (Body)
-		{
-			const FTransform InstanceTM = FTransform(PerInstanceSMData[InstanceBodyIndex].Transform) * GetComponentTransform();
-
-			FBodyInstance* Instance = new FBodyInstance;
-
-			InitInstanceBody(InstanceBodyIndex, Instance, Body, true, Body->GetBodySetup());
-
-			InstanceBodies[InstanceBodyIndex] = Instance;
-
-			Body->TermBody();
-			delete Body;
-		}
+		const FTransform InstanceTM = FTransform(PerInstanceSMData[InstanceBodyIndex].Transform) * GetComponentTransform();
+		InstancePhysicsBodies->Recreate(InstanceBodyIndex, InstanceTM);
 	}
 }
 
 void UInstancedStaticMeshComponent::UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport)
 {
 	check(bPhysicsStateCreated);
-	if (!InstanceBodies.IsValidIndex(InstanceIndex))
-	{
-		return;
-	}
 
-	FBodyInstance*& InstanceBodyInstance = InstanceBodies[InstanceIndex];
-
-	if (WorldSpaceInstanceTransform.GetScale3D().IsNearlyZero())
-	{
-		if (InstanceBodyInstance)
-		{
-			// delete BodyInstance
-			InstanceBodyInstance->TermBody();
-			delete InstanceBodyInstance;
-			InstanceBodyInstance = nullptr;
-		}
-	}
-	else
-	{
-		if (InstanceBodyInstance)
-		{
-			// Update existing BodyInstance
-			InstanceBodyInstance->SetBodyTransform(WorldSpaceInstanceTransform, TeleportFlagToEnum(bTeleport));
-			InstanceBodyInstance->UpdateBodyScale(WorldSpaceInstanceTransform.GetScale3D());
-		}
-		else
-		{
-			// create new BodyInstance
-			InstanceBodyInstance = new FBodyInstance();
-			InitInstanceBody(InstanceIndex, InstanceBodyInstance);
-		}
-	}
+	InstancePhysicsBodies->UpdateTransform(InstanceIndex, WorldSpaceInstanceTransform, bTeleport);
 }
 
 bool UInstancedStaticMeshComponent::UpdateInstanceTransform(const int32 InstanceIndex, const FTransform& NewInstanceTransform, const bool bWorldSpace, const bool bMarkRenderStateDirty, const bool bTeleport)
@@ -5024,17 +4869,8 @@ void UInstancedStaticMeshComponent::SetupNewInstanceData(FInstancedStaticMeshIns
 
 	if (bPhysicsStateCreated && !IsAsyncDestroyPhysicsStateRunning())
 	{
-		if (InInstanceTransform.GetScale3D().IsNearlyZero())
-		{
-			InstanceBodies.Insert(nullptr, InInstanceIndex);
-		}
-		else
-		{
-			FBodyInstance* NewBodyInstance = new FBodyInstance();
-			int32 BodyIndex = InstanceBodies.Insert(NewBodyInstance, InInstanceIndex);
-			check(InInstanceIndex == BodyIndex);
-			InitInstanceBody(BodyIndex, NewBodyInstance);
-		}
+		const FTransform WorldTransform = InInstanceTransform * GetComponentTransform();
+		InstancePhysicsBodies->Insert(InInstanceIndex, WorldTransform);
 	}
 }
 
@@ -5148,7 +4984,7 @@ void UInstancedStaticMeshComponent::OnActorEnableCollisionChanged()
 {
 	Super::OnActorEnableCollisionChanged();
 	
-	for (FBodyInstance* InstanceBody : InstanceBodies)
+	for (FBodyInstance* InstanceBody : *InstancePhysicsBodies)
 	{
 		if (InstanceBody)
 		{
@@ -5565,29 +5401,7 @@ extern float DebugLineLifetime;
 
 bool UInstancedStaticMeshComponent::LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params)
 {
-	bool bHaveHit = false;	
-	float MinTime = UE_MAX_FLT;
-	FHitResult Hit;
-
-	// TODO: use spatial acceleration instead
-	for (FBodyInstance* Body : InstanceBodies)
-	{
-		// Not having a body is a valid case when our physics state cannot be created (see CreateAllInstanceBodies)
-		if(!Body)
-		{
-			continue;
-		}
-
-		if (Body->LineTrace(Hit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial))
-		{
-			bHaveHit = true;
-			if (MinTime > Hit.Time)
-			{
-				MinTime = Hit.Time;
-				OutHit = Hit;
-			}
-		}
-	}
+	bool bHaveHit = InstancePhysicsBodies->LineTrace(OutHit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UWorld* const World = GetWorld();
@@ -5607,59 +5421,16 @@ bool UInstancedStaticMeshComponent::LineTraceComponent(FHitResult& OutHit, const
 
 bool UInstancedStaticMeshComponent::SweepComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FQuat& ShapeWorldRotation, const FCollisionShape& CollisionShape, bool bTraceComplex)
 {
-	bool bHaveHit = false;
-	
-	FHitResult Hit;
-	// TODO: use spatial acceleration instead
-	for (FBodyInstance* Body : InstanceBodies)
-	{
-		// Not having a body is a valid case when our physics state cannot be created (see CreateAllInstanceBodies)
-		if(!Body)
-		{
-			continue;
-		}
-
-		if (Body->Sweep(Hit, Start, End, ShapeWorldRotation, CollisionShape, bTraceComplex))
-		{
-			if (!bHaveHit || Hit.Time < OutHit.Time)
-			{
-				OutHit = Hit;
-			}
-			bHaveHit = true;
-		}
-	}
-	return bHaveHit;
+	return InstancePhysicsBodies->Sweep(OutHit, Start, End, ShapeWorldRotation, CollisionShape, bTraceComplex);
 }
 
 bool UInstancedStaticMeshComponent::OverlapComponent(const FVector& Pos, const FQuat& Rot, const FCollisionShape& CollisionShape) const
-{	
-	for (FBodyInstance* Body : InstanceBodies)
-	{
-		// Not having a body is a valid case when our physics state cannot be created (see CreateAllInstanceBodies)
-		if(!Body)
-		{
-			continue;
-		}
-
-		if (Body->OverlapTest(Pos, Rot, CollisionShape))
-		{
-			return true;
-		}
-	}
-
-	return false;	
+{
+	return InstancePhysicsBodies->Overlap(Pos, Rot, CollisionShape);
 }
 
 bool UInstancedStaticMeshComponent::ComponentOverlapComponentImpl(class UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const FCollisionQueryParams& Params)
 {
-	//we do not support skeletal mesh vs InstancedStaticMesh overlap test
-	// Todo Add this warning again
-	/*if (PrimComp->IsA<USkeletalMeshComponent>())
-	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support InstancedStaticMesh with Physics Asset"), *PrimComp->GetPathName());
-		return false;
-	}*/
-
 	//We do not support Instanced static meshes vs Instanced static meshes
 	if (PrimComp->IsA<UInstancedStaticMeshComponent>())
 	{
@@ -5667,40 +5438,14 @@ bool UInstancedStaticMeshComponent::ComponentOverlapComponentImpl(class UPrimiti
 		return false;
 	}
 
-	if (FBodyInstance* BI = PrimComp->GetBodyInstance())
-	{
-		return BI->OverlapTestForBodies(Pos, Quat, InstanceBodies);
-	}
-
-	return false;
+	return InstancePhysicsBodies->OverlapComponent(PrimComp->GetBodyInstance(), Pos, Quat);
 }
 
 bool UInstancedStaticMeshComponent::ComponentOverlapMultiImpl(TArray<struct FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params, const struct FCollisionObjectQueryParams& ObjectQueryParams) const
 {
 	OutOverlaps.Reset();
 
-	const FTransform WorldToComponent(GetComponentTransform().Inverse());
-	const FCollisionResponseParams ResponseParams(GetCollisionResponseToChannels());
-
-	FComponentQueryParams ParamsWithSelf = Params;
-	ParamsWithSelf.AddIgnoredComponent(this);
-
-	bool bHaveBlockingHit = false;
-	for (FBodyInstance* Body : InstanceBodies)
-	{
-		// Not having a body is a valid case when our physics state cannot be created (see CreateAllInstanceBodies)
-		if(!Body)
-		{
-			continue;
-		}
-
-		if (Body->OverlapMulti(OutOverlaps, InWorld, &WorldToComponent, Pos, Rot, TestChannel, ParamsWithSelf, ResponseParams, ObjectQueryParams))
-		{
-			bHaveBlockingHit = true;
-		}
-	}
-
-	return bHaveBlockingHit;
+	return InstancePhysicsBodies->OverlapMulti(OutOverlaps, Pos, Rot, TestChannel, Params, ObjectQueryParams);
 }
 
 void UInstancedStaticMeshComponent::GetNavigationData(FNavigationRelevantData& Data) const
@@ -5741,12 +5486,12 @@ void UInstancedStaticMeshComponent::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
 	// component stuff
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(InstanceBodies.GetAllocatedSize());
-	for (int32 i=0; i < InstanceBodies.Num(); ++i)
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(InstancePhysicsBodies->GetBodies().GetAllocatedSize());
+	for (FBodyInstance* Body : *InstancePhysicsBodies)
 	{
-		if (InstanceBodies[i] != NULL && InstanceBodies[i]->IsValidBodyInstance())
+		if (Body != nullptr && Body->IsValidBodyInstance())
 		{
-			InstanceBodies[i]->GetBodyInstanceResourceSizeEx(CumulativeResourceSize);
+			Body->GetBodyInstanceResourceSizeEx(CumulativeResourceSize);
 		}
 	}
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PerInstanceSMData.GetAllocatedSize());

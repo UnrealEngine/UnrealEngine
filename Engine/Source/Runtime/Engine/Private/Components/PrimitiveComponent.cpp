@@ -3760,7 +3760,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 		{
 			if (ensure(ThisBodyInstance->IsValidBodyInstance()))
 			{
-				return ThisBodyInstance->OverlapTestForBodies(Pos, Quat, InstancedStaticMesh->InstanceBodies);
+				return ThisBodyInstance->OverlapTestForBodies(Pos, Quat, InstancedStaticMesh->GetInstanceBodies());
 			}
 		}
 		return false;
