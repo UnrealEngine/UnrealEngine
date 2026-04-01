@@ -55,6 +55,7 @@ namespace ModifierActorLocals
 			constexpr float StartParam = 0.f;
 			constexpr float EndParam = 1.f;
 
+			Component.ClearSplinePoints(false);
 			Component.AddPoint(FSplinePoint(StartParam, StartPoint), false);
 			Component.AddPoint(FSplinePoint(EndParam, EndPoint), false);
 			Component.UpdateSpline();
