@@ -5,7 +5,7 @@
 
 #include "Misc/Paths.h"
 #include "BinkMediaPlayer.h"
-#include "binkplugin_ue4.h"
+#include "BinkUE.h"
 
 UBinkMediaPlayerFactory::UBinkMediaPlayerFactory( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)

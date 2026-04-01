@@ -10,18 +10,14 @@
 #include "Engine/Texture.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
-#include "HDRHelper.h"
-
 
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 #include "SubtitleManager.h"
 #include "UObject/UObjectIterator.h"
-#include "binkplugin_ue4.h"
-#include "egttypes.h"
+#include "BinkUE.h"
 #include "RectLightTexture.h"
-
-//#include "Media/Public/IMediaEventSink.h" //For EMediaEvent
 
 static void Command_ShowBinks()
 {
@@ -47,7 +43,7 @@ static void Command_ShowBinks()
 			{
 				DrawStyleStr = TEXT("Overlay");
 			}
-			
+
 			const double DurationSeconds = It->GetDuration().GetTotalSeconds();
 			const double PlaybackCompletion = (DurationSeconds > 0.0) ? It->GetTime().GetTotalSeconds() / DurationSeconds : 0.0;
 
@@ -63,6 +59,7 @@ static FAutoConsoleCommand ConsoleCmdShowBinks(
 
 UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
+	, FTickableGameObject(ETickableTickType::Never)
 	, Looping(true)
 	, StartImmediately(true)
 	, DelayedOpen(true)
@@ -80,6 +77,7 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, CurrentDrawStyle()
 	, CurrentLayerDepth()
     , bnk()
+    , bink_textures()
     , paused()
     , reached_end()
 {
@@ -102,9 +100,9 @@ FTimespan UBinkMediaPlayer::GetDuration() const
 	double ms = 0;
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		ms = ((double)bpinfo.Frames) * ((double)bpinfo.FrameRateDiv) * 1000.0 / ((double)bpinfo.FrameRate);
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		ms = ((double)info.Frames) * ((double)info.FrameRateDiv) * 1000.0 / ((double)info.FrameRate);
 	}
 	return FTimespan::FromMilliseconds(ms);
 }
@@ -113,9 +111,9 @@ float UBinkMediaPlayer::GetRate() const
 {
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		return bpinfo.PlaybackState == 0 && !paused ? 1 : 0;
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return info.PlaybackState == 0 && !paused ? 1 : 0;
 	}
 	return 0; 
 }
@@ -125,9 +123,9 @@ FTimespan UBinkMediaPlayer::GetTime() const
 	double ms = 0;
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		ms = ((double)bpinfo.FrameNum) * ((double)bpinfo.FrameRateDiv) *1000.0 / ((double)bpinfo.FrameRate);
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		ms = ((double)info.FrameNum) * ((double)info.FrameRateDiv) * 1000.0 / ((double)info.FrameRate);
 	}
 	return FTimespan::FromMilliseconds(ms);
 }
@@ -136,9 +134,9 @@ bool UBinkMediaPlayer::IsLooping() const
 { 
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		if (bpinfo.PlaybackState < 3 && !bpinfo.LoopsRemaining) 
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		if (info.PlaybackState < 3 && !info.LoopsRemaining) 
 		{
 			return true;
 		}
@@ -150,31 +148,31 @@ bool UBinkMediaPlayer::IsPaused() const
 { 
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		return bpinfo.PlaybackState == 1 || paused; // TODO: When the video is paused, the PlaybackState is 0 (should be 1).
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return info.PlaybackState == 1 || paused;
 	}
 	return false;
 }
 
 bool UBinkMediaPlayer::IsPlaying() const 
 {
-    if(bnk) 
+	if(bnk) 
 	{
-        BINKPLUGININFO bpinfo = {};
-        BinkPluginInfo(bnk, &bpinfo);
-        return bpinfo.PlaybackState == 0 && !paused;
-    }
-    return false;
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return info.PlaybackState == 0 && !paused;
+	}
+	return false;
 }
 
 bool UBinkMediaPlayer::IsGotoing() const
 {
 	if (bnk)
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		return bpinfo.PlaybackState == 2;
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return info.PlaybackState == 2;
 	}
 	return false;
 }
@@ -201,7 +199,8 @@ bool UBinkMediaPlayer::SetLooping( bool InLooping )
 {
 	if(bnk) 
 	{
-		BinkPluginLoop(bnk, InLooping ? 0 : 1);
+		// 0 = loop forever, 1 = play once
+		BinkHLLoopCount(bnk, InLooping ? 0 : 1);
 	}
 	return false;
 }
@@ -210,30 +209,28 @@ bool UBinkMediaPlayer::SetRate( float Rate )
 { 
 	if(bnk) 
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		if((bpinfo.PlaybackState == 1 || paused) && Rate == 1) // If paused and set the rate to 1.0
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		if ((info.PlaybackState == 1 || paused) && Rate == 1) 
 		{
-			BinkPluginPause(bnk, 0);
-			paused = false;
+			BinkHLPause(bnk, 0);
+			paused      = false;
 			reached_end = false;
-			//MediaEvent.Broadcast(EMediaEvent::PlaybackResumed);
 			return true;
 		} 
-		else if(bpinfo.PlaybackState == 3 && Rate == 1) 
+		else if (info.PlaybackState == 3 && Rate == 1) 
 		{
-			BinkPluginGoto(bnk, 1, -1);
-			BinkPluginPause(bnk, 0);
-			paused = false;
+			// Rewind to start after reaching end
+			BinkHLGoto(bnk, 1, 4);
+			BinkHLPause(bnk, 0);
+			paused      = false;
 			reached_end = false;
-			//MediaEvent.Broadcast(EMediaEvent::PlaybackResumed);
 			return true;
 		} 
-		else if (bpinfo.PlaybackState == 0 && Rate == 0) 
+		else if (info.PlaybackState == 0 && Rate == 0) 
 		{
-			BinkPluginPause(bnk, -1);
+			BinkHLPause(bnk, 1);
 			paused = true;
-			//MediaEvent.Broadcast(EMediaEvent::PlaybackSuspended);
 			OnPlaybackSuspended.Broadcast();
 			return true;
 		}
@@ -245,9 +242,8 @@ void UBinkMediaPlayer::SetVolume( float Volume )
 { 
 	if(bnk) 
 	{
-		// Clamp 0 .. 1
 		Volume = Volume < 0 ? 0 : Volume > 1 ? 1 : Volume;
-		BinkPluginVolume(bnk, Volume);
+		BinkHLVolume(bnk, Volume);
 	}
 }
 
@@ -257,12 +253,12 @@ bool UBinkMediaPlayer::Seek( const FTimespan& InTime )
 	{
 		return false;
 	}
-	BINKPLUGININFO bpinfo = {};
-	BinkPluginInfo(bnk, &bpinfo);
-	U32 desiredFrame = (U32)(InTime.GetTotalMilliseconds() * ((double)bpinfo.FrameRate) / (1000.0*((double)bpinfo.FrameRateDiv)));
-	if (bpinfo.FrameNum != (desiredFrame + 1))
+	BINKHLINFO info = {};
+	BinkHLGetInfo(bnk, &info);
+	U32 desiredFrame = (U32)(InTime.GetTotalMilliseconds() * ((double)info.FrameRate) / (1000.0 * ((double)info.FrameRateDiv)));
+	if (info.FrameNum != (desiredFrame + 1))
 	{
-		BinkPluginGoto(bnk, desiredFrame + 1, -1);
+		BinkHLGoto(bnk, desiredFrame + 1, 4);
 		reached_end = false;
 	}
 	return true;
@@ -284,13 +280,11 @@ void UBinkMediaPlayer::PostLoad()
 }
 
 #if BINKPLUGIN_UE4_EDITOR
-
 void UBinkMediaPlayer::PostEditChangeProperty( FPropertyChangedEvent& PropertyChangedEvent ) 
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	InitializePlayer();
 }
-
 #endif
 
 bool UBinkMediaPlayer::Open(const FString& Url) 
@@ -315,101 +309,87 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 	if(bnk) 
 	{
-		ENQUEUE_RENDER_COMMAND(BinkMediaPlayer_Open_CloseBink)([bnk=bnk](FRHICommandListImmediate& RHICmdList) 
-		{ 
-			BinkPluginClose(bnk);
-		});
-		bnk = NULL;
+		BinkCloseOnRenderThread(bnk, bink_textures);
 	}
-
-	BinkPluginLimitSpeakers(GetNumSpeakers());
-
-	// Use the platform file layer to open the media file. We
-	// need to access Bink specific information to allow
-	// for playing media that is embedded in the APK, OBBs,
-	// and/or PAKs.
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 #if PLATFORM_ANDROID
-	// Construct a canonical path for the movie.
 	FString MoviePath = Url;
 	FPaths::NormalizeFilename(MoviePath);
 
-	// Don't bother trying to play it if we can't find it.
 	if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath)) {
 		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! File doesn't exist. URL :%s File :%s"), *Url, *MoviePath);
 		return false;
 	}
 
-	// Get information about the movie.
-	int64 FileOffset = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*MoviePath);
-	FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*MoviePath);
+	int64 FileOffset      = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*MoviePath);
+	FString FileRootPath  = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*MoviePath);
 
-	// Play the movie as a file or asset.
 	if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*MoviePath)) 
 	{
-		if (JNIEnv* env = FAndroidApplication::GetJavaEnv()) 
+		FString APKPath = BinkGetAndroidAPKPath();
+		if (!APKPath.IsEmpty())
 		{
-			extern struct android_app* GNativeAndroidApp;
-			jclass clazz = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
-			jmethodID methodID = env->GetMethodID(clazz, "getPackageCodePath", "()Ljava/lang/String;");
-			jobject result = env->CallObjectMethod(GNativeAndroidApp->activity->clazz, methodID);
-			jboolean isCopy;
-			const char *apkPath = env->GetStringUTFChars((jstring)result, &isCopy);
-			bnk = BinkPluginOpen(apkPath, BinkSoundTrack, BinkSoundTrackStart, BinkBufferMode, FileOffset);
-			env->ReleaseStringUTFChars((jstring)result, apkPath);
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*APKPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
 		}
 	}
 	else 
 	{
-		bnk = BinkPluginOpen(TCHAR_TO_ANSI(*FileRootPath), BinkSoundTrack, BinkSoundTrackStart, BinkBufferMode, FileOffset);
+		bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
 	}
 #else
 	if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*Url)) 
 	{
-#if PLATFORM_WINDOWS 
-		bnk = BinkPluginOpenUTF16((unsigned short *)*PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*Url), BinkSoundTrack, BinkSoundTrackStart, BinkBufferMode, 0);
-#else
-		bnk = BinkPluginOpen(TCHAR_TO_ANSI(*PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*Url)), BinkSoundTrack, BinkSoundTrackStart, BinkBufferMode, 0);
-#endif
+		FString AbsPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*Url);
+		bnk = BinkHLOpen(TCHAR_TO_UTF8(*AbsPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, 0);
 	}
 #endif
+
 	if(!bnk) 
 	{
-		//MediaEvent.Broadcast(EMediaEvent::MediaOpenFailed);
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! BinkPluginOpen failed. Invalid bnk."));
+		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! BinkHLOpen failed. URL: %s Error: %s"), *Url, UTF8_TO_TCHAR(BinkGetError()));
 		return false;
 	}
 
-	// Try to open subtitles...
+	// Create CPU-side decode buffers immediately on the game thread.
+	// GPU textures are created lazily on the render thread on first Draw_textures call.
+	bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
+
+	if (!bink_textures)
 	{
-		// Determine what out current culture is, and grab the most appropriate set of subtitles for it
-		FInternationalization& Internationalization = FInternationalization::Get();
+		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %s"), *Url);
+		BinkCloseOnRenderThread(bnk, bink_textures);
+		return false;
+	}
 
-		const TArray<FString> PrioritizedLanguageNames = Internationalization.GetPrioritizedCultureNames(Internationalization.GetCurrentLanguage()->GetName());
+	paused      = false;
+	reached_end = false;
+	CurrentHasSubtitles = 0;
 
-		CurrentHasSubtitles = 0;
-		for (const FString& LanguageName : PrioritizedLanguageNames)
+	// Search for a language-matched .srt file and load it via BinkLoadSubtitles.
+	{
+		IPlatformFile& PF = FPlatformFileManager::Get().GetPlatformFile();
+		FInternationalization& I18N = FInternationalization::Get();
+		const TArray<FString> LangNames = I18N.GetPrioritizedCultureNames(I18N.GetCurrentLanguage()->GetName());
+
+		for (const FString& LangName : LangNames)
 		{
-			int32 Pos = INDEX_NONE;
-			if (Url.FindLastChar(TEXT('.'), Pos))
+			int32 DotPos = INDEX_NONE;
+			if (Url.FindLastChar(TEXT('.'), DotPos))
 			{
-				const int32 PathEndPos = Url.FindLastCharByPredicate([](TCHAR C) { return C == TEXT('/') || C == TEXT('\\'); });
-				if (PathEndPos != INDEX_NONE && PathEndPos > Pos)
+				const int32 SlashPos = Url.FindLastCharByPredicate([](TCHAR C){ return C == TEXT('/') || C == TEXT('\\'); });
+				if (SlashPos != INDEX_NONE && SlashPos > DotPos)
 				{
-					// The dot found was part of the path rather than the name
-					Pos = INDEX_NONE;
+					DotPos = INDEX_NONE;
 				}
 			}
-			FString SubtitleUrl = (Pos == INDEX_NONE ? Url : Url.Left(Pos)) + "_" + LanguageName + ".srt";
-			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*SubtitleUrl))
+			FString SubUrl = (DotPos == INDEX_NONE ? Url : Url.Left(DotPos)) + TEXT("_") + LangName + TEXT(".srt");
+
+			if (PF.FileExists(*SubUrl))
 			{
-#if PLATFORM_WINDOWS 
-				if (BinkPluginLoadSubtitlesUTF16(bnk, (unsigned short*)*PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*SubtitleUrl)))
-#else
-				if (BinkPluginLoadSubtitles(bnk, TCHAR_TO_ANSI(*PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*SubtitleUrl))))
-#endif
+				FString AbsSub = PF.ConvertToAbsolutePathForExternalAppForRead(*SubUrl);
+				if (BinkLoadSubtitles(bnk, TCHAR_TO_UTF8(*AbsSub)))
 				{
 					CurrentHasSubtitles = 1;
 					break;
@@ -417,31 +397,25 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 			}
 		}
 	}
-    
-	paused = false;
-	reached_end = false;
+
+	SetTickableTickType(ETickableTickType::Conditional);
 	HandleMediaPlayerMediaOpened(Url);
 	return true;
 }
 
 void UBinkMediaPlayer::Close() 
 {
+	SetTickableTickType(ETickableTickType::Never);
 	if(bnk) 
 	{
-		if (CurrentHasSubtitles) 
+		if (CurrentHasSubtitles)
 		{
 			CurrentHasSubtitles = 0;
-
-			// Clear the movie subtitle for this object
-			TArray<FString> StopSubtitles = { TEXT("") };
-			FSubtitleManager::GetSubtitleManager()->SetMovieSubtitle(this, StopSubtitles);
+			TArray<FString> Empty = { TEXT("") };
+			FSubtitleManager::GetSubtitleManager()->SetMovieSubtitle(this, Empty);
 		}
 
-		ENQUEUE_RENDER_COMMAND(BinkMediaPlayer_Close_CloseBink)([bnk=bnk](FRHICommandListImmediate& RHICmdList) 
-		{ 
-			BinkPluginClose(bnk);
-		});
-		bnk = NULL;
+		BinkCloseOnRenderThread(bnk, bink_textures);
 	}
 	CurrentUrl = FString();
 	HandleMediaPlayerMediaClosed();
@@ -463,10 +437,8 @@ void UBinkMediaPlayer::InitializePlayer()
 			return;
 		}
 
-		// open the new media file
 		bool OpenedSuccessfully = false;
 
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		FString FullUrl = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(URL) ? BINKCONTENTPATH / URL : URL);
 		OpenedSuccessfully = Open(FullUrl);
 		if (!OpenedSuccessfully) 
@@ -475,15 +447,14 @@ void UBinkMediaPlayer::InitializePlayer()
 			OpenedSuccessfully = Open(cookpath);
 		}
 
-		// finish initialization
 		if (OpenedSuccessfully) 
 		{
-			CurrentUrl = URL;
-			CurrentBinkBufferMode = BinkBufferMode;
-			CurrentBinkSoundTrack = BinkSoundTrack;
+			CurrentUrl              = URL;
+			CurrentBinkBufferMode   = BinkBufferMode;
+			CurrentBinkSoundTrack   = BinkSoundTrack;
 			CurrentBinkSoundTrackStart = BinkSoundTrackStart;
-			CurrentDrawStyle = BinkDrawStyle;
-			CurrentLayerDepth = BinkLayerDepth;
+			CurrentDrawStyle        = BinkDrawStyle;
+			CurrentLayerDepth       = BinkLayerDepth;
 		}
 	}
 
@@ -495,26 +466,37 @@ void UBinkMediaPlayer::HandleMediaPlayerMediaClosed()
 {
 	MediaChangedEvent.Broadcast();
 	OnMediaClosed.Broadcast();
-	//MediaEvent.Broadcast(EMediaEvent::MediaClosed);
 }
 
 void UBinkMediaPlayer::HandleMediaPlayerMediaOpened( FString OpenedUrl ) 
 {
 	MediaChangedEvent.Broadcast();
 	OnMediaOpened.Broadcast(OpenedUrl);
-	//MediaEvent.Broadcast(EMediaEvent::MediaOpened);
 }
 
 void UBinkMediaPlayer::Tick(float DeltaTime) 
 {
-	// Check for if we should issue the reached end event
+	// Fire the reached-end event once when playback stops at the end
 	if (bnk && !reached_end && !IsPlaying() && !IsGotoing() && !IsPaused() && !IsLooping()) 
 	{
 		OnMediaReachedEnd.Broadcast();
 		reached_end = true;
-		//MediaEvent.Broadcast(EMediaEvent::PlaybackEndReached);
 	}
-	if (bnk && GEngine && GEngine->GameViewport) 
+
+	// Update subtitles each tick using the native BinkCurrentSubtitle iterator.
+	if (bnk && CurrentHasSubtitles)
+	{
+		TArray<FString> SubtitlesText;
+		U32 iterate = 0;
+		while (const char* sub = BinkCurrentSubtitle(bnk, &iterate, nullptr, nullptr))
+		{
+			SubtitlesText.Add(FString(UTF8_TO_TCHAR(sub)));
+		}
+		FSubtitleManager::GetSubtitleManager()->SetMovieSubtitle(this, SubtitlesText);
+	}
+
+	// Overlay draw style: schedule a draw to the backbuffer each frame
+	if (bnk && BinkDrawStyle != 0 && GEngine && GEngine->GameViewport) 
 	{
 		if (!IsPlaying() && !IsPaused()) 
 		{
@@ -523,110 +505,50 @@ void UBinkMediaPlayer::Tick(float DeltaTime)
 
 		FVector2D screenSize;
 		GEngine->GameViewport->GetViewportSize(screenSize);
-		if (CurrentHasSubtitles == 1)
-		{
-			TArray<FString> SubtitlesText;
-			unsigned i = 0;
-			while(const char *sub = BinkPluginCurrentSubtitle(bnk, &i))
-			{
-				SubtitlesText.Add((UTF8CHAR*)sub);
-			}
 
-			FSubtitleManager::GetSubtitleManager()->SetMovieSubtitle(this, SubtitlesText);
+		float ulx = BinkDestinationUpperLeft.X;
+		float uly = BinkDestinationUpperLeft.Y;
+		float lrx = BinkDestinationLowerRight.X;
+		float lry = BinkDestinationLowerRight.Y;
+
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		int binkw = (int)info.Width;
+		int binkh = (int)info.Height;
+
+		if (BinkDrawStyle == 1 /*OverlayFillScreenWithAspectRatio*/) 
+		{
+			lrx = binkw / screenSize.X;
+			lry = binkh / screenSize.Y;
+			if (lrx > lry) 
+			{
+				lry /= lrx; lrx = 1;
+			}
+			else 
+			{
+				lrx /= lry; lry = 1;
+			}
+			ulx = (1.0f - lrx) / 2.0f;
+			uly = (1.0f - lry) / 2.0f;
+			lrx += ulx;
+			lry += uly;
 		}
-
-		if (BinkDrawStyle != 0)
+		else if (BinkDrawStyle == 2 /*OverlayOriginalMovieSize*/) 
 		{
-			BINKPLUGININFO bpinfo = {};
-			BinkPluginInfo(bnk, &bpinfo);
-			int binkw = bpinfo.Width;
-			int binkh = bpinfo.Height;
-
-			float ulx = BinkDestinationUpperLeft.X;
-			float uly = BinkDestinationUpperLeft.Y;
-			float lrx = BinkDestinationLowerRight.X;
-			float lry = BinkDestinationLowerRight.Y;
-
-			// figure out the x,y screencoords for all of the overlay types
-			if (BinkDrawStyle == 1/*BNK_DS_OverlayFillScreenWithAspectRatio*/) 
-			{
-				lrx = binkw / screenSize.X;
-				lry = binkh / screenSize.Y;
-
-				if (lrx > lry) 
-				{
-					lry /= lrx;
-					lrx = 1;
-				}
-				else 
-				{
-					lrx /= lry;
-					lry = 1;
-				}
-				ulx = (1.0f - lrx) / 2.0f;
-				uly = (1.0f - lry) / 2.0f;
-				lrx += ulx;
-				lry += uly;
-			}
-			else if (BinkDrawStyle == 2/*BNK_DS_OverlayOriginalMovieSize*/) 
-			{
-				ulx = (screenSize.X - binkw) / (2.0f * screenSize.X);
-				uly = (screenSize.Y - binkh) / (2.0f * screenSize.Y);
-				lrx = binkw / screenSize.X + ulx;
-				lry = binkh / screenSize.Y + uly;
-			}
+			ulx = (screenSize.X - binkw) / (2.0f * screenSize.X);
+			uly = (screenSize.Y - binkh) / (2.0f * screenSize.Y);
+			lrx = binkw / screenSize.X + ulx;
+			lry = binkh / screenSize.Y + uly;
+		}
 
 #if PLATFORM_ANDROID
-			uly = 1 - uly;
-			lry = 1 - lry;
+		uly = 1 - uly;
+		lry = 1 - lry;
 #endif
 
-			ENQUEUE_RENDER_COMMAND(BinkScheduleOverlay)([bnk=bnk,ulx,uly,lrx,lry](FRHICommandListImmediate& RHICmdList) 
-			{ 
-				static const auto CVarHDROutputEnabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
-				static const auto CVarDisplayOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
-				if (GRHISupportsHDROutput && CVarHDROutputEnabled->GetValueOnRenderThread() != 0)
-				{
-					EDisplayOutputFormat outDev = static_cast<EDisplayOutputFormat>(CVarDisplayOutputDevice->GetValueOnRenderThread());
-					float DisplayMaxLuminance = HDRGetDisplayMaximumLuminance();
-					switch (outDev)
-					{
-					// LDR
-					case EDisplayOutputFormat::SDR_sRGB:
-					case EDisplayOutputFormat::SDR_Rec709:
-					case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
-						BinkPluginSetHdrSettings(bnk, 1, 1.0f, 80);
-						break;
-					// 1k nits
-					case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-						BinkPluginSetHdrSettings(bnk, 2, 1.0f, DisplayMaxLuminance);
-						break;
-					case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-						BinkPluginSetHdrSettings(bnk, 1, 1.0f, DisplayMaxLuminance);
-						break;
-					// 2k nits
-					case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-						BinkPluginSetHdrSettings(bnk, 2, 1.0f, DisplayMaxLuminance);
-						break;
-					case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-						BinkPluginSetHdrSettings(bnk, 1, 1.0f, DisplayMaxLuminance);
-						break;
-					// no tonemap
-					default:
-						BinkPluginSetHdrSettings(bnk, 0, 1.0f, 1000);
-						break;
-					}
-					BinkPluginSetRenderTargetFormat(bnk, 1);
-				}
-				else
-				{
-					BinkPluginSetHdrSettings(bnk, 1, 1.0f, 80);
-					BinkPluginSetRenderTargetFormat(bnk, 0);
-				}
-				BinkPluginSetDrawFlags(bnk, 0);
-				BinkPluginScheduleOverlay(bnk, ulx, uly, lrx, lry, 0);
-			});
-		}
+		// Bink_DrawOverlays() reads bink_textures at DrawBinks time (after all Ticks),
+		// so it reflects any Close() that happened this Tick.
+		PendingBinkOverlays.Add({ this, ulx, uly, lrx, lry });
 	}
 }
 
@@ -634,21 +556,28 @@ void UBinkMediaPlayer::UpdateTexture(const UTexture *tex, FRHICommandListImmedia
 {
 	check(IsInRenderingThread());
 
-	if (bnk && (BinkDrawStyle == 0 || isEditor)) 
+	if (!bnk || !bink_textures || (!isEditor && BinkDrawStyle != 0))
 	{
-		BinkPluginSetHdrSettings(bnk, tonemap, 1.0f, output_nits);
-		BinkPluginSetAlphaSettings(bnk, alpha);
-		BinkPluginSetDrawFlags(bnk, srgb_decode ? BinkDrawDecodeSRGB : 0);
-		BinkPluginSetRenderTargetFormat(bnk, is_hdr ? 1 : 0);
-		BinkPluginScheduleToTexture(bnk, BinkDestinationUpperLeft.X, BinkDestinationUpperLeft.Y, BinkDestinationLowerRight.X, BinkDestinationLowerRight.Y, 0, ref.GetReference(), width, height);
-		BinkActiveTextureRefs.Push(ref);
+		return;
+	}
 
-		// Update rect-lights with this texture
-		if (tex)
-		{
-			// Lock/Enqueue rect atlas refresh if that texture is used by a rect. light
-			RectLightAtlas::FAtlasTextureInvalidationScope InvalidationScope(tex);
-		}
+	// Draw directly. BinkHLProcess() has already run on this frame's render thread
+	// (from the DrawBinks render command which executes before UpdateDeferredResource).
+	S32 draw_flags = srgb_decode ? (S32)0x80000000 : 0;
+
+	bink_textures->SetRenderTarget(ref.GetReference(), ERenderTargetLoadAction::EClear);
+
+	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits);
+	bink_textures->SetAlphaSettings(alpha, draw_flags);
+	bink_textures->SetDrawPosition(
+		(float)BinkDestinationUpperLeft.X,  (float)BinkDestinationUpperLeft.Y,
+		(float)BinkDestinationLowerRight.X, (float)BinkDestinationLowerRight.Y);
+
+	bink_textures->Draw();
+
+	if (tex)
+	{
+		RectLightAtlas::FAtlasTextureInvalidationScope InvalidationScope(tex);
 	}
 }
 
@@ -663,7 +592,7 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 	{
 		return;
 	}
-	int width = texture->GetSurfaceWidth();
+	int width  = texture->GetSurfaceWidth();
 	int height = texture->GetSurfaceHeight();
 	void *native = ref->GetNativeResource();
 	if (!native) 
@@ -674,17 +603,18 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 
 	struct parms_t 
 	{
-		UBinkMediaPlayer *player;
-		UTexture* tex;
-		FTextureRHIRef ref;
-		void *native;
-		int width, height;
-		bool tonemap;
-		bool srgb_decode;
-		bool hdr;
-		int out_nits;
-		float alpha;
+		UBinkMediaPlayer* player;
+		UTexture*         tex;
+		FTextureRHIRef    ref;
+		void*             native;
+		int               width, height;
+		bool              tonemap;
+		bool              srgb_decode;
+		bool              hdr;
+		int               out_nits;
+		float             alpha;
 	} parms = { this, texture, ref, native, width, height, tonemap, srgb_decode, hdr, out_nits, alpha };
+
 	ENQUEUE_RENDER_COMMAND(BinkMediaPlayer_Draw)([parms](FRHICommandListImmediate& RHICmdList) 
 	{ 
 		parms.player->UpdateTexture(parms.tex, RHICmdList, parms.ref, parms.native, parms.width, parms.height, false, parms.tonemap, parms.out_nits, parms.alpha, parms.srgb_decode, parms.hdr);
@@ -695,9 +625,9 @@ FIntPoint UBinkMediaPlayer::GetDimensions() const
 {
 	if (bnk)
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		return FIntPoint(bpinfo.Width, bpinfo.Height);
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return FIntPoint(info.Width, info.Height);
 	}
 	return FIntPoint(0, 0);
 }
@@ -706,9 +636,9 @@ float UBinkMediaPlayer::GetFrameRate() const
 {
 	if (bnk)
 	{
-		BINKPLUGININFO bpinfo = {};
-		BinkPluginInfo(bnk, &bpinfo);
-		return (float)(((double)bpinfo.FrameRate) / ((double)bpinfo.FrameRateDiv));
+		BINKHLINFO info = {};
+		BinkHLGetInfo(bnk, &info);
+		return (float)(((double)info.FrameRate) / ((double)info.FrameRateDiv));
 	}
 	return 0;
 }

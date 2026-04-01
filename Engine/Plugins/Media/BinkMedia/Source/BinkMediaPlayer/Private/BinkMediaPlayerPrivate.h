@@ -15,16 +15,14 @@
 #include "Android/AndroidApplication.h"
 #endif
 
-
-
+#include "egttypes.h"
+#include "binktiny.h"
+#include "BinkRHI.h"
 
 enum EPixelFormat : uint8;
 
-extern BINKMEDIAPLAYER_API unsigned bink_gpu_api;
-extern BINKMEDIAPLAYER_API unsigned bink_gpu_api_hdr;
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
-extern BINKMEDIAPLAYER_API TArray< FTextureRHIRef > BinkActiveTextureRefs;
 extern BINKMEDIAPLAYER_API bool BinkInitialize();
 
 static int GetNumSpeakers() 
@@ -40,10 +38,35 @@ static int GetNumSpeakers()
 			return mix->GetNumDeviceChannels();
 		}
 	}
-	return 2; // default case... unknown just assume 2 speakers stereo setup.
+	return 2;
 }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBink, Log, All);
 
+// Per-frame overlay draw request, populated during UBinkMediaPlayer::Tick and
+// consumed by UBinkFunctionLibrary::Bink_DrawOverlays on the same game thread tick.
+struct FBinkOverlayJob
+{
+	class UBinkMediaPlayer* Player;
+	float ulx, uly, lrx, lry;
+};
 
+extern TArray<FBinkOverlayJob> PendingBinkOverlays;
 
+// ---------------------------------------------------------------------------
+// Shared helpers to eliminate duplicate logic across BinkMediaPlayer,
+// BinkFunctionLibrary, and BinkMovieStreamer.
+// ---------------------------------------------------------------------------
+
+// Queries HDR CVars on the render thread and returns tonemap mode + output nits.
+// Call from the render thread only.
+BINKMEDIAPLAYER_API void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits);
+
+// Closes a Bink handle and frees its textures on the render thread.
+// Nulls out both pointers. Safe to call from the game thread.
+BINKMEDIAPLAYER_API void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures);
+
+#if PLATFORM_ANDROID
+// Retrieves the APK code path via JNI. Returns empty string on failure.
+BINKMEDIAPLAYER_API FString BinkGetAndroidAPKPath();
+#endif

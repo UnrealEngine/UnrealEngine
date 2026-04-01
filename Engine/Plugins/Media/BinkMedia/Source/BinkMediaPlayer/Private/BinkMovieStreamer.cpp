@@ -6,18 +6,17 @@
 #include "BinkMediaPlayerPrivate.h"
 #include "BinkMediaPlayer.h"
 #include "BinkMoviePlayerSettings.h"
-#include "HDRHelper.h"
 
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
-#include "binkplugin_ue4.h"
-#include "egttypes.h"
+#include "BinkUE.h"
 
 DEFINE_LOG_CATEGORY(LogBinkMoviePlayer);
 
 FBinkMovieStreamer::FBinkMovieStreamer()
 	: bnk()
+	, bink_textures()
 {
 	MovieViewport = MakeShareable(new FMovieViewport());
 	PlaybackType = MT_Normal;
@@ -38,7 +37,7 @@ bool FBinkMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMo
 	{
 		return false;
 	}
-	MovieIndex = -1;
+	MovieIndex   = -1;
 	PlaybackType = inPlaybackType;
 	StoredMoviePaths = MoviePaths;
 	return OpenNextMovie();
@@ -51,7 +50,7 @@ FString FBinkMovieStreamer::GetMovieName()
 
 bool FBinkMovieStreamer::IsLastMovieInPlaylist()
 {
-	return MovieIndex == StoredMoviePaths.Num() -1;
+	return MovieIndex == StoredMoviePaths.Num() - 1;
 }
 
 void FBinkMovieStreamer::ForceCompletion()
@@ -61,7 +60,6 @@ void FBinkMovieStreamer::ForceCompletion()
 
 bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
-	// Loops through all movies while not valid
 	if (!bnk)
 	{
 		CloseMovie();
@@ -80,9 +78,9 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		}
 	}
 
-	BINKPLUGININFO bpinfo = {};
-	BinkPluginInfo(bnk, &bpinfo);
-	if (bpinfo.PlaybackState == 3)
+	BINKHLINFO info = {};
+	BinkHLGetInfo(bnk, &info);
+	if (info.PlaybackState == 3)
 	{
 		CloseMovie();
 		if (MovieIndex < StoredMoviePaths.Num() - 1)
@@ -104,13 +102,17 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		return false;
 	}
 
+	// Decode the next frame for all playing Binks. During loading screens the game thread
+	// DrawBinks path may not fire, so the streamer calls BinkHLProcess itself.
+	BinkHLProcess();
+
 	FSlateTexture2DRHIRef* CurrentTexture = Texture.Get();
-	if(CurrentTexture)
+	if (CurrentTexture)
 	{
-		FVector2D destUpperLeft = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationUpperLeft;
+		FVector2D destUpperLeft  = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationUpperLeft;
 		FVector2D destLowerRight = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationLowerRight;
 
-		if( !CurrentTexture->IsInitialized() )
+		if (!CurrentTexture->IsInitialized())
 		{
 			CurrentTexture->InitResource(RHICmdList);
 		}
@@ -118,57 +120,24 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		FTextureRHIRef tex = CurrentTexture->GetTypedResource();
 		uint32 binkw = tex.GetReference()->GetSizeX();
 		uint32 binkh = tex.GetReference()->GetSizeY();
-		bool is_hdr = tex.GetReference()->GetFormat() != PF_B8G8R8A8;
+		bool is_hdr  = tex.GetReference()->GetFormat() != PF_B8G8R8A8;
 
-		float ulx = destUpperLeft.X;
-		float uly = destUpperLeft.Y;
-		float lrx = destLowerRight.X;
-		float lry = destLowerRight.Y;
-
-		static const auto CVarHDROutputEnabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
-		static const auto CVarDisplayOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
-		if (GRHISupportsHDROutput && CVarHDROutputEnabled->GetValueOnRenderThread() != 0)
+		if (bink_textures)
 		{
-			EDisplayOutputFormat outDev = static_cast<EDisplayOutputFormat>(CVarDisplayOutputDevice->GetValueOnRenderThread());
-			float DisplayMaxLuminance = HDRGetDisplayMaximumLuminance();
-			switch (outDev)
-			{
-			// LDR
-			case EDisplayOutputFormat::SDR_sRGB:
-			case EDisplayOutputFormat::SDR_Rec709:
-			case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
-				BinkPluginSetHdrSettings(bnk, 1, 1.0f, 80);
-				break;
-			// 1k nits
-			case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-			case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-				BinkPluginSetHdrSettings(bnk, 1, 1.0f, DisplayMaxLuminance);
-				break;
-			// 2k nits
-			case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-			case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-				BinkPluginSetHdrSettings(bnk, 1, 1.0f, DisplayMaxLuminance);
-				break;
-			// no tonemap
-			default:
-				BinkPluginSetHdrSettings(bnk, 0, 1.0f, 1000);
-				break;
-			}
-		}
-		else
-		{
-			BinkPluginSetHdrSettings(bnk, 1, 1.0f, 80);
-		}
-		BinkPluginSetRenderTargetFormat(bnk, is_hdr ? 1 : 0);
+			int32 tonemap, out_nits;
+			BinkGetHDRSettings(tonemap, out_nits);
 
-		BinkPluginScheduleToTexture(bnk, ulx, uly, lrx, lry, 0, tex.GetReference(), binkw, binkh);
+			// The movie streamer runs its own decode+draw loop (no DrawBinks involvement),
+			// so draw directly here rather than queuing to PendingBinkTextureDraws.
+			bink_textures->SetHDRSettings(tonemap, 1.0f, out_nits);
+			bink_textures->SetDrawPosition(
+				destUpperLeft.X, destUpperLeft.Y,
+				destLowerRight.X, destLowerRight.Y);
 
-		BINKPLUGINFRAMEINFO FrameInfo = {};
-		FrameInfo.cmdBuf = &RHICmdList;
-		BinkPluginSetPerFrameInfo(&FrameInfo);
-		BinkPluginAllScheduled();
-		BinkPluginProcessBinks(0);
-		BinkPluginDraw(1, 0);
+			bink_textures->SetRenderTarget(tex.GetReference(), ERenderTargetLoadAction::EClear);
+
+			bink_textures->Draw();
+		}
 
 		MovieViewport->SetTexture(Texture);
 	}
@@ -179,9 +148,9 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 void FBinkMovieStreamer::Cleanup()
 {
 	FlushRenderingCommands();
-	for( int32 TextureIndex = 0; TextureIndex < TextureFreeList.Num(); ++TextureIndex )
+	for (int32 TextureIndex = 0; TextureIndex < TextureFreeList.Num(); ++TextureIndex)
 	{
-		BeginReleaseResource( TextureFreeList[TextureIndex].Get() );
+		BeginReleaseResource(TextureFreeList[TextureIndex].Get());
 	}
 }
 
@@ -190,13 +159,9 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	MovieIndex++;
 	check(StoredMoviePaths.Num() > 0 && MovieIndex < StoredMoviePaths.Num());
 
-	if (GEngine) {
-		BinkPluginLimitSpeakers(GetNumSpeakers());
-	}
-
-	BINKPLUGINBUFFERING bufferMode = (BINKPLUGINBUFFERING)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkBufferMode;
-	BINKPLUGINSNDTRACK soundTrack = (BINKPLUGINSNDTRACK)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrack;
-	int soundTrackStart = GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrackStart;
+	U32 bufferMode  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkBufferMode;
+	U32 soundTrack  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrack;
+	U32 soundStart  = (U32)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrackStart;
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -204,85 +169,82 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	{
 		StoredMoviePaths[MovieIndex] + TEXT(".bk2")
 	};
-	for (int i = 0; i < sizeof(MoviePathTbl) / sizeof(MoviePathTbl[0]) && !bnk; ++i)
+	for (int i = 0; i < (int)(sizeof(MoviePathTbl) / sizeof(MoviePathTbl[0])) && !bnk; ++i)
 	{
 		FString FullMoviePath = BINKMOVIEPATH + MoviePathTbl[i];
 #if PLATFORM_ANDROID
-		// Don't bother trying to play it if we can't find it
 		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*FullMoviePath)) {
 			continue;
 		}
 
-		int64 FileOffset = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*FullMoviePath);
+		int64 FileOffset     = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*FullMoviePath);
 		FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*FullMoviePath);
 
 		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*FullMoviePath))
 		{
-			if (JNIEnv* env = FAndroidApplication::GetJavaEnv())
+			FString APKPath = BinkGetAndroidAPKPath();
+			if (!APKPath.IsEmpty())
 			{
-				extern struct android_app* GNativeAndroidApp;
-				jclass clazz = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
-				jmethodID methodID = env->GetMethodID(clazz, "getPackageCodePath", "()Ljava/lang/String;");
-				jobject result = env->CallObjectMethod(GNativeAndroidApp->activity->clazz, methodID);
-				jboolean isCopy;
-				const char *apkPath = env->GetStringUTFChars((jstring)result, &isCopy);
-				bnk = BinkPluginOpen(apkPath, soundTrack, soundTrackStart, bufferMode, FileOffset);
-				env->ReleaseStringUTFChars((jstring)result, apkPath);
+				bnk = BinkHLOpen(TCHAR_TO_UTF8(*APKPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
 			}
 		}
 		else
 		{
-			bnk = BinkPluginOpen(TCHAR_TO_ANSI(*FileRootPath), soundTrack, soundTrackStart, bufferMode, FileOffset);
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
 		}
 #else
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullMoviePath)) 
 		{
-			const FString ExternalPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FullMoviePath);
-#if PLATFORM_WINDOWS 
-			bnk = BinkPluginOpenUTF16((unsigned short*)*ExternalPath, soundTrack, soundTrackStart, bufferMode, 0);
-#else
-			bnk = BinkPluginOpen(TCHAR_TO_ANSI(*ExternalPath), soundTrack, soundTrackStart, bufferMode, 0);
-#endif
+			FString AbsPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FullMoviePath);
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*AbsPath), soundTrack, soundStart, bufferMode, 0);
 		}
 		if (!bnk) 
 		{
 			FString CookPath = *BinkUE4CookOnTheFlyPath(FPaths::ConvertRelativePathToFull(BINKMOVIEPATH), *MoviePathTbl[i]);
 			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*CookPath)) 
 			{
-				const FString ExternalPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*CookPath);
-#if PLATFORM_WINDOWS 
-				bnk = BinkPluginOpenUTF16((unsigned short *)*ExternalPath, soundTrack, soundTrackStart, bufferMode, 0);
-#else
-				bnk = BinkPluginOpen(TCHAR_TO_ANSI(*ExternalPath), soundTrack, soundTrackStart, bufferMode, 0);
-#endif
+				FString AbsPath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*CookPath);
+				bnk = BinkHLOpen(TCHAR_TO_UTF8(*AbsPath), soundTrack, soundStart, bufferMode, 0);
 			}
 		}
 #endif
 	}
+
 	if (!bnk)
 	{
 		return false;
 	}
 
-	FIntPoint VideoDimensions = FIntPoint::ZeroValue;
-	BINKPLUGININFO bpinfo = {};
-	BinkPluginInfo(bnk, &bpinfo);
-	VideoDimensions.X = bpinfo.Width;
-	VideoDimensions.Y = bpinfo.Height;
+	// Create CPU-side decode buffers immediately. GPU textures created lazily on first Tick.
+	bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
 
-	if( VideoDimensions.X > 0 && VideoDimensions.Y > 0 )
+	if (!bink_textures)
 	{
-		EPixelFormat pixelFmt = bink_force_pixel_format == PF_Unknown ? (EPixelFormat)GetDefault<UBinkMoviePlayerSettings>()->BinkPixelFormat : bink_force_pixel_format;
-		if( TextureFreeList.Num() > 0 )
+		UE_LOG(LogBinkMoviePlayer, Error, TEXT("FBinkMovieStreamer::OpenNextMovie: Failed to create CPU decode buffers."));
+		BinkCloseOnRenderThread(bnk, bink_textures);
+		return false;
+	}
+
+	BINKHLINFO info = {};
+	BinkHLGetInfo(bnk, &info);
+	FIntPoint VideoDimensions = FIntPoint(info.Width, info.Height);
+
+	if (VideoDimensions.X > 0 && VideoDimensions.Y > 0)
+	{
+		EPixelFormat pixelFmt = bink_force_pixel_format == PF_Unknown
+			? (EPixelFormat)GetDefault<UBinkMoviePlayerSettings>()->BinkPixelFormat
+			: bink_force_pixel_format;
+
+		if (TextureFreeList.Num() > 0)
 		{
 			Texture = TextureFreeList.Pop();
 
-			if( Texture->GetWidth() != VideoDimensions.X || Texture->GetHeight() != VideoDimensions.Y )
+			if (Texture->GetWidth() != VideoDimensions.X || Texture->GetHeight() != VideoDimensions.Y)
 			{
-				FSlateTexture2DRHIRef *ref = Texture.Get();
-				ENQUEUE_RENDER_COMMAND(UpdateMovieTexture)([ref,VideoDimensions](FRHICommandListImmediate& RHICmdList)
+				FSlateTexture2DRHIRef* ref = Texture.Get();
+				ENQUEUE_RENDER_COMMAND(UpdateMovieTexture)([ref, VideoDimensions](FRHICommandListImmediate& RHICmdList)
 				{
-					ref->Resize( VideoDimensions.X, VideoDimensions.Y );
+					ref->Resize(VideoDimensions.X, VideoDimensions.Y);
 				});
 			}
 		}
@@ -290,7 +252,7 @@ bool FBinkMovieStreamer::OpenNextMovie()
 		{
 			const bool bCreateEmptyTexture = true;
 			Texture = MakeShareable(new FSlateTexture2DRHIRef(VideoDimensions.X, VideoDimensions.Y, pixelFmt, NULL, TexCreate_RenderTargetable, bCreateEmptyTexture));
-			FSlateTexture2DRHIRef *ref = Texture.Get();
+			FSlateTexture2DRHIRef* ref = Texture.Get();
 
 			ENQUEUE_RENDER_COMMAND(InitMovieTexture)([ref](FRHICommandListImmediate& RHICmdList)
 			{
@@ -314,10 +276,9 @@ void FBinkMovieStreamer::CloseMovie()
 		MovieViewport->SetTexture(NULL);
 		Texture.Reset();
 	}
-	if(bnk)
+
+	if (bnk)
 	{
-		BinkPluginClose(bnk);
-		bnk = NULL;
+		BinkCloseOnRenderThread(bnk, bink_textures);
 	}
 }
-

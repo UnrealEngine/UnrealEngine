@@ -10,166 +10,139 @@
 #include "RenderingThread.h"
 #include "HAL/PlatformFileManager.h"
 #include "UObject/UObjectIterator.h"
-#include "binkplugin_ue4.h"
-#include "egttypes.h"
+#include "BinkUE.h"
+#include "HDRHelper.h"
 
 DEFINE_LOG_CATEGORY(LogBink);
 
 TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> MovieStreamer;
 
-TArray< FTextureRHIRef > BinkActiveTextureRefs;
+EPixelFormat bink_force_pixel_format = PF_Unknown;
+static bool  bink_initialized        = false;
+TArray<FBinkOverlayJob> PendingBinkOverlays;
+
+// ---------------------------------------------------------------------------
+// Shared helper implementations
+// ---------------------------------------------------------------------------
+
+void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
+{
+	static const auto CVarHDROutputEnabled    = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
+	static const auto CVarDisplayOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
+
+	OutTonemap = 1;
+	OutNits    = 80;
+
+	if (GRHISupportsHDROutput && CVarHDROutputEnabled->GetValueOnRenderThread() != 0)
+	{
+		EDisplayOutputFormat outDev = static_cast<EDisplayOutputFormat>(CVarDisplayOutputDevice->GetValueOnRenderThread());
+		float DisplayMaxLuminance  = HDRGetDisplayMaximumLuminance();
+		switch (outDev)
+		{
+		case EDisplayOutputFormat::SDR_sRGB:
+		case EDisplayOutputFormat::SDR_Rec709:
+		case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
+			OutTonemap = 1;
+			OutNits    = 80;
+			break;
+		case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
+			OutTonemap = 2;
+			OutNits    = (int32)DisplayMaxLuminance;
+			break;
+		case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
+			OutTonemap = 1;
+			OutNits    = (int32)DisplayMaxLuminance;
+			break;
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
+			OutTonemap = 2;
+			OutNits    = (int32)DisplayMaxLuminance;
+			break;
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
+			OutTonemap = 1;
+			OutNits    = (int32)DisplayMaxLuminance;
+			break;
+		default:
+			OutTonemap = 0;
+			OutNits    = 1000;
+			break;
+		}
+	}
+}
+
+void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures)
+{
+	HBINK OldBnk                = InOutBnk;
+	FBinkTextures* OldTextures  = InOutTextures;
+	InOutBnk      = nullptr;
+	InOutTextures = nullptr;
+
+	if (OldBnk || OldTextures)
+	{
+		ENQUEUE_RENDER_COMMAND(BinkClose)([OldBnk, OldTextures](FRHICommandListImmediate& RHICmdList)
+		{
+			if (OldTextures) { OldTextures->Destroy(); }
+			if (OldBnk) { BinkClose(OldBnk); }
+		});
+	}
+}
+
+#if PLATFORM_ANDROID
+FString BinkGetAndroidAPKPath()
+{
+	if (JNIEnv* env = FAndroidApplication::GetJavaEnv())
+	{
+		extern struct android_app* GNativeAndroidApp;
+		jclass clazz         = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
+		jmethodID methodID   = env->GetMethodID(clazz, "getPackageCodePath", "()Ljava/lang/String;");
+		jobject result       = env->CallObjectMethod(GNativeAndroidApp->activity->clazz, methodID);
+		jboolean isCopy;
+		const char* apkPath  = env->GetStringUTFChars((jstring)result, &isCopy);
+		FString Path         = FString(UTF8_TO_TCHAR(apkPath));
+		env->ReleaseStringUTFChars((jstring)result, apkPath);
+		return Path;
+	}
+	return FString();
+}
+#endif
+
+// ---------------------------------------------------------------------------
 
 #if BINKPLUGIN_UE4_EDITOR
-class UFactory;
-#include "DetailLayoutBuilder.h"
 #include "Editor.h"
-#include "EditorDirectories.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "IDetailChildrenBuilder.h"
-#include "IDetailCustomization.h"
 #include "ISettingsModule.h"
 #include "Interfaces/IMainFrameModule.h"
-#include "PropertyCustomizationHelpers.h"
-#include "SourceControlHelpers.h"
-#include "Widgets/Input/SFilePathPicker.h"
-#include "Widgets/Notifications/SNotificationList.h"
-
 #include "BinkMediaPlayer.h"
 
 #define LOCTEXT_NAMESPACE "BinkMediaPlayerModule"
+#endif // BINKPLUGIN_UE4_EDITOR
 
-struct FBinkMoviePlayerSettingsDetails : public IDetailCustomization {
-	static TSharedRef<IDetailCustomization> MakeInstance() { return MakeShareable(new FBinkMoviePlayerSettingsDetails); }
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailLayout ) override {
-		IDetailCategoryBuilder& MoviesCategory = DetailLayout.EditCategory("Movies");
+// Expose this function for now so we can control sound system behavior
+RADEXPFUNC void RADEXPLINK BinkImmediateCloseSoundSystem( S32 onoff );  // 1 = close once no videos playing (default on desktop), 0=close in BinkFreeGlobals (default on consoles)
 
-		StartupMoviesPropertyHandle = DetailLayout.GetProperty("StartupMovies");
-
-		TSharedRef<FDetailArrayBuilder> StartupMoviesBuilder = MakeShareable(new FDetailArrayBuilder(StartupMoviesPropertyHandle.ToSharedRef()));
-		StartupMoviesBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FBinkMoviePlayerSettingsDetails::GenerateArrayElementWidget));
-
-		MoviesCategory.AddProperty("bWaitForMoviesToComplete");
-		MoviesCategory.AddProperty("bMoviesAreSkippable");
-
-		const bool bForAdvanced = false;
-		MoviesCategory.AddCustomBuilder(StartupMoviesBuilder, bForAdvanced);
-	}
-
-	void GenerateArrayElementWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder) {
-		IDetailPropertyRow& FilePathRow = ChildrenBuilder.AddProperty(PropertyHandle);
-		FilePathRow.CustomWidget(false)
-			.NameContent()
-			[
-				PropertyHandle->CreatePropertyNameWidget()
-			]
-		.ValueContent()
-			.MaxDesiredWidth(0.0f)
-			.MinDesiredWidth(125.0f)
-			[
-				SNew(SFilePathPicker)
-					.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
-					.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-					.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file from this computer"))
-					.BrowseDirectory(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN))
-					.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
-					.FilePath(this, &FBinkMoviePlayerSettingsDetails::HandleFilePathPickerFilePath, PropertyHandle)
-					.FileTypeFilter(TEXT("Bink 2 Movie (*.bk2)|*.bk2"))
-					.OnPathPicked(this, &FBinkMoviePlayerSettingsDetails::HandleFilePathPickerPathPicked, PropertyHandle)
-			];
-	}
-
-	FString HandleFilePathPickerFilePath( TSharedRef<IPropertyHandle> Property ) const {
-		FString FilePath;
-		Property->GetValue(FilePath);
-		return FilePath;
-	}
-
-	void HandleFilePathPickerPathPicked( const FString& PickedPath, TSharedRef<IPropertyHandle> Property ) {
-		const FString MoviesBaseDir = FPaths::ConvertRelativePathToFull( BINKMOVIEPATH );
-		const FString FullPath = FPaths::ConvertRelativePathToFull(PickedPath);
-
-		if (FullPath.StartsWith(MoviesBaseDir)) {
-			FText FailReason;
-			if (SourceControlHelpers::CheckoutOrMarkForAdd(PickedPath, LOCTEXT("MovieFileDescription", "movie"), FOnPostCheckOut(), FailReason)) {
-				Property->SetValue(FPaths::GetBaseFilename(FullPath.RightChop(MoviesBaseDir.Len())));
-			} else {
-				FNotificationInfo Info(FailReason);
-				Info.ExpireDuration = 3.0f;
-				FSlateNotificationManager::Get().AddNotification(Info);
-			}
-		} else if (!PickedPath.IsEmpty()) {
-			const FString FileName = FPaths::GetCleanFilename(PickedPath);
-			const FString DestPath = MoviesBaseDir / FileName;
-			FText FailReason;
-			if (SourceControlHelpers::CopyFileUnderSourceControl(DestPath, PickedPath, LOCTEXT("MovieFileDescription", "movie"), FailReason)) {
-				// trim the path so we just have a partial path with no extension (the movie player expects this)
-				Property->SetValue(FPaths::GetBaseFilename(DestPath.RightChop(MoviesBaseDir.Len())));
-			} else {
-				FNotificationInfo FailureInfo(FailReason);
-				FailureInfo.ExpireDuration = 3.0f;
-				FSlateNotificationManager::Get().AddNotification(FailureInfo);
-			}
-		} else {
-			Property->SetValue(PickedPath);
-		}
-	}
-
-	TSharedPtr<IPropertyHandle> StartupMoviesPropertyHandle;
-};
-#endif //BINKPLUGIN_UE4_EDITOR
-
-unsigned bink_gpu_api;
-unsigned bink_gpu_api_hdr;
-EPixelFormat bink_force_pixel_format = PF_Unknown;
-static bool bink_initialized = false;
-
-#ifdef BINK_NDA_GPU_ALLOC
-extern void* BinkAllocGpu(UINTa Amt, U32 Align);
-extern void BinkFreeGpu(void* ptr, UINTa Amt);
-#else
-#define BinkAllocGpu 0
-#define BinkFreeGpu 0
-#endif
-
-#ifdef BINK_NDA_CPU_ALLOC
-extern void* BinkAllocCpu(UINTa Amt, U32 Align);
-extern void BinkFreeCpu(void* ptr);
-#elif defined BINK_NO_CPU_ALLOC
-#define BinkAllocCpu 0
-#define BinkFreeCpu 0
-#else
-static void *BinkAllocCpu(UINTa Amt, U32 Align) { return FMemory::Malloc(Amt, Align); }
-static void BinkFreeCpu(void * ptr) { FMemory::Free(ptr); }
-#endif
-
-bool BinkInitialize() {
+bool BinkInitialize() 
+{
 	if (bink_initialized)
 	{
 		return true;
 	}
 
-	// TODO: make this an INI setting and/or configurable in Project Settings
-	//BinkPluginTurnOnGPUAssist();
+	int numSpeakers = GetNumSpeakers();
+	if (numSpeakers <= 0) 
+	{ 
+		numSpeakers = 2; 
+	}
 
-	static BINKPLUGININITINFO InitInfo = { 0 };
-	InitInfo.queue = 0;
-	InitInfo.physical_device = 0;
-	InitInfo.alloc = BinkAllocCpu;
-	InitInfo.free = BinkFreeCpu;
-	InitInfo.gpu_alloc = BinkAllocGpu;
-	InitInfo.gpu_free = BinkFreeGpu;
-	bink_gpu_api = BinkRHI;
-
-	bink_initialized = (bool)BinkPluginInit(0, &InitInfo, bink_gpu_api);
-	return bink_initialized;
+	BinkImmediateCloseSoundSystem(0);
+	BinkHLInit(4, 44100, (U32)numSpeakers);
+	bink_initialized = true;
+	return true;
 }
 
 FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename) 
 {
-	// If this isn't a shipping build, copy the file to our temp directory (so that cook-on-the-fly works)
-	FString toPath = FPaths::ConvertRelativePathToFull(BINKTEMPPATH) + filename;
+	FString toPath   = FPaths::ConvertRelativePathToFull(BINKTEMPPATH) + filename;
 	FString fromPath = path + filename;
-	toPath = toPath.Replace(TEXT("/./"), TEXT("/"));
+	toPath   = toPath.Replace(TEXT("/./"), TEXT("/"));
 	fromPath = fromPath.Replace(TEXT("/./"), TEXT("/"));
 	FPlatformFileManager::Get().GetPlatformFile().CopyFile(*toPath, *fromPath);
 	return toPath;
@@ -188,11 +161,10 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 
 		if (!bPluginInitialized)
 		{
-			printf("Bink Error: %s\n", BinkPluginError());
+			printf("Bink Error: %s\n", BinkGetError());
 		}
 
 		MovieStreamer = MakeShareable(new FBinkMovieStreamer);
-
 		GetMoviePlayer()->RegisterMovieStreamer(MovieStreamer);
 
 #if BINKPLUGIN_UE4_EDITOR
@@ -205,11 +177,6 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 				GetMutableDefault<UBinkMoviePlayerSettings>()
 			);
 
-			//SettingsModule->RegisterViewer("Project", *this);
-
-			static IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-			MainFrameModule.OnMainFrameCreationFinished().AddRaw(this, &FBinkMediaPlayerModule::Initialize);
-		
 			FEditorDelegates::BeginPIE.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
 			FEditorDelegates::EndPIE.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
 		}
@@ -221,7 +188,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 	{
 		if (bPluginInitialized)
 		{
-			BinkPluginShutdown();
+			BinkHLShutdown();
 			if (overlayHook.IsValid() && GEngine && GEngine->GameViewport)
 			{
 				GEngine->GameViewport->OnDrawn().Remove(overlayHook);
@@ -235,14 +202,6 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 	}
 
 #if BINKPLUGIN_UE4_EDITOR
-	void Initialize(TSharedPtr<SWindow> InRootWindow, bool bIsRunningStartupDialog)
-	{
-		// This overrides the 
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.RegisterCustomClassLayout("MoviePlayerSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FBinkMoviePlayerSettingsDetails::MakeInstance));
-		PropertyModule.NotifyCustomizationModuleChanged();
-	}
-
 	void HandleEditorTogglePIE(bool bIsSimulating)
 	{
 		for (TObjectIterator<UBinkMediaPlayer> It; It; ++It)
@@ -263,18 +222,13 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 
 	void DrawBinks() 
 	{
-		ENQUEUE_RENDER_COMMAND(BinkProcess)([](FRHICommandListImmediate& RHICmdList) 
-		{ 
-			BINKPLUGINFRAMEINFO FrameInfo = {};
-			BinkPluginSetPerFrameInfo(&FrameInfo);
-			BinkPluginProcessBinks(0);
-			BinkPluginAllScheduled();
-			if(BinkActiveTextureRefs.Num())
-			{
-				BinkPluginDraw(1, 0);
-				BinkActiveTextureRefs.Empty(256);
-			}
+		// Decode all playing Binks. This runs on the render thread before
+		// UpdateDeferredResource and before any editor texture render commands.
+		ENQUEUE_RENDER_COMMAND(BinkProcess)([](FRHICommandListImmediate& RHICmdList)
+		{
+			BinkHLProcess();
 		});
+
 		UBinkFunctionLibrary::Bink_DrawOverlays();
 	}
 
@@ -294,7 +248,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		}
 	}
 
-    FDelegateHandle overlayHook;
+	FDelegateHandle overlayHook;
 
 #if BINKPLUGIN_UE4_EDITOR
 	FDelegateHandle pieBeginHook;
@@ -305,4 +259,6 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 
 IMPLEMENT_MODULE( FBinkMediaPlayerModule, BinkMediaPlayer )
 
+#if BINKPLUGIN_UE4_EDITOR
 #undef LOCTEXT_NAMESPACE
+#endif

@@ -9,8 +9,9 @@
 #include "Slate/SlateTextures.h"
 #include "BinkMediaPlayer.generated.h"
 
-extern BINKMEDIAPLAYER_API unsigned bink_gpu_api;
-extern BINKMEDIAPLAYER_API unsigned bink_gpu_api_hdr;
+struct BINK;        // forward declare for HBINK (typedef struct BINK* HBINK in binktiny.h)
+struct FBinkTextures; // opaque Bink GPU texture state
+
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
 
@@ -473,11 +474,14 @@ public:
 	bool IsReady() const { return bnk != NULL; }
 	void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
 
+
 	FIntPoint GetDimensions() const;
 	float GetFrameRate() const;
 
-	struct BINKPLUGIN *bnk;
+	struct BINK *bnk;              // HBINK handle (struct BINK* as defined in binktiny.h)
+	FBinkTextures *bink_textures; // render-thread GPU texture state (lazily created)
 	bool paused;
 	bool reached_end;
 	FDelegateHandle overlayHook;
+
 };

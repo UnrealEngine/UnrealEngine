@@ -1,88 +1,66 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define BINKRHIFUNCTIONS
-#define BINKTEXTURESCLEANUP
 #include "egttypes.h"
-#include "RHIDefinitions.h"
 #include "binktiny.h"
-#include "RHIFwd.h"
-#include "binktextures.h"
-#include "binkplugin.h"
+#include "BinkRHI.h"
+#include "HAL/PlatformFileManager.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 
 
-static BINKSHADERS * shaders;
 
-static int attached = 0;
-static unsigned rfb;
-
-FRHITexture *BinkRHIRenderTarget;
-ERenderTargetLoadAction BinkRenderTargetLoadAction;
-
-RADDEFFUNC int setup_rhi( void * device, BINKPLUGININITINFO * info, S32 gpu_assisted, void ** context )
+extern "C"
 {
-  if ( shaders == 0 )
-  {
-    shaders = Create_Bink_shaders( device );
-    if ( shaders == 0 )
-      return 0;
-  }
 
-  return 1;
-}
-
-RADDEFFUNC void shutdown_rhi( void )
+// Returns 1 on success, 0 on failure. Stores the file handle in user_data[0].
+S32 RADLINK binkdefopen(UINTa* user_data, const char* fn, U64* optional_out_file_size)
 {
-  if ( shaders )
-  {
-    Free_Bink_shaders( shaders );
-    shaders = 0;
-  }
-}
-
-RADDEFFUNC void * createtextures_rhi( void * bink )
-{
-  void * ret = 0;
-  if ( shaders )
-  {
-    ret = Create_Bink_textures( shaders, (HBINK)bink, 0 );
-  }
-  return ret;
-}
-
-RADDEFFUNC void selectrendertarget_rhi(void* texture_target, S32 width, S32 height, S32 do_clear, U32 sdr_or_hdr, S32 current_resource_state)
-{
-	if (texture_target)
+	FString Path = UTF8_TO_TCHAR(fn);
+	IFileHandle* Handle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path);
+	if (!Handle)
 	{
-		attached = 1;
-		BinkRHIRenderTarget = (FRHITexture*)texture_target;
-		BinkRenderTargetLoadAction = do_clear ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+		return 0;
+	}
+	user_data[0] = (UINTa)Handle;
+	if (optional_out_file_size)
+	{
+		*optional_out_file_size = (U64)Handle->Size();
+	}
+	return 1;
+}
+
+// Returns the number of bytes actually read.
+U64 RADLINK binkdefread(UINTa* user_data, void* dest, U64 bytes)
+{
+	IFileHandle* Handle = (IFileHandle*)user_data[0];
+	if (!Handle)
+	{
+		return 0;
+	}
+	// IFileHandle::Read takes int64; read in chunks if bytes > INT64_MAX (extremely unlikely)
+	int64 ToRead = (int64)bytes;
+	if (Handle->Read(static_cast<uint8*>(dest), ToRead))
+	{
+		return (U64)ToRead;
+	}
+	return 0;
+}
+
+// Seeks to an absolute file position.
+void RADLINK binkdefseek(UINTa* user_data, U64 pos)
+{
+	IFileHandle* Handle = (IFileHandle*)user_data[0];
+	if (Handle)
+	{
+		Handle->Seek((int64)pos);
 	}
 }
 
-RADDEFFUNC void selectscreenrendertarget_rhi( void * texture_target, S32 width, S32 height, U32 format_idx, S32 current_resource_state )
+// void binkdefclose(UINTa* user_data)
+void RADLINK binkdefclose(UINTa* user_data)
 {
-	if (texture_target)
-	{
-		attached = 2;
-		BinkRHIRenderTarget = (FRHITexture*)texture_target;
-		BinkRenderTargetLoadAction = ERenderTargetLoadAction::ELoad;
-	}
+	IFileHandle* Handle = (IFileHandle*)user_data[0];
+	delete Handle;
+	user_data[0] = 0;
 }
 
-RADDEFFUNC void clearrendertarget_rhi(void)
-{
-	if (attached)
-	{
-		BinkRHIRenderTarget = NULL;
-		attached = 0;
-	}
-}
-  
-RADDEFFUNC void begindraw_rhi( void )
-{
-}
-
-RADDEFFUNC void enddraw_rhi( void )
-{
-  clearrendertarget_rhi();
-}
+} // extern "C"

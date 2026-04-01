@@ -19,15 +19,15 @@ UBinkMediaTexture::UBinkMediaTexture( const FObjectInitializer& ObjectInitialize
 	, ReleasePlayerFence()
 {
 	NeverStream = true;
-	if (bink_gpu_api_hdr) 
+	if (GRHISupportsHDROutput)
 	{
 		PixelFormat = PF_A2B10G10R10;
-		DecodeSRGB = true;
-	} 
-	else 
+		DecodeSRGB  = true;
+	}
+	else
 	{
 		PixelFormat = PF_B8G8R8A8;
-		DecodeSRGB = true;
+		DecodeSRGB  = true;
 	}
 }
 
