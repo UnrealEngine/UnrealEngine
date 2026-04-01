@@ -862,9 +862,11 @@ namespace UnrealBuildTool.GDK
 	/// <summary>
 	/// ToolMode to create a MicrosoftGame.config for a single executable pair
 	/// </summary>
-	[ToolMode("GDKGameConfigGenerator", ToolModeOptions.BuildPlatforms)]
-	internal class GDKGameConfigGeneratorMode : ToolMode
+	internal class GDKGameConfigGeneratorMode : IToolMode<GDKGameConfigGeneratorMode>
 	{
+		public static string Name => "GDKGameConfigGenerator";
+		public static ToolModeOptions Options => ToolModeOptions.BuildPlatforms;
+
 #pragma warning disable IDE0044 // Make field readonly - these private fields are set by the command line.
 		[CommandLine("-Executable", Required = false)]
 		string? Executable = null;
@@ -892,7 +894,7 @@ namespace UnrealBuildTool.GDK
 #pragma warning restore IDE0044
 
 		/// <inheritdoc/>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();

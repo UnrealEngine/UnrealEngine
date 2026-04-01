@@ -17,10 +17,12 @@ using UnrealBuildTool.Storage.Impl;
 
 namespace UnrealBuildTool.Modes;
 
-[ToolMode("ReportBuildResults", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms)]
-internal class ReportBuildResultsMode : ToolMode
+internal sealed class ReportBuildResultsMode : IToolMode<ReportBuildResultsMode>
 {
-	public override async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+	public static string Name => "ReportBuildResults";
+	public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms;
+
+	public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 	{
 		BuildConfiguration buildConfiguration = new();
 		XmlConfig.ApplyTo(buildConfiguration);

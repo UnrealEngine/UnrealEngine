@@ -18,9 +18,11 @@ namespace UnrealBuildTool
 	/// Cleans build products and intermediates for the target. This deletes files which are named consistently with the target being built
 	/// (e.g. UnrealEditor-Foo-Win64-Debug.dll) rather than an actual record of previous build products.
 	/// </summary>
-	[ToolMode("Clean", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance)]
-	class CleanMode : ToolMode
+	internal sealed class CleanMode : IToolMode<CleanMode>
 	{
+		public static string Name => "Clean";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Whether to avoid cleaning targets
@@ -47,7 +49,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command-line arguments</param>
 		/// <returns>One of the values of ECompilationResult</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

@@ -15,9 +15,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Builds low level tests on one or more targets.
 	/// </summary>
-	[ToolMode("Test", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.ShowExecutionTime)]
-	class TestMode : ToolMode
+	internal sealed class TestMode : IToolMode<TestMode>
 	{
+		public static string Name => "Test";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.ShowExecutionTime;
+
 		private readonly string ENGINE_MODULE = "Engine";
 		private readonly string APPLICATION_CORE_MODULE = "ApplicationCore";
 		private readonly string COREUOBJECT_MODULE = "CoreUObject";
@@ -66,7 +68,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Arguments">Command-line arguments</param>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

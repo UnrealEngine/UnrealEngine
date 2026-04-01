@@ -37,9 +37,9 @@ namespace UnrealBuildTool
 		public static string SessionIdentifier = Guid.NewGuid().ToString("B");
 
 		/// <summary>
-		///  The mode of this instance
+		/// The mode of this instance
 		/// </summary>
-		public static string BuildMode = "BuildMode";
+		public static string CurrentMode = "<uninitialized>";
 
 		/// <summary>
 		/// The result of running the application
@@ -72,16 +72,22 @@ namespace UnrealBuildTool
 		/// Get all the valid Modes
 		/// </summary>
 		/// <returns></returns>
-		private static Dictionary<string, Type> GetModes()
+		private static Dictionary<string, ModeDescriptor> GetModes()
 		{
-			Dictionary<string, Type> ModeNameToType = new(StringComparer.OrdinalIgnoreCase);
-			foreach (Type Type in Assembly.GetExecutingAssembly().GetTypes().Where(x => x.IsClass && !x.IsAbstract && x.IsSubclassOf(typeof(ToolMode))))
+			Dictionary<string, ModeDescriptor> modeNameToDescriptor = new(StringComparer.OrdinalIgnoreCase);
+			foreach (Type type in Assembly.GetExecutingAssembly().GetTypes().Where(x => x.IsClass && !x.IsAbstract))
 			{
-				ToolModeAttribute? Attribute = Type.GetCustomAttribute<ToolModeAttribute>()
-					?? throw new BuildLogEventException("Class '{Name}' should have a ToolModeAttribute", Type.Name);
-				ModeNameToType.Add(Attribute.Name, Type);
+				bool isToolMode = type.GetInterfaces().FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IToolMode<>)) is Type ToolModeType;
+				if (!isToolMode)
+				{
+					continue;
+				}
+
+				string name = (string)type.GetProperty("Name", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+				ToolModeOptions options = (ToolModeOptions)type.GetProperty("Options", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+				modeNameToDescriptor.Add(name, new(type, options));
 			}
-			return ModeNameToType;
+			return modeNameToDescriptor;
 		}
 
 		/// <summary>
@@ -108,10 +114,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Dictionary<string, Type> modes = GetModes();
+			Dictionary<string, ModeDescriptor> modes = GetModes();
 			if (modes.Count == 0)
 			{
-				throw new BuildLogEventException("No valid subclasses of {Type} found", typeof(ToolMode));
+				throw new BuildLogEventException("No valid subclasses of {Type} found", typeof(IToolMode<>));
 			}
 
 			// Load tool mode summary from xml documentation if available
@@ -129,10 +135,10 @@ namespace UnrealBuildTool
 			longestPrefix = modes.Select(x => x.Key.Length).Max();
 			Console.WriteLine();
 			Console.WriteLine("Available Tool Modes:");
-			foreach ((string name, Type type) in modes)
+			foreach ((string name, ModeDescriptor descriptor) in modes)
 			{
 				string summary = doc?.Descendants("member")
-					.FirstOrDefault(x => x.Attribute("name")?.Value == $"T:{type.FullName}")?
+					.FirstOrDefault(x => x.Attribute("name")?.Value == $"T:{descriptor.ModeType.FullName}")?
 					.Element("summary")?.Value.Trim()
 					?? "Summary unavailable";
 				Console.WriteLine($" {name.PadRight(longestPrefix)} : {Regex.Replace(summary, @"\s+", " ")}");
@@ -298,21 +304,21 @@ namespace UnrealBuildTool
 				Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 				// Get the type of the mode to execute, using a fast-path for the build mode.
-				Type? ModeType = typeof(BuildMode);
+				ModeDescriptor? ModeDescriptor = new(typeof(BuildMode), BuildMode.Options);
 				if (Options.Mode != null)
 				{
 					// Try to get the correct mode
-					IReadOnlyDictionary<string, Type> ModeNameToType = GetModes();
-					if (!ModeNameToType.TryGetValue(Options.Mode, out ModeType))
+					IReadOnlyDictionary<string, ModeDescriptor> ModeNameToDesciptor = GetModes();
+					if (!ModeNameToDesciptor.TryGetValue(Options.Mode, out ModeDescriptor))
 					{
-						Logger.LogError("No mode named '{Name}'. Available modes are:\n  {ModeList}", Options.Mode, String.Join("\n  ", ModeNameToType.Keys.Order()));
+						Logger.LogError("No mode named '{Name}'. Available modes are:\n  {ModeList}", Options.Mode, String.Join("\n  ", ModeNameToDesciptor.Keys.Order()));
 						return 1;
 					}
 				}
-				BuildMode = ModeType.Name;
+				CurrentMode = ModeDescriptor.ModeType.Name;
 
 				// Get the options for which systems have to be initialized for this mode
-				ModeOptions = ModeType.GetCustomAttribute<ToolModeAttribute>()!.Options;
+				ModeOptions = ModeDescriptor.Options;
 
 				// if we don't care about the trace listener, toss it now
 				if ((ModeOptions & ToolModeOptions.UseStartupTraceListener) == 0)
@@ -455,27 +461,27 @@ namespace UnrealBuildTool
 					{
 						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
 						{
-							UEBuildPlatform.RegisterPlatforms(false, false, ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(false, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
 					}
 					if ((ModeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
 					{
 						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
 						{
-							UEBuildPlatform.RegisterPlatforms(false, true, ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(false, true, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
 					}
 					if ((ModeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
 					{
 						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
 						{
-							UEBuildPlatform.RegisterPlatforms(true, false, ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(true, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
 					}
 				}
 
 				// Create the appropriate handler
-				ToolMode Mode = (ToolMode)Activator.CreateInstance(ModeType)!;
+				IToolMode Mode = (IToolMode)Activator.CreateInstance(ModeDescriptor.ModeType)!;
 
 				// Execute the mode
 				MainScope.Finish();
@@ -580,5 +586,7 @@ namespace UnrealBuildTool
 				Mutex?.Dispose();
 			}
 		}
+
+		private record class ModeDescriptor(Type ModeType, ToolModeOptions Options);
 	}
 }

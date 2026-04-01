@@ -15,9 +15,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Fixes the include paths found in a header and source file
 	/// </summary>
-	[ToolMode("FixIncludePaths", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class FixIncludePathsMode : ToolMode
+	internal sealed class FixIncludePathsMode : IToolMode<FixIncludePathsMode>
 	{
+		public static string Name => "FixIncludePaths";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
@@ -53,7 +55,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

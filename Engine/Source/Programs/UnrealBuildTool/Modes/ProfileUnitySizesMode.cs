@@ -14,9 +14,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Profiles different unity sizes and prints out the different size and its timings
 	/// </summary>
-	[ToolMode("ProfileUnitySizes", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class ProfileUnitySizesMode : ToolMode
+	internal sealed class ProfileUnitySizesMode : IToolMode<ProfileUnitySizesMode>
 	{
+		public static string Name => "ProfileUnitySizes";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Set of filters for files to include in the database. Relative to the root directory, or to the project file.
@@ -112,7 +114,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

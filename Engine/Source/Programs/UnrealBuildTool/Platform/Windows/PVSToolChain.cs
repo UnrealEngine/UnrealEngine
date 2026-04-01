@@ -370,9 +370,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Special mode for gathering all the messages into a single output file
 	/// </summary>
-	[ToolMode("PVSGather", ToolModeOptions.None)]
-	class PVSGatherMode : ToolMode
+	internal sealed class PVSGatherMode : IToolMode<PVSGatherMode>
 	{
+		public static string Name => "PVSGather";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the input file list
@@ -429,7 +431,7 @@ namespace UnrealBuildTool
 		/// <param name="arguments">List of command line arguments</param>
 		/// <returns>Always zero, or throws an exception</returns>
 		/// <param name="logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 			arguments.CheckAllArgumentsUsed();

@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// Systems that need to be configured to execute a tool mode
 	/// </summary>
 	[Flags]
-	enum ToolModeOptions
+	internal enum ToolModeOptions
 	{
 		/// <summary>
 		/// Do not initialize anything
@@ -59,39 +59,7 @@ namespace UnrealBuildTool
 		UseStartupTraceListener = 128,
 	}
 
-	/// <summary>
-	/// Attribute used to specify options for a UBT mode.
-	/// </summary>
-	[AttributeUsage(AttributeTargets.Class)]
-	sealed class ToolModeAttribute : Attribute
-	{
-		/// <summary>
-		/// Name of this mode
-		/// </summary>
-		public string Name { get; }
-
-		/// <summary>
-		/// Options for executing this mode
-		/// </summary>
-		public ToolModeOptions Options { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="name">Name of the mode</param>
-		/// <param name="options">Options for this mode</param>
-		public ToolModeAttribute(string name, ToolModeOptions options)
-		{
-			Name = name;
-			Options = options;
-		}
-	}
-
-	/// <summary>
-	/// Base class for standalone UBT modes. Different modes can be invoked using the -Mode=[Name] argument on the command line, where [Name] is determined by 
-	/// the ToolModeAttribute on a ToolMode derived class. The log system will be initialized before calling the mode, but little else.
-	/// </summary>
-	abstract class ToolMode
+	internal interface IToolMode
 	{
 		/// <summary>
 		/// Entry point for this command.
@@ -99,6 +67,24 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">List of command line arguments</param>
 		/// <param name="Logger"></param>
 		/// <returns>Exit code for the process</returns>
-		public abstract Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger);
+		abstract Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger);
+	}
+
+	/// <summary>
+	/// Base interface for standalone UBT modes. Different modes can be invoked using the -Mode=[Name] argument on the command line.
+	/// The log system will be initialized before calling the mode, but little else.
+	/// </summary>
+	internal interface IToolMode<TToolMode> : IToolMode where TToolMode : IToolMode<TToolMode>, new()
+	{
+
+		/// <summary>
+		/// The name of this tool mode.
+		/// </summary>
+		static abstract string Name { get; }
+
+		/// <summary>
+		/// The options for this tool mode.
+		/// </summary>
+		static abstract ToolModeOptions Options { get; }
 	}
 }

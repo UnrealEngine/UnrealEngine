@@ -14,9 +14,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Queries information about the targets supported by a project
 	/// </summary>
-	[ToolMode("QueryTargets", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance)]
-	class QueryTargetsMode : ToolMode
+	internal sealed class QueryTargetsMode : IToolMode<QueryTargetsMode>
 	{
+		public static string Name => "QueryTargets";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the project file to query
@@ -56,7 +58,7 @@ namespace UnrealBuildTool
 		/// <param name="arguments">Command line arguments</param>
 		/// <returns></returns>
 		/// <param name="logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 

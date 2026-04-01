@@ -12,9 +12,11 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool.Modes
 {
-	[ToolMode("ClRepro", ToolModeOptions.UseStartupTraceListener)]
-	class ClReproMode : ToolMode
+	internal sealed class ClReproMode : IToolMode<ClReproMode>
 	{
+		public static string Name => "ClRepro";
+		public static ToolModeOptions Options => ToolModeOptions.UseStartupTraceListener;
+
 		[CommandLine("-InputCpp=", Required = true)]
 		public FileReference? InputCpp { get; set; } = null;
 
@@ -151,7 +153,7 @@ namespace UnrealBuildTool.Modes
 			return 0;
 		}
 
-		public override Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 

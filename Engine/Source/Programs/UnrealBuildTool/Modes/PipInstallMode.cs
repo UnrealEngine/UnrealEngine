@@ -16,9 +16,11 @@ namespace UnrealBuildTool.Modes
 	/// <summary>
 	/// Identifies plugins with python requirements and attempts to install all dependencies using pip.
 	/// </summary>
-	[ToolMode("PipInstall", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class PipInstallMode : ToolMode
+	internal sealed class PipInstallMode : IToolMode<PipInstallMode>
 	{
+		public static string Name => "PipInstall";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		private enum ActionBits : byte
 		{
 			NoOp = 0,
@@ -77,7 +79,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger"></param>
 		/// <returns>Exit code</returns>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// HACK: This env var must be cleared or it carries into python subprocesses and python sys.executable detection breaking venvs
 			Environment.SetEnvironmentVariable("PYTHONEXECUTABLE", null);

@@ -16,9 +16,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Aggregates clang timing information files together into one monolithic breakdown file.
 	/// </summary>
-	[ToolMode("AggregateClangTimingInfo", ToolModeOptions.None)]
-	class AggregateClangTimingInfo : ToolMode
+	internal sealed class AggregateClangTimingInfo : IToolMode<AggregateClangTimingInfo>
 	{
+		public static string Name => "AggregateClangTimingInfo";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		public class ClangTrace
 		{
 			public class TraceEvent
@@ -169,7 +171,7 @@ namespace UnrealBuildTool
 
 		private readonly ConcurrentDictionary<FileReference, ClangTrace> ClangTraceCache = new();
 
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
 			IEnumerable<FileReference> SourceFiles = (await FileReference.ReadAllLinesAsync(ManifestFile)).Select(x => new FileReference(x));

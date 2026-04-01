@@ -35,9 +35,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Writes all metadata files at the end of a build (receipts, version files, etc...). This is implemented as a separate mode to allow it to be done as part of the action graph.
 	/// </summary>
-	[ToolMode("WriteMetadata", ToolModeOptions.None)]
-	class WriteMetadataMode : ToolMode
+	internal sealed class WriteMetadataMode : IToolMode<WriteMetadataMode>
 	{
+		public static string Name => "WriteMetadata";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		/// <summary>
 		/// Version number for output files. This is not used directly, but can be appended to command-line invocations of the tool to ensure that actions to generate metadata are updated if the output format changes. 
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
@@ -58,7 +60,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).

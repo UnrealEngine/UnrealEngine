@@ -15,12 +15,14 @@ namespace UnrealBuildTool
 	/// Parses an MSVC timing info file generated from cl-filter to turn it into a form that can be used by other tooling.
 	/// This is implemented as a separate mode to allow it to be done as part of the action graph.
 	/// </summary>
-	[ToolMode("ParseMsvcTimingInfo", ToolModeOptions.None)]
-	class ParseMsvcTimingInfoMode : ToolMode
+	internal sealed class ParseMsvcTimingInfoMode : IToolMode<ParseMsvcTimingInfoMode>
 	{
+		public static string Name => "ParseMsvcTimingInfo";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		const string TimingDataRegex = @"^\t\t(?<Indent>\t*)(?<Name>[^\t]+):\s*(?<Duration>[0-9\.]+)s$";
 
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference InputFile = Arguments.GetFileReference("-TimingFile=");
 

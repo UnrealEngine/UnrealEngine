@@ -14,9 +14,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generate a clang compile_commands file for a target
 	/// </summary>
-	[ToolMode("InlineGeneratedCpps", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class InlineGeneratedCpps : ToolMode
+	internal sealed class InlineGeneratedCpps : IToolMode<InlineGeneratedCpps>
 	{
+		public static string Name => "InlineGeneratedCpps";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
@@ -54,7 +56,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

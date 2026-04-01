@@ -9,9 +9,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Invokes the deployment handler for a target.
 	/// </summary>
-	[ToolMode("Deploy", ToolModeOptions.BuildPlatforms)]
-	class DeployMode : ToolMode
+	internal sealed class DeployMode : IToolMode<DeployMode>
 	{
+		public static string Name => "Deploy";
+		public static ToolModeOptions Options => ToolModeOptions.BuildPlatforms;
+
 		/// <summary>
 		/// If we are just running the deployment step, specifies the path to the given deployment settings
 		/// </summary>
@@ -24,7 +26,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Apply the arguments
 			Arguments.ApplyTo(this);

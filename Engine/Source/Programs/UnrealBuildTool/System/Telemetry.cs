@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 				"eteventstream",
 				Environment.UserName,
 				UnrealBuildTool.SessionIdentifier,
-				UnrealBuildTool.BuildMode,
+				UnrealBuildTool.CurrentMode,
 				Get()._descriptor,
 				buildBranchName,
 				Unreal.IsBuildMachine(),

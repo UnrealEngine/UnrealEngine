@@ -1228,9 +1228,11 @@ namespace UnrealBuildTool
 		}
 	}
 
-	[ToolMode("ApplePostBuildSync", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms)]
-	class ApplePostBuildSyncMode : ToolMode
+	internal sealed class ApplePostBuildSyncMode : IToolMode<ApplePostBuildSyncMode>
 	{
+		public static string Name => "ApplePostBuildSync";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms;
+
 		[CommandLine("-Input=", Required = true)]
 		public FileReference? InputFile = null;
 
@@ -1244,7 +1246,7 @@ namespace UnrealBuildTool
 		[CommandLine("-noEntitlements")]
 		public bool bNoEntitlements;
 
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();

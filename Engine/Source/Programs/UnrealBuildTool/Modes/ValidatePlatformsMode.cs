@@ -11,9 +11,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Validates the various platforms to determine if they are ready for building
 	/// </summary>
-	[ToolMode("ValidatePlatforms", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsForValidation | ToolModeOptions.SingleInstance)]
-	class ValidatePlatformsMode : ToolMode
+	internal sealed class ValidatePlatformsMode : IToolMode<ValidatePlatformsMode>
 	{
+		public static string Name => "ValidatePlatforms";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsForValidation | ToolModeOptions.SingleInstance;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Platforms to validate
@@ -40,7 +42,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Output a message if there are any arguments that are still unused
 			Arguments.ApplyTo(this);

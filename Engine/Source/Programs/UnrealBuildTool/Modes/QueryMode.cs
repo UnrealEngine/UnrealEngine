@@ -87,9 +87,11 @@ namespace UnrealBuildTool
 		public List<string> Configurations { get; set; } = [];
 	}
 
-	[ToolMode("Query", ToolModeOptions.BuildPlatforms | ToolModeOptions.XmlConfig | ToolModeOptions.UseStartupTraceListener)]
-	class QueryMode : ToolMode
+	internal sealed class QueryMode : IToolMode<QueryMode>
 	{
+		public static string Name => "Query";
+		public static ToolModeOptions Options => ToolModeOptions.BuildPlatforms | ToolModeOptions.XmlConfig | ToolModeOptions.UseStartupTraceListener;
+
 		[CommandLine("-LogDirectory=")]
 		public DirectoryReference? LogDirectory = null;
 
@@ -122,7 +124,7 @@ namespace UnrealBuildTool
 
 		private readonly BuildConfiguration BuildConfiguration = new();
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 

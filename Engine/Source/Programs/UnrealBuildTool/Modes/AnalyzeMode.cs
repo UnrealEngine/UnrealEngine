@@ -14,11 +14,13 @@ namespace UnrealBuildTool.Modes
 	/// <summary>
 	/// Outputs information about the given target, including a module dependecy graph (in .gefx format and list of module references)
 	/// </summary>
-	[ToolMode("Analyze", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	internal class AnalyzeMode : ToolMode
+	internal sealed class AnalyzeMode : IToolMode<AnalyzeMode>
 	{
+		public static string Name => "Analyze";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		/// <inheritdoc/>
-		public override Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 

@@ -9,9 +9,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generates documentation from reflection data
 	/// </summary>
-	[ToolMode("WriteDocumentation", ToolModeOptions.None)]
-	class WriteDocumentationMode : ToolMode
+	internal sealed class WriteDocumentationMode : IToolMode<WriteDocumentationMode>
 	{
+		public static string Name => "WriteDocumentation";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		/// <summary>
 		/// Enum for the type of documentation to generate
 		/// </summary>
@@ -40,7 +42,7 @@ namespace UnrealBuildTool
 		/// Entry point for this command
 		/// </summary>
 		/// <returns></returns>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();

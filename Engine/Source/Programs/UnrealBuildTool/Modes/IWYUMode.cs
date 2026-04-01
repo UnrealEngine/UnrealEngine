@@ -220,9 +220,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Profiles different unity sizes and prints out the different size and its timings
 	/// </summary>
-	[ToolMode("IWYU", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class IWYUMode : ToolMode
+	internal sealed class IWYUMode : IToolMode<IWYUMode>
 	{
+		public static string Name => "IWYU";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Specifies the file to use for logging.
 		/// </summary>
@@ -380,7 +382,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -2618,7 +2620,7 @@ namespace UnrealBuildTool
 			{
 				UEBuildModule Module = Kvp.Value;
 				Writer.WriteStartObject(Kvp.Key);
-				Writer.WriteString("Name", Module.Name);
+				Writer.WriteString(nameof(Module.Name), Module.Name);
 				Writer.WriteString("Directory", Module.ModuleDirectory.FullName);
 				Writer.WriteString("IWYUSupport", Module.Rules.IWYUSupport.ToString());
 

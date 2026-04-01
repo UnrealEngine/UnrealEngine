@@ -615,9 +615,11 @@ namespace UnrealBuildTool.Modes
 	/// <summary>
 	/// Invoke UHT
 	/// </summary>
-	[ToolMode("UnrealHeaderTool", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.ShowExecutionTime)]
-	class UnrealHeaderToolMode : ToolMode
+	internal sealed class UnrealHeaderToolMode : IToolMode<UnrealHeaderToolMode>
 	{
+		public static string Name => "UnrealHeaderTool";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Directory for saved application settings (typically Engine/Programs)
 		/// </summary>
@@ -699,7 +701,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			try
 			{

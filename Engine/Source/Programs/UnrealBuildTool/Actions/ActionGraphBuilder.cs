@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -318,19 +317,13 @@ namespace UnrealBuildTool
 		/// <param name="Type">Type of the action</param>
 		/// <param name="Arguments">Arguments for the action</param>
 		/// <returns>New action instance</returns>
-		public static Action CreateRecursiveAction<T>(this IActionGraphBuilder Graph, ActionType Type, string Arguments) where T : ToolMode
+		public static Action CreateRecursiveAction<T>(this IActionGraphBuilder Graph, ActionType Type, string Arguments) where T : IToolMode<T>, new()
 		{
-			ToolModeAttribute? Attribute = typeof(T).GetCustomAttribute<ToolModeAttribute>();
-			if (Attribute == null)
-			{
-				throw new BuildException("Missing ToolModeAttribute on {0}", typeof(T).Name);
-			}
-
 			Action NewAction = Graph.CreateAction(Type);
 			NewAction.CommandPath = Unreal.DotnetPath;
 			NewAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			NewAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={Attribute.Name} {Arguments}";
-			NewAction.CommandDescription = Attribute.Name;
+			NewAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={T.Name} {Arguments}";
+			NewAction.CommandDescription = T.Name;
 			NewAction.bCanExecuteRemotely = false;
 			NewAction.bCanExecuteRemotelyWithSNDBS = false;
 			NewAction.bCanExecuteInUBA = false;

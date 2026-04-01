@@ -18,9 +18,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Aggregates parsed Visual C++ timing information files together into one monolithic breakdown file.
 	/// </summary>
-	[ToolMode("AggregateParsedTimingInfo", ToolModeOptions.None)]
-	class AggregateParsedTimingInfo : ToolMode
+	internal sealed class AggregateParsedTimingInfo : IToolMode<AggregateParsedTimingInfo>
 	{
+		public static string Name => "AggregateParsedTimingInfo";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		private TimingData? FileTimingData;
 		private readonly ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
 		private readonly ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
@@ -29,7 +31,7 @@ namespace UnrealBuildTool
 		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
 		private readonly object AddFileLock = new object();
 
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
 			string[] ParsedFileNames = await FileReference.ReadAllLinesAsync(ManifestFile);
