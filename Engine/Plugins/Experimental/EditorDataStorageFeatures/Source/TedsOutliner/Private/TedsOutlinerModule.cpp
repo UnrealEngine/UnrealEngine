@@ -16,6 +16,7 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Columns/TedsActorSocketColumns.h"
 #include "TedsAlertColumns.h"
@@ -140,6 +141,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
 		FVisibleInEditorColumn::StaticStruct(),
 		FTedsPrimaryPackageObjectTag::StaticStruct(),
+		FWorldPartitionPinnedColumn::StaticStruct(),
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(), // PackageShortName
 		FTedsActorMobilityColumn::StaticStruct(),
@@ -163,6 +165,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 	{
 		{FVisibleInEditorColumn::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
 		{FTedsPrimaryPackageObjectTag::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
+		{FWorldPartitionPinnedColumn::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
 	};
 	
 	return FTedsOutlinerColumnDescription(OutColumns, OutColumnParams);
