@@ -1295,6 +1295,8 @@ private:
 		__try
 #endif
 		{
+			FPlatformProcess::SetThreadName(TEXT("CrashReportingThread"));
+
 			bool bStopThreadRequested = false;
 			while (!bStopThreadRequested)
 			{
