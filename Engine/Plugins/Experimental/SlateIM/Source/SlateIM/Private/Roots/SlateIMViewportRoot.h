@@ -4,16 +4,12 @@
 
 #if WITH_ENGINE
 #include "ISlateIMRoot.h"
+#include "SlateIMParametersFwd.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
 class SImWrapper;
 class SScaleBox;
-
-namespace SlateIM
-{
-	struct FViewportRootLayout;
-}
 
 class UGameViewportClient;
 class ULocalPlayer;

@@ -94,8 +94,13 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<SImWrapBox>();
 	}
 
-	void BeginHorizontalStack()
+	void BeginHorizontalStack(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginStack(Orient_Horizontal);
 	}
 
@@ -104,8 +109,13 @@ namespace SlateIM
 		EndStack();
 	}
 
-	void BeginVerticalStack()
+	void BeginVerticalStack(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginStack(Orient_Vertical);
 	}
 
@@ -114,8 +124,13 @@ namespace SlateIM
 		EndStack();
 	}
 
-	void BeginHorizontalWrap()
+	void BeginHorizontalWrap(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginWrap(Orient_Horizontal);
 	}
 
@@ -124,8 +139,13 @@ namespace SlateIM
 		EndWrap();
 	}
 
-	void BeginVerticalWrap()
+	void BeginVerticalWrap(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginWrap(Orient_Vertical);
 	}
 
@@ -136,11 +156,16 @@ namespace SlateIM
 
 	void BeginBorder(const FSlateBrush* BackgroundImage, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
+		BeginBorder(BackgroundImage, {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginBorder(const FSlateBrush* BackgroundImage, const FBorderParams& Params)
+	{
 		TSharedPtr<SImCompoundWidget> ContainerWidget;
 
 		// Note widget scope must fall out of scope before we push container or else we are pushing this new container into itself instead of into its parent
 		{
-			FWidgetScope<SImCompoundWidget> Scope(ContentPadding, HAlign_Fill, VAlign_Fill, false);
+			FWidgetScope<SImCompoundWidget> Scope(Params.ContentPadding, HAlign_Fill, VAlign_Fill, false);
 			ContainerWidget = Scope.GetWidget();
 
 			if (!ContainerWidget)
@@ -152,9 +177,9 @@ namespace SlateIM
 
 
 			ContainerWidget->SetBackgroundImage(BackgroundImage);
-			ContainerWidget->SetContentPadding(ContentPadding);
-			ContainerWidget->SetAbsorbMouse(bAbsorbMouse);
-			ContainerWidget->SetOrientation(Orientation);
+			ContainerWidget->SetContentPadding(Params.ContentPadding);
+			ContainerWidget->SetAbsorbMouse(Params.bAbsorbMouse);
+			ContainerWidget->SetOrientation(Params.Orientation);
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
@@ -162,7 +187,12 @@ namespace SlateIM
 
 	void BeginBorder(const FName BorderStyleName, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
-		BeginBorder(FAppStyle::GetBrush(BorderStyleName), Orientation, bAbsorbMouse, ContentPadding);
+		BeginBorder(FAppStyle::GetBrush(BorderStyleName), {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginBorder(const FName BorderStyleName, const FBorderParams& Params)
+	{
+		BeginBorder(FAppStyle::GetBrush(BorderStyleName), Params);
 	}
 
 	void EndBorder()
@@ -171,6 +201,11 @@ namespace SlateIM
 	}
 
 	bool BeginScrollBox(EOrientation Orientation)
+	{
+		return BeginScrollBox({.Orientation = Orientation});
+	}
+
+	bool BeginScrollBox(const FScrollBoxParams& Params)
 	{
 		TSharedPtr<SImScrollBox> ContainerWidget;
 
@@ -183,7 +218,7 @@ namespace SlateIM
 			{
 				ContainerWidget =
 					SNew(SImScrollBox)
-					.Orientation(Orientation)
+					.Orientation(Params.Orientation)
 					.OnUserScrolled_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](float Offset)
 					{
 						FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
@@ -207,12 +242,22 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<SImScrollBox>();
 	}
 
+	void BeginPopUp(const FName BorderStyleName, const FPopUpParams& Params)
+	{
+		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), Params);
+	}
+
 	void BeginPopUp(const FName BorderStyleName, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
-		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), Orientation, bAbsorbMouse, ContentPadding);
+		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
 	}
 
 	void BeginPopUp(const FSlateBrush* BorderBrush, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
+	{
+		BeginPopUp(BorderBrush, {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginPopUp(const FSlateBrush* BorderBrush, const FPopUpParams& Params)
 	{
 		TSharedPtr<SImPopUp> ContainerWidget;
 		{
@@ -236,7 +281,7 @@ namespace SlateIM
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
-		SlateIM::BeginBorder(BorderBrush, Orientation, bAbsorbMouse, ContentPadding);
+		SlateIM::BeginBorder(BorderBrush, Params.Orientation, Params.bAbsorbMouse, Params.ContentPadding);
 	}
 
 	void EndPopUp()
@@ -493,7 +538,12 @@ namespace SlateIM
 		BeginTableColumn(ColumnID);
 	}
 
-	void AddTableColumn(const FName& ColumnID, const FStringView& ColumnLabel)
+	void AddTableColumn(const FName& ColumnID, const FStringView& Label)
+	{
+		AddTableColumn(ColumnID, {.Label = Label});
+	}
+
+	void AddTableColumn(const FName& ColumnID, const FTableColumnParams& Params)
 	{
 		FSlateIMAlignmentState AlignmentState = FSlateIMManager::Get().SaveAlignmentState();
 
@@ -505,10 +555,10 @@ namespace SlateIM
 
 		NextTableColumn(ColumnID);
 
-		if (!ColumnLabel.IsEmpty())
+		if (!Params.Label.IsEmpty())
 		{
 			FSlateIMManager::Get().RestoreAlignmentState(AlignmentState);
-			SlateIM::Text(ColumnLabel);
+			SlateIM::Text(Params.Label);
 		}
 
 		EndTableColumn();
@@ -645,6 +695,10 @@ namespace SlateIM
 
 	bool BeginTableRowChildren(uint32 ParentRowId, bool bDefaultExpanded)
 	{
+		return BeginTableRowChildren({.ParentRowId = ParentRowId, .bDefaultExpanded = bDefaultExpanded});
+	}
+	bool BeginTableRowChildren(const FTableRowChildrenParams& Params)
+	{
 		// If there's an open cell, close it
 		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
 		{
@@ -657,37 +711,37 @@ namespace SlateIM
 			return false;
 		}
 
-		ParentRow->SetRowId(ParentRowId);
+		ParentRow->SetRowId(Params.ParentRowId);
 
 		SlateIM::BeginTableRow();
 
-		if (ParentRowId != 0)
+		if (Params.ParentRowId != 0)
 		{
 			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
 			{
 				// If the default expanded state is true, we have a state because the default is unexpanded.
-				bool bHasExpansionState = bDefaultExpanded;
-				bool bExpanded = bDefaultExpanded;
+				bool bHasExpansionState = Params.bDefaultExpanded;
+				bool bExpanded = Params.bDefaultExpanded;
 				TSharedPtr<ISlateIMContainer> GrandParent = ParentRow->GetParent();
 
 				if (GrandParent->IsA<FSlateIMTableBody>())
 				{
 					TSharedPtr<FSlateIMTableBody> GrandParentRow = StaticCastSharedPtr<FSlateIMTableBody>(GrandParent);
 					
-					if (GrandParentRow->HasSavedExpansionState(ParentRowId))
+					if (GrandParentRow->HasSavedExpansionState(Params.ParentRowId))
 					{
 						bHasExpansionState = true;
-						bExpanded = GrandParentRow->GetSavedExpansionState(ParentRowId, bDefaultExpanded);
+						bExpanded = GrandParentRow->GetSavedExpansionState(Params.ParentRowId, Params.bDefaultExpanded);
 					}
 				}
 				else
 				{
 					TSharedPtr<FSlateIMTableRow> GrandParentBody = StaticCastSharedPtr<FSlateIMTableRow>(GrandParent);
 
-					if (GrandParentBody->HasSavedExpansionState(ParentRowId))
+					if (GrandParentBody->HasSavedExpansionState(Params.ParentRowId))
 					{
 						bHasExpansionState = true;
-						bExpanded = GrandParentBody->GetSavedExpansionState(ParentRowId, bDefaultExpanded);
+						bExpanded = GrandParentBody->GetSavedExpansionState(Params.ParentRowId, Params.bDefaultExpanded);
 					}
 				}
 
