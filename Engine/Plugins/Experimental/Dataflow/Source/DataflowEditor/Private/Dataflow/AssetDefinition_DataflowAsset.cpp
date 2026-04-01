@@ -9,6 +9,8 @@
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowInstance.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
+#include "Dataflow/SDataflowTemplatePicker.h"
 #include "Dialog/SMessageDialog.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
@@ -18,7 +20,6 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
-
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataflowAsset)
 
@@ -213,6 +214,79 @@ namespace UE::DataflowAssetDefinitionHelpers
 		}
 
 		return true;
+	}
+
+	/**
+	 * Shows the Dataflow template picker dialog and applies the user's choice directly onto Asset:
+	 *   - Template : duplicates the chosen template and embeds it into Asset (owned, no standalone flags).
+	 *   - Existing asset : sets the selected shared UDataflow on Asset without duplication.
+	 *   - None / Cancelled : leaves Asset unchanged.
+	 *
+	 * Asset must implement IDataflowInstanceInterface for the Template/ExistingAsset paths to take effect.
+	 * Always returns true — the picker is a single non-repeating step with no sub-dialogs.
+	 */
+	bool SetDataflowFromTemplatePicker(UObject* Asset)
+	{
+		const TArray<FDataflowTemplateOption> Templates =
+			FDataflowTemplateRegistry::Get().GetTemplateOptions(Asset->GetClass());
+
+		const FDataflowPickerResult PickerResult = SDataflowTemplatePicker::ShowModal(
+			Templates,
+			FSlateApplication::Get().GetActiveTopLevelWindow());
+
+		switch (PickerResult.Type)
+		{
+		case EDataflowPickerResult::Template:
+		{
+			IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Asset);
+			if (!Interface)
+			{
+				return true;
+			}
+
+			// Load the chosen template; nullptr means Blank (TemplateId == NAME_None).
+			const FString TemplatePath = PickerResult.TemplateId.ToString();
+			UDataflow* const Source = (TemplatePath.IsEmpty() || PickerResult.TemplateId.IsNone())
+				? nullptr
+				: LoadObject<UDataflow>(nullptr, *TemplatePath);
+
+			// Embed a duplicate of the template, or a new empty graph for Blank.
+			// Embedded dataflows are owned by the asset — no standalone/public flags.
+			UDataflow* Embedded = Source
+				? DuplicateObject<UDataflow>(Source, Asset, TEXT("EmbeddedDataflow"))
+				: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), TEXT("EmbeddedDataflow"), RF_Transactional);
+
+			if (Embedded)
+			{
+				if (Source)
+				{
+					Embedded->ClearFlags(RF_Public | RF_Standalone);
+					Embedded->SetFlags(RF_Transactional);
+				}
+				Interface->GetDataflowInstance().SetDataflowAsset(Embedded);
+				Asset->Modify();
+			}
+			return true;
+		}
+
+		case EDataflowPickerResult::ExistingAsset:
+		{
+			// Reference the selected asset directly — no duplication.
+			IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Asset);
+			UDataflow* const SharedDataflow = Cast<UDataflow>(PickerResult.SelectedAsset.GetAsset());
+			if (Interface && SharedDataflow)
+			{
+				Interface->GetDataflowInstance().SetDataflowAsset(SharedDataflow);
+				Asset->Modify();
+			}
+			return true;
+		}
+
+		case EDataflowPickerResult::None:
+		case EDataflowPickerResult::Cancelled:
+		default:
+			return true;
+		}
 	}
 
 	// Create a new UDataflow if one doesn't already exist for the Asset

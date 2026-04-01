@@ -35,6 +35,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	// Create a new UDataflow if one doesn't already exist for the Cloth Asset
 	DATAFLOWEDITOR_API UObject* NewOrOpenDataflowAsset(const UObject* Asset);
+	
+	// Set dataflow from a template picked by the user
+	DATAFLOWEDITOR_API bool SetDataflowFromTemplatePicker(UObject* Asset);
 
 	// Determine whether or not a UDataflow can be opened directly in the Dataflow Editor
 	DATAFLOWEDITOR_API bool CanOpenDataflowAssetInEditor(const UObject* DataflowAsset);
