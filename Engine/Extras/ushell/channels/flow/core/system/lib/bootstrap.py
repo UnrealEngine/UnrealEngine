@@ -637,6 +637,7 @@ class _Sources(object):
     def get_age(self) -> float:
         deps = (
             Path(sys.executable),
+            Path(sys.executable).parent,
             Path(__file__).parent.parent / "version",
             *(self._sources.values()),
         )

@@ -14,14 +14,15 @@ class Boot(flow.cmd.Cmd):
 
     def print_title(self):
         lines = (
-            "         _       _ _ ",
+            "        ._.      _ _ ",
             " _ _ ___| |_ ___| | |",
             "| | |_ -|   | -_| | |",
-            "|___|___|_|_|___|_|_|",
+            "|___|___|_|_|___|_|_| ",
         )
-        print("\x1b[93m", end="")
         for i, line in enumerate(lines):
-            print("  ", line, sep="")
+            # print(f"  \x1b[9{i + 2};4m", end="")
+            u = ";4" if i == 3 else ""
+            print(" ", f"\x1b[9{i + 1}{u}m ", line, "\x1b[0m", sep="")
         print("\n\x1b[0m", end="")
 
     def main(self):
