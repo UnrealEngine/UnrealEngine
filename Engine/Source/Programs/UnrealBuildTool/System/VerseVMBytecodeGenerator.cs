@@ -994,7 +994,8 @@ namespace UnrealBuildTool
 				.Arg("Signal", Role.Use, Arity.Optional)
 				.Arg("ThunkArg", Role.Use)
 				.Arg("SwitchIndexValue", Role.Use)
-				.Const("bResetSignal", "bool", "false");
+				.Const("bResetSignal", "bool", "false")
+				.Yields();
 
 			Inst("BeginAwait");
 			Inst("AwaitSuccess");

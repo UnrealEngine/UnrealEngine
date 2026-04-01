@@ -482,10 +482,13 @@ FOp* FindUnwindPC(VProcedure& Procedure, FOp& Op)
 	auto HandleOp = []<typename TOp>(TOp& Op) -> FOp* {
 		return &Op + 1;
 	};
+	auto HandleOpEndTask = [](FOpEndTask& Op) -> FOp* {
+		return &Op;
+	};
 	auto HandleOpYield = [](FOpYield& Op) {
 		return Op.ResumeOffset.GetLabeledPC();
 	};
-	FOp* NextPC = DispatchOp(Op, FOverloaded{HandleOp, HandleOpYield});
+	FOp* NextPC = DispatchOp(Op, FOverloaded{HandleOp, HandleOpEndTask, HandleOpYield});
 	uint32 BytecodeOffset = Procedure.BytecodeOffset(*NextPC);
 
 	auto UnwindEdges = TArrayView{Procedure.GetUnwindEdgesBegin(), static_cast<int32>(Procedure.NumUnwindEdges)};
@@ -970,6 +973,10 @@ static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 		Fact.BytecodeOffsets.Add(Procedure.BytecodeOffset(&Op + 1));
 		return true;
 	};
+	auto HandleOpEndTask = [&](FOpEndTask& Op) {
+		Fact.BytecodeOffsets.Add(Procedure.BytecodeOffset(&Op));
+		return true;
+	};
 	auto HandleOpYield = [&](FOpYield& Op) {
 		Fact.BytecodeOffsets.Empty();
 		Fact.BytecodeOffsets.Add(Procedure.BytecodeOffset(Op.ResumeOffset.GetLabeledPC()));
@@ -983,7 +990,7 @@ static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 		Fact.BytecodeOffsets.Add(Procedure.BytecodeOffset(&Op + 1));
 		return true;
 	};
-	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpYield, HandleOpCall});
+	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpEndTask, HandleOpYield, HandleOpCall});
 }
 } // namespace ReachingResumptions
 
