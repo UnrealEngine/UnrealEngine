@@ -2303,7 +2303,7 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	if (LightType == LightType_Rect)
 	{
 		FRectLightSceneProxy* RectProxy = (FRectLightSceneProxy*)LightSceneInfo->Proxy;
-		RectProxy->RectAtlasId = RectLightAtlas::AddTexture(RectProxy->SourceTexture, RectProxy->SourceTextureScaleOffset); 
+		RectProxy->RectAtlasId = RectLightAtlas::AddTexture(ShaderPlatform, RectProxy->SourceTexture, RectProxy->SourceTextureScaleOffset);
 	}
 
 	// Register IES texture
