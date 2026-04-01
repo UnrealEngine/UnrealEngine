@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31808.319
+# Visual Studio Version 18
+VisualStudioVersion = 18.3.11520.95 d18.3
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeServer", "HordeServer\HordeServer.csproj", "{199841BA-0C0D-4019-9795-08618F7CD0D3}"
 EndProject
@@ -11,6 +11,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Core", "..\Shared
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Shared", "Shared", "{84144B9A-C142-4656-96C8-1D23B9A1C63D}"
 	ProjectSection(SolutionItems) = preProject
+		..\Shared\.editorconfig = ..\Shared\.editorconfig
 		..\Shared\Directory.Build.props = ..\Shared\Directory.Build.props
 		..\Shared\UnrealEngine.CSharp.targets = ..\Shared\UnrealEngine.CSharp.targets
 		..\Shared\UnrealEngine.csproj.props = ..\Shared\UnrealEngine.csproj.props

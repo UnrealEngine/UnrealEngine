@@ -57,7 +57,7 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Object used for controlling access to the access tokens and active sessions list
 		/// </summary>
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new Lock();
 
 		/// <summary>
 		/// The list of active leases.

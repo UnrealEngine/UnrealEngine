@@ -50,7 +50,7 @@ namespace HordeAgent.Services
 		Task _serverTask = Task.CompletedTask;
 		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
 
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new Lock();
 		readonly Dictionary<ByteString, WaitingClient> _waitingClients = new Dictionary<ByteString, WaitingClient>();
 		readonly Dictionary<ByteString, TaskCompletionSource<TcpClient?>> _waitingLeases = new Dictionary<ByteString, TaskCompletionSource<TcpClient?>>();
 

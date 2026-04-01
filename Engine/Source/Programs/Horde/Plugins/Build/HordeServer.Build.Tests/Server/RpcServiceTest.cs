@@ -295,7 +295,7 @@ namespace HordeServer.Tests.Server
 				using (ZipArchive archive = new (stream, ZipArchiveMode.Create, leaveOpen: true))
 				{
 					ZipArchiveEntry entry = archive.CreateEntry(FileName);
-					await using (Stream entryStream = entry.Open())
+					await using (Stream entryStream = await entry.OpenAsync(cancellationToken))
 					{
 						await entryStream.WriteAsync(fileData, cancellationToken);
 					}

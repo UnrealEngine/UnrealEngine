@@ -10,7 +10,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <Configurations>Debug;Release;Analyze</Configurations>
     <AssemblyName>UnrealToolbox</AssemblyName>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <NoWarn>$(NoWarn);CA1501</NoWarn>
@@ -19,11 +18,11 @@
   </PropertyGroup>
   
   <PropertyGroup Condition="'$(EnableForTPS)'=='true'">
-     <TargetFramework>net8.0-windows</TargetFramework>
+     <TargetFramework>net10.0-windows</TargetFramework>
    </PropertyGroup>
 
   <PropertyGroup Condition="'$(EnableForTPS)'!='true'">
-     <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+     <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
      <WindowsSdkPackageVersion>10.0.17763.41</WindowsSdkPackageVersion>
    </PropertyGroup>
   
