@@ -27,6 +27,7 @@ UObject* UAbstractSkeletonSetBindingFactory::FactoryCreateNew(UClass* Class, UOb
 	}
 
 	TObjectPtr<UAbstractSkeletonSetBinding> NewSetBinding = NewObject<UAbstractSkeletonSetBinding>(InParent, Class, Name, FlagsToUse);
+	NewSetBinding->AddDefaultAttributes();
 
 	return NewSetBinding;
 }

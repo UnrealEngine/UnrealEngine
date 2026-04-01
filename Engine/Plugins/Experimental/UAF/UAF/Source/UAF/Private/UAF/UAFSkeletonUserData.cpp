@@ -210,6 +210,7 @@ UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(TNonNullPtr<USkeleton> 
 			(void)UserData->SetBinding->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
 			UserData->SetBinding->SetSkeleton(Skeleton);
+			UserData->SetBinding->AddDefaultAttributes();
 
 			CachedData.Skeleton = Skeleton;
 			CachedData.UserData = TStrongObjectPtr<UUAFSkeletonUserData>(UserData);

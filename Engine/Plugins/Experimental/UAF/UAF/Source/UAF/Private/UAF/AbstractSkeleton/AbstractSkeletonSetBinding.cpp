@@ -2,6 +2,7 @@
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
+#include "Animation/AnimRootMotionProvider.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -13,6 +14,7 @@ void UAbstractSkeletonSetBinding::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	AddDefaultAttributes();
 	FilterOrphanedBindings();
 #endif
 
@@ -128,42 +130,54 @@ const TConstArrayView<FAbstractSkeleton_BoneBinding> UAbstractSkeletonSetBinding
 
 // Attribute Bindings
 
+void UAbstractSkeletonSetBinding::AddDefaultAttributes()
+{
+	if (!ContainsAttribute(UE::Anim::IAnimRootMotionProvider::AttributeName))
+	{
+		AddAttributeToSet(FAnimationAttributeIdentifier(UE::Anim::IAnimRootMotionProvider::AttributeName, INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), NAME_None);
+	}
+}
+
 bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName)
 {
-	if (!SetCollection)
-	{
-		return false;
-	}
-
-	if (!SetCollection->HasSet(SetName) && SetName != NAME_None)
-	{
-		return false; // Set does not exist
-	}
-
 	if (IsAttributeInSet(Attribute))
 	{
-		return false; // Already exists in a set
+		return false; // Already exists in a named set
+	}
+
+	if (SetName != NAME_None)
+	{
+		if (!SetCollection || !SetCollection->HasSet(SetName))
+		{
+			return false; // Set does not exist
+		}
+
+		if (IsAttributeInSet(Attribute, NAME_None))
+		{
+			// Our attribute existed in the everything set, update it
+			FAbstractSkeleton_AttributeBinding* UnboundAttribute = AttributeBindings.FindByPredicate([Attribute, SetName](const FAbstractSkeleton_AttributeBinding& Binding)
+				{
+					return Binding.Attribute == Attribute && Binding.SetName == NAME_None;
+				});
+
+			if (ensure(UnboundAttribute))
+			{
+				Modify();
+
+				UnboundAttribute->SetName = SetName;
+				OnBindingsChanged();
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		}
 	}
 
 	if (IsAttributeInSet(Attribute, NAME_None))
 	{
-		FAbstractSkeleton_AttributeBinding* UnboundAttribute = AttributeBindings.FindByPredicate([Attribute, SetName](const FAbstractSkeleton_AttributeBinding& Binding)
-		{
-			return Binding.Attribute == Attribute && Binding.SetName == NAME_None;
-		});
-
-		if (ensure(UnboundAttribute))
-		{
-			Modify();
-
-			UnboundAttribute->SetName = SetName;
-			OnBindingsChanged();
-			return true;
-		}
-		else
-		{
-			return false;
-		}
+		return false;	// Already exists in the everything set
 	}
 
 	Modify();

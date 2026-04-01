@@ -76,6 +76,9 @@ public:
 		
 	// Attribute Bindings
 
+	// Adds all the default attributes that should always be present
+	UE_API void AddDefaultAttributes();
+
 	UE_API bool AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName);
 
 	// Note this function does two different things depending on the type of attribute provided.
