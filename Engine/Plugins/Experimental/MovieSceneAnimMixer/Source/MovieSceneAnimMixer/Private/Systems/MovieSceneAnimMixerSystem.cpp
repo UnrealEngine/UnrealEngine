@@ -588,6 +588,8 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 					{
 						Program->AppendTaskPtr(MixerEntry->BlendTask.Pin());
 						MixerEntry->BlendTask = nullptr;
+						// Per-bone mask blends can leave rotations un-normalized.
+						Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
 					}
 					else
 					{
