@@ -128,9 +128,29 @@ namespace EpicGames.Horde.Commits
 			=> value?.ToString();
 	}
 
+	class CommitIdWithOrderJsonConverter : JsonConverter<CommitIdWithOrder>
+	{
+		/// <inheritdoc/>
+		public override CommitIdWithOrder? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+			=> reader.TokenType switch
+			{
+				JsonTokenType.Number => CommitIdWithOrder.FromPerforceChange(reader.GetInt32()),
+				JsonTokenType.String => ParseString(reader.GetString()!),
+				_ => throw new JsonException("Invalid commit id")
+			};
+
+		static CommitIdWithOrder ParseString(string s) => Int32.TryParse(s, out int change)
+				? CommitIdWithOrder.FromPerforceChange(change)
+				: new CommitIdWithOrder(s, 0);
+
+		/// <inheritdoc/>
+		public override void Write(Utf8JsonWriter writer, CommitIdWithOrder value, JsonSerializerOptions options) => writer.WriteStringValue(value.Name);
+	}
+
 	/// <summary>
 	/// Variant of <see cref="CommitId"/> including a value that allows it to be used for ordering.
 	/// </summary>
+	[JsonConverter(typeof(CommitIdWithOrderJsonConverter))]
 	public class CommitIdWithOrder : CommitId, IEquatable<CommitIdWithOrder>, IComparable<CommitIdWithOrder>
 	{
 		/// <summary>
