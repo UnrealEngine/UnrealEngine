@@ -78,7 +78,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
 	bool bEnableCursorAcceleration = true;
 
-	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor, meta = (EditCondition = bEnableAnalogCursorAcceleration))
+	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor, meta = (EditCondition = bEnableCursorAcceleration))
 	float CursorAcceleration = 1500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
