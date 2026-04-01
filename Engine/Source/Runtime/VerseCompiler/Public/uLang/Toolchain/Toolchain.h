@@ -163,7 +163,7 @@ namespace uLang
          * 4. Post parse injections (from both toolchain and build context)
          */
         UE_API ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
-                                     const CUTF8StringView& TextSnippet,
+                                     const CUTF8String& TextSnippet,
                                      const SBuildContext& BuildContext,
                                      const uint32_t VerseVersion = Verse::Version::Default,
                                      const uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest);

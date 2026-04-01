@@ -202,7 +202,7 @@ SBuildResults CProgramBuildManager::BuildProject(const CSourceProject& SourcePro
     return _Toolchain->BuildProject(SourceProject, BuildContext, _ProgramContext);
 }
 
-ECompilerResult CProgramBuildManager::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext)
+ECompilerResult CProgramBuildManager::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8String& TextSnippet, const SBuildContext& BuildContext)
 {
     return _Toolchain->ParseSnippet(OutVst, TextSnippet, BuildContext);
 }

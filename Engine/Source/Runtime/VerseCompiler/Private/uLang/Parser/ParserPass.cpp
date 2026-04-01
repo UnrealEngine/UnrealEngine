@@ -2932,7 +2932,7 @@ protected:
 
 //-------------------------------------------------------------------------------------------------
 void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
-	const CUTF8StringView& TextSnippet,
+	const CUTF8String& TextSnippet,
 	const SBuildContext& BuildContext,
 	const uint32_t VerseVersion,
 	const uint32_t UploadedAtFNVersion) const
@@ -2944,13 +2944,8 @@ void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
 		SGenerateVst::EParseBehaviour::ParseAll,
 		VerseVersion, UploadedAtFNVersion);
 
-	// The parser relies on a non-null and null terminated string. So we need to copy
-	// the string view to ensure it has null termination.
-	// TODO: Either add a `CUTF8NullTerminatedStringView` or just pass in a ref to a
-	// `CUTF8String` instead?
-	CUTF8String Copy(TextSnippet);
-	const uint64_t ByteLen = Copy.ByteLen();
-	const char8_t* const Data = reinterpret_cast<const char8_t*>(Copy.AsUTF8());
+	const uint64_t ByteLen = TextSnippet.ByteLen();
+	const char8_t* const Data = reinterpret_cast<const char8_t*>(TextSnippet.AsUTF8());
 
 	SGenerateVst::ResultType Result = Verse::Grammar::File(VstGenerator, ByteLen, Data);
 
