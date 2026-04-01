@@ -132,6 +132,7 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		UE_INTERNAL UE_API TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
+		UE_INTERNAL UE_API void SetAutoAudition(bool bInAutoAudition);
 		UE_INTERNAL UE_API void SetIsPublic(bool bInIsPublic);
 #endif // WITH_EDITOR
 
@@ -153,8 +154,8 @@ namespace UE::Subsonic
 		bool bIsPublic = true;
 
 #if WITH_EDITORONLY_DATA
-		// If true, execute this event as soon as an audition executor is created
-		UPROPERTY(EditAnywhere, Category = "Event", meta = (EditCondition = bIsPublic))
+		// If true, execute this event as soon as an audition executor is created.
+		UPROPERTY(EditAnywhere, Transient, Category = "Event", meta = (EditCondition = bIsPublic))
 		bool bAutoAudition = false;
 
 		UPROPERTY(EditAnywhere, Category = "Event")

@@ -18,6 +18,7 @@
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STreeView.h"
 
 
 namespace UE::Subsonic
@@ -125,7 +126,11 @@ namespace UE::Subsonic
 			TSharedRef<SHandleVariantTableRow> InitDraggableEventRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 
 			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
+			void OnEventTree_GetChildren(TSharedPtr<FHandleVariant> InParent, TArray<TSharedPtr<FHandleVariant>>& OutChildren);
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
+
+			void ExpandAllEvents();
+			void CollapseAllEvents();
 
 			void RebuildEventTree(bool bRebuildListView = false);
 
@@ -146,8 +151,9 @@ namespace UE::Subsonic
 			TSharedPtr<FTabManager::FStack> ParametersStack;
 			TStrongObjectPtr<USubsonicCollectionParametersView> ParametersView;
 
-			TArray<TSharedPtr<FHandleVariant>> EventTreeHandles;
-			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventTreeView;
+			TArray<TSharedPtr<FHandleVariant>> EventTreeRootHandles;
+			TMap<FName, TArray<TSharedPtr<FHandleVariant>>> EventTreeChildHandles;
+			TSharedPtr<STreeView<TSharedPtr<FHandleVariant>>> EventTreeView;
 			FString EventViewFilter;
 
 			// Value names of selectable actions in event tree view
@@ -158,6 +164,10 @@ namespace UE::Subsonic
 			TSharedPtr<ISinglePropertyView> CollectionView;
 
 			FDelegateHandle StaleBindingsDelegateHandle;
+
+			// Tracks the last time each event was test-executed via the play button,
+			// used to Lerp the button green and fade back to white.
+			TMap<FName, double> EventExecuteLerpTimes;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic

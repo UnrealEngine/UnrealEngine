@@ -266,6 +266,11 @@ namespace UE::Subsonic
 		return ActionCollection;
 	}
 
+	void FSubsonicEvent::SetAutoAudition(bool bInAutoAudition)
+	{
+		bAutoAudition = bInAutoAudition;
+	}
+
 	void FSubsonicEvent::SetIsPublic(bool bInIsPublic)
 	{
 		bIsPublic = bInIsPublic;
