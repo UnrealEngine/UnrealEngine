@@ -21,7 +21,8 @@ namespace UnrealBuildTool.Rules
 					"MediaUtils",
 					"RenderCore",
 					"RHI",
-					"MetalRHI"
+					"MetalRHI",
+					"AvfMedia"
 				});
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
@@ -31,10 +32,6 @@ namespace UnrealBuildTool.Rules
 					"Media",
 				});
 
-			PublicIncludePathModuleNames.AddRange(
-				new string[] {
-					"AvfMedia",
-				});
 
 			PublicFrameworks.AddRange(
 				new string[] {
