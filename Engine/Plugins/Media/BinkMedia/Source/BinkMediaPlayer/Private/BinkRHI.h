@@ -16,27 +16,27 @@ struct FBinkTextures
 	// --- Lifecycle -----------------------------------------------------------
 
 	// Full creation (CPU + GPU). Must be called on the render thread.
-	static FBinkTextures* Create(HBINK bink, void* user_ptr = nullptr);
+	BINKMEDIAPLAYER_API static FBinkTextures* Create(HBINK bink, void* user_ptr = nullptr);
 
 	// Creates only the CPU-side decode buffers and registers them with BinkHL.
 	// Safe to call from the game thread. GPU textures are created lazily on
 	// the render thread the first time Draw() is called.
-	static FBinkTextures* CreateCPU(HBINK bink, void* user_ptr = nullptr);
+	BINKMEDIAPLAYER_API static FBinkTextures* CreateCPU(HBINK bink, void* user_ptr = nullptr);
 
 	// Frees all GPU + CPU resources.
-	void Destroy();
+	BINKMEDIAPLAYER_API void Destroy();
 
 	// --- Per-frame draw setup (call before Draw) -----------------------------
 
-	void SetRenderTarget(FRHITexture* rt, ERenderTargetLoadAction load_action);
-	void SetDrawPosition(float x0, float y0, float x1, float y1);
-	void SetDrawCorners(float Ax, float Ay, float Bx, float By, float Cx, float Cy);
-	void SetSourceRect(float u0, float v0, float u1, float v1);
-	void SetAlphaSettings(float alpha, int32 draw_flags);
-	void SetHDRSettings(int32 tonemap, float exposure, int32 out_nits);
+	BINKMEDIAPLAYER_API void SetRenderTarget(FRHITexture* rt, ERenderTargetLoadAction load_action);
+	BINKMEDIAPLAYER_API void SetDrawPosition(float x0, float y0, float x1, float y1);
+	BINKMEDIAPLAYER_API void SetDrawCorners(float Ax, float Ay, float Bx, float By, float Cx, float Cy);
+	BINKMEDIAPLAYER_API void SetSourceRect(float u0, float v0, float u1, float v1);
+	BINKMEDIAPLAYER_API void SetAlphaSettings(float alpha, int32 draw_flags);
+	BINKMEDIAPLAYER_API void SetHDRSettings(int32 tonemap, float exposure, int32 out_nits);
 
 	// Draws the current Bink frame to the previously-set render target.
-	void Draw();
+	BINKMEDIAPLAYER_API void Draw();
 
 	// --- Internal state (treat as private) -----------------------------------
 
