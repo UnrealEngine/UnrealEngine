@@ -31,6 +31,9 @@ float3 OverlayIntensityColor;
 
 uint DebugViewMode;
 
+ByteAddressBuffer StreamingDeficitData;
+float4 StreamingDeficitColors[NUM_LOD_COLORATION_COLORS];
+
 #define SOBEL_WIREFRAME_FILTER_ONLY 0
 
 float3 ApplyWireframeFilter(uint2 PixelPosXY, uint DepthInt, float3 WireColor)
@@ -298,6 +301,11 @@ void ExportDebugViewPS(
 				OutColor = float4(SolidColor, 1.0f);
 			}
 		#endif
+			else if (DebugViewMode == DEBUG_VIEW_STREAMING_DEFICIT)
+			{
+				uint DeficitIndex = min(StreamingDeficitData.Load(InstanceData.PrimitiveId * 4), NUM_LOD_COLORATION_COLORS - 1u);
+				OutColor = float4(StreamingDeficitColors[DeficitIndex].rgb, 1.0f);
+			}
 			else
 			{
 				// Invalid debug mode mode

@@ -1306,6 +1306,10 @@ public:
 	UPROPERTY(globalconfig)
 	TArray<FLinearColor> StreamingAccuracyColors;
 
+	/** The colors used for streaming deficit debug view modes (green=fully streamed, red=high deficit). */
+	UPROPERTY(globalconfig)
+	TArray<FLinearColor> StreamingDeficitColors;
+
 	/** The visualization color when sk mesh not using skin cache. */
 	UPROPERTY(globalconfig)
 	FLinearColor GPUSkinCacheVisualizationExcludedColor;

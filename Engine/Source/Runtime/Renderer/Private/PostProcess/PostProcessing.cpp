@@ -2453,6 +2453,42 @@ void AddDebugViewPostProcessingPasses(
 		}
 		case DVSM_ShadowCasters:
 			break;
+		case DVSM_StreamingDeficit:
+		{
+			FLODColorationLegendInputs PassInputs{};
+			PassInputs.OverrideOutput = OverrideOutput;
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.Colors = GEngine->StreamingDeficitColors;
+
+			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
+			if (Flags.StreamingTextureDeficit)
+			{
+				PassInputs.Title = TEXT("Streaming Texture Deficit (Wanted - Resident)");
+				PassInputs.LeftLabel = TEXT("Fully Streamed");
+				PassInputs.RightLabel = TEXT("Starved");
+			}
+			else if (Flags.StreamingTextureResidency)
+			{
+				PassInputs.Title = TEXT("Streaming Texture Residency (Max - Resident)");
+				PassInputs.LeftLabel = TEXT("All Mips Loaded");
+				PassInputs.RightLabel = TEXT("Most Mips Missing");
+			}
+			else if (Flags.StreamingMeshLODDeficit)
+			{
+				PassInputs.Title = TEXT("Streaming Mesh LOD Deficit (Wanted - Resident)");
+				PassInputs.LeftLabel = TEXT("Fully Streamed");
+				PassInputs.RightLabel = TEXT("Starved");
+			}
+			else if (Flags.StreamingMeshLODResidency)
+			{
+				PassInputs.Title = TEXT("Streaming Mesh LOD Residency (Max - Resident)");
+				PassInputs.LeftLabel = TEXT("All LODs Loaded");
+				PassInputs.RightLabel = TEXT("Most LODs Missing");
+			}
+
+			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
+			break;
+		}
 		default:
 			ensure(false);
 			break;

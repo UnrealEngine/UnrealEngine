@@ -2091,8 +2091,54 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 		{
 			struct Local
 			{
+				static void BuildStreamingDeficitMenu(UToolMenu* Menu, IsViewModeSupportedDelegate IsViewModeSupported)
+				{
+					{
+						FToolMenuSection& Section = Menu->AddSection(
+							"LevelViewportStreamingDeficit", LOCTEXT("StreamingDeficitModesHeader", "Streaming Deficit")
+						);
+
+						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
+							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingTextureDeficitMode, VMI_StreamingTextureDeficit
+						);
+
+						UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
+							IsViewModeSupported, Section, FEditorViewportCommands::Get().StreamingTextureResidencyMode, VMI_StreamingTextureResidency
+						);
+
+						// Mesh LOD streaming modes are not shown in editor — mesh LODs are always fully loaded in editor.
+						// Use console commands (viewmode StreamingMeshLODDeficit/StreamingMeshLODResidency) in cooked builds.
+					}
+				}
+			};
+
+			if (!IsViewModeSupported.IsBound()
+				|| (IsViewModeSupported.Execute(VMI_StreamingTextureDeficit) || IsViewModeSupported.Execute(VMI_StreamingMeshLODDeficit)))
+			{
+				FUIAction MenuAction;
+				MenuAction.GetActionCheckState = BuildParentCheckStateForCommands(InMenu->Context, {
+					FEditorViewportCommands::Get().StreamingTextureDeficitMode,
+					FEditorViewportCommands::Get().StreamingTextureResidencyMode
+				});
+
+				Section.AddSubMenu(
+					"VisualizeGroupedStreamingDeficit",
+					LOCTEXT("VisualizeGroupedStreamingDeficitDisplayName", "Streaming Deficit"),
+					LOCTEXT("GroupedStreamingDeficitMenu_ToolTip", "Select a mode for streaming deficit visualization"),
+					FNewToolMenuDelegate::CreateStatic(&Local::BuildStreamingDeficitMenu, IsViewModeSupported),
+					MenuAction,
+					EUserInterfaceActionType::RadioButton,
+					/* bInOpenSubMenuOnClick = */ false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.LOD")
+				);
+			}
+		}
+
+		{
+			struct Local
+			{
 				static void BuildGeometryInspectionMenu(UToolMenu* Menu,
-					IsViewModeSupportedDelegate IsViewModeSupported, 
+					IsViewModeSupportedDelegate IsViewModeSupported,
 					const TWeakPtr<SEditorViewport> EditorViewportWeakPtr)
 				{
 					{

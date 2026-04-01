@@ -444,6 +444,10 @@ private:
 		SetLightMapDensity(false);
 		SetLODColoration(false);
 		SetHLODColoration(false);
+		SetStreamingTextureDeficit(false);
+		SetStreamingTextureResidency(false);
+		SetStreamingMeshLODDeficit(false);
+		SetStreamingMeshLODResidency(false);
 		SetVisualizeGPUSkinCache(false);
 		SetVisualizeLWCComplexity(false);
 		SetVisualizeShadowCasters(false);

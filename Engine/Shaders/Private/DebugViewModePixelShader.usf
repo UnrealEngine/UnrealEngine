@@ -508,6 +508,12 @@ float4 VisualizeGPUSkinCache(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 	return ApplyDebugColor(DebugInputs, bIsFrontFace, SkinCacheDebugColor);
 }
 
+float4 VisualizeStreamingDeficit(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
+{
+	float3 Color = DebugViewModeStruct.LODColors[clamp(LODIndex, 0, NUM_LOD_COLORATION_COLORS - 1)].rgb;
+	return ApplyDebugColor(DebugInputs, bIsFrontFace, Color);
+}
+
 #if !OUTPUT_PIXEL_DEPTH_OFFSET
 #define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #else
@@ -581,6 +587,10 @@ void Main(
 		DebugAux = InstanceId;
 		VisualizeColor = float4(1, 1, 1, 1);
 		bApplyDebugShading = true;
+	}
+	else if (VisualizeMode == DVSM_StreamingDeficit)
+	{
+		VisualizeColor = VisualizeStreamingDeficit(DebugInputs, bIsFrontFace);
 	}
 
 	if (bApplyDebugShading)
