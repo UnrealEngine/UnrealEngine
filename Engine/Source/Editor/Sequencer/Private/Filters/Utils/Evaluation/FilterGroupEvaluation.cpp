@@ -40,63 +40,69 @@ void FRecursiveFilterOverrides::AddOverride(const FSequencerTrackFilter& InFilte
 namespace FilterGroup
 {
 template<EItemFilterState TStopCondition, typename TCombineFunc> requires std::is_invocable_r_v<EItemFilterState, TCombineFunc, EItemFilterState, EItemFilterState>
-static FFilterGroupEvaluation Evaluate(
+static EItemFilterState Evaluate(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InOverrides,
+	FRecursiveFilterOverrides& InOutOverrides,
 	TCombineFunc&& InCombineFunc
 	)
 {
-	FFilterGroupEvaluation Result;
-	EItemFilterState& ItemResult = Result.ItemResult;
-	FRecursiveFilterOverrides& NewOverrides = Result.NewRecursiveOverrides;
-	ItemResult = EItemFilterState::DoNotCare;
-	NewOverrides = InOverrides;
+	EItemFilterState CombinedResult = EItemFilterState::DoNotCare;
 	
 	for (const FSequencerTrackFilter* Filter : InFilters)
 	{
-		const TOptional<EItemFilterState> Override = InOverrides.FindOverride(*Filter);
-		const FFilterResult FilterResult = Override 
-			? FFilterResult(*Override, EFilterResultFlags::ApplyResultToChildren) 
-			: Filter->Evaluate(InItem);
-		
-		if (EnumHasAnyFlags(FilterResult.Flags, EFilterResultFlags::ApplyResultToChildren))
+		const EItemFilterState FilterResult = EvaluateSingle(InItem, *Filter, InOutOverrides);
+		CombinedResult = InCombineFunc(CombinedResult, FilterResult);
+		if (CombinedResult == TStopCondition) // Short-circuit evaluation of the other filters, to skip unneeded evaluation.
 		{
-			NewOverrides.AddOverride(*Filter, FilterResult.ItemState);
-		}
-		
-		ItemResult = InCombineFunc(Result.ItemResult, FilterResult.ItemState);
-		if (ItemResult == TStopCondition) // Short-circuit evaluation of the other filters, to skip unneeded evaluation.
-		{
-			return Result;
+			return CombinedResult;
 		}
 	}
 	
-	return Result;
+	return CombinedResult;
 }
 }
 
-FFilterGroupEvaluation EvaluateDisjunctive(
+EItemFilterState EvaluateDisjunctive(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	FRecursiveFilterOverrides& InOutOverrides
 	)
 {
-	return FilterGroup::Evaluate<EItemFilterState::Include>(InItem, InFilters, InOverrides, [](EItemFilterState Left, EItemFilterState Right)
+	return FilterGroup::Evaluate<EItemFilterState::Include>(InItem, InFilters, InOutOverrides, [](EItemFilterState Left, EItemFilterState Right)
 	{
 		return CombineDisjunctive(Left, Right);
 	});
 }
 
-FFilterGroupEvaluation EvaluateConjunctive(
+EItemFilterState EvaluateConjunctive(
 	const TViewModelPtr<IOutlinerExtension>& InItem,
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters, 
-	const FRecursiveFilterOverrides& InOverrides
+	FRecursiveFilterOverrides& InOutOverrides
 	)
 {
-	return FilterGroup::Evaluate<EItemFilterState::Exclude>(InItem, InFilters, InOverrides, [](EItemFilterState Left, EItemFilterState Right)
+	return FilterGroup::Evaluate<EItemFilterState::Exclude>(InItem, InFilters, InOutOverrides, [](EItemFilterState Left, EItemFilterState Right)
 	{
 		return CombineConjunctive(Left, Right);
 	});
+}
+
+EItemFilterState EvaluateSingle(
+	const TViewModelPtr<IOutlinerExtension>& InItem,
+	const FSequencerTrackFilter& InFilter,
+	FRecursiveFilterOverrides& InOutOverrides
+	)
+{
+	const TOptional<EItemFilterState> Override = InOutOverrides.FindOverride(InFilter);
+	const FFilterResult FilterResult = Override 
+		? FFilterResult(*Override, EFilterResultFlags::ApplyResultToChildren) 
+		: InFilter.Evaluate(InItem);
+		
+	if (EnumHasAnyFlags(FilterResult.Flags, EFilterResultFlags::ApplyResultToChildren))
+	{
+		InOutOverrides.AddOverride(InFilter, FilterResult.ItemState);
+	}
+	
+	return FilterResult.ItemState;
 }
 }

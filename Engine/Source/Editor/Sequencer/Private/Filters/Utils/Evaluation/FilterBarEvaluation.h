@@ -35,28 +35,14 @@ struct FSequencerFilterContext
 	
 	TFilterArray<TNotNull<FSequencerTrackFilter*>> CustomTextFilters;
 	
-	/** @return Whether the search can be stopped early for a subtree when all overrides are set. Text filters, etc. need to be run on all children. */
-	bool HasOnlyCachedFilters() const
+	/** @return The number of active filters. */
+	int32 NumFilters() const
 	{
-		return !TextFilter 
-			// HideIsolate doesn't implement Evaluate right now. If you implement it in the future, you can remove this here and add a FRecursiveFilterOverrides member to FSequencerFilterOverrides.
-			&& !HideIsolate 
-			&& CustomTextFilters.IsEmpty(); 
-	}
-};
-
-/** Overrides requires by FSequencerFilterBar */
-struct FSequencerFilterOverrides
-{
-	/** Overrides for FSequencerFilterContext::CommonFilters */
-	FRecursiveFilterOverrides CommonOverrides;
-	/** Overrides for FSequencerFilterContext::InternalFilters */
-	FRecursiveFilterOverrides InternalOverrides;
-	
-	bool HasOverrideForAllFilters(const FSequencerFilterContext& InContext) const
-	{
-		return CommonOverrides.Overrides.Num() == InContext.CommonFilters.Num() 
-			&& InternalOverrides.Overrides.Num() == InContext.InternalFilters.Num();
+		return static_cast<int32>(TextFilter.IsSet()) 
+			+ static_cast<int32>(HideIsolate.IsSet()) 
+			+ CommonFilters.Num()
+			+ InternalFilters.Num()
+			+ CustomTextFilters.Num();
 	}
 };
 
@@ -67,7 +53,7 @@ struct FSequencerFilterEvaluation
 	EItemFilterState ItemResult;
 	
 	/** The new overrides to apply to children of the item. */
-	FSequencerFilterOverrides NewOverrides;
+	FRecursiveFilterOverrides NewOverrides;
 };
 
 /** Calls FSequencerFilterBase::OnPreFilter on all filters that require it. */
@@ -77,6 +63,6 @@ void InvokePreFilter(const FSequencerFilterContext& InFilters);
 FSequencerFilterEvaluation EvaluateSequencerFilterBar(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	const FSequencerFilterContext& InFilters,
-	const FSequencerFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides
 	);
 }

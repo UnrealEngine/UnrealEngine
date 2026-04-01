@@ -338,7 +338,7 @@ private:
 	bool FilterNodesRecursiveNew(
 		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
 		const UE::Sequencer::FSequencerFilterContext& InFilters,
-		const UE::Sequencer::FSequencerFilterOverrides& InOverrides
+		const UE::Sequencer::FRecursiveFilterOverrides& InOverrides
 		);
 	
 	/** Invoked when the text filter changes. */

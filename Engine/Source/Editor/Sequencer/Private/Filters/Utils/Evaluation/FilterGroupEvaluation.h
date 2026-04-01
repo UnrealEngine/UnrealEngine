@@ -38,27 +38,24 @@ struct FRecursiveFilterOverrides
 	void AddOverride(const FSequencerTrackFilter& InFilter, EItemFilterState InOverride);
 };
 
-/** Result of EvaluateFiltersOnItem. */
-struct FFilterGroupEvaluation
-{
-	/** Indicates what to do with the item. */
-	EItemFilterState ItemResult;
-	
-	/** The new overrides to apply to children of the item. */
-	FRecursiveFilterOverrides NewRecursiveOverrides;
-};
-
 /** Runs all filters and returns Include if any filter passes. */
-FFilterGroupEvaluation EvaluateDisjunctive(
+EItemFilterState EvaluateDisjunctive(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	FRecursiveFilterOverrides& InOutOverrides
 	);
 
 /** Runs all filters and returns Include if all filters pass. */
-FFilterGroupEvaluation EvaluateConjunctive(
+EItemFilterState EvaluateConjunctive(
 	const TViewModelPtr<IOutlinerExtension>& InItem, 
 	TConstArrayView<TNotNull<FSequencerTrackFilter*>> InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	FRecursiveFilterOverrides& InOutOverrides
+	);
+
+/** Runs the filter and appends its result to FRecursiveFilterOverrides if the filter reports that the result applies to child items. */
+EItemFilterState EvaluateSingle(
+	const TViewModelPtr<IOutlinerExtension>& InItem,
+	const FSequencerTrackFilter& InFilter,
+	FRecursiveFilterOverrides& InOutOverrides
 	);
 }

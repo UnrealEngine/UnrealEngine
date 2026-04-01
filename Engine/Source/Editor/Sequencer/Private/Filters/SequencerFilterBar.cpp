@@ -1622,7 +1622,7 @@ void FSequencerFilterBar::FilterNodesNew()
 bool FSequencerFilterBar::FilterNodesRecursiveNew(
 	const TViewModelPtr<IOutlinerExtension>& InStartNode,
 	const FSequencerFilterContext& InFilters,
-	const FSequencerFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides
 	)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
@@ -1653,8 +1653,8 @@ bool FSequencerFilterBar::FilterNodesRecursiveNew(
 	const bool bAllFiltersPassed = PassesFilterState(EvaluationResult.ItemResult);
 	bool bAnyChildPassed = false;
 	
-	// Some filters, such as text filters, need to be run on all children. If we're not evaluating text filters, we can optimize by trimming the tree.
-	const bool bHasOverrideForAllFilters = InFilters.HasOnlyCachedFilters() && EvaluationResult.NewOverrides.HasOverrideForAllFilters(InFilters);
+	// Some filters, such as text filters, need to be run on all children. If every filter has overrides, we can optimize by trimming the subtree.
+	const bool bHasOverrideForAllFilters = InFilters.NumFilters() == EvaluationResult.NewOverrides.Overrides.Num();
 	if (bHasOverrideForAllFilters)
 	{
 		bAnyChildPassed = bAllFiltersPassed;
