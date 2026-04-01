@@ -992,11 +992,18 @@ void STmvMediaTranscodeList::OnTranscodeListItemEvent(const UTmvMediaTranscodeLi
 	UTmvMediaTranscodeList* CurrentList = ListHandle ? ListHandle->Get() : nullptr;
 	if (CurrentList && CurrentList == InList)
 	{
-		// todo: For item modified event, just refresh the modified item.
 		FTmvMediaTranscodeJobListItem::RefreshList(JobList, CurrentList);
 		if (JobListView)
 		{
-			JobListView->RebuildList();
+			// For ItemsModified, skip RebuildList() — it destroys and recreates row widgets mid-click,
+			// which clears the bChangedSelectionOnMouseDown flag on the clicked row. This causes the
+			// subsequent mouse-up to skip signaling the selection change, so the parameters panel
+			// never refreshes when switching jobs. Row attribute bindings pick up the updated cached
+			// values on the next paint without requiring a full rebuild.
+			if (InArgs.Type != ETmvMediaTranscodeListItemEventType::ItemsModified)
+			{
+				JobListView->RebuildList();
+			}
 			if (InArgs.Type == ETmvMediaTranscodeListItemEventType::ItemsRemoved || InArgs.Type == ETmvMediaTranscodeListItemEventType::ItemsReordered)
 			{
 				JobListView->ClearSelection();
