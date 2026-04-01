@@ -39,7 +39,6 @@
 #include "SEditorViewportGridPanel.h"
 #include "ToolMenus.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "RenderUtils.h"
 
@@ -226,32 +225,24 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 			VerticalBox->AddSlot()
 			.AutoHeight()
 			[
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-				SNew(SInvalidationPanel)
-				.UseDynamicInvalidation(true)
-				[
-#endif
-					SNew(SBox)
-					.Visibility_Lambda(
-						[bHasOldViewportToolbar, bHasLegacyUpgradedToolbar = bLegacyToolbarIsAutomaticallyUpgradable]() -> EVisibility
+				SNew(SBox)
+				.Visibility_Lambda(
+					[bHasOldViewportToolbar, bHasLegacyUpgradedToolbar = bLegacyToolbarIsAutomaticallyUpgradable]() -> EVisibility
+					{
+						// Always show the new viewport toolbar if there is no old one.
+						if (!bHasOldViewportToolbar)
 						{
-							// Always show the new viewport toolbar if there is no old one.
-							if (!bHasOldViewportToolbar)
-							{
-								return EVisibility::Visible;
-							}
-							// In the case of the old toolbar being upgraded, don't show it twice
-							PRAGMA_DISABLE_DEPRECATION_WARNINGS
-							return (UE::UnrealEd::ShowNewViewportToolbars() && (!bHasLegacyUpgradedToolbar || !UE::UnrealEd::ShowOldViewportToolbars())) ? EVisibility::Visible: EVisibility::Collapsed;
-							PRAGMA_ENABLE_DEPRECATION_WARNINGS
+							return EVisibility::Visible;
 						}
-					)
-					[
-						NewViewportToolbar.ToSharedRef()
-					]
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+						// In the case of the old toolbar being upgraded, don't show it twice
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						return (UE::UnrealEd::ShowNewViewportToolbars() && (!bHasLegacyUpgradedToolbar || !UE::UnrealEd::ShowOldViewportToolbars())) ? EVisibility::Visible: EVisibility::Collapsed;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					}
+				)
+				[
+					NewViewportToolbar.ToSharedRef()
 				]
-#endif
 			];
 			// clang-format on
 		}

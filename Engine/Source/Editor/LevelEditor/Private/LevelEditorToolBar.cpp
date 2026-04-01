@@ -6,7 +6,6 @@
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
@@ -1607,89 +1606,80 @@ TSharedRef< SWidget > FLevelEditorToolBar::MakeLevelEditorToolBar( const TShared
 
 	// Create the tool bar!
 	return
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-		SNew(SInvalidationPanel)
-		.UseDynamicInvalidation(true)
+		SNew(SOverlay)
+		+SOverlay::Slot()
 		[
-#endif
-			SNew(SOverlay)
-			+SOverlay::Slot()
-			[
-				SNew(SImage)
-				.Image(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").BackgroundBrush)
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SBorder)
-					.Padding(0.f)
-					.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
-					.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-					[
-						UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.ModesToolBar", MenuContext)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SBorder)
-					.Padding(0.f)
-					.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
-					.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-					[
-						UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.AssetsToolBar", MenuContext)
-					]
-				
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				[
-					SNew(SBorder)
-					.Padding(0.f)
-					.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
-					[
-						UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.PlayToolBar", MenuContext) // Always enabled
-					]
-				
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.FillWidth(1.0f)
-				[
-					SNew(SBorder)
-					.Padding(0.f)
-					.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
-					.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-					[
-						UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.User", MenuContext)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				.AutoWidth()
-				.Padding(0.0f, 0.0f, 7.0f, 0.0f)
-				[
-					SNew(SBorder)
-					.Visibility_Lambda([]
-					{
-						return UE::Editor::Private::CVarLevelEditorToolbarSettingsValue != 0 ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-					.Padding(0.f)
-					.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
-					.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-					[
-						UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.SettingsToolBar", MenuContext)
-					]
-				]
-			]
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SImage)
+			.Image(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").BackgroundBrush)
 		]
-#endif
-		;
+		+ SOverlay::Slot()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				[
+					UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.ModesToolBar", MenuContext)
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				[
+					UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.AssetsToolBar", MenuContext)
+				]
+				
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			[
+				SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+				[
+					UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.PlayToolBar", MenuContext) // Always enabled
+				]
+				
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillWidth(1.0f)
+			[
+				SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				[
+					UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.User", MenuContext)
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 7.0f, 0.0f)
+			[
+				SNew(SBorder)
+				.Visibility_Lambda([]
+				{
+					return UE::Editor::Private::CVarLevelEditorToolbarSettingsValue != 0 ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.Padding(0.f)
+				.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				[
+					UToolMenus::Get()->GenerateWidget("LevelEditor.LevelEditorToolBar.SettingsToolBar", MenuContext)
+				]
+			]
+		];
 }
 
 static void MakeScalabilityMenu( UToolMenu* InMenu )
