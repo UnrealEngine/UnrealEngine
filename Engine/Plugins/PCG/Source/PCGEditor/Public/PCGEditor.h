@@ -615,6 +615,7 @@ private:
 	void RefreshViews();
 
 	void UpdateDefaultExecutionSource();
+	void ReleaseDefaultExecutionSource(bool bCollectGarbage = false);
 
 	void CloseInvalidDocuments();
 
