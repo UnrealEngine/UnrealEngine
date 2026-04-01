@@ -478,6 +478,45 @@ public:
 	}
 
 	//////////////////////////////////////////////////
+	// Reference types
+
+	FTraceWriterEventBuilder& Field(uint32 Index, UE::Trace::FEventRef8 Value)
+	{
+		if (CheckValidPodField(Index, ETraceWriterFieldType::Reference8, 1))
+		{
+			Fields[Index].SetData(&Value.Id, 1);
+		}
+		return *this;
+	}
+
+	FTraceWriterEventBuilder& Field(uint32 Index, UE::Trace::FEventRef16 Value)
+	{
+		if (CheckValidPodField(Index, ETraceWriterFieldType::Reference16, 2))
+		{
+			Fields[Index].SetData(&Value.Id, 2);
+		}
+		return *this;
+	}
+
+	FTraceWriterEventBuilder& Field(uint32 Index, UE::Trace::FEventRef32 Value)
+	{
+		if (CheckValidPodField(Index, ETraceWriterFieldType::Reference32, 4))
+		{
+			Fields[Index].SetData(&Value.Id, 4);
+		}
+		return *this;
+	}
+
+	FTraceWriterEventBuilder& Field(uint32 Index, UE::Trace::FEventRef64 Value)
+	{
+		if (CheckValidPodField(Index, ETraceWriterFieldType::Reference64, 8))
+		{
+			Fields[Index].SetData(&Value.Id, 8);
+		}
+		return *this;
+	}
+
+	//////////////////////////////////////////////////
 	// AnsiString
 
 	/** Construct field from an FAnsiStringView. */
