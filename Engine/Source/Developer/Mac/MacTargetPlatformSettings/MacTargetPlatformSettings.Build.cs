@@ -32,6 +32,7 @@ public class MacTargetPlatformSettings : ModuleRules
             PublicDependencyModuleNames.AddRange(
                 new string[] {
                     "CookedEditor",
+					"RHI",
                 }
             );
             PrivateDependencyModuleNames.Add("Engine");

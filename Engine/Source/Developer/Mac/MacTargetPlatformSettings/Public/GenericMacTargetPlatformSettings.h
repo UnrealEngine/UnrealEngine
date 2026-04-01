@@ -11,6 +11,7 @@
 #include "Mac/MacPlatformProperties.h"
 
 #if WITH_ENGINE
+#include "RHI.h"
 #include "TextureResource.h"
 #include "StaticMeshResources.h"
 #endif // WITH_ENGINE
@@ -55,6 +56,33 @@ public:
 		if (Feature == ETargetPlatformFeatures::CanCookPackages)
 		{
 			return HAS_EDITOR_DATA;
+		}
+		
+		if(Feature == ETargetPlatformFeatures::MobileRendering)
+		{
+			static bool bEnableMobileRenderingFeatureOnMac = false;
+
+#if WITH_ENGINE
+			static bool bHasCachedValue = false;
+			if (!bHasCachedValue)
+			{
+				TArray<FName> TargetedShaderFormats;
+				GetAllTargetedShaderFormats(TargetedShaderFormats);
+
+				for (const FName& Format : TargetedShaderFormats)
+				{
+					if (IsMobilePlatform(ShaderFormatToLegacyShaderPlatform(Format)))
+					{
+						bEnableMobileRenderingFeatureOnMac = true;
+						break;
+					}
+				}
+				
+				bHasCachedValue = true;
+			}
+#endif
+			
+			return bEnableMobileRenderingFeatureOnMac;
 		}
 
 		return TSuper::SupportsFeature(Feature);
