@@ -241,6 +241,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 
 				if (!bHasValidCursorTarget)
 				{
+					LastCursorTargetTransform = FSlateRenderTransform();
 					SetNormalizedCursorPosition(FVector2D::ZeroVector);
 				}
 			}
