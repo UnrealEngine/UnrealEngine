@@ -15,4 +15,7 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 
 	/** Remove unskinned bones to reduce animation cost */
 	void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh);
+
+	/** Set bOptimizeForInstancing on all LODs so the mesh works efficiently with ISMKs */
+	void SetOptimizeForInstancing(TNotNull<USkeletalMesh*> Mesh);
 };

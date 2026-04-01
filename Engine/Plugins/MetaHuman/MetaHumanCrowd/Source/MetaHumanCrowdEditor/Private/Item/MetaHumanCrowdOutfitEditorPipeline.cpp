@@ -109,6 +109,8 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
 			}
 
+			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
+
 			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
 			// Try to keep the asset name short by leaving the outfit name out of it, since the 
 			// outfit name is already part of the folder path.

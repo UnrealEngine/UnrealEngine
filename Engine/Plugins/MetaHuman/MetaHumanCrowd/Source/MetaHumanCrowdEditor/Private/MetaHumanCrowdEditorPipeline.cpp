@@ -159,6 +159,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				{
 					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.BodyMesh);
 				}
+
+				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(GeneratedAssets.BodyMesh);
 			}
 
 			FInstancedStruct ItemBuildOutput;
@@ -327,6 +329,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			{
 				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(HeadMesh);
 			}
+
+			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(HeadMesh);
 		}
 	}
 

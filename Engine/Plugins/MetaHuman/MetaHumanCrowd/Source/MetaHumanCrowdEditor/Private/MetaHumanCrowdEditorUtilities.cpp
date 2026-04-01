@@ -68,4 +68,13 @@ void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh)
 	MeshBoneReduction.ReduceBoneCounts(Mesh, ForceKeepBones, BonesToRemove, /* LODIndex */ 0, /* bIncludeBelowLODs */ true);
 }
 
+void SetOptimizeForInstancing(TNotNull<USkeletalMesh*> Mesh)
+{
+	for (int32 LODIndex = 0; LODIndex < Mesh->GetLODNum(); LODIndex++)
+	{
+		FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+		LODInfo->BuildSettings.bOptimizeForInstancing = true;
+	}
+}
+
 } // namespace UE::MetaHuman::CrowdEditorUtilities

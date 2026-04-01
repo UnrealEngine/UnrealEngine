@@ -4,6 +4,7 @@
 
 #include "Item/MetaHumanCrowdGroomPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
@@ -1041,6 +1042,8 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			Params.OuterForGeneratedObjects, 
 			SkelMeshName))
 		{
+			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(CardSkelMesh);
+
 			// Rebuild to recalculate bounds
 			CardSkelMesh->Build();
 
