@@ -41,7 +41,7 @@ FRigUnit_RunAnimNode_Execute()
 		return;
 	}
 	
-	if (!AnimNode.IsValid())
+	if (!RootAnimNode.IsValid())
 	{
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
 		return;
@@ -91,7 +91,7 @@ FRigUnit_RunAnimNode_Execute()
 	if (WorkData.AnimNodeInstance == nullptr)
 	{
 		// allocate AnimNode instance
-		WorkData.AnimNodeInstance = AnimNode.Get()->CreateInstance(Context);
+		WorkData.AnimNodeInstance = RootAnimNode.Get()->CreateInstance(Context);
 	}
 
 	TRACE_UAF_MODULE(ModuleInstance);
