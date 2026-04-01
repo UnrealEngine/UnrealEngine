@@ -192,7 +192,7 @@ public:
 			}
 		}
 		else
-		{
+		{ //-V523
 			for (const auto& KVP : UsageStats)
 			{
 				COOK_STAT(UsageStatsMap.Add(FString::Printf(TEXT("%s: %s.%s"), *GraphPath, *GetCacheName(), *KVP.Key), KVP.Value));

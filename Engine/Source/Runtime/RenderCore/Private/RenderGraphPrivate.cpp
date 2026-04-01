@@ -674,7 +674,7 @@ FRDGScopeState::FState::FState(bool bInImmediate, bool bInParallelExecute)
 		case ERDGScopeMode::TopLevelOnly:
 		case ERDGScopeMode::AllEvents:
 			// Override to a higher level in some cases
-			if (bRDGChannelEnabled != 0)
+			if (bRDGChannelEnabled != 0) //-V547
 			{
 				LocalScopeMode = ERDGScopeMode::AllEventsAndPassNames;
 			}
