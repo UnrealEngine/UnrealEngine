@@ -26,6 +26,40 @@ DEFINE_LOG_CATEGORY_STATIC(LogDNAImporter, Log, All);
 
 #define LOCTEXT_NAMESPACE "DNAImport"
 
+static FDNAConfig AutoDetectDNAConfig(const FString& Path)
+{
+	FDNAConfig TempDNAConfig;
+	// Only the coordinate system and vertex count need to be checked
+	TempDNAConfig.Layers = static_cast<int32>(EDNADataLayer::GeometryWithoutBlendShapes);
+	TSharedPtr<IDNAReader> DNAReader = LoadDNAFromFile(Path, TempDNAConfig);
+	if (!DNAReader.IsValid())
+	{
+		return {};
+	}
+
+	const bool HasGeometry = (DNAReader->GetVertexPositionCount(0) != 0);
+	const bool IsLegacyDNAAsset = [DNAReader]()
+	{
+		const FString FNDB("FN");
+		const FString FNDB_V2("FN_MH_v2");
+		const FString DBName = DNAReader->GetDBName();
+		return (DBName == FNDB || DBName == FNDB_V2);
+	}();
+
+	FDNAConfig DNAConfig;
+	if (IsLegacyDNAAsset && !HasGeometry)
+	{
+		// FN DNAs are loaded into the legacy UE coordinate system to match the existing SkeletalMeshes that were
+		// imported from FBX. The Geometry presence check determines if the DNA is to be imported into this legacy
+		// environment where geometry was already present from FBX, or if this is a fresh import, where the SkeletalMesh
+		// will be generated from the DNA.
+		// The interchange module that handles SkeletalMesh generation from DNA relies on the DNA data being loaded
+		// into the proper UE coordinate system.
+		DNAConfig = FDNAConfig::Legacy();
+	}
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	return DNAConfig;
+}
 
 UDNA* UDNAImporter::ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes)
 {
@@ -154,7 +188,7 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	else
 	{
 		UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>();
-		DNAConfigHolder->Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+		DNAConfigHolder->Config = AutoDetectDNAConfig(Filename);
 		ImportTask->Options = DNAConfigHolder;
 	}
 
