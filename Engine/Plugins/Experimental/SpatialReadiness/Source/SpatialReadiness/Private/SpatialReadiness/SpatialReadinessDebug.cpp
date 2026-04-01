@@ -6,6 +6,7 @@
 #include "SpatialReadinessSimCallback.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsSolver.h"
 #include "Chaos/ParticleHandle.h"
 #include "Engine/World.h"
 

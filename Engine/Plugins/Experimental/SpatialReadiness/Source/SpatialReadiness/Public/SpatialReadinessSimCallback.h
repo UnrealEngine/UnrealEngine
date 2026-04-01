@@ -7,9 +7,9 @@
 #include "Chaos/Particle/ObjectState.h"
 #include "Chaos/Framework/HashMappedArray.h"
 #include "SpatialReadinessVolume.h"
-#include "PhysicsSolver.h"
 
 class FPhysScene_Chaos;
+struct FProxyTimestampBase;
 namespace Chaos
 {
 	class FSingleParticlePhysicsProxy;
