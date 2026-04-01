@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
@@ -46,29 +46,19 @@ namespace SlateIM
 
 	void GraphLine(const TArrayView<FVector2D>& Points, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& XViewRange, const FDoubleRange& YViewRange)
 	{
-		GraphLine(Points, {.XViewRange = XViewRange, .YViewRange = YViewRange, .LineColor = LineColor, .LineThickness = LineThickness});
-	}
-
-	void GraphLine(const TArrayView<FVector2D>& Points, const FGraphLinePointsParams& Params)
-	{
 		TSharedPtr<SImGraph> GraphWidget = GetCurrentGraphWidget();
 		if (ensureMsgf(GraphWidget, TEXT("Calling SlateIM::GraphLine() but the last widget is not a graph widget")))
 		{
-			GraphWidget->AddLineGraph(Points, Params);
+			GraphWidget->AddLineGraph(Points, LineColor, LineThickness, XViewRange, YViewRange);
 		}
 	}
 
 	void GraphLine(const TArrayView<double>& Values, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& ViewRange)
 	{
-		GraphLine(Values, {.ViewRange = ViewRange, .LineColor = LineColor, .LineThickness = LineThickness});
-	}
-
-	void GraphLine(const TArrayView<double>& Values, const FGraphLineValuesParams& Params)
-	{
 		TSharedPtr<SImGraph> GraphWidget = GetCurrentGraphWidget();
 		if (ensureMsgf(GraphWidget, TEXT("Calling SlateIM::GraphLine() but the last widget is not a graph widget")))
 		{
-			GraphWidget->AddLineGraph(Values, Params);
+			GraphWidget->AddLineGraph(Values, LineColor, LineThickness, ViewRange);
 		}
 	}
 }

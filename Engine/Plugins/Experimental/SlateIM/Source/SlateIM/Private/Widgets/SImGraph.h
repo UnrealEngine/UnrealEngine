@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "SlateIMParametersFwd.h"
 #include "Widgets/SLeafWidget.h"
 
 #define UE_API SLATEIM_API
@@ -22,7 +21,10 @@ class SImGraph : public SLeafWidget
 	SLATE_DECLARE_WIDGET(SImGraph, SLeafWidget)
 	
 public:
-	SLATE_BEGIN_ARGS(SImGraph) {}
+	SLATE_BEGIN_ARGS(SImGraph)
+		{
+		}
+
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
@@ -30,8 +32,8 @@ public:
 	UE_API void BeginGraph();
 	UE_API void EndGraph();
 
-	UE_API void AddLineGraph(const TArrayView<FVector2D>& Points, const SlateIM::FGraphLinePointsParams& Params);
-	UE_API void AddLineGraph(const TArrayView<double>& Values, const SlateIM::FGraphLineValuesParams& Params);
+	UE_API void AddLineGraph(const TArrayView<FVector2D>& Points, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& XViewRange, const FDoubleRange& YViewRange);
+	UE_API void AddLineGraph(const TArrayView<double>& Points, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& ViewRange);
 
 private:
 	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;

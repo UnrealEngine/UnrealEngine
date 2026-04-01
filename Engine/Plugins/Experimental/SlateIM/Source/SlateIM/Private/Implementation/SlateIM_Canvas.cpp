@@ -11,7 +11,7 @@
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "Implementation/SlateIMEngineCanvasDrawCommandList.h"
+#include "Implementation/SlateIMCanvasDrawCommandList.h"
 #include "Math/IntPoint.h"
 #include "Misc/SlateIMManager.h"
 #include "Misc/SlateIMSlateResources.h"
@@ -72,29 +72,29 @@ namespace SlateIM::Canvas
 		}
 
 		// Create uobject proxy for queueing draw calls
-		USlateIMEngineCanvasDrawCommandList* UpdateContainer = nullptr;
+		USlateIMCanvasDrawCommandList* UpdateContainer = nullptr;
 		TSharedPtr<FSlateIMPinnedObjectResourceDataStore> UpdateResource = CanvasImage->GetMetaData<FSlateIMPinnedObjectResourceDataStore>();
 
 		if (!UpdateResource)
 		{
-			UpdateContainer = NewObject<USlateIMEngineCanvasDrawCommandList>();
+			UpdateContainer = NewObject<USlateIMCanvasDrawCommandList>();
 			UpdateResource = MakeShared<FSlateIMPinnedObjectResourceDataStore>(FPinnedObjectResource{ TStrongObjectPtr<UObject>(UpdateContainer) });
 			CanvasImage->AddMetadata(UpdateResource.ToSharedRef());
 		}
 		else
 		{
-			UpdateContainer = CastChecked<USlateIMEngineCanvasDrawCommandList>(UpdateResource->Data.PinnedResource.Get());
+			UpdateContainer = CastChecked<USlateIMCanvasDrawCommandList>(UpdateResource->Data.PinnedResource.Get());
 		}
 
 		CanvasRenderTarget->OnCanvasRenderTargetUpdate.Clear();
-		CanvasRenderTarget->OnCanvasRenderTargetUpdate.AddDynamic(UpdateContainer, &USlateIMEngineCanvasDrawCommandList::ProcessCommands);
+		CanvasRenderTarget->OnCanvasRenderTargetUpdate.AddDynamic(UpdateContainer, &USlateIMCanvasDrawCommandList::ProcessCommands);
 
 		// Defer update call to EndCanvas
 
 		return &CanvasResource->Data.Brush;
 	}
 
-	USlateIMEngineCanvasDrawCommandList* GetCanvasCommandList()
+	USlateIMCanvasDrawCommandList* GetCanvasCommandList()
 	{
 		TSharedPtr<SImCompoundWidget> CanvasContainer = FSlateIMManager::Get().GetCurrentContainer<SImCompoundWidget>();
 
@@ -104,7 +104,7 @@ namespace SlateIM::Canvas
 			{
 				if (TSharedPtr<FSlateIMPinnedObjectResourceDataStore> CanvasResource = CanvasImage->GetMetaData<FSlateIMPinnedObjectResourceDataStore>())
 				{
-					return CastChecked<USlateIMEngineCanvasDrawCommandList>(CanvasResource->Data.PinnedResource.Get());
+					return CastChecked<USlateIMCanvasDrawCommandList>(CanvasResource->Data.PinnedResource.Get());
 				}
 			}
 		}
@@ -130,9 +130,9 @@ namespace SlateIM::Canvas
 				return GetCanvasBrush(ImageWidget, WorldContextWeak, Width, Height);
 			};
 
-		Image_Internal({.ColorAndOpacity = CanvasParams.ColorAndOpacity, .DesiredSize = CanvasParams.DesiredSize}, GetBrush);
+		Image_Internal(CanvasParams.ColorAndOpacity, CanvasParams.DesiredSize, GetBrush);
 
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
 			CommandList->SetUpdateType(CanvasParams.UpdateType);
 		}
@@ -140,7 +140,7 @@ namespace SlateIM::Canvas
 
 	void EndCanvas()
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
 			if (!CommandList->NeedsUpdate())
 			{
@@ -182,7 +182,7 @@ namespace SlateIM::Canvas
 
 	void Invalidate()
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
 			CommandList->Invalidate();
 		}
@@ -190,9 +190,9 @@ namespace SlateIM::Canvas
 
 	void SetClip(const FVector2f& ClipPosition)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[ClipPosition](UCanvas* InCanvas)
 				{
 					InCanvas->SetClip(ClipPosition.X, ClipPosition.Y);
@@ -203,9 +203,9 @@ namespace SlateIM::Canvas
 
 	void SetDrawColor(const FLinearColor& Color)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[Color](UCanvas* InCanvas)
 				{
 					InCanvas->SetLinearDrawColor(Color);
@@ -216,9 +216,9 @@ namespace SlateIM::Canvas
 
 	void SetDrawColor(const FColor& Color)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[Color](UCanvas* InCanvas)
 				{
 					InCanvas->SetDrawColor(Color);
@@ -229,9 +229,9 @@ namespace SlateIM::Canvas
 
 	void DrawItem(TSharedRef<FCanvasItem> ItemPtr, const FVector2f& CanvasPosition)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[ItemPtr, CanvasPosition](UCanvas* InCanvas)
 				{
 					InCanvas->DrawItem(*ItemPtr, CanvasPosition.X, CanvasPosition.Y);
@@ -242,9 +242,9 @@ namespace SlateIM::Canvas
 
 	void DrawIcon(const FCanvasIcon& Icon, const FVector2f& CanvasPosition, const FVector2f& Scale)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[Icon, CanvasPosition, Scale](UCanvas* InCanvas)
 				{
 					InCanvas->DrawScaledIcon(
@@ -258,11 +258,11 @@ namespace SlateIM::Canvas
 		}
 	}
 
-	void DrawLine(const FVector2D& CanvasPositionA, const FVector2D& CanvasPositionB, float Thickness, const FLinearColor& RenderColor)
+	void DrawLine(const FVector2D& CanvasPositionA, const FVector2D& CanvasPositionB, float Thickness, FLinearColor RenderColor)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[CanvasPositionA, CanvasPositionB, Thickness, RenderColor](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawLine(
@@ -278,9 +278,9 @@ namespace SlateIM::Canvas
 
 	void DrawTexture(UTexture* RenderTexture, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FTileRenderParams& RenderParams)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderTexture, CanvasPosition, CanvasSize, RenderParams](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawTexture(
@@ -301,9 +301,9 @@ namespace SlateIM::Canvas
 
 	void DrawMaterial(UMaterialInterface* RenderMaterial, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FTileRenderParams& RenderParams)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderMaterial, CanvasPosition, CanvasSize, RenderParams](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawMaterial(
@@ -322,9 +322,9 @@ namespace SlateIM::Canvas
 
 	void DrawText(UFont* RenderFont, const FString& RenderText, const FVector2D& CanvasPosition, const FTextRenderParams& RenderParams)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderFont, RenderText, CanvasPosition, RenderParams](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawText(
@@ -348,9 +348,9 @@ namespace SlateIM::Canvas
 
 	void DrawText(UFont* RenderFont, const FString& RenderText, const FVector2f& CanvasPosition, const FVector2f& Scale, const FFontRenderInfo& RenderInfo)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderFont, RenderText, CanvasPosition, Scale, RenderInfo](UCanvas* InCanvas)
 				{
 					InCanvas->DrawText(
@@ -369,9 +369,9 @@ namespace SlateIM::Canvas
 
 	void DrawWrappedText(const UFont* RenderFont, const FString& RenderText, const FVector2f& CanvasPosition, bool bCenterTextX, bool bCenterTextY, const FVector2f& Scale, const FFontRenderInfo& RenderInfo)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderFont, RenderText, CanvasPosition, Scale, bCenterTextX, bCenterTextY, RenderInfo](UCanvas* InCanvas)
 				{
 					int32 outXL, outYL;
@@ -397,9 +397,9 @@ namespace SlateIM::Canvas
 
 	void DrawBorder(UTexture* BorderTexture, UTexture* BackgroundTexture, UTexture* LeftBorderTexture, UTexture* RightBorderTexture, UTexture* TopBorderTexture, UTexture* BottomBorderTexture, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FBorderRenderParams& RenderParams)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[BorderTexture,BackgroundTexture, LeftBorderTexture, RightBorderTexture, TopBorderTexture, BottomBorderTexture, 
 					CanvasPosition, CanvasSize, RenderParams](UCanvas* InCanvas)
 				{
@@ -428,9 +428,9 @@ namespace SlateIM::Canvas
 
 	void DrawBox(const FVector2D& CanvasPosition, const FVector2D& CanvasSize, float Thickness, FLinearColor RenderColor)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[CanvasPosition, CanvasSize, Thickness, RenderColor](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawBox(
@@ -446,9 +446,9 @@ namespace SlateIM::Canvas
 
 	void DrawTriangles(UTexture* RenderTexture, TSharedRef<TArray<FCanvasUVTri>> Triangles)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderTexture, Triangles](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawTriangle(RenderTexture, *Triangles);
@@ -459,9 +459,9 @@ namespace SlateIM::Canvas
 
 	void DrawMaterialTriangles(UMaterialInterface* RenderMaterial, TSharedRef<TArray<FCanvasUVTri>> Triangles)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderMaterial, Triangles](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawMaterialTriangle(RenderMaterial, *Triangles);
@@ -472,9 +472,9 @@ namespace SlateIM::Canvas
 
 	void DrawPolygon(UTexture* RenderTexture, const FVector2D& CanvasPosition, const FVector2D& Radius, int32 NumberOfSides, FLinearColor RenderColor)
 	{
-		if (USlateIMEngineCanvasDrawCommandList* CommandList = GetCanvasCommandList())
+		if (USlateIMCanvasDrawCommandList* CommandList = GetCanvasCommandList())
 		{
-			CommandList->EnqueueCommand(USlateIMEngineCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
+			CommandList->EnqueueCommand(USlateIMCanvasDrawCommandList::FCanvasDrawCommand::CreateLambda(
 				[RenderTexture, CanvasPosition, Radius, NumberOfSides, RenderColor](UCanvas* InCanvas)
 				{
 					InCanvas->K2_DrawPolygon(

@@ -3,9 +3,8 @@
 #pragma once
 
 #include "Math/MathFwd.h"
-#include "SlateIMParametersFwd.h"
 #include "Templates/FunctionFwd.h"
-#include "Templates/SharedPointerFwd.h"
+#include "Templates//SharedPointerFwd.h"
 
 class SImage;
 enum EOrientation : int;
@@ -23,5 +22,5 @@ namespace SlateIM
 	void BeginWrap(EOrientation Orientation);
 	void EndWrap();
 
-	void Image_Internal(const FImageParams& Params, TFunctionRef<const FSlateBrush* (const TSharedRef<SImage>&)> GetBrush);
+	void Image_Internal(const FSlateColor& ColorAndOpacity, FVector2D DesiredSize, TFunctionRef<const FSlateBrush* (const TSharedRef<SImage>&)> GetBrush);
 } // SlateIM

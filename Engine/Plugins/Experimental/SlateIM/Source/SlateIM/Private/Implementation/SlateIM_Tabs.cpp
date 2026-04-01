@@ -88,11 +88,6 @@ namespace SlateIM
 
 	bool BeginTab(const FName& TabId, const FSlateIcon& TabIcon, const FText& TabTitle)
 	{
-		return BeginTab(TabId, {.TabIcon = TabIcon, .TabTitle = TabTitle});
-	}
-
-	bool BeginTab(const FName& TabId, const FTabParams& Params)
-	{
 		TSharedPtr<SImTabGroup> TabGroup = FSlateIMManager::Get().GetCurrentContainer<SImTabGroup>();
 		if (!ensureMsgf(TabGroup, TEXT("Cannot begin a Tab - the current container is not a Tab Group. Are your Begin and End function calls mismatched?")))
 		{
@@ -115,9 +110,9 @@ namespace SlateIM
 				ContainerWidget->SetOnTabDrawerClosed(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerClosed));
 				Scope.UpdateWidget(ContainerWidget);
 
-				// Params.TabIcon and Params.TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
-				ContainerWidget->TabIcon = Params.TabIcon;
-				ContainerWidget->TabTitle = Params.TabTitle;
+				// TabIcon and TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
+				ContainerWidget->TabIcon = TabIcon;
+				ContainerWidget->TabTitle = TabTitle;
 			}
 
 			if (!FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Contains(TabId))

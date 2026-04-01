@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/MessageDialog.h"
 #include "SlateIM.h"
@@ -29,17 +29,12 @@ namespace SlateIM
 
 	EAppReturnType::Type ModalDialog(EAppMsgType::Type MessageType, const FStringView& DialogText, EAppMsgCategory Category, const FStringView& DialogTitle)
 	{
-		return ModalDialog(MessageType, DialogText, {.Category = Category, .Title = DialogTitle});
-	}
-
-	EAppReturnType::Type ModalDialog(EAppMsgType::Type MessageType, const FStringView& DialogText, const FModalDialogParams& Params)
-	{
 		FSlateIMManager::Get().OnSlateIMModalOpened();
 
 		ON_SCOPE_EXIT
 		{
 			FSlateIMManager::Get().OnSlateIMModalClosed();
 		};
-		return FMessageDialog::Open(Params.Category, MessageType, FText::FromStringView(DialogText), FText::FromStringView(Params.Title));
+		return FMessageDialog::Open(Category, MessageType, FText::FromStringView(DialogText), FText::FromStringView(DialogTitle));
 	}
 }

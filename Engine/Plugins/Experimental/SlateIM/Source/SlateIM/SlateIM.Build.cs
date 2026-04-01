@@ -27,8 +27,6 @@ public class SlateIM : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PublicDependencyModuleNames.Add("SlateIMEngine");
-
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -37,7 +35,7 @@ public class SlateIM : ModuleRules
 				});
 		}
 
-		if (Target.bCompileAgainstEditor)
+		if(Target.bCompileAgainstEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
