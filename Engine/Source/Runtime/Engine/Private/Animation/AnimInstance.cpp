@@ -39,6 +39,8 @@
 #include "ClothingSimulationInteractor.h"
 #endif
 
+#include "Animation/AnimationInstanceScope.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimInstance)
 
 #if WITH_EDITOR
@@ -140,6 +142,12 @@ namespace UE::Anim::Private
 		{
 			return NextNotifyInstanceID++;
 		}
+	}
+	
+	static uint32 NextAnimInstanceID = 0;
+	static uint32 GetNextAnimInstanceID()
+	{
+		return NextAnimInstanceID++;
 	}
 }
 
@@ -338,6 +346,7 @@ UWorld* UAnimInstance::GetWorld() const
 void UAnimInstance::InitializeMontageOnly()
 {
 	bUninitialized = false;
+	AnimInstanceID = UE::Anim::Private::GetNextAnimInstanceID();
 	USkeletalMeshComponent* OwnerComponent = GetSkelMeshComponent();
 	if (OwnerComponent->GetSkeletalMeshAsset() != NULL)
 	{
@@ -362,6 +371,8 @@ void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 	
 	TRACE_OBJECT_LIFETIME_BEGIN(this);
 
+	AnimInstanceID = UE::Anim::Private::GetNextAnimInstanceID();
+	
 	// make sure your skeleton is initialized
 	// you can overwrite different skeleton
 	USkeletalMeshComponent* OwnerComponent = GetSkelMeshComponent();
@@ -1878,18 +1889,53 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode M
 			// Filter any notify states that are still active from the old tracking arrays to avoid triggering their respective being/end events.
 			if (AnimNotifyEvent->NotifyStateClass)
 			{
-				int32 ExistingItemIndex = INDEX_NONE;
+				const UE::Anim::FAnimNotifyMontageInstanceContext* QueuedMontageNotifyContext = NotifyQueue.AnimNotifies[Index].GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+				const UE::Anim::FAnimNotifyAssetPlayerInstanceContext* QueuedAssetPlayerNotifyContext = NotifyQueue.AnimNotifies[Index].GetContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>();
 				
-				if (const bool bIsNotifyStateAlreadyActive = ActiveAnimNotifyState.Find(*AnimNotifyEvent, ExistingItemIndex))
+				bool bFoundAlreadyActiveNotify = false;
+				for (int32 ActiveNotifyStateIndex = 0; ActiveNotifyStateIndex < ActiveAnimNotifyState.Num(); ++ActiveNotifyStateIndex)
 				{
-					check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
+					// Check if the queued notify matches an already-active notify state
+					const bool bIsMatchingNotifyEvent = ActiveAnimNotifyState[ActiveNotifyStateIndex] == *AnimNotifyEvent;
+					if (bIsMatchingNotifyEvent)
+					{
+						check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
+						const FAnimNotifyEventReference& ActiveEventReference = ActiveAnimNotifyEventReference[ActiveNotifyStateIndex];
+						
+						// When NoMergeOnConcurrentPlay is set, require a matching source instance ID to prevent concurrent animation plays from sharing a single notify state.
+						const bool bRequiresSourceInstanceIDMatching = (AnimNotifyEvent->NotifyStateClass->NotifyStateBehaviorFlags & static_cast<uint8>(EAnimNotifyStateBehaviorFlags::NoMergeOnConcurrentPlay)) != 0;
+						bool bHasMatchingSourceInstanceID = false;
+						if (bRequiresSourceInstanceIDMatching)
+						{
+							if (QueuedMontageNotifyContext)
+							{
+								if (const UE::Anim::FAnimNotifyMontageInstanceContext* ActiveMontageNotifyContext = ActiveEventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
+								{
+									bHasMatchingSourceInstanceID = QueuedMontageNotifyContext->MontageInstanceID == ActiveMontageNotifyContext->MontageInstanceID;
+								}
+							}
+							else if (QueuedAssetPlayerNotifyContext)
+							{
+								if (const UE::Anim::FAnimNotifyAssetPlayerInstanceContext* ActiveAssetInstanceNotifyContext = ActiveEventReference.GetContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>())
+								{
+									bHasMatchingSourceInstanceID = QueuedAssetPlayerNotifyContext->AssetPlayerInstanceID == ActiveAssetInstanceNotifyContext->AssetPlayerInstanceID;
+								}
+							}
+						}
 
-					// Notify already exists, so we should re-use the same Instance ID.
-					NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(ActiveAnimNotifyEventReference[ExistingItemIndex].GetNotifyInstanceID());
-					ActiveAnimNotifyState.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
-					ActiveAnimNotifyEventReference.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
+						if (!bRequiresSourceInstanceIDMatching || (bRequiresSourceInstanceIDMatching && bHasMatchingSourceInstanceID))
+						{
+							// Notify already exists, so we should re-use the same Instance ID.
+							NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(ActiveAnimNotifyEventReference[ActiveNotifyStateIndex].GetNotifyInstanceID());
+							ActiveAnimNotifyState.RemoveAtSwap(ActiveNotifyStateIndex, EAllowShrinking::No);
+							ActiveAnimNotifyEventReference.RemoveAtSwap(ActiveNotifyStateIndex, EAllowShrinking::No);
+							bFoundAlreadyActiveNotify = true;
+							break;
+						}
+					}
 				}
-				else
+				
+				if (!bFoundAlreadyActiveNotify)
 				{
 					// New notify. Generate unique ID for this instance.
 					NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(UE::Anim::Private::GetNextNotifyInstanceID());

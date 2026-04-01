@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimNode_AssetPlayerBase.h"
+
+#include "Animation/AnimationInstanceScope.h"
 #include "Animation/AnimSyncScope.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimInertializationSyncScope.h"
+#include "Animation/AnimInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_AssetPlayerBase)
 
@@ -13,6 +16,12 @@ void FAnimNode_AssetPlayerBase::Initialize_AnyThread(const FAnimationInitializeC
 
 	MarkerTickRecord.Reset();
 	bHasBeenFullWeight = false;
+	
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetAnimInstanceObject()))
+	{
+		AssetPlayerInstanceID = HashCombine(GetTypeHash(AnimInstance->AnimInstanceID), GetTypeHash(Context.GetCurrentNodeId()));
+		bHasValidAssetPlayerInstanceID = true;
+	}
 }
 
 void FAnimNode_AssetPlayerBase::Update_AnyThread(const FAnimationUpdateContext& Context)
@@ -36,8 +45,13 @@ void FAnimNode_AssetPlayerBase::CreateTickRecordForNode(const FAnimationUpdateCo
 	TickRecord.GatherContextData(Context);
 	TickRecord.RootMotionWeightModifier = Context.GetRootMotionWeightModifier();
 	TickRecord.DeltaTimeRecord = &DeltaTimeRecord;
-	TickRecord.bRequestedInertialization = Context.GetMessage<UE::Anim::FAnimInertializationSyncScope>() != nullptr;;
+	TickRecord.bRequestedInertialization = Context.GetMessage<UE::Anim::FAnimInertializationSyncScope>() != nullptr;
 
+	if (bHasValidAssetPlayerInstanceID)
+	{
+		TickRecord.MakeContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>(AssetPlayerInstanceID);
+	}
+	
 	// Add asset player to synchronizer
 	SyncScope.AddTickRecord(TickRecord, GetSyncParams(TickRecord.bRequestedInertialization), UE::Anim::FAnimSyncDebugInfo(Context));
 }

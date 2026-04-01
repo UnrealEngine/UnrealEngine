@@ -1513,6 +1513,9 @@ public:
 
 	/** Pending teleport type, set in ResetDynamics and cleared in UpdateAnimation */
 	ETeleportType PendingDynamicResetTeleportType;
+	
+	/** ID for this anim instance */
+	uint32 AnimInstanceID = 0;
 
 	/** Animation Notifies that has been triggered in the latest tick **/
 	UPROPERTY(transient)
