@@ -516,7 +516,8 @@ void UMeshVertexSculptTool::UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegion
 		if (Change)
 		{
 			// pass through the change to trigger standard mesh updates / octree recomputation
-			OnDynamicMeshComponentChanged(DynamicMeshComponent, Change.Get(), false);
+			constexpr bool bUpdateRender = true;
+			OnDynamicMeshComponentChanged_Internal(DynamicMeshComponent, Change.Get(), false, bUpdateRender);
 
 			TUniquePtr<TWrappedToolCommandChange<FMeshRegionChangeBase>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshRegionChangeBase>>();
 			NewChange->WrappedChange = MoveTemp(Change);
@@ -1892,6 +1893,10 @@ void UMeshVertexSculptTool::WaitForPendingUndoRedoUpdate() const
 
 void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert)
 {
+	OnDynamicMeshComponentChanged_Internal(Component, Change, bRevert, /*bUpdateRender*/false);
+}
+void UMeshVertexSculptTool::OnDynamicMeshComponentChanged_Internal(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert, bool bUpdateRender)
+{
 	// have to wait for any outstanding stamp update to finish...
 	WaitForPendingStampUpdateConst();
 	// wait for previous Undo to finish (possibly never hit because the change records do it?)
@@ -1920,6 +1925,11 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 
 	// Recompute normals synchronously, so we don't end up racing UDynamicMeshComponent's render buffer updates (which happen soon after this method)
 	UE::SculptUtil::RecalculateROINormals(Mesh, AccumulatedTriangleROI, NormalsROIBuilder);
+
+	if (bUpdateRender)
+	{
+		Component->FastNotifyTriangleVerticesUpdated(AccumulatedTriangleROI, EMeshRenderAttributeFlags::Positions | EMeshRenderAttributeFlags::VertexNormals);
+	}
 
 	// start the octree updates
 	// Note: both UndoUpdateOctreeFuture and UndoUpdateBaseMeshFuture read AccumulatedTriangleROI concurrently (read-only after this point)

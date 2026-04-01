@@ -492,6 +492,9 @@ private:
 	// Assumes that brush is currently aligned to hit normal
 	UE_API void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
 
+	// internal implementation of OnDynamicMeshComponentChanged, exposing option to update component rendering as well
+	void OnDynamicMeshComponentChanged_Internal(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert, bool bUpdateRender = false);
+
 	double InitialBoundsMaxDim = 0;
 	// Cached mesh connectivity for faster iteration
 	TArray<TArray<int32, TInlineAllocator<8>>> CachedVtxTriConnectivity, CachedVtxVtxConnectivity;
