@@ -587,7 +587,7 @@ void SWidgetDetailsView::HandleNameTextCommitted(const FText& Text, ETextCommit:
 			if ( HandleVerifyNameTextChanged(Text, DummyText) )
 			{
 				UWidget* Widget = Cast<UWidget>(SelectedObjects[0].Get());
-				if (Widget && !Widget->GetLabelText().EqualToCaseIgnored(Text))
+				if (Widget && !Widget->GetLabelText().EqualTo(Text))
 				{
 					FWidgetBlueprintEditorUtils::RenameWidget(BlueprintEditor.Pin().ToSharedRef(), Widget->GetFName(), Text.ToString());
 				}
