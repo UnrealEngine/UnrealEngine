@@ -50,6 +50,12 @@ namespace EpicGames.UHT.Types
 		EditorOnly = 0x00000010,
 
 		/// <summary>
+		/// "ExternalVariable" metadata specified — marks an Input pin as a mutable input variable.
+		/// The parameter is directionally an input but generates a non-const reference (T&amp; instead of const T&amp;).
+		/// </summary>
+		InputVariable = 0x00000020,
+
+		/// <summary>
 		/// Set if the property is an enum
 		/// </summary>
 		IsEnum = 0x00010000,
@@ -179,6 +185,12 @@ namespace EpicGames.UHT.Types
 		public bool Singleton => ParameterFlags.HasAnyFlags(UhtRigVMParameterFlags.Singleton);
 
 		/// <summary>
+		/// True if the parameter is marked as "ExternalVariable" — a mutable input variable
+		/// </summary>
+		[JsonIgnore]
+		public bool InputVariable => ParameterFlags.HasAnyFlags(UhtRigVMParameterFlags.InputVariable);
+
+		/// <summary>
 		/// True if the parameter is editor only
 		/// </summary>
 		[JsonIgnore]
@@ -224,6 +236,40 @@ namespace EpicGames.UHT.Types
 			ParameterFlags |= property.IsEditorOnlyProperty ? UhtRigVMParameterFlags.EditorOnly : UhtRigVMParameterFlags.None;
 			ParameterFlags |= property.MetaData.ContainsKey("Singleton") ? UhtRigVMParameterFlags.Singleton : UhtRigVMParameterFlags.None;
 			ParameterFlags |= property.MetaData.ContainsKey("Lazy") ? UhtRigVMParameterFlags.IsLazy : UhtRigVMParameterFlags.None;
+			ParameterFlags |= property.MetaData.ContainsKey("ExternalVariable") ? UhtRigVMParameterFlags.InputVariable : UhtRigVMParameterFlags.None;
+
+			// Validate ExternalVariable meta combinations before flag injection from Visible/Constant
+			// so that error messages reflect what the user actually wrote, not injected flags.
+			// Note: the Lazy + InputVariable check also lives here for the same reason (self-contained
+			// validation), even though the legacy Lazy + Output check remains in CollectRigVMMembers().
+			if (InputVariable)
+			{
+				if (!Input)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has 'ExternalVariable' metadata without 'Input'. ExternalVariable requires Input.");
+				}
+				if (Output)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Output' and 'ExternalVariable'. ExternalVariable is not compatible with Output.");
+				}
+				if (Constant)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Constant' and 'ExternalVariable'. ExternalVariable is not compatible with Constant.");
+				}
+				if (property.MetaData.ContainsKey("Visible"))
+				{
+					// 'Visible' means read-only display pin; ExternalVariable means mutable input variable.
+					// These are semantically incompatible — check here rather than relying on Visible's
+					// side-effect of injecting the Constant flag, which would produce a confusing error.
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Visible' and 'ExternalVariable'. ExternalVariable is not compatible with Visible.");
+				}
+				// TRigVMLazyValue<const T&> wraps the value for deferred evaluation — it is incompatible
+				// with the mutable T& that InputVariable requires.
+				if (IsLazy)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Lazy' and 'ExternalVariable'. ExternalVariable is not compatible with Lazy.");
+				}
+			}
 
 			if (property.MetaData.ContainsKey("Visible"))
 			{
@@ -460,12 +506,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// True if the parameter is constant
+		/// True if the parameter is constant.
+		/// InputVariable params are mutable inputs — they emit T&amp; not const T&amp;, so they are not const
+		/// even though they have the Input flag set.
 		/// </summary>
 		/// <returns>True if the parameter is constant</returns>
 		public bool IsConst()
 		{
-			return Constant || (Input && !Output);
+			return Constant || (Input && !Output && !InputVariable);
 		}
 
 		/// <summary>
@@ -1201,6 +1249,8 @@ namespace EpicGames.UHT.Types
 							{
 								this.LogError($"RigVM Struct {SourceName} - Member {parameter.Name} is both an output and a lazy input.");
 							}
+							// Note: Lazy + InputVariable is validated in UhtRigVMParameter constructor
+							// alongside all other ExternalVariable combination checks.
 							RigVMStructInfo.Members.Add(parameter);
 						}
 					}
@@ -1209,6 +1259,21 @@ namespace EpicGames.UHT.Types
 				if (RigVMStructInfo.Members.Count > 64)
 				{
 					this.LogError($"RigVM Struct '{SourceName}' - has {RigVMStructInfo.Members.Count} members (64 is the limit).");
+				}
+
+				// ExternalVariable pins are mutable references — the node must have an execute
+				// context pin so it can be scheduled as a mutable (non-pure) operation.
+				// A struct with ExternalVariable but no execute pin would be neither meaningfully
+				// pure nor mutable, which is an invalid state.
+				bool bHasInputVariableMember = false;
+				foreach (UhtRigVMParameter m in RigVMStructInfo.Members)
+				{
+					if (m.InputVariable) { bHasInputVariableMember = true; break; }
+				}
+
+				if (!RigVMStructInfo.HasAnyExecuteContextMember && bHasInputVariableMember)
+				{
+					this.LogError($"RigVM Struct '{SourceName}' has one or more ExternalVariable properties but no execute context pin. ExternalVariable requires a mutable node — either declare an FRigVMExecuteContext (or subclass) member with no metadata on this struct, or inherit one from a base struct.");
 				}
 			}
 		}

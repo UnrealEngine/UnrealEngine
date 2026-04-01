@@ -15473,11 +15473,74 @@ bool URigVMController::SetFunctionIsPure(const FName& InFunctionName, bool bIsPu
 
 	if (bIsPure)
 	{
+		// Group the execute-pin removal and any subsequent link breaks into a single
+		// undo action so that a single "Undo" reverses the entire operation.
+		if (bSetupUndoRedo)
+		{
+			FunctionController->OpenUndoBracket(TEXT("Set Function Pure"));
+		}
+
 		// Remove the execute pin to make the function pure
 		if (!FunctionController->RemoveExposedPin_Internal(FRigVMStruct::ExecuteContextName, bSetupUndoRedo, bPrintPythonCommand, /*bAllowExecutePinManagement=*/ true))
 		{
+			if (bSetupUndoRedo)
+			{
+				FunctionController->CancelUndoBracket();
+			}
 			ReportError(TEXT("Failed to remove execute pin from function."));
 			return false;
+		}
+
+		// After removing the execute pin, break any links to InputVariable pins that are
+		// now illegal. A non-local variable getter or entry node pin feeding an InputVariable
+		// pin would let the pure function mutate external state — those links must be broken.
+		// Local variable getters remain valid (function-scoped, not external state).
+		{
+			URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph();
+			const TArray<URigVMLink*>& Links = ContainedGraph->GetLinks();
+
+			TArray<TPair<FString, FString>> LinkPathsToBreak;
+			for (URigVMLink* Link : Links)
+			{
+				URigVMPin* SourcePin = Link->GetSourcePin();
+				URigVMPin* TargetPin = Link->GetTargetPin();
+				if (SourcePin == nullptr || TargetPin == nullptr)
+				{
+					continue;
+				}
+
+				if (!TargetPin->IsDefinedAsInputVariable())
+				{
+					continue;
+				}
+
+				// Reject if the source is a non-local variable getter
+				if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+				{
+					if (VarNode->IsGetter() && !VarNode->IsLocalVariable())
+					{
+						LinkPathsToBreak.Emplace(SourcePin->GetPinPath(), TargetPin->GetPinPath());
+						continue;
+					}
+				}
+
+				// Reject if the source is an entry node pin
+				if (SourcePin->GetNode()->IsA<URigVMFunctionEntryNode>())
+				{
+					LinkPathsToBreak.Emplace(SourcePin->GetPinPath(), TargetPin->GetPinPath());
+				}
+			}
+
+			for (const TPair<FString, FString>& PathPair : LinkPathsToBreak)
+			{
+				// ignore the return - non broken links can be discarded
+				(void)FunctionController->BreakLink(PathPair.Key, PathPair.Value, bSetupUndoRedo);
+			}
+		}
+
+		if (bSetupUndoRedo)
+		{
+			FunctionController->CloseUndoBracket();
 		}
 	}
 	else

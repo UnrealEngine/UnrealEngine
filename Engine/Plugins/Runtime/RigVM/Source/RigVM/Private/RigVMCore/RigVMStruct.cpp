@@ -615,20 +615,62 @@ bool FRigVMStruct::ShouldCreatePinForProperty(const FProperty* InProperty) const
 
 ERigVMPinDirection FRigVMStruct::GetPinDirectionFromProperty(FProperty* InProperty)
 {
-	bool bIsInput = InProperty->HasMetaData(InputMetaName);
-	bool bIsOutput = InProperty->HasMetaData(OutputMetaName);
-	bool bIsVisible = InProperty->HasMetaData(VisibleMetaName);
+	const bool bIsInput = InProperty->HasMetaData(InputMetaName);
+	const bool bIsOutput = InProperty->HasMetaData(OutputMetaName);
+	const bool bIsIO = InProperty->HasMetaData(IOMetaName);
+	const bool bIsVisible = InProperty->HasMetaData(VisibleMetaName);
+	const bool bIsExternalVariable = InProperty->HasMetaData(ExternalVariableMetaName);
+
+	// Validate ExternalVariable usage: only valid as (Input, ExternalVariable) — no other combinations.
+	if (bIsExternalVariable)
+	{
+		if (bIsIO)
+		{
+			// IO already implies mutability; ExternalVariable is redundant and confusing.
+			UE_LOG(LogRigVM, Warning,
+				TEXT("Property '%s' has ExternalVariable meta combined with IO — IO already implies mutability. Treating as Hidden."),
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (bIsOutput)
+		{
+			// Output (or Input+Output) is incompatible with ExternalVariable.
+			UE_LOG(LogRigVM, Warning,
+				TEXT("Property '%s' has ExternalVariable meta combined with Output — ExternalVariable is not compatible with Output. Treating as Hidden."),
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (!bIsInput)
+		{
+			// ExternalVariable requires Input — standalone ExternalVariable is invalid.
+			UE_LOG(LogRigVM, Warning,
+				TEXT("Property '%s' has ExternalVariable meta without Input — ExternalVariable requires Input. Treating as Hidden."),
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (InProperty->HasMetaData(ConstantMetaName))
+		{
+			// Constant forces immutability, which contradicts ExternalVariable's mutable-reference purpose.
+			UE_LOG(LogRigVM, Warning,
+				TEXT("Property '%s' has ExternalVariable meta combined with Constant — these are contradictory. Treating as Hidden."),
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+
+		// Valid case: (Input, ExternalVariable) — mutable input passed by non-const reference.
+		return ERigVMPinDirection::Input;
+	}
 
 	if (bIsVisible)
 	{
 		return ERigVMPinDirection::Visible;
 	}
-	
+
 	if (bIsInput)
 	{
 		return bIsOutput ? ERigVMPinDirection::IO : ERigVMPinDirection::Input;
-	} 
-	
+	}
+
 	if(bIsOutput)
 	{
 		return ERigVMPinDirection::Output;

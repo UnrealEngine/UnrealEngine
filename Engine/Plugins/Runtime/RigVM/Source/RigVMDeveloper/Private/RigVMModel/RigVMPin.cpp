@@ -2909,9 +2909,19 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 			for (const URigVMPin* TargetPin : TargetPins)
 			{
 				TargetNode = TargetPin->GetNode();
-				if (TargetPin->GetDirection() == ERigVMPinDirection::IO)
+
+				// Whether this target is an IO pin or an input variable pin — both represent
+				// mutable references that a pure function must not be allowed to write through.
+				const bool bIsIOPin = (TargetPin->GetDirection() == ERigVMPinDirection::IO);
+				const bool bIsInputVariablePin = TargetPin->IsDefinedAsInputVariable();
+
+				if (bIsIOPin || bIsInputVariablePin)
 				{
-					// Local variable getters are allowed — they're function-scoped
+					// Build a human-readable label for the target pin kind used in failure messages
+					const TCHAR* TargetPinKind = bIsInputVariablePin ? TEXT("input variable") : TEXT("IO");
+
+					// Local variable getters are allowed — they're function-scoped and
+					// do not expose external state, so mutation is safe.
 					if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
 					{
 						if (VarNode->IsGetter() && !VarNode->IsLocalVariable())
@@ -2919,22 +2929,23 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 							if (OutFailureReason)
 							{
 								*OutFailureReason = FString::Printf(
-									TEXT("Only local variables can connect to IO pin '%s' in a pure function %s. Non-local data cannot be modified."),
-									*TargetPin->GetPinPath(), *OwningFunction->GetName());
+									TEXT("Only local variables can connect to %s pin '%s' in a pure function %s. Non-local data cannot be modified."),
+									TargetPinKind, *TargetPin->GetPinPath(), *OwningFunction->GetName());
 							}
-				
+
 							return false;
 						}
 					}
 
-					// Entry node pins (input parameters) connected to IO pins would allow mutation of caller data
+					// Entry node pins (input parameters) connected to IO / input variable pins
+					// would allow the pure function to mutate caller-owned data.
 					if (SourceNode->IsA<URigVMFunctionEntryNode>())
 					{
 						if (OutFailureReason)
 						{
 							*OutFailureReason = FString::Printf(
-								TEXT("Input parameter '%s' cannot connect to IO pin '%s' in a pure function %s. This would allow modification of the input."),
-								*SourcePin->GetName(), *TargetPin->GetPinPath(), *OwningFunction->GetName());
+								TEXT("Input parameter '%s' cannot connect to %s pin '%s' in a pure function %s. This would allow modification of the input."),
+								*SourcePin->GetName(), TargetPinKind, *TargetPin->GetPinPath(), *OwningFunction->GetName());
 						}
 						return false;
 					}

@@ -1386,6 +1386,27 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 			}
 
+			// Validate that ExternalVariable (InputVariable) pins on unit nodes are bound.
+			// These pins are mutable references to caller-owned data — if neither a link
+			// nor a variable binding provides the reference, the node cannot execute correctly.
+			if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
+			{
+				for(URigVMPin* Pin : UnitNode->GetPins())
+				{
+					if(Pin->IsDefinedAsInputVariable())
+					{
+						const bool bHasLink = Pin->GetSourceLinks().Num() > 0;
+						const bool bHasBinding = Pin->IsBoundToVariable();
+						if(!bHasLink && !bHasBinding)
+						{
+							static const FString UnboundInputVariableMessage = TEXT("Node @@ has an ExternalVariable pin that is not linked or bound to a variable. ExternalVariable pins must be resolved at runtime by the caller.");
+							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnboundInputVariableMessage);
+							bEncounteredGraphError = true;
+						}
+					}
+				}
+			}
+
 			// for variable let's validate ill formed variable nodes
 			if(URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
 			{

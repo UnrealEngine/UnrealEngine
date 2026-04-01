@@ -261,6 +261,8 @@ public:
 	static inline const FLazyName IOMetaName = FLazyName(TEXT("IO"));
 	static inline const FLazyName HiddenMetaName = FLazyName(TEXT("Hidden"));
 	static inline const FLazyName VisibleMetaName = FLazyName(TEXT("Visible"));
+	/** Meta tag for input pins that are mutable (passed by non-const reference). Must be combined with Input. */
+	static inline const FLazyName ExternalVariableMetaName = FLazyName(TEXT("ExternalVariable"));
 	static inline const FLazyName DetailsOnlyMetaName = FLazyName(TEXT("DetailsOnly"));
 	static inline const FLazyName AbstractMetaName = FLazyName(TEXT("Abstract"));
 	static inline const FLazyName CategoryMetaName = FLazyName(TEXT("Category"));

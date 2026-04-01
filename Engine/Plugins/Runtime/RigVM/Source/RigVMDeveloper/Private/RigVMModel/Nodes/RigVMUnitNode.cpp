@@ -90,6 +90,16 @@ bool URigVMUnitNode::IsDefinedAsVarying() const
 
 bool URigVMUnitNode::IsPure() const
 {
+	// A node with an input variable pin holds a mutable reference to caller-owned data.
+	// Treating it as pure would allow mutation in a pure context, so it must be non-pure.
+	for (const URigVMPin* Pin : GetPins())
+	{
+		if (Pin->IsDefinedAsInputVariable())
+		{
+			return false;
+		}
+	}
+
 	if (UScriptStruct* Struct = GetScriptStruct())
 	{
 		// Pure metadata explicitly marks nodes as pure, overriding hidden pin checks.
