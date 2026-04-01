@@ -779,6 +779,14 @@ void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(co
 		EFaceTextureType TextureType = FaceTexturePair.Key;
 		UTexture2D* Texture = FaceTexturePair.Value;
 
+		// VT texture may not have its VT data loaded yet, causing
+		// IsCurrentlyVirtualTextured() to return false and the wrong parameter slot
+		// to be used. Force the VT resource to be built so the correct slot is chosen.
+		if (Texture->VirtualTextureStreaming && !Texture->IsCurrentlyVirtualTextured())
+		{
+			Texture->UpdateResource();
+		}
+
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 			[TextureType, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{

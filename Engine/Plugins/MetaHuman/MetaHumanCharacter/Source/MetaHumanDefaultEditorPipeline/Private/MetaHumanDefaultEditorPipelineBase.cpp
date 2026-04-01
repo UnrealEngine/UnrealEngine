@@ -1049,6 +1049,14 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 					{
 						const TObjectPtr<UTexture2D> AnimatedMap = *FoundAnimatedMap;
 
+						// VT texture may not have its VT data loaded yet, causing
+						// IsCurrentlyVirtualTextured() to return false and the wrong parameter slot
+						// to be used. Force the VT resource to be built so the correct slot is chosen.
+						if (AnimatedMap->VirtualTextureStreaming && !AnimatedMap->IsCurrentlyVirtualTextured())
+						{
+							AnimatedMap->UpdateResource();
+						}
+
 						const bool bUseVTParameterName = AnimatedMap->IsCurrentlyVirtualTextured();
 						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType, bUseVTParameterName);
 						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, AnimatedMap);

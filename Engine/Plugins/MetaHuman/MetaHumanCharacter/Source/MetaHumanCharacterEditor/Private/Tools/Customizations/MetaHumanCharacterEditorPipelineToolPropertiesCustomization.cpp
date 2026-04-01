@@ -29,6 +29,9 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 	if (UMetaHumanCharacterEditorPipeline* ActiveEditorPipeline = PipelineToolProperties->GetSelectedEditorPipeline())
 	{
+		// Mark the pipeline as transactional so that undo/redo works for properties exposed via PipelineDisplay
+		ActiveEditorPipeline->SetFlags(RF_Transactional);
+
 		// Displayed pipeline properties are split into Target, Textures and Advanced Options categories
 		const FString TargetsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Targets));
 		const FString TexturesName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Textures));
