@@ -910,6 +910,13 @@ void URigHierarchy::ResetToDefault()
 		if(URigHierarchy* DefaultHierarchy = DefaultHierarchyPtr.Get())
 		{
 			CopyHierarchy(DefaultHierarchy);
+			// For RuntimeAssets DefaultHierarchy is the live asset hierarchy and can carry stale
+			// dirty flags from prior execution or editor interaction. Resolve them before construction.
+			// Not needed at runtime: cooked packages strip current and global transforms, so
+			// deserialized state is always consistently dirty.
+#if WITH_EDITOR
+			ComputeAllTransforms();
+#endif
 			return;
 		}
 	}

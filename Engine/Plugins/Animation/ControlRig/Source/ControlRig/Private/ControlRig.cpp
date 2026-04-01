@@ -806,6 +806,14 @@ void UControlRig::InitializeFromCDO()
 				TGuardValue<bool> Guard(Hierarchy->GetSuspendNotificationsFlag(), true);
 				Hierarchy->CopyHierarchy(DefaultHierarchy);
 				Hierarchy->ResetPoseToInitial(ERigElementType::All);
+				// For RuntimeAssets DefaultHierarchy is the live asset hierarchy and can carry stale
+				// dirty flags from editor interactions. ResetPoseToInitial copies Initial dirty state
+				// to Current verbatim, so a subsequent PropagateDirtyFlags during construction can
+				// double-dirty an offset transform. Not needed at runtime: cooked packages strip current
+				// and global transforms, so deserialized state is always consistently dirty.
+#if WITH_EDITOR
+				Hierarchy->ComputeAllTransforms();
+#endif
 				bHierarchyInitializedThisFrame = true;
 			}
 
