@@ -366,8 +366,24 @@ namespace MedialAxis
 			AddTopLevelRoot
 		};
 
+		// Method to automatically select the medial cluster to use as animation skeleton root, if a root cluster index is not specified
+		enum class ESelectRootMethod
+		{
+			ClosestToPoint,
+			FarthestInDirection,
+			ClosestToBoundsCenter,
+			LargestSphere,
+			ArrayOrder
+		};
+
 		EEdgeWeightMethod EdgeWeightMethod = EEdgeWeightMethod::ArrayOrder;
 		EMergeDisconnectedMethod MergeDisconnectedMethod = EMergeDisconnectedMethod::ConnectClosestBones;
+		ESelectRootMethod SelectRootMethod = ESelectRootMethod::ArrayOrder;
+
+		// When SelectRootMethod is ClosestToPoint, the point to use
+		FVector3d RootSelectionPoint = FVector3d::ZeroVector;
+		// When SelectRootMethod is FarthestInDirection, the direction to use
+		FVector3d RootSelectionDirection = -FVector3d::UnitZ();
 
 		/**
 		 * Remap a medial skeleton to a hierarchical skeleton suitable for using in a URefSkeleton for animation
