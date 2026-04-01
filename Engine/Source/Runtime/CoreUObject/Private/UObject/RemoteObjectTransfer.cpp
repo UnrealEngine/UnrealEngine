@@ -1099,6 +1099,7 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 
 	checkf(InOutMigratedData.State == EMigratedDataState::Received, TEXT("Starting to deserialize remote object data but it's in an unexpected state %s (expected: %s)"), EnumToString(InOutMigratedData.State), EnumToString(EMigratedDataState::Received));
 
+	ensure(!AutoRTFM::IsTransactional());
 	static FName GetObjectRegionName("ObjectTransferQueue_RecvObject");
 	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(GetObjectRegionName);
 
@@ -1197,6 +1198,10 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 
 	static FName PostMigrateRegionName("ObjectTransferQueue_PostMigrate");
 	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(PostMigrateRegionName);
+	AutoRTFM::PushOnAbortHandler(&InOutMigratedData, []()
+	{
+		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+	});
 
 	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const FRemoteObjectData& ObjectData = InOutMigratedData.Data;
@@ -1265,6 +1270,7 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 		}
 	}
 
+	AutoRTFM::PopOnAbortHandler(&InOutMigratedData);
 	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} num objects: {2}"), { *ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), ReceivedObjects.Num(),}));
 
 	UObject* Result = ReceivedObjects[InOutMigratedData.RequestedObjectIndex];

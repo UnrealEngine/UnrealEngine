@@ -6361,14 +6361,6 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 	// Build the consider list (actors that are ready to replicate)
 	if (bUseGranularTransactions)
 	{
-		// Start the region here and end it when we're done ExecutePendingWork
-		static const FName FuncName { __func__ };
-		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FuncName);
-		AutoRTFM::PushOnAbortHandler(&ServerTickTime, []()
-		{
-			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Aborted"));
-		});
-
 		static const FName TransactionalWorkName("ServerReplicateActors_BuildConsiderList");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, ServerTickTime]()
 			{
@@ -6473,9 +6465,6 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 	if (bUseGranularTransactions)
 	{
 		UE::RemoteExecutor::ExecutePendingWork();
-
-		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
-		AutoRTFM::PopOnAbortHandler(&ServerTickTime);
 	}
 
 	if (OnPostConsiderListUpdateOverride.IsBound())
