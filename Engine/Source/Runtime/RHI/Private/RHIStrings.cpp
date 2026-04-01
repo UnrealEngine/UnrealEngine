@@ -668,6 +668,8 @@ const TCHAR* GetBufferUsageFlagString(EBufferUsageFlags BufferUsage)
 		return TEXT("IndexBuffer");
 	case EBufferUsageFlags::StructuredBuffer:
 		return TEXT("StructuredBuffer");
+	case EBufferUsageFlags::ReservedResource:
+		return TEXT("ReservedResource");
 	}
 	return TEXT("");
 }

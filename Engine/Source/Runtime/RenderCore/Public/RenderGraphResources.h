@@ -1351,6 +1351,11 @@ public:
 		return Desc.BytesPerElement;
 	}
 
+	inline uint64 GetCommittedSize() const
+	{
+		return PooledBuffer ? PooledBuffer->GetCommittedSize() : 0;
+	}
+
 	bool IsCulled() const
 	{
 		return ReferenceCount == 0 && PendingCommitSize == 0;
