@@ -15,6 +15,7 @@
 #include "ToolMenus.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
+#include "SceneOutlinerFilters.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -49,6 +50,25 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	TedsOutlinerImpl->OnSelectionChanged().AddRaw(this, &FTedsOutlinerMode::OnSelectionChanged);
 
 	bShowViewButton = InParams.bShowViewButton;
+	// Convert ShowOptionsFilters to FilterInfoMap to appear in the Settings "Show" options menu
+	for (const TSharedPtr<FTedsOutlinerFilter>& ShowFilter : InParams.ShowOptionsFilters)
+	{
+		if (ShowFilter)
+		{
+			ShowFilter->SetSceneOutlinerImpl(TedsOutlinerImpl);
+			FSceneOutlinerFilterInfo SceneOutlinerFilterInfo(ShowFilter->GetDisplayName(),
+				ShowFilter->GetToolTipText(), ShowFilter->IsActive(),
+				FCreateSceneOutlinerFilter::CreateLambda([]()
+				{
+					return MakeShared<TSceneOutlinerFilter<const ISceneOutlinerTreeItem>>(FSceneOutlinerFilter::EDefaultBehaviour::Pass);
+				}));
+			SceneOutlinerFilterInfo.OnToggle().AddLambda([ShowFilter](bool bIsActive)
+				{
+					ShowFilter->ActiveStateChanged(bIsActive);
+				});
+			FilterInfoMap.Add(FName(ShowFilter->GetName()), SceneOutlinerFilterInfo);
+		}
+	}
 	
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
@@ -303,6 +323,14 @@ bool FTedsOutlinerMode::ShowViewButton() const
 {
 	return bShowViewButton;
 }
+
+bool FTedsOutlinerMode::ShowFilterOptions() const
+{
+	// Use the same bool as ShowViewButton so we can have any show filters appear in the settings menu, it is better
+	// to give an empty ShowOptionsFilters in the params if you do not want to show any settings.
+	return bShowViewButton;
+}
+	
 } // namespace UE::Editor::Outliner
 
 #undef LOCTEXT_NAMESPACE

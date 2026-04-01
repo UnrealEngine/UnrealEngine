@@ -137,6 +137,9 @@ struct FTedsOutlinerParams
 	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
 	TArray<TSharedPtr<FTedsOutlinerFilter>> Filters;
 
+	// TEDS Filters that populate the Show section of the settings menu: "Hide Components", etc.
+	TArray<TSharedPtr<FTedsOutlinerFilter>> ShowOptionsFilters;
+
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
 

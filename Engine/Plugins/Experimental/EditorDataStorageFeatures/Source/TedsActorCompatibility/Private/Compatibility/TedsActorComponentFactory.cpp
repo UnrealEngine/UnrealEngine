@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Engine/Level.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "GameFramework/Actor.h"
 
@@ -28,7 +29,7 @@ void UTedsActorComponentFactory::RegisterTables(UE::Editor::DataStorage::ICorePr
 	
 	if (bEnableActorComponentCompatibility)
 	{
-		TableHandle ActorComponentTable = DataStorage.RegisterTable<FActorComponentTypeTag, FTypedElementLabelColumn, FTypedElementLabelHashColumn>(
+		TableHandle ActorComponentTable = DataStorage.RegisterTable<FActorComponentTypeTag, FTypedElementLabelColumn, FLevelColumn, FTypedElementLabelHashColumn>(
 											DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))),
 											FName("Editor_ActorComponentTable"));
 		
@@ -147,7 +148,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
 				.Compile());
 
-		// 
+		// Sync Actor Component Label
 		DataStorage.RegisterQuery(
 			Select(
 				TEXT("Sync actorcomponent label to column"),
@@ -163,6 +164,27 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 						{
 							Label.Label = Name;
 							LabelHash.LabelHash = NameHash;
+						}
+					}
+				}
+			)
+			.Where()
+				.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
+			.Compile());
+
+		// Sync Actor Component ULevel
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("Sync ActorComponent level to column"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](const FTypedElementUObjectColumn& Actor, FLevelColumn& LevelColumn)
+				{
+					if (const UActorComponent* ComponentInstance = Cast<UActorComponent>(Actor.Object); ComponentInstance != nullptr)
+					{
+						if (ULevel* Level = ComponentInstance->GetComponentLevel())
+						{
+							LevelColumn.Level = Level;
 						}
 					}
 				}

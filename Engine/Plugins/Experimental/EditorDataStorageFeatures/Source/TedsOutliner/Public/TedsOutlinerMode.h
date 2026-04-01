@@ -37,6 +37,7 @@ public:
 	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	UE_API virtual void Tick() override;
 	UE_API virtual bool ShowViewButton() const override;
+	UE_API virtual bool ShowFilterOptions() const override;
 	/* end ISceneOutlinerMode interface */
 
 protected:

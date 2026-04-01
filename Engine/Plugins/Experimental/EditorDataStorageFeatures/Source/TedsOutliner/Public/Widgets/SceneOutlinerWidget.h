@@ -70,6 +70,9 @@ public:
 	/** Adds FTedsOutlinerFilters to an array used to populate the Outliner FilterBar */
 	TEDSOUTLINER_API virtual void GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
+	/** Adds FTedsOutlinerFilters to an array used to populate the Outliner Show Options */
+	TEDSOUTLINER_API virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
 	TEDSOUTLINER_API virtual bool ShowRowHandleColumn() const;
 	/** Whether Parent rows should be force added back when filtered or searched out */

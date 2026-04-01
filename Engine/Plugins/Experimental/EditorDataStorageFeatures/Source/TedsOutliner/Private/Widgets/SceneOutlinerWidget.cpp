@@ -12,11 +12,14 @@
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerModule.h"
 #include "TedsOutlinerImpl.h"
+#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
@@ -80,10 +83,19 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	FSceneOutlinerInitializationOptions InitOptions;
 	GetSceneOutlinerInitializationOptions(TabIdentifier, InitOptions);
 
+	TMap<FName, TSharedPtr<FTedsOutlinerFilter>> ShowOptionsFilters;
+	GetShowOptionsFilters(DataStorage, ShowOptionsFilters);
+
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = GetQueryDescription();
 	Params.ColumnDescription = GetColumnDescription();
 	GetFilters(DataStorage, Params.Filters);
+	
+	for (const TPair<FName, TSharedPtr<FTedsOutlinerFilter>>& Filter : ShowOptionsFilters)
+	{
+		Params.ShowOptionsFilters.Add(Filter.Value);
+	}
+	
 	Params.bShowRowHandleColumn = ShowRowHandleColumn();
 	Params.bForceShowParents = ForceShowParents();
 	Params.bUseDefaultObservers = UseDefaultObservers();
@@ -153,6 +165,153 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 	Filters.Add(MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter")));
 	
 	AddFavoriteFilters(DataStorage, Filters);
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
+{
+	using namespace UE::Editor::Outliner;
+	
+	// Hide Temporary Actors
+	const FName HideTemporaryName = TEXT("HideTemporary");
+	Filters.Add(HideTemporaryName, MakeShared<FTedsOutlinerFilter>(
+		HideTemporaryName,
+		LOCTEXT("ToggleHideTemporaryActors", "Hide Temporary Actors"),
+			LOCTEXT("ToggleHideTemporaryActorsToolTip", "When enabled, hides temporary/run-time actors."),
+		NAME_None,
+		nullptr,
+		[](TQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
+	 	{
+			if (const UObject* Object = ObjectColumn.Object.Get())
+			{
+				return !Object->HasAnyFlags(RF_Transient);
+			}
+			return false;
+	 	}));
+
+	// Hide Level Instance Content
+	const FName HideLevelInstanceContentName = TEXT("HideLevelInstanceContent");
+	Filters.Add(HideLevelInstanceContentName, MakeShared<FTedsOutlinerFilter>(
+		HideLevelInstanceContentName,
+		LOCTEXT("ToggleHideLevelInstanceContent", "Hide Level Instance Content"),
+		LOCTEXT("ToggleHideLevelInstancesToolTip", "When enabled, hides all level instance content."),
+		NAME_None,
+		nullptr,
+		[DataStorage](TQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		 {
+			if (UObject* Object = ObjectColumn.Object.Get())
+			{
+				// Check if it is a level instance first since the Level Column holds its outer
+				if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Object))
+				{
+					return false;
+				}
+				if (Context.CurrentRowHasColumns<FEditorDataStorageLevelTag>())
+				{
+					if (const ULevel* Level = Cast<ULevel>(Object))
+					{
+						return !Level->IsInstancedLevel();
+					}
+				}
+			}
+
+			if (DataStorage && Context.CurrentRowHasColumns<FTypedElementLevelColumn>())
+			{
+				if (const FTypedElementLevelColumn* LevelColumn = DataStorage->GetColumn<FTypedElementLevelColumn>(Context.GetCurrentRow()))
+				{
+					if (const ULevel* Level = LevelColumn->Level.Get())
+					{
+						return !Level->IsInstancedLevel();
+					}
+				}
+			}
+				
+			return true;
+		 }));
+
+	// Only Selected
+	const FName ShowOnlySelectedName = TEXT("ShowOnlySelected");
+	Filters.Add(ShowOnlySelectedName, MakeShared<FTedsOutlinerFilter>(
+		ShowOnlySelectedName,
+		LOCTEXT("ToggleShowOnlySelected", "Only Selected"),
+		LOCTEXT("ToggleShowOnlySelectedToolTip", "When enabled, only displays objects that are currently selected."),
+		NAME_None,
+		nullptr,
+		DataStorage->RegisterQuery(
+			Select()
+			.Where()
+			.All<FTypedElementSelectionColumn>()
+			.Compile())
+		));
+
+	// Only in Current Level
+	const FName ShowOnlyCurrentLevelName = TEXT("ShowOnlyCurrentLevel");
+	Filters.Add(ShowOnlyCurrentLevelName, MakeShared<FTedsOutlinerFilter>(
+		ShowOnlyCurrentLevelName,
+		LOCTEXT("ToggleShowOnlyCurrentLevel", "Only in Current Level"),
+		LOCTEXT("ToggleShowOnlyCurrentLevelToolTip", "When enabled, only shows objects that are in the Current Level."),
+		NAME_None,
+		nullptr,
+		[DataStorage](TQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		 {
+			if (UObject* Object = ObjectColumn.Object.Get())
+			{
+				// Check if it is a level instance first since the Level Column holds its outer
+				if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Object))
+				{
+					if (const ULevel* Level = LevelInstance->GetLoadedLevel())
+					{
+						return Level->IsCurrentLevel();
+					}
+				}
+				if (Context.CurrentRowHasColumns<FEditorDataStorageLevelTag>())
+				{
+					if (const ULevel* Level = Cast<ULevel>(Object))
+					{
+						return Level->IsCurrentLevel();
+					}
+				}
+			}
+
+			if (DataStorage && Context.CurrentRowHasColumns<FTypedElementLevelColumn>())
+			{
+				if (const FTypedElementLevelColumn* LevelColumn = DataStorage->GetColumn<FTypedElementLevelColumn>(Context.GetCurrentRow()))
+				{
+					if (const ULevel* Level = LevelColumn->Level.Get())
+					{
+						return Level->IsCurrentLevel();
+					}
+				}
+			}
+
+			return false;
+		 }));
+
+	// Only in any Current Data Layers
+	// TODO When in TEDS
+
+	// Only in Current Content Bundle
+	// TODO When in TEDS
+
+	// Hide Actor Components
+	const FName HideComponentsFilterName = TEXT("HideComponentsFilter");
+	Filters.Add(HideComponentsFilterName, MakeShared<FTedsOutlinerFilter>(
+		HideComponentsFilterName,
+		LOCTEXT("ToggleHideActorComponents", "Hide Actor Components"),
+		LOCTEXT("ToggleHideActorComponentsToolTip", "When enabled, hides components belonging to actors."),
+		NAME_None,
+		nullptr,
+		DataStorage->RegisterQuery(
+			Select()
+			.Where()
+			.None<FActorComponentTypeTag>()
+			.Compile())
+		));
+
+	// Hide Unloaded Actors
+	// TODO When in TEDS
+
+	// Hide Empty Folders
+	// TODO When in TEDS
 }
 
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const

@@ -18,6 +18,7 @@ namespace UE::Editor::Outliner
 	class FTedsOutlinerFilter : public FTedsFilterBase<SceneOutliner::FilterBarType>
 	{
 		friend class FTedsOutlinerImpl;
+		friend class FTedsOutlinerMode;
 		
 	public:
 		/**
