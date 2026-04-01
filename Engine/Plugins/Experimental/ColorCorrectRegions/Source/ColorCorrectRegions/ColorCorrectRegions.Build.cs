@@ -33,6 +33,15 @@ public class ColorCorrectRegions : ModuleRules
 			PrivateDependencyModuleNames.Add("EditorWidgets");
 			PrivateDependencyModuleNames.Add("Slate");
 			PrivateDependencyModuleNames.Add("SlateCore");
+
+			// Multi-user support: synchronise per actor CC stencil assignments via Concert
+			// custom events so passive clients don't rely on tick-based polling.
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ConcertSyncClient",
+				}
+			);
 		}
 	}
 }

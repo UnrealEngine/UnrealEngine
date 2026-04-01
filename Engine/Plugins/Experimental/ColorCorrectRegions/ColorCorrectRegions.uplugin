@@ -38,6 +38,11 @@
 		{
 			"Name": "ObjectMixer",
 			"Enabled": true
+		},
+		{
+			"Name": "ConcertSyncClient",
+			"Enabled": false,
+			"Optional": true
 		}
 	]
 }

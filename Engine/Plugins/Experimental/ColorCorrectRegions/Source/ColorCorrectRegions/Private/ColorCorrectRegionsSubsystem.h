@@ -14,6 +14,10 @@
 #include "EditorUndoClient.h"
 #endif
 
+#if WITH_EDITOR
+#include "MultiUser/ColorCorrectRegionsMultiUserManager.h"
+#endif
+
 #include "ColorCorrectRegionsSubsystem.generated.h"
 
 /**
@@ -68,6 +72,13 @@ public:
 	/** Handles cases when stencil Id has been changed from outside by the user manually. */
 	void CheckAssignedActorsValidity(AColorCorrectRegion* Region);
 
+	/**
+	 * Notifies connected multi-user clients that per-actor CC stencil assignment changed for
+	 * the given region. Called after local stencil operations complete. No-op when no Concert
+	 * session is active or in non-editor builds.
+	 */
+	void NotifyPerActorCCChanged(AColorCorrectRegion* Region);
+
 private:
 
 	/** Repopulates array of region actors. */
@@ -100,6 +111,11 @@ private:
 
 	// This is for optimization purposes that would let us check assigned actors component's stencil ids every once in a while.
 	float TimeSinceLastValidityCheck = 0;
+
+#if WITH_EDITOR
+	/** Sends Concert custom events when Per Actor CC assignment changes. Null when Concert is unavailable. */
+	TUniquePtr<FCCRMultiUserManager> MultiUserManager;
+#endif
 
 public:
 	friend class FColorCorrectRegionsSceneViewExtension;

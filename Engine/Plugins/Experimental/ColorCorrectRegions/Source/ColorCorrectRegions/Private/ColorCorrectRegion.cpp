@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ColorCorrectRegion.h"
-#include "Async/Async.h"
 #include "ColorCorrectRegionsModule.h"
 #include "ColorCorrectRegionsSubsystem.h"
 #include "ColorCorrectWindow.h"
@@ -18,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "IDisplayClusterLightCardExtenderModule.h"
+#include "Misc/TransactionObjectEvent.h"
 #endif
 
 ENUM_RANGE_BY_COUNT(EColorCorrectRegionsType, EColorCorrectRegionsType::MAX)
@@ -82,8 +82,20 @@ void AColorCorrectRegion::HandleAffectedActorsPropertyChange(uint32 ActorListCha
 		ColorCorrectRegionsSubsystem = World->GetSubsystem<UColorCorrectRegionsSubsystem>();
 	}
 
+	if (ActorListChangeType == EPropertyChangeType::ArrayClear
+		|| ActorListChangeType == EPropertyChangeType::ArrayRemove
+		|| ActorListChangeType == EPropertyChangeType::ValueSet
+		|| ActorListChangeType == EPropertyChangeType::Unspecified)
+	{
+		if (ColorCorrectRegionsSubsystem.IsValid())
+		{
+			ColorCorrectRegionsSubsystem->ClearStencilIdsToPerActorCC(this);
+		}
+	}
+
 	if (ActorListChangeType == EPropertyChangeType::ArrayAdd
-		|| ActorListChangeType == EPropertyChangeType::ValueSet)
+		|| ActorListChangeType == EPropertyChangeType::ValueSet
+		|| ActorListChangeType == EPropertyChangeType::Unspecified)
 	{
 		// In case user assigns Color Correct Region or Window, we should remove it as it is invalid operation.
 		{
@@ -112,14 +124,10 @@ void AColorCorrectRegion::HandleAffectedActorsPropertyChange(uint32 ActorListCha
 		}
 	}
 
-	if (ActorListChangeType == EPropertyChangeType::ArrayClear
-		|| ActorListChangeType == EPropertyChangeType::ArrayRemove
-		|| ActorListChangeType == EPropertyChangeType::ValueSet)
+	// Notify connected multi-user clients of the updated AffectedActors list via a Concert custom event
+	if (ColorCorrectRegionsSubsystem.IsValid())
 	{
-		if (ColorCorrectRegionsSubsystem.IsValid())
-		{
-			ColorCorrectRegionsSubsystem->ClearStencilIdsToPerActorCC(this);
-		}
+		ColorCorrectRegionsSubsystem->NotifyPerActorCCChanged(this);
 	}
 }
 
@@ -183,13 +191,16 @@ void AColorCorrectRegion::PostEditChangeProperty(struct FPropertyChangedEvent& P
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(AColorCorrectRegion, AffectedActors))
+	// Use MemberProperty (the class-level field) rather than the leaf property name.
+	// When resetting an array element to default, the leaf property is the inner element type,
+	// not "AffectedActors" itself, so GetPropertyName() would miss it.
+	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty
+		? PropertyChangedEvent.MemberProperty->GetFName()
+		: PropertyName;
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(AColorCorrectRegion, AffectedActors))
 	{
-		/** Since there might be Dialogs involved we need to run this on game thread. */
-		AsyncTask(ENamedThreads::GameThread, [this, ActorListChangeType = PropertyChangedEvent.ChangeType]() 
-		{
-			HandleAffectedActorsPropertyChange(ActorListChangeType);
-		});
+		HandleAffectedActorsPropertyChange(PropertyChangedEvent.ChangeType);
 	}
 
 	// Stage actor properties
@@ -232,6 +243,14 @@ void AColorCorrectRegion::PostTransacted(const FTransactionObjectEvent& Transact
 {
 	Super::PostTransacted(TransactionEvent);
 	FixMeshComponentReferences();
+
+	// PerAffectedActorStencilData is non-UPROPERTY so the transaction system never restores it.
+	// Clear it on undo/redo so it stays consistent with the transaction-restored AffectedActors.
+	// The next stencil assignment will repopulate it.
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		PerAffectedActorStencilData.Empty();
+	}
 }
 #endif //WITH_EDITOR
 
