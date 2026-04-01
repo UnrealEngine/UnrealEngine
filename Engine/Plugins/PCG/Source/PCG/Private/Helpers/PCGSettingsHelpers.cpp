@@ -17,9 +17,15 @@ namespace PCGSettingsHelpers
 	template<typename T>
 	bool GetParamValue(T& Value, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InKey = 0)
 	{
-		if (InAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id)
+		if (!InAttribute->IsGeneric())
 		{
-			Value = static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(InKey);
+			return false;
+		}
+		
+		const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
+		if (Attribute->IsOfType<T>())
+		{
+			Value = Attribute->GetValueFromItemKey<T>(InKey);
 			return true;
 		}
 		else
@@ -31,9 +37,15 @@ namespace PCGSettingsHelpers
 	template<typename T, typename U, typename... OtherTypes>
 	bool GetParamValue(T& Value, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InKey = 0)
 	{
-		if (InAttribute->GetTypeId() == PCG::Private::MetadataTypes<U>::Id)
+		if (!InAttribute->IsGeneric())
 		{
-			Value = (T)static_cast<const FPCGMetadataAttribute<U>*>(InAttribute)->GetValueFromItemKey(InKey);
+			return false;
+		}
+		
+		U TempValue{};
+		if (GetParamValue<U>(TempValue, InAttribute, InKey))
+		{
+			Value = T{TempValue};
 			return true;
 		}
 		else
@@ -129,7 +141,7 @@ namespace PCGSettingsHelpers
 			FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
 
 			int64 Value;
-			if (GetParamValue<int64, int32, uint32, int16, uint16, int8, uint8>(Value, MatchingAttribute))
+			if (GetParamValue<int64, int32, uint8>(Value, MatchingAttribute))
 			{
 				UnderlyingProperty->SetIntPropertyValue(EnumProperty->ContainerPtrToValuePtr<void>(Object, 0), Value);
 			}

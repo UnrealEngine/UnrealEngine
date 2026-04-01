@@ -378,8 +378,7 @@ public:
 protected:
 	/** Attributes can't be created individually, they need to be created through a Metadata Domain. */
 	friend FPCGMetadataDomain;
-
-	template <typename T>
+	
 	friend class FPCGAttributeGenericAccessor;
 
 	// New attribute with no parent, name is contained in the InAttributeDesc.
@@ -576,7 +575,7 @@ protected:
 	PCG_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const;
 
 	template <typename T>
-	void InitForDeprecation(TConstArrayView<T> InValues, const T& InDefaultValue)
+	void InitForDeprecation(TArray<T> InValues, const T& InDefaultValue)
 	{
 		CachedDesc.Name = Name;
 
@@ -585,10 +584,8 @@ protected:
 			Helper->EmptyValues(InValues.Num());
 			SetDefaultValue<T>(InDefaultValue);
 
-			if (!InValues.IsEmpty())
-			{
-				AddValues<T>(InValues);
-			}
+			// FScriptArray and TArray are interchangeable, if and only if they are the exact same type
+			Helper->MoveAssign(&InValues);
 			
 			ValueKeyOffset = GetParent() ? GetParent()->GetValueKeyOffsetForChild() : 0;
 		}

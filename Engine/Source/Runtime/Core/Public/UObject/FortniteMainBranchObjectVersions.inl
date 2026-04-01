@@ -808,5 +808,8 @@ FORTNITE_MAIN_VERSION(InstancedSkinnedMeshBoneAttachments, 264)
 // Added toggle to show/hide per-pin attribute creation settings on PCG Custom HLSL nodes
 FORTNITE_MAIN_VERSION(PCGCustomHLSLAttributeCreationSettingsToggle, 265)
 
+// Converting FPCGMetadataAttribute<T> to Generic attributes. 
+FORTNITE_MAIN_VERSION(ConvertFPCGMetadataAttributeToGenericAttributes, 266)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

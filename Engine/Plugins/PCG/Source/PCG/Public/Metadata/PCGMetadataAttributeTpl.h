@@ -2,22 +2,26 @@
 
 #pragma once
 
+#include "PCGMetadataAttributeGeneric.h"
 
-#include "Metadata/PCGMetadataCommon.h"
 #include "PCGModule.h"
-
 #include "Helpers/PCGMetadataHelpers.h"
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
-#include "Misc/ScopeRWLock.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "Serialization/ArchiveCountMem.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 class FPCGMetadataDomain;
 class UPCGMetadata;
 
+/**
+ * Not supposed to be used directly. Only supports legacy types, such as int32 or float.
+ * It does not support arrays or complex structs.
+ */
 template<typename T>
-class FPCGMetadataAttribute : public FPCGMetadataAttributeBase
+class FPCGMetadataAttribute : public FPCGMetadataAttributeGeneric
 {
 	template<typename U>
 	friend class FPCGMetadataAttribute;
@@ -25,205 +29,47 @@ class FPCGMetadataAttribute : public FPCGMetadataAttributeBase
 public:
 	/** TODO: All deprecated versions taking a UPCGMetadata will be added at the end of this declaration. For the review, it will be in place for "clarity" */
 	FPCGMetadataAttribute(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
-		: FPCGMetadataAttributeBase(InMetadata, InName, InParent, bInAllowsInterpolation)
-		, DefaultValue(InDefaultValue)
+		: FPCGMetadataAttributeGeneric(PCG::Private::MakeAttributeDesc<T>(InName), InParent && InParent->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(InParent) : nullptr, InMetadata, bInAllowsInterpolation)
 	{
-		TypeId = PCG::Private::MetadataTypes<T>::Id;
-
-		// Make sure we don't parent with the wrong type id
-		check(!Parent || Parent->GetTypeId() == TypeId)
-
-		if (GetParent())
+		static_assert(PCG::Private::IsPCGType<T>(), "Only supports legacy types, such as int32 or float");
+		if (!InParent)
 		{
-			ValueKeyOffset = GetParent()->GetValueKeyOffsetForChild();
+			SetDefaultValue(InDefaultValue);
 		}
 	}
 
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
-	FPCGMetadataAttribute(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
-		: FPCGMetadataAttribute(PCGMetadataHelpers::GetDefaultMetadataDomain(InMetadata), InName, InParent, InDefaultValue, bAllowsInterpolation)
-	{}
-
 	// This constructor is used only during serialization
 	FPCGMetadataAttribute()
+		: FPCGMetadataAttributeGeneric(PCG::Private::MakeAttributeDesc<T>(NAME_None), nullptr, false)
 	{
-		TypeId = PCG::Private::MetadataTypes<T>::Id;
+		static_assert(PCG::Private::IsPCGType<T>(), "Only supports legacy types, such as int32 or float");
 	}
 
 	virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive) override
 	{
-		FPCGMetadataAttributeBase::Serialize(InMetadata, InArchive);
-
-		InArchive << Values;
-		InArchive << DefaultValue;
+		InArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 		
-		// Initialize non-serialized members
-		if (InArchive.IsLoading())
+		if (InArchive.IsLoading() && InArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ConvertFPCGMetadataAttributeToGenericAttributes)
 		{
-			ValueKeyOffset = GetParent() ? GetParent()->GetValueKeyOffsetForChild() : 0;
+			// Need to forward all the values coming from the previous serialization, and follow the same order of initialization
+			FPCGMetadataAttributeBase::Serialize(InMetadata, InArchive);
+
+			TArray<T> PreviousValues;
+			T PreviousDefaultValue{};
+			InArchive << PreviousValues;
+			InArchive << PreviousDefaultValue;
+
+			InitForDeprecation<T>(MoveTemp(PreviousValues), PreviousDefaultValue);
+		}
+		else
+		{
+			FPCGMetadataAttributeGeneric::Serialize(InMetadata, InArchive);
 		}
 	}
 
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const override
-	{
-		PCG::TUniqueScopeLock ReadLock(ValueLock);
-		FArchiveCountMem Archive(nullptr);
-		const_cast<FPCGMetadataAttribute<T>*>(this)->Serialize(Metadata, Archive);
-
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum());
-	}
-
-	virtual void Flatten() override
-	{
-		// Implementation notes:
-		// We don't need to flatten the EntryToValueKeyMap - this will have been taken care of in the metadata flatten
-
-		// Flatten values, from root to current attribute
-		if (Parent)
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-
-			TArray<const TArray<T>*> OriginalValues;
-			int32 ValueCount = 0;
-
-			const FPCGMetadataAttribute<T>* Current = static_cast<const FPCGMetadataAttribute<T>*>(this);
-			while (Current)
-			{
-				ValueCount += Current->Values.Num();
-				OriginalValues.Add(&Current->Values);
-				Current = static_cast<const FPCGMetadataAttribute<T>*>(Current->Parent);
-			}
-
-			TArray<T> FlattenedValues;
-			FlattenedValues.Reserve(ValueCount);
-
-			for (int32 ValuesIndex = OriginalValues.Num() - 1; ValuesIndex >= 0; --ValuesIndex)
-			{
-				FlattenedValues.Append(*OriginalValues[ValuesIndex]);
-			}
-
-			Values = MoveTemp(FlattenedValues);
-		}
-		
-		// Reset value offset, and lose parent
-		ValueKeyOffset = 0;
-		Parent = nullptr;
-	}
-
-	virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep) override
-	{
-		// No entries, we can just delete everything in the attribute.
-		if (InEntryKeysToKeep.IsEmpty())
-		{
-			Reset();
-			return;
-		}
-
-		TArray<PCGMetadataValueKey> AllValueKeys;
-		TArray<PCGMetadataValueKey> AllUniqueValueKeys;
-		AllValueKeys.Reserve(InEntryKeysToKeep.Num());
-		constexpr bool bUseValueKeys = PCG::Private::MetadataTraits<T>::CompressData;
-		if constexpr (bUseValueKeys)
-		{
-			AllUniqueValueKeys.Reserve(InEntryKeysToKeep.Num());
-		}
-
-		// First gather all value keys associated with the entry keys to keep.
-		// If we compress data, we also store the unique value keys used (that is not default).
-		for (const PCGMetadataEntryKey& EntryKey : InEntryKeysToKeep)
-		{
-			AllValueKeys.Add(GetValueKey(EntryKey));
-			if constexpr (bUseValueKeys)
-			{
-				if (AllValueKeys.Last() != PCGDefaultValueKey)
-				{
-					AllUniqueValueKeys.AddUnique(AllValueKeys.Last());
-				}
-			}
-		}
-
-		// Then for each value key (or unique values keys), gather the value in a NewValues array
-		// and also keep a mapping between old value key and new value key.
-		// Only done if the old value key is not the default one.
-		TMap<PCGMetadataValueKey, PCGMetadataValueKey> ValueKeyMapping;
-		TArray<T> NewValues;
-		const TArray<PCGMetadataValueKey>& AllValueKeysRef = !bUseValueKeys ? AllValueKeys : AllUniqueValueKeys;
-		NewValues.Reserve(AllValueKeysRef.Num());
-		ValueKeyMapping.Reserve(AllValueKeysRef.Num());
-		for (PCGMetadataValueKey ValueKey : AllValueKeysRef)
-		{
-			if (ValueKey != PCGDefaultValueKey)
-			{
-				ValueKeyMapping.Add(ValueKey, NewValues.Num());
-				NewValues.Add(GetValue(ValueKey));
-			}
-		}
-
-		// Move the new values in place of the old values.
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-			Values = std::move(NewValues);
-		}
-
-		// And finally, create a new entry to value mapping.
-		// Logic is that each entry to keep will have their "index" as new entry key
-		// (like if the entries to keep are [25, 47, 54], the new entries would be [0, 1, 2]).
-		// So the operation is:
-		// All pairs Old EK -> Old VK transform to New EK -> New VK.
-		TMap<PCGMetadataEntryKey, PCGMetadataValueKey> NewMap;
-		for (int32 i = 0; i < InEntryKeysToKeep.Num(); ++i)
-		{
-			PCGMetadataValueKey ValueKey = AllValueKeys[i];
-			if (ValueKey != PCGDefaultValueKey && ensure(InEntryKeysToKeep[i] != PCGInvalidEntryKey))
-			{
-				NewMap.Add(i, ValueKeyMapping[ValueKey]);
-			}
-		}
-
-		// And move the map.
-		{
-			PCG::TUniqueScopeLock WriteLock(EntryMapLock);
-			EntryToValueKeyMap = std::move(NewMap);
-		}
-
-		// At the end, reset value offset, and lose parent.
-		ValueKeyOffset = 0;
-		Parent = nullptr;
-	}
-
-	virtual void Reset() override
-	{
-		ValueKeyOffset = 0;
-		Parent = nullptr;
-
-		{
-			PCG::TUniqueScopeLock WriteLock(EntryMapLock);
-			EntryToValueKeyMap.Empty();
-		}
-
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-			Values.Empty();
-		}
-	}
-
-	const FPCGMetadataAttribute* GetParent() const { return static_cast<const FPCGMetadataAttribute*>(Parent); }
-
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
-	FPCGMetadataAttribute* TypedCopy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true)
-	{
-		return static_cast<FPCGMetadataAttribute*>(TypedCopy(NewName, PCGMetadataHelpers::GetDefaultMetadataDomain(InMetadata), bKeepParent, bCopyEntries, bCopyValues));
-	}
-	
 	FPCGMetadataAttribute* TypedCopy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true)
 	{
 		return static_cast<FPCGMetadataAttribute*>(Copy(NewName, InMetadata, bKeepParent, bCopyEntries, bCopyValues));
-	}
-
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
-	virtual FPCGMetadataAttribute* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
-	{
-		return static_cast<FPCGMetadataAttribute*>(Copy(NewName, PCGMetadataHelpers::GetDefaultMetadataDomain(InMetadata), bKeepParent, bCopyEntries, bCopyValues));
 	}
 	
 	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
@@ -232,13 +78,6 @@ public:
 	}
 
 	virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 TargetType) const override;
-
-	template<typename U>
-	UE_DEPRECATED(5.6, "Do not use anymore, use CopyToAnotherType")
-	FPCGMetadataAttributeBase* CopyInternal(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries, bool bCopyValues) const
-	{
-		return CopyInternal<U>(NewName, PCGMetadataHelpers::GetDefaultMetadataDomain(InMetadata), bKeepParent, bCopyEntries, bCopyValues);
-	}
 
 protected:
 	// TODO: add enable if only on compatible types, but this has some repercussion on using metadata on types that aren't normally supported.
@@ -258,176 +97,170 @@ protected:
 			UE_LOG(LogPCG, Error, TEXT("Try to create a new attribute with an invalid name: %s"), *NewName.ToString());
 			return nullptr;
 		}
-
-		U NewDefaultValue{};
-		PCG::Private::GetValueWithBroadcastAndConstructible(DefaultValue, NewDefaultValue);
 		
 		// This copies to a new attribute.
-		FPCGMetadataAttribute<U>* AttributeCopy = new FPCGMetadataAttribute<U>(InMetadata, NewName, bKeepParent ? this : nullptr, NewDefaultValue, bAllowsInterpolation);
-
-		// Gather the chain of parents if we don't keep the parent and we want to copy entries/values.
-		// We always have at least one item, "this".
-		TArray<const FPCGMetadataAttribute<T>*, TInlineAllocator<2>> Parents = { this };
-		if (!bKeepParent && (bCopyEntries || bCopyValues))
+		FPCGMetadataAttribute<U>* AttributeCopy = new FPCGMetadataAttribute<U>(InMetadata, NewName, bKeepParent ? this : nullptr, U{}, bAllowsInterpolation);
+		
+		auto CopyFunctor = [](void* DestData, const void* SrcData, const int32 Count)
 		{
-			const FPCGMetadataDomain* CurrentMetadata = Metadata;
-			const FPCGMetadataAttribute<T>* Current = this;
-
-			const FPCGMetadataDomain* ParentMetadata = PCGMetadataHelpers::GetParentMetadata(CurrentMetadata);
-			while(ParentMetadata && Current->Parent)
+			if constexpr (std::is_same_v<T, U> && std::is_trivially_copyable_v<T>)
 			{
-				CurrentMetadata = ParentMetadata;
-				Current = static_cast<const FPCGMetadataAttribute<T>*>(Current->Parent);
-				Parents.Add(Current);
-
-				ParentMetadata = PCGMetadataHelpers::GetParentMetadata(CurrentMetadata);
+				FMemory::Memcpy(DestData, SrcData, Count * sizeof(T));
 			}
-		}
-
-		if (bCopyEntries)
-		{
-			// We go backwards, since we need to preserve order (root -> this)
-			// Latest entry in our Parents array is the root.
-			for (int32 i = Parents.Num() - 1; i >= 0; --i)
+			else if constexpr (PCG::Private::IsBroadcastableOrConstructible<T, U>())
 			{
-				const FPCGMetadataAttribute<T>* Current = Parents[i];
+				TArrayView<U> DestDataView(static_cast<U*>(DestData), Count);
+				TConstArrayView<T> SrcDataView(static_cast<const T*>(SrcData), Count);
 				
-				PCG::TSharedScopeLock ReadLock(Current->EntryMapLock);
-				AttributeCopy->EntryToValueKeyMap.Append(Current->EntryToValueKeyMap);
+				for (int32 i = 0; i < Count; ++i)
+				{
+					PCG::Private::GetValueWithBroadcastAndConstructible(SrcDataView[i], DestDataView[i]);
+				}
 			}
-		}
-
-		if (bCopyValues)
-		{
-			// We go backwards, since we need to preserve order (root -> this)
-			// Latest entry in our Parents array is the root.
-			for (int32 i = Parents.Num() - 1; i >= 0; --i)
+			else
 			{
-				const FPCGMetadataAttribute<T>* Current = Parents[i];
-				
-				PCG::TSharedScopeLock ReadLock(Current->ValueLock);
-
-				if constexpr (std::is_same_v<T, U>)
-				{
-					AttributeCopy->Values.Append(Current->Values);
-				}
-				else
-				{
-					U NewValue{};
-
-					for (const T& Value : Current->Values)
-					{
-						PCG::Private::GetValueWithBroadcastAndConstructible(Value, NewValue);
-						AttributeCopy->Values.Add(NewValue);
-					}
-				}
-
-				// The expected value key offset is the one for this attribute (i == 0), and only if we
-				// keep the parent. Otherwise we don't have any parent, so offset should be kept at 0.
-				if (i == 0 && bKeepParent)
-				{
-					AttributeCopy->ValueKeyOffset = Current->ValueKeyOffset;
-				}
+				static_assert(!std::is_same_v<T, T>, "Copy Internal should never be called with a pair of types that are incompatible.");
 			}
-		}
+		};
+		
+		FPCGMetadataAttributeGeneric::CopyInternal(AttributeCopy, bKeepParent, bCopyEntries, bCopyValues, CopyFunctor);
 
 		return AttributeCopy;
 	}
 
 public:
-	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override
-	{
-		check(ItemKey != PCGInvalidEntryKey);
-		if (InAttribute == this)
-		{
-			SetValueFromValueKey(ItemKey, GetValueKey(InEntryKey));
-		}
-		else if (InAttribute)
-		{
-			SetValue(ItemKey, static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(InEntryKey));
-		}
-	}
-
 	virtual void SetZeroValue(PCGMetadataEntryKey ItemKey) override
 	{
 		check(ItemKey != PCGInvalidEntryKey);
 		ZeroValue(ItemKey);
 	}
-
+	
 	virtual void AccumulateValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight) override
 	{
-		check(ItemKey != PCGInvalidEntryKey);
-		Accumulate(ItemKey, InAttribute, InEntryKey, Weight);
+		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
+		{
+			check(ItemKey != PCGInvalidEntryKey);
+			
+			if (InAttribute && !InAttribute->IsGeneric())
+			{
+				return;
+			}
+		
+			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
+		
+			if (Attribute && !Attribute->IsOfType<T>())
+			{
+				return;
+			}
+		
+			Accumulate(ItemKey, Attribute, InEntryKey, Weight);
+		}
 	}
 
 	virtual void SetWeightedValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys) override
 	{
-		check(ItemKey != PCGInvalidEntryKey);
-		Accumulate(ItemKey, InAttribute, InWeightedKeys);
+		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
+		{
+			check(ItemKey != PCGInvalidEntryKey);
+			
+			if (InAttribute && !InAttribute->IsGeneric())
+			{
+				return;
+			}
+		
+			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
+		
+			if (Attribute && !Attribute->IsOfType<T>())
+			{
+				return;
+			}
+		
+			Accumulate(ItemKey, Attribute, InWeightedKeys);
+		}
+	}
+	
+	
+	//~ Note that this override is purely to disambiguate between all the different versions of SetValue. It just forward the call to the super method.
+	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override
+	{
+		return FPCGMetadataAttributeGeneric::SetValue(ItemKey, InAttribute, InEntryKey);
 	}
 
 	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op) override
 	{
 		check(ItemKey != PCGInvalidEntryKey);
 		bool bAppliedValue = false;
-
-		if (Op == EPCGMetadataOp::TargetValue && InAttributeB)
+		
+		if ((InAttributeA && !InAttributeA->IsGeneric()) || (InAttributeB && !InAttributeB->IsGeneric()))
+		{
+			return;
+		}
+		
+		const FPCGMetadataAttributeGeneric* AttributeA = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeA);
+		const FPCGMetadataAttributeGeneric* AttributeB = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeB);
+		
+		if ((AttributeA && !AttributeA->IsOfType<T>()) || (AttributeB && !AttributeB->IsOfType<T>()))
+		{
+			return;
+		}
+		
+		if (Op == EPCGMetadataOp::TargetValue && AttributeB)
 		{
 			// Take value of second attribute.
-			if (InAttributeB == this)
+			if (AttributeB == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyB));
 			}
 			else
 			{
-				SetValue(ItemKey, static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB));
+				SetValue(ItemKey, AttributeB->GetValueFromItemKey<T>(InEntryKeyB));
 			}
 
 			bAppliedValue = true;
 		}
-		else if (Op == EPCGMetadataOp::SourceValue && InAttributeA)
+		else if (Op == EPCGMetadataOp::SourceValue && AttributeA)
 		{
 			// Take value of first attribute.
-			if (InAttributeA == this)
+			if (AttributeA == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyA));
 			}
 			else
 			{
-				SetValue(ItemKey, static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA));
+				SetValue(ItemKey, AttributeA->GetValueFromItemKey<T>(InEntryKeyA));
 			}
 
 			bAppliedValue = true;
 		}
-		else if (InAttributeA && InAttributeB && bAllowsInterpolation)
+		else if (AttributeA && AttributeB && bAllowsInterpolation)
 		{
 			// Combine attributes using specified operation.
 			if (Op == EPCGMetadataOp::Min)
 			{
-				bAppliedValue = SetMin(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetMin(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Max)
 			{
-				bAppliedValue = SetMax(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetMax(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Sub)
 			{
-				bAppliedValue = SetSub(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetSub(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Add)
 			{
-				bAppliedValue = SetAdd(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetAdd(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Mul)
 			{
-				bAppliedValue = SetMul(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetMul(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Div)
 			{
-				bAppliedValue = SetDiv(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
+				bAppliedValue = SetDiv(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
 			}
 		}
-		else if (InAttributeA && InAttributeB && HasNonDefaultValue(ItemKey))
+		else if (AttributeA && AttributeB && HasNonDefaultValue(ItemKey))
 		{
 			// In this case, the current already has a value, in which case we should not update it
 			bAppliedValue = true;
@@ -437,279 +270,92 @@ public:
 		{
 			// Nothing to do
 		}
-		else if (InAttributeA)
+		else if (AttributeA)
 		{
-			if (InAttributeA == this)
+			if (AttributeA == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyA));
 			}
 			else
 			{
-				SetValue(ItemKey, static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA));
+				SetValue(ItemKey, AttributeA->GetValueFromItemKey<T>(InEntryKeyA));
 			}
 		}
-		else if (InAttributeB)
+		else if (AttributeB)
 		{
-			if (InAttributeB == this)
+			if (AttributeB == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyB));
 			}
 			else
 			{
-				SetValue(ItemKey, static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB));
+				SetValue(ItemKey, AttributeB->GetValueFromItemKey<T>(InEntryKeyB));
 			}
 		}
-	}
-
-	virtual bool AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const override
-	{
-		return AreValuesEqual(GetValueKey(EntryKey1), GetValueKey(EntryKey2));
-	}
-
-	virtual bool AreValuesEqual(PCGMetadataValueKey ValueKey1, PCGMetadataValueKey ValueKey2) const override
-	{
-		if constexpr (PCG::Private::MetadataTraits<T>::CompressData)
-		{
-			if (ValueKey1 == PCGInvalidEntryKey)
-			{
-				return PCG::Private::MetadataTraits<T>::Equal(DefaultValue, GetValue(ValueKey2));
-			}
-			else if (ValueKey2 == PCGInvalidEntryKey)
-			{
-				return PCG::Private::MetadataTraits<T>::Equal(GetValue(ValueKey1), DefaultValue);
-			}
-			else
-			{
-				return ValueKey1 == ValueKey2;
-			}
-		}
-		else
-		{
-			return ValueKey1 == ValueKey2 || PCG::Private::MetadataTraits<T>::Equal(GetValue(ValueKey1), GetValue(ValueKey2));
-		}
-	}
-
-	virtual bool IsEqualToDefaultValue(PCGMetadataValueKey ValueKey) const override
-	{
-		return PCG::Private::MetadataTraits<T>::Equal(GetValue(ValueKey), DefaultValue);
-	}
-
-	virtual void SetDefaultValueToFirstEntry() override
-	{
-		if (Values.Num() != 1)
-		{
-			return;
-		}
-
-		DefaultValue = Values[0];
-	}
-
-	PCGMetadataValueKey GetValueKeyOffsetForChild() const
-	{
-		PCG::TSharedScopeLock ReadLock(ValueLock);
-		return Values.Num() + ValueKeyOffset;
 	}
 
 	/** Adds the value, returns the value key for the given value */
 	PCGMetadataValueKey AddValue(const T& InValue)
 	{
-		PCGMetadataValueKey FoundValueKey = FindValue(InValue);
-
-		if (FoundValueKey == PCGNotFoundValueKey)
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-			return Values.Add(InValue) + ValueKeyOffset;
-		}
-		else
-		{
-			return FoundValueKey;
-		}
+		TArray<PCGMetadataValueKey> Result = FPCGMetadataAttributeGeneric::AddValues<T>(MakeArrayView<const T>(&InValue, 1));
+		return !Result.IsEmpty() ? Result[0] : PCGDefaultValueKey; 
 	}
 
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
 	TArray<PCGMetadataValueKey> AddValues(const TArrayView<const T>& InValues)
 	{
-		// Since we're getting raw values here, we might have duplicates
-		// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)
-		TArray<T, TInlineAllocator<256>> UniqueValues;
-
-		// Initially, fill with mapping to unique values so we can remap them at the end if needed
-		TArray<PCGMetadataValueKey> FoundValueKeys;
-		FoundValueKeys.Reserve(InValues.Num());
-
-		for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
-		{
-			FoundValueKeys.Emplace(UniqueValues.AddUnique(InValues[ValueIndex]));
-		}
-
-		const bool bHasDuplicateValues = (UniqueValues.Num() != InValues.Num());
-
-		TArray<PCGMetadataValueKey> FoundUniqueValueKeys;
-		TArray<PCGMetadataValueKey>& FoundKeys = (bHasDuplicateValues ? FoundUniqueValueKeys : FoundValueKeys);
-
-		// Implementation note: when we don't have any duplicate values, the previously-set values in FoundValueKeys will be wiped out - this is intended
-		const bool bAtLeastOneValueNotFound = !FindValues(UniqueValues, FoundKeys);
-
-		if (bAtLeastOneValueNotFound)
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-			for (int ValueIndex = 0; ValueIndex < UniqueValues.Num(); ++ValueIndex)
-			{
-				if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
-				{
-					FoundKeys[ValueIndex] = Values.Add(UniqueValues[ValueIndex]) + ValueKeyOffset;
-				}
-			}
-		}
-
-		// Remap to full array if needed
-		if (bHasDuplicateValues)
-		{
-			for (PCGMetadataValueKey& ValueToRemap : FoundValueKeys)
-			{
-				ValueToRemap = FoundUniqueValueKeys[ValueToRemap];
-			}
-		}
-
-		return FoundValueKeys;
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
-	TArray<PCGMetadataValueKey> AddValues(const TArrayView<const T>& InValues)
-	{
-		TArray<PCGMetadataValueKey> ValueKeys;
-
-		int FirstValueIndex = 0;
-
-		{
-			PCG::TUniqueScopeLock WriteLock(ValueLock);
-			FirstValueIndex = Values.Num() + ValueKeyOffset;
-			Values.Append(InValues);
-		}
-
-		ValueKeys.SetNum(InValues.Num());
-		for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
-		{
-			ValueKeys[ValueIndex] = FirstValueIndex + ValueIndex;
-		}
-
-		return ValueKeys;
+		return FPCGMetadataAttributeGeneric::AddValues<T>(InValues);
 	}
 
 	void SetValue(PCGMetadataEntryKey ItemKey, const T& InValue)
 	{
-		check(ItemKey != PCGInvalidEntryKey);
-		SetValueFromValueKey(ItemKey, AddValue(InValue));
+		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, InValue);
 	}
 
 	void SetValues(const TArrayView<const PCGMetadataEntryKey>& ItemKeys, const TArrayView<const T>& InValues)
 	{
-		SetValuesFromValueKeys(ItemKeys, AddValues(InValues));
+		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
 	}
 
 	void SetValues(const TArrayView<const PCGMetadataEntryKey * const>& ItemKeys, const TArrayView<const T>& InValues)
 	{
-		SetValuesFromValueKeys(ItemKeys, AddValues(InValues));
+		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
 	}
 	
 	void SetValues(TConstPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
 	{
-		SetValuesFromValueKeys(ItemKeys, AddValues(InValues));
+		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
 	}
 	
 	void SetValues(TPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
 	{
-		SetValuesFromValueKeys(PCGValueRangeHelpers::MakeConstValueRange(ItemKeys), AddValues(InValues));
+		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
 	}
 
-	template<typename U>
+	template<typename U> requires (!std::is_same_v<T, U> && PCG::Private::IsBroadcastableOrConstructible<U, T>())
 	void SetValue(PCGMetadataEntryKey ItemKey, const U& InValue)
 	{
-		check(ItemKey != PCGInvalidEntryKey);
-		SetValueFromValueKey(ItemKey, AddValue(T(InValue)));
+		T Value{};
+		PCG::Private::GetValueWithBroadcastAndConstructible(InValue, Value);
+		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, Value);
+	}
+	
+	// Special version for enum classes, as enums are not directly constructible
+	template<typename U> requires (!std::is_same_v<T, U> && !PCG::Private::IsBroadcastableOrConstructible<U, T>() && std::is_enum_v<U> && std::is_convertible_v<std::underlying_type_t<U>, T>)
+	void SetValue(PCGMetadataEntryKey ItemKey, const U& InValue)
+	{
+		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, static_cast<T>(InValue));
 	}
 
 	T GetValueFromItemKey(PCGMetadataEntryKey ItemKey) const
 	{
-		return GetValue(GetValueKey(ItemKey));
+		return FPCGMetadataAttributeGeneric::GetValueFromItemKey<T>(ItemKey);
 	}
 
 	T GetValue(PCGMetadataValueKey ValueKey) const
 	{
-		if (ValueKey == PCGDefaultValueKey)
-		{
-			return DefaultValue;
-		}
-		else if (ValueKey >= ValueKeyOffset)
-		{
-			int32 Index = ValueKey - ValueKeyOffset;
-			PCG::TSharedScopeLock ReadLock(ValueLock);
-			return Index < Values.Num() ? Values[Index] : DefaultValue;
-		}
-		else if (GetParent())
-		{
-			return GetParent()->GetValue(ValueKey);
-		}
-		else
-		{
-			return DefaultValue;
-		}
-	}
-
-protected:
-	void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<T> OutValues, TBitArray<>& UnretrievedValues) const
-	{
-		check(ValueKeys.Num() == OutValues.Num() && OutValues.Num() == UnretrievedValues.Num());
-
-		bool bFoundAllKeys = true;
-		TConstSetBitIterator<> It(UnretrievedValues);
-		if (!It)
-		{
-			return;
-		}
-
-		const FPCGMetadataAttribute* ThisParent = GetParent();
-
-		{
-			PCG::TSharedScopeLock ReadLock(ValueLock);
-
-			for (; It; ++It)
-			{
-				const int32 Index = It.GetIndex();
-				const PCGMetadataValueKey ValueKey = ValueKeys[Index];
-
-				auto RetrieveValue = [Index, &OutValues, &UnretrievedValues](T Value)
-					{
-						OutValues[Index] = std::move(Value);
-						UnretrievedValues[Index] = false;
-					};
-
-				if (ValueKey == PCGDefaultValueKey)
-				{
-					RetrieveValue(DefaultValue);
-				}
-				else if (ValueKey >= ValueKeyOffset)
-				{
-					int32 ValueIndex = ValueKey - ValueKeyOffset;
-					RetrieveValue(ValueIndex < Values.Num() ? Values[ValueIndex] : DefaultValue);
-				}
-				else if (!ThisParent)
-				{
-					RetrieveValue(DefaultValue);
-				}
-				else
-				{
-					bFoundAllKeys = false;
-				}
-			}
-		}
-
-		ensure(ThisParent || bFoundAllKeys);
-
-		if (ThisParent && !bFoundAllKeys)
-		{
-			ThisParent->GetValues_Internal(ValueKeys, OutValues, UnretrievedValues);
-		}
+		T Value{};
+		FPCGMetadataAttributeGeneric::GetValues<T>(MakeConstArrayView(&ValueKey, 1), MakeArrayView(&Value, 1));
+		return Value;
 	}
 
 public:
@@ -718,9 +364,7 @@ public:
 	*/
 	void GetValues(const TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<T> OutValues) const
 	{
-		// Bitset with all unretrieved values. If we have any unretrieved value, we will ask the parent for those.
-		TBitArray<> UnretrievedValues(true, ValueKeys.Num());
-		GetValues_Internal(ValueKeys, OutValues, UnretrievedValues);
+		return FPCGMetadataAttributeGeneric::GetValues<T>(ValueKeys, OutValues);
 	}
 
 	/** 
@@ -731,19 +375,12 @@ public:
 	*/
 	void GetValuesFromItemKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		GetValuesFromItemKeys(PCGValueRangeHelpers::MakeConstValueRange(EntryKeys), OutValues);
+		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
 	
 	void GetValuesFromItemKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		if (!ensure(EntryKeys.Num() == OutValues.Num()))
-		{
-			return;
-		}
-
-		TArray<PCGMetadataValueKey> ValueKeys;
-		GetValueKeys(EntryKeys, ValueKeys);
-		GetValues(ValueKeys, OutValues);
+		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
 
 	/** 
@@ -753,386 +390,194 @@ public:
 	*/
 	void GetValuesFromItemKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		if (!ensure(EntryKeys.Num() == OutValues.Num()))
-		{
-			return;
-		}
-
-		TArray<PCGMetadataValueKey> ValueKeys;
-		GetValueKeys(EntryKeys, ValueKeys);
-		GetValues(ValueKeys, OutValues);
+		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
-
-	/** Code related to finding values / compressing data */
-	virtual bool UsesValueKeys() const override
+	
+	PCGMetadataValueKey FindValue(const T& InValue) const 
 	{
-		return PCG::Private::MetadataTraits<T>::CompressData;
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
-	PCGMetadataValueKey FindValue(const T& InValue) const
-	{
-		if (InValue == DefaultValue)
+		if constexpr (PCG::Private::MetadataTraits<T>::CompressData)
 		{
-			return PCGDefaultValueKey;
-		}
-
-		PCGMetadataValueKey ParentValueKey = (GetParent() ? GetParent()->FindValue(InValue) : PCGNotFoundValueKey);
-		if (ParentValueKey != PCGNotFoundValueKey)
-		{
-			return ParentValueKey;
+			TArray<PCGMetadataValueKey> OutValueKeys;
+			const bool bSuccess = FindValues(MakeConstArrayView(&InValue, 1), OutValueKeys);
+			return bSuccess && !OutValueKeys.IsEmpty() ? OutValueKeys[0] : PCGDefaultValueKey;
 		}
 		else
 		{
-			int32 ValueIndex = INDEX_NONE;
-			{
-				PCG::TSharedScopeLock ReadLock(ValueLock);
-				ValueIndex = Values.FindLast(InValue);
-			}
-
-			if (ValueIndex != INDEX_NONE)
-			{
-				return ValueIndex + ValueKeyOffset;
-			}
-			else
-			{
-				return PCGNotFoundValueKey;
-			}
+			return PCGNotFoundValueKey;
 		}
 	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
+	
 	bool FindValues(const TArrayView<const T>& InValues, TArray<PCGMetadataValueKey>& OutValueKeys) const
 	{
-		OutValueKeys.Init(PCGNotFoundValueKey, InValues.Num());
-
-		int ValueKeysSet = 0;
-		FindValuesInternal(InValues, OutValueKeys, ValueKeysSet, /*bIsRoot=*/true);
-
-		return (ValueKeysSet == InValues.Num());
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
-	void FindValuesInternal(const TArrayView<const T>& InValues, TArray<PCGMetadataValueKey>& ValueKeys, int& ValueKeysSet, bool bIsRoot) const
-	{
-		check(InValues.Num() == ValueKeys.Num());
-
-		if (bIsRoot)
+		if constexpr (PCG::Private::MetadataTraits<T>::CompressData)
 		{
-			for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
-			{
-				if (InValues[ValueIndex] == DefaultValue)
-				{
-					ValueKeys[ValueIndex] = PCGDefaultValueKey;
-					++ValueKeysSet;
-				}
-			}
+			return FPCGMetadataAttributeGeneric::FindValues(OutValueKeys, PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num()}, InValues.Num());
 		}
-
-		if (ValueKeysSet != InValues.Num() && GetParent())
+		else
 		{
-			GetParent()->FindValuesInternal(InValues, ValueKeys, ValueKeysSet, /*bRoot=*/false);
+			OutValueKeys.Init(PCGNotFoundValueKey, InValues.Num());
+			return false;
 		}
-
-		if (ValueKeysSet != InValues.Num())
-		{
-			PCG::TSharedScopeLock ReadLock(ValueLock);
-			for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
-			{
-				if (ValueKeys[ValueIndex] != PCGNotFoundValueKey)
-				{
-					continue;
-				}
-
-				const int32 FoundValueIndex = Values.FindLast(InValues[ValueIndex]);
-				if (FoundValueIndex != INDEX_NONE)
-				{
-					ValueKeys[ValueIndex] = FoundValueIndex + ValueKeyOffset;
-					++ValueKeysSet;
-				}
-			}
-		}
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
-	PCGMetadataValueKey FindValue(const T& InValue) const
-	{
-		return PCGNotFoundValueKey;
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CompressData>::Type* = nullptr>
-	bool FindValues(const TArrayView<const T>& InValues, TArray<PCGMetadataValueKey>& OutValueKeys) const
-	{
-		OutValueKeys.Init(PCGNotFoundValueKey, InValues.Num());
-		return false;
-	}
-
-	void SetDefaultValue(const T& Value)
-	{
-		DefaultValue = Value;
-	}
-
-	void Prepare(int32 Count)
-	{
-		EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + Count);
-		if constexpr (!PCG::Private::MetadataTraits<T>::CompressData)
-		{
-			Values.Reserve(Values.Num() + Count);
-		}
-	}
-
-	int32 PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless)
-	{
-		int32 StartIndex = INDEX_NONE;
-
-		if constexpr (!PCG::Private::MetadataTraits<T>::CompressData)
-		{
-			if (!bLockless)
-			{
-				ValueLock.Lock();
-			}
-
-			StartIndex = Values.Num();
-
-			if constexpr (std::is_trivially_copyable_v<T>)
-			{
-				Values.SetNumUninitialized(Values.Num() + EntryKeys.Num(), /*AllowShrinking=*/EAllowShrinking::No);
-			}
-			else
-			{
-				Values.SetNum(Values.Num() + EntryKeys.Num(), /*AllowShrinking=*/EAllowShrinking::No);
-			}
-
-			if (!bLockless)
-			{
-				ValueLock.Unlock();
-			}
-		}
-
-		if (!bLockless)
-		{
-			EntryMapLock.Lock();
-		}
-
-		EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + EntryKeys.Num());
-
-		if constexpr (!PCG::Private::MetadataTraits<T>::CompressData)
-		{
-			for (int32 i = 0; i < EntryKeys.Num(); ++i)
-			{
-				const PCGMetadataValueKey ValueKey = StartIndex + i + ValueKeyOffset;
-				EntryToValueKeyMap.Emplace(*EntryKeys[i], ValueKey);
-			}
-		}
-
-		if (!bLockless)
-		{
-			EntryMapLock.Unlock();
-		}
-
-		return StartIndex;
 	}
 
 	void SetValues_TryLockless(TArrayView<PCGMetadataEntryKey*> EntryKeys, TArrayView<const T> InValues, int32 StartIndex)
 	{
-		if constexpr (PCG::Private::MetadataTraits<T>::CompressData)
-		{
-			SetValues(EntryKeys, InValues);
-		}
-		else
-		{
-			check(StartIndex != INDEX_NONE && Values.IsValidIndex(StartIndex + InValues.Num() - 1));
-
-			if constexpr (std::is_trivially_copyable_v<T>)
-			{
-				FMemory::Memcpy(Values.GetData() + StartIndex, InValues.GetData(), InValues.Num() * sizeof(T));
-			}
-			else
-			{
-				for (int32 i = 0; i < InValues.Num(); ++i)
-				{
-					Values[StartIndex + i] = InValues[i];
-				}
-			}
-		}
+		FPCGMetadataAttributeGeneric::SetValues_TryLockless<T>(EntryKeys, InValues, StartIndex);
 	}
 
 protected:
 	/** Code related to computing compared values (min, max, sub, add) */
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanMinMax>::Type* = nullptr>
-	bool SetMin(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetMin(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		SetValue(ItemKey, 
-			PCG::Private::MetadataTraits<IT>::Min(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
+		if constexpr (PCG::Private::MetadataTraits<T>::CanMinMax)
+		{
+			SetValue(ItemKey, 
+				PCG::Private::MetadataTraits<T>::Min(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
 
-		return true;
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanMinMax>::Type* = nullptr>
-	bool SetMin(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	
+	bool SetMax(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		return false;
+		if constexpr (PCG::Private::MetadataTraits<T>::CanMinMax)
+		{
+			SetValue(ItemKey,
+				PCG::Private::MetadataTraits<T>::Max(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanMinMax>::Type* = nullptr>
-	bool SetMax(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	
+	bool SetAdd(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::Max(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
-
-		return true;
+		if constexpr (PCG::Private::MetadataTraits<T>::CanSubAdd)
+		{
+			SetValue(ItemKey,
+				PCG::Private::MetadataTraits<T>::Add(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanMinMax>::Type* = nullptr>
-	bool SetMax(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	
+	bool SetSub(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		return false;
+		if constexpr (PCG::Private::MetadataTraits<T>::CanSubAdd)
+		{
+			SetValue(ItemKey,
+				PCG::Private::MetadataTraits<T>::Sub(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanSubAdd>::Type* = nullptr>
-	bool SetAdd(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	
+	bool SetMul(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::Add(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
-
-		return true;
+		if constexpr (PCG::Private::MetadataTraits<T>::CanMulDiv)
+		{
+			SetValue(ItemKey,
+				PCG::Private::MetadataTraits<T>::Mul(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanSubAdd>::Type* = nullptr>
-	bool SetAdd(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	
+	bool SetDiv(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
-		return false;
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanSubAdd>::Type* = nullptr>
-	bool SetSub(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::Sub(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
-
-		return true;
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanSubAdd>::Type* = nullptr>
-	bool SetSub(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		return false;
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanMulDiv>::Type* = nullptr>
-	bool SetMul(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::Mul(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
-
-		return true;
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanMulDiv>::Type* = nullptr>
-	bool SetMul(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		return false;
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanMulDiv>::Type* = nullptr>
-	bool SetDiv(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::Div(
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeA)->GetValueFromItemKey(InEntryKeyA),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttributeB)->GetValueFromItemKey(InEntryKeyB)));
-
-		return true;
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanMulDiv>::Type* = nullptr>
-	bool SetDiv(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
-	{
-		return false;
+		if constexpr (PCG::Private::MetadataTraits<T>::CanMulDiv)
+		{
+			SetValue(ItemKey,
+				PCG::Private::MetadataTraits<T>::Div(
+					InAttributeA->GetValueFromItemKey<T>(InEntryKeyA),
+					InAttributeB->GetValueFromItemKey<T>(InEntryKeyB)));
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	/** Weighted/interpolated values related code */
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
 	void ZeroValue(PCGMetadataEntryKey ItemKey)
 	{
-		SetValue(ItemKey, PCG::Private::MetadataTraits<IT>::ZeroValue());
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
-	void ZeroValue(PCGMetadataEntryKey ItemKey)
-	{
-		// Intentionally empty
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
-	{
-		IT Value = PCG::Private::MetadataTraits<IT>::WeightedSum(
-				GetValueFromItemKey(ItemKey),
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(InEntryKey),
-				Weight);
-
-		if constexpr (PCG::Private::MetadataTraits<IT>::InterpolationNeedsNormalization)
+		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
-			static_assert(PCG::Private::MetadataTraits<IT>::CanNormalize);
-
-			// We need to normalize the resulting value
-			PCG::Private::MetadataTraits<IT>::Normalize(Value);
+			SetValue(ItemKey, PCG::Private::MetadataTraits<T>::ZeroValue());
 		}
+	}
+
+	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
+	{
+		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
+		{
+			T Value = PCG::Private::MetadataTraits<T>::WeightedSum(
+					GetValueFromItemKey(ItemKey),
+					InAttribute->GetValueFromItemKey<T>(InEntryKey),
+					Weight);
+
+			if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
+			{
+				static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
+
+				// We need to normalize the resulting value
+				PCG::Private::MetadataTraits<T>::Normalize(Value);
+			}
 		
-		SetValue(ItemKey, Value);
-	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
-	{
-		// Empty on purpose
-	}
-
-	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys)
-	{
-		IT Value = PCG::Private::MetadataTraits<IT>::ZeroValueForWeightedSum();
-		for (const TPair<PCGMetadataEntryKey, float>& WeightedEntry : InWeightedKeys)
-		{
-			Value = PCG::Private::MetadataTraits<IT>::WeightedSum(
-				Value,
-				static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(WeightedEntry.Key),
-				WeightedEntry.Value);
+			SetValue(ItemKey, Value);
 		}
-
-		if constexpr (PCG::Private::MetadataTraits<IT>::InterpolationNeedsNormalization)
+	}
+	
+	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys)
+	{
+		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
-			static_assert(PCG::Private::MetadataTraits<IT>::CanNormalize);
+			T Value = PCG::Private::MetadataTraits<T>::ZeroValueForWeightedSum();
+			for (const TPair<PCGMetadataEntryKey, float>& WeightedEntry : InWeightedKeys)
+			{
+				Value = PCG::Private::MetadataTraits<T>::WeightedSum(
+					Value,
+					InAttribute->GetValueFromItemKey<T>(WeightedEntry.Key),
+					WeightedEntry.Value);
+			}
+
+			if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
+			{
+				static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
 								
-			// We need to normalize the resulting value
-			PCG::Private::MetadataTraits<IT>::Normalize(Value);
+				// We need to normalize the resulting value
+				PCG::Private::MetadataTraits<T>::Normalize(Value);
+			}
+
+			SetValue(ItemKey, Value);
 		}
-
-		SetValue(ItemKey, Value);
 	}
-
-	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys)
-	{
-		// Empty on purpose
-	}
-
-protected:
-	mutable PCG::FSharedLock ValueLock;
-	TArray<T> Values;
-	T DefaultValue = T{};
-	PCGMetadataValueKey ValueKeyOffset = 0;
 };
 
 namespace PCGMetadataAttribute

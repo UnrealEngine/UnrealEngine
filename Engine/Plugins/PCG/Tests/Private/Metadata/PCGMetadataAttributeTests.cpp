@@ -143,11 +143,10 @@ namespace PCGAttributeTypedTests
 	template<> EPCGMetadataTypes GetExpectedMetadataType<FSoftObjectPath>() { return EPCGMetadataTypes::SoftObjectPath; }
 	template<> EPCGMetadataTypes GetExpectedMetadataType<FSoftClassPath>() { return EPCGMetadataTypes::SoftClassPath; }
 	
-	// @todo_pcg To be replaced by `IsOfType<T>` when generic attributes are the base of the typed one.
 	template <typename T>
 	bool IsOfType(const FPCGMetadataAttributeBase* Attribute)
 	{
-		return Attribute && PCG::Private::MetadataTypes<T>::Id == Attribute->GetTypeId();
+		return Attribute && Attribute->IsGeneric() && static_cast<const FPCGMetadataAttributeGeneric*>(Attribute)->IsOfType<T>();
 	}
 	
 }
@@ -191,13 +190,12 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::B
 			REQUIRE(IsOfType<T>(TypedAttribute));
 		}
 
-		// @todo_pcg to be enabled when typed attribute inherit from generic
-		// SECTION("Attribute descriptor matches expected type")
-		// {
-		// 	const FPCGMetadataAttributeDesc& Desc = TypedAttribute->GetAttributeDesc();
-		// 	REQUIRE_EQUAL(Desc.Name, AttributeName);
-		// 	REQUIRE_EQUAL(Desc.ValueType, GetExpectedMetadataType<T>());
-		// }
+		SECTION("Attribute descriptor matches expected type")
+		{
+			const FPCGMetadataAttributeDesc& Desc = TypedAttribute->GetAttributeDesc();
+			REQUIRE_EQUAL(Desc.Name, AttributeName);
+			REQUIRE_EQUAL(Desc.ValueType, GetExpectedMetadataType<T>());
+		}
 
 		SECTION("Default value is set correctly")
 		{
@@ -687,15 +685,14 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::G
 	FPCGMetadataAttribute<double>* TypedAttr = Domain->CreateAttribute<double>(AttributeName, 3.14, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 	REQUIRE_NOT_EQUAL(TypedAttr, nullptr);
 
-	// @todo_pcg to be enabled when typed attribute inherit from generic
-	// SECTION("GetMutableGenericAttribute returns the same attribute")
-	// {
-	// 	FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
-	// 	REQUIRE_NOT_EQUAL(GenericAttr, nullptr);
-	// 	REQUIRE(IsOfType<double>(GenericAttr));
-	//
-	// 	REQUIRE_EQUAL(static_cast<FPCGMetadataAttributeGeneric*>(TypedAttr), GenericAttr);
-	// }
+	SECTION("GetMutableGenericAttribute returns the same attribute")
+	{
+		FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+		REQUIRE_NOT_EQUAL(GenericAttr, nullptr);
+		REQUIRE(IsOfType<double>(GenericAttr));
+	
+		REQUIRE_EQUAL(static_cast<FPCGMetadataAttributeGeneric*>(TypedAttr), GenericAttr);
+	}
 
 	SECTION("GetMutableTypedAttribute returns typed attribute")
 	{
@@ -708,28 +705,26 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::G
 		FPCGMetadataAttribute<float>* WrongAttr = Domain->GetMutableTypedAttribute<float>(AttributeName);
 		REQUIRE_EQUAL(WrongAttr, nullptr);
 	}
+	
+	SECTION("Setting via generic, reading via typed")
+	{
+		PCGMetadataEntryKey EntryKey = Domain->AddEntry();
+		FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+		GenericAttr->SetValue<double>(EntryKey, 2.718);
 
+		double ReadValue = TypedAttr->GetValueFromItemKey(EntryKey);
+		REQUIRE_EQUAL(ReadValue, 2.718);
+	}
 
-	// @todo_pcg to be enabled when typed attribute inherit from generic
-	//SECTION("Setting via generic, reading via typed")
-	//{
-	//	PCGMetadataEntryKey EntryKey = Domain->AddEntry();
-	//	FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
-	//	GenericAttr->SetValue<double>(EntryKey, 2.718);
-
-	//	double ReadValue = TypedAttr->GetValueFromItemKey(EntryKey);
-	//	REQUIRE_EQUAL(ReadValue, 2.718);
-	//}
-
-	// SECTION("Setting via typed, reading via generic")
-	// {
-	// 	PCGMetadataEntryKey EntryKey = Domain->AddEntry();
-	// 	TypedAttr->SetValue(EntryKey, 1.618);
-	//
-	// 	FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
-	// 	double ReadValue = GenericAttr->GetValueFromItemKey<double>(EntryKey);
-	// 	REQUIRE_EQUAL(ReadValue, 1.618);
-	// }
+	 SECTION("Setting via typed, reading via generic")
+	 {
+	 	PCGMetadataEntryKey EntryKey = Domain->AddEntry();
+	 	TypedAttr->SetValue(EntryKey, 1.618);
+	
+	 	FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+	 	double ReadValue = GenericAttr->GetValueFromItemKey<double>(EntryKey);
+	 	REQUIRE_EQUAL(ReadValue, 1.618);
+	 }
 }
 
 /**
@@ -1207,23 +1202,22 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::B
 	}
 }
 
-// @todo_pcg to be enabled when typed attribute inherit from generic
-///**
-// * Test that the typed attribute inherits IsGeneric() == true from FPCGMetadataAttributeGeneric.
-// */
-//TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::IsGenericFlag", "[PCG][AttributeTyped]")
-//{
-//	using namespace PCGAttributeTypedTests;
-//
-//	UPCGParamData* ParamData = CreateData<UPCGParamData>();
-//	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
-//
-//	FPCGMetadataAttribute<float>* Attr = Domain->CreateAttribute<float>(AttributeName, 0.0f, true, false);
-//	REQUIRE_NOT_EQUAL(Attr, nullptr);
-//
-//	// FPCGMetadataAttribute<T> inherits from FPCGMetadataAttributeGeneric, so IsGeneric should be true
-//	REQUIRE(Attr->IsGeneric());
-//}
+/**
+* Test that the typed attribute inherits IsGeneric() == true from FPCGMetadataAttributeGeneric.
+*/
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::IsGenericFlag", "[PCG][AttributeTyped]")
+{
+	using namespace PCGAttributeTypedTests;
+
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+
+	FPCGMetadataAttribute<float>* Attr = Domain->CreateAttribute<float>(AttributeName, 0.0f, true, false);
+	REQUIRE_NOT_EQUAL(Attr, nullptr);
+
+	// FPCGMetadataAttribute<T> inherits from FPCGMetadataAttributeGeneric, so IsGeneric should be true
+	REQUIRE(Attr->IsGeneric());
+}
 
 /**
  * Test CopyExistingAttribute through the domain for typed attributes.
