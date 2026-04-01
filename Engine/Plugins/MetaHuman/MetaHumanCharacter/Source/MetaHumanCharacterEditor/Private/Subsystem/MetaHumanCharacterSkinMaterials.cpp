@@ -478,14 +478,22 @@ void FMetaHumanCharacterSkinMaterials::ApplyMaterialOverrides(
 	{
 		switch (InSlot)
 		{
-			case EMetaHumanCharacterTeethAndEyesSlot::EyeLeft:			return &InOutFaceMaterialSet.EyeLeft;
-			case EMetaHumanCharacterTeethAndEyesSlot::EyeRight:			return &InOutFaceMaterialSet.EyeRight;
-			case EMetaHumanCharacterTeethAndEyesSlot::EyeShell:			return &InOutFaceMaterialSet.EyeShell;
-			case EMetaHumanCharacterTeethAndEyesSlot::LacrimalFluid:	return &InOutFaceMaterialSet.LacrimalFluid;
-			case EMetaHumanCharacterTeethAndEyesSlot::Teeth:			return &InOutFaceMaterialSet.Teeth;
-			case EMetaHumanCharacterTeethAndEyesSlot::Eyelashes:		return &InOutFaceMaterialSet.Eyelashes;
-			case EMetaHumanCharacterTeethAndEyesSlot::EyelashesHiLods:	return &InOutFaceMaterialSet.EyelashesHiLods;
-			default: return nullptr;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeLeft:
+				return &InOutFaceMaterialSet.EyeLeft;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeRight:
+				return &InOutFaceMaterialSet.EyeRight;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeShell:
+				return &InOutFaceMaterialSet.EyeShell;
+			case EMetaHumanCharacterTeethAndEyesSlot::LacrimalFluid:
+				return &InOutFaceMaterialSet.LacrimalFluid;
+			case EMetaHumanCharacterTeethAndEyesSlot::Teeth:
+				return &InOutFaceMaterialSet.Teeth;
+			case EMetaHumanCharacterTeethAndEyesSlot::Eyelashes:
+				return &InOutFaceMaterialSet.Eyelashes;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyelashesHiLods:
+				return &InOutFaceMaterialSet.EyelashesHiLods;
+			default:
+				return nullptr;
 		}
 	};
 
