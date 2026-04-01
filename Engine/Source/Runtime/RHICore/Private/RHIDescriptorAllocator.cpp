@@ -8,7 +8,7 @@
 #include "RHIDefinitions.h"
 
 #if DO_CHECK
-static bool GRHITrackOutstandingDescriptorAllocations = true;
+static bool GRHITrackOutstandingDescriptorAllocations = false;
 static FAutoConsoleVariableRef CVarRHITrackOutstandingDescriptorAllocations(
 	TEXT("rhi.TrackOutstandingDescriptorAllocations"),
 	GRHITrackOutstandingDescriptorAllocations,
