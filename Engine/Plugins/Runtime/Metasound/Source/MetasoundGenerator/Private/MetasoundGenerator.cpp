@@ -263,7 +263,6 @@ namespace Metasound
 		InParams.DefaultParameters = {};
 		InParams.DataChannel.Reset();
 		InParams.GraphRenderCost.Reset();
-		InParams.NumChannels = 0;
 		InParams.SourceFormatName = NAME_None;
 	}
 
@@ -304,11 +303,44 @@ namespace Metasound
 		return OnSetGraph.Add(Delegate);
 	}
 
+	// Clamp a channel count to the nearest mixer-compatible value (1, 2, 4, 6, 8).
+	static int32 ClampToMixerChannelCount(int32 InChannels)
+	{
+		if (InChannels <= 1) return 1;
+		if (InChannels <= 2) return 2;
+		if (InChannels <= 4) return 4;
+		if (InChannels <= 6) return 6;
+		return 8;
+	}
+
+	// Resolve the mixer-compatible channel count from a CAT SourceFormatName.
+	static int32 ResolveNumChannelsFromFormat(FName InSourceFormatName)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(InSourceFormatName))
+		{
+			return ClampToMixerChannelCount(Found->NumChannels());
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		UE_LOG(LogMetaSound, Warning, TEXT("CAT format '%s' not found in channel registry; defaulting to stereo."), *InSourceFormatName.ToString());
+		return 2;
+	}
+
 	void FMetasoundGenerator::InitBase(FGeneratorInitParams& InInitParams)
 	{
 		AssetPath = InInitParams.AssetPath;
-		NumChannels = InInitParams.NumChannels;
 		SourceFormatName = InInitParams.SourceFormatName;
+
+		if (!SourceFormatName.IsNone())
+		{
+			// CAT path: derive mixer-compatible channel count from format name.
+			NumChannels = ResolveNumChannelsFromFormat(SourceFormatName);
+		}
+		else
+		{
+			// Discrete path: channel count equals number of audio output vertices.
+			NumChannels = InInitParams.AudioOutputNames.Num();
+		}
 		NumSamplesPerExecute = NumChannels * NumFramesPerExecute;
 
 #if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING

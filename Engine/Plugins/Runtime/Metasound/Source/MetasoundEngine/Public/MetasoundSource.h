@@ -92,11 +92,21 @@ class UMetaSoundSource : public USoundWaveProcedural, public FMetasoundAssetBase
 
 	friend struct Metasound::Engine::FAssetHelper;
 	friend class UMetaSoundSourceBuilder;
-	
+
 	//Forward declare
 	class FAudioParameterCollector;
 
 public:
+	/** Result of ResolveSourceFormatAndNumChannels. */
+	struct FResolvedSourceFormat
+	{
+		/** The resolved source format name (NAME_None for discrete/non-CAT sources). */
+		FName SourceFormatName;
+
+		/** The resolved channel count, or INDEX_NONE on failure. */
+		int32 NumChannels = INDEX_NONE;
+	};
+
 	// FRuntimeInput represents an input to a MetaSound which can be manipulated.
 	struct UE_INTERNAL FRuntimeInput
 	{
@@ -386,7 +396,25 @@ public:
 	 * @param InParams - Audio parameters to inspect for wave proxies. Pass empty array to use defaults.
 	 * @return Shared pointer to the resolved channel type family, or nullptr if no format could be determined.
 	 */
+	UE_INTERNAL
 	UE_API TSharedPtr<const Audio::FChannelTypeFamily> CalculateAutoSourceFormat(const TArray<FAudioParameter>& InParams) const;
+
+	/**
+	 * Resolves SourceFormatName and NumChannels based on the current OutputFormat.
+	 * For ChannelAgnostic sources, determines format via Custom > Auto 
+	 * priority and populates the Environment. For discrete sources, derives
+	 * NumChannels from GetOutputAudioChannelOrder().
+	 *
+	 * Does NOT modify USoundWave::NumChannels -- the caller is responsible for
+	 * assigning the returned value where appropriate.
+	 *
+	 * @param InParams - Sound generator init params (used for fallback channel count).
+	 * @param InDefaultParameters - Audio parameters for auto-format detection (pass empty for precache).
+	 * @param InOutEnvironment - Environment to populate with SourceFormatName.
+	 * @return FResolvedSourceFormat containing the format name and channel count.
+	 */
+	UE_INTERNAL
+	UE_API FResolvedSourceFormat ResolveSourceFormatAndNumChannels(const FSoundGeneratorInitParams& InParams, const TArray<FAudioParameter>& InDefaultParameters, Metasound::FMetasoundEnvironment& InOutEnvironment);
 
 	/** Find the Source related to this Preset.
 	 * 
@@ -397,6 +425,7 @@ public:
 	 * 		AND/OR
 	 *  	- Has modified constructor pin overrides.
 	 */
+	UE_INTERNAL
 	UE_API const UMetaSoundSource& FindFirstNoninflatableSource(Metasound::FMetasoundEnvironment& InOutEnvironment, TFunctionRef<void(const UMetaSoundSource&)> OnTraversal) const;
 
 private:
@@ -409,6 +438,7 @@ private:
 	mutable FCriticalSection GeneratorMapCriticalSection;
 	TArray<Metasound::FGeneratorInstanceInfo> Generators;
 	UE_API void TrackGenerator(Metasound::FGeneratorInstanceInfo&& GeneratorInfo);
+
 	UE_API void ForgetGenerator(ISoundGeneratorPtr Generator);
 
 	PRAGMA_DISABLE_INTERNAL_WARNINGS

@@ -124,11 +124,11 @@ namespace Metasound
 		TSharedPtr<FGraphRenderCost> GraphRenderCost;
 		FName ClassName;
 		FTopLevelAssetPath AssetPath;
-		int32 NumChannels = 0;
 
 		// CAT format identity (e.g. "Cat:Mono1Dot0"). Empty for non-CAT sources.
-		// Carried to the generator for Environment population (graph-side format identity).
-		// Mixer output format is always resolved from NumChannels via FindDiscreteFormatFromNumChannels.
+		// The generator derives the mixer-compatible channel count internally:
+		//   - CAT path:     from SourceFormatName via channel registry lookup + clamp.
+		//   - Discrete path: from AudioOutputNames.Num().
 		FName SourceFormatName;
 
 		static UE_API void Reset(FGeneratorInitParams& InParams);

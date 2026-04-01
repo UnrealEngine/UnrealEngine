@@ -1194,6 +1194,50 @@ bool UMetaSoundSource::ImplementsParameterInterface(Audio::FParameterInterfacePt
 	return GetConstDocument().Interfaces.Contains(Version);
 }
 
+UMetaSoundSource::FResolvedSourceFormat UMetaSoundSource::ResolveSourceFormatAndNumChannels(const FSoundGeneratorInitParams& InParams, const TArray<FAudioParameter>& InDefaultParameters, Metasound::FMetasoundEnvironment& InOutEnvironment)
+{
+	using namespace Metasound::Frontend;
+
+	FResolvedSourceFormat Result;
+	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	{
+		// Priority: 1) user-specified custom format, 2) auto-detect from wave proxy assets,
+		// 3) return error condition for undetermined type
+		if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+			{
+				Result.SourceFormatName = Found->GetName();
+				InOutEnvironment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, Result.SourceFormatName);
+				Result.NumChannels = ClampToMixerChannelCount(Found->NumChannels());
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			else
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("Custom format '%s' not found in channel registry"), *ChannelAgnosticCustomFormat.ToString());
+				Result.NumChannels = ClampToMixerChannelCount(InParams.NumChannels);
+			}
+		}
+		else if (TSharedPtr<const Audio::FChannelTypeFamily> SP = CalculateAutoSourceFormat(InDefaultParameters); SP.IsValid())
+		{
+			Result.SourceFormatName = SP->GetName();
+			InOutEnvironment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, Result.SourceFormatName);
+			Result.NumChannels = ClampToMixerChannelCount(SP->NumChannels());
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to determine concrete format for ChannelAgnotistic output on source \"%s\""), *GetName()) ;
+		}
+	}
+	else
+	{
+		Result.NumChannels = GetOutputAudioChannelOrder().Num();
+	}
+
+	return Result;
+}
+
 ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams, TArray<FAudioParameter>&& InDefaultParameters)
 {
 	using namespace Metasound;
@@ -1209,51 +1253,15 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 	SampleRate = InSettings.GetSampleRate();
 
 	FMetasoundEnvironment Environment = CreateEnvironment(InParams);
-	
-	// If the output is Channel Agnostic, determine the format and channel count.
-	// Priority: 1) user-specified custom format, 2) auto-detect from wave proxy assets,
-	// 3) fall back to the audio mixer's channel count.
-	// SourceFormatName carries format identity through to the generator so it can set up
-	// transcoding without a lossy reverse lookup from NumChannels.
-	FName SourceFormatName;
-	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	const UMetaSoundSource::FResolvedSourceFormat ResolvedFormat = ResolveSourceFormatAndNumChannels(InParams, InDefaultParameters, Environment);
+	if (ResolvedFormat.NumChannels == INDEX_NONE)
 	{
-		// Custom: user has specified a format name directly.
-		if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
-		{
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
-			{
-				SourceFormatName = Found->GetName();
-				Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, SourceFormatName);
-				NumChannels = ClampToMixerChannelCount(Found->NumChannels());
-			}
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-			else
-			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Custom format '%s' not found in channel registry"), *ChannelAgnosticCustomFormat.ToString());
-				NumChannels = ClampToMixerChannelCount(InParams.NumChannels);
-			}
-		}
-		// Auto: determine format from wave proxy channel counts.
-		else if (TSharedPtr<const Audio::FChannelTypeFamily> SP = CalculateAutoSourceFormat(InDefaultParameters); SP.IsValid())
-		{
-			SourceFormatName = SP->GetName();
-			Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, SourceFormatName);
-			NumChannels = ClampToMixerChannelCount(SP->NumChannels());
-		}
-		else
-		{
-			NumChannels = ClampToMixerChannelCount(InParams.NumChannels); // Clamp mixer channel count to supported values (1,2,4,6,8).
-		}
+		// Failed to resolve number of channels. This should not happen, but if it does,
+		// do not attempt to render audio.
+		return nullptr;
 	}
-	else
-	{
-		// Otherwise the number of AudioOutput is our NumChannels.
-		NumChannels = GetOutputAudioChannelOrder().Num(); 
-	}
+	NumChannels = ResolvedFormat.NumChannels;
 
-	
 	FParameterRouter& Router = UMetaSoundSource::GetParameterRouter();
 	TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel = Router.FindOrCreateDataChannelForReader(InParams.AudioDeviceID, InParams.InstanceID);
 
@@ -1312,8 +1320,7 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.GraphRenderCost = GraphRenderCost,
 				.ClassName = GetClass()->GetFName(),
 				.AssetPath = GetAssetPathChecked(),
-				.NumChannels =  NumChannels,
-				.SourceFormatName = SourceFormatName
+				.SourceFormatName = ResolvedFormat.SourceFormatName
 			},
 			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
@@ -1353,8 +1360,7 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.bBuildSynchronous = bBuildSynchronous,
 				.DataChannel = DataChannel,
 				.ClassName = GetClass()->GetFName(),
-				.NumChannels = NumChannels,
-				.SourceFormatName = SourceFormatName
+				.SourceFormatName = ResolvedFormat.SourceFormatName
 			};
 			InitParams.AssetPath = GetAssetPathChecked();
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));
