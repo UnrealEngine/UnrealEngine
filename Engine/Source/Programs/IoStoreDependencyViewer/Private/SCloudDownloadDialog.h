@@ -113,11 +113,13 @@ private:
 	FText GetCurrentBuildText() const;
 
 	void OnDownloadDirectoryChanged(const FText& NewText);
+	void OnBuildFilterTextChanged(const FText& NewText);
 
 	// Helper functions for cascading dropdowns
 	void UpdateAvailableStreams();
 	void UpdateAvailablePlatforms(const FString& PreviousPlatform = FString());
 	TArray<FString> GetMatchingBuckets() const;
+	void ApplyBuildFilter();
 
 	// Parent window
 	TWeakPtr<SWindow> ParentWindow;
@@ -142,7 +144,9 @@ private:
 	TSharedPtr<FString> SelectedPlatform;
 
 	TArray<TSharedPtr<FCloudBuild>> BuildList;
+	TArray<TSharedPtr<FCloudBuild>> FilteredBuildList;  // Filtered list based on BuildFilterText
 	TSharedPtr<FCloudBuild> SelectedBuild;
+	FString BuildFilterText;  // Regex filter for build names
 
 	FString DownloadDirectory;
 	bool bDownloadInitiated = false;
@@ -155,6 +159,7 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> StreamComboBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> PlatformComboBox;
 	TSharedPtr<SComboBox<TSharedPtr<FCloudBuild>>> BuildComboBox;
+	TSharedPtr<SEditableTextBox> BuildFilterTextBox;
 	TSharedPtr<SEditableTextBox> DownloadDirectoryTextBox;
 	TSharedPtr<SCheckBox> UsePartialDownloadsCheckBox;
 	TSharedPtr<STextBlock> StatusTextBlock;

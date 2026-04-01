@@ -20,6 +20,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "DesktopPlatformModule.h"
 #include "PartialDownloadPlatformFile.h"
+#include "IoStoreConfigHelpers.h"
+#include "Internationalization/Regex.h"
 
 void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindow> InParentWindow)
 {
@@ -207,10 +209,10 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 				]
 
 				+ SHorizontalBox::Slot()
-				.FillWidth(0.7f)
+				.FillWidth(0.45f)
 				[
 					SAssignNew(BuildComboBox, SComboBox<TSharedPtr<FCloudBuild>>)
-					.OptionsSource(&BuildList)
+					.OptionsSource(&FilteredBuildList)
 					.OnGenerateWidget(this, &SCloudDownloadDialog::OnGenerateBuildWidget)
 					.OnSelectionChanged(this, &SCloudDownloadDialog::OnBuildSelectionChanged)
 					.Content()
@@ -218,6 +220,24 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 						SNew(STextBlock)
 						.Text(this, &SCloudDownloadDialog::GetCurrentBuildText)
 					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8, 0, 0, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("Filter:")))
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.25f)
+				.Padding(4, 0, 0, 0)
+				[
+					SAssignNew(BuildFilterTextBox, SEditableTextBox)
+					.HintText(FText::FromString(TEXT("Regex filter...")))
+					.OnTextChanged(this, &SCloudDownloadDialog::OnBuildFilterTextChanged)
 				]
 			]
 
@@ -395,86 +415,9 @@ static FString EscapeCommandLineArgument(const FString& Argument)
 
 bool SCloudDownloadDialog::LoadCloudSettings()
 {
-	// Search for zen.exe in priority order:
-	// 1. If config setting exists, use that always
-	// 2. Same directory as IoStoreDependencyViewer.exe (packaged/development build)
-	// 3. If -projectdir= is specified, check (ProjectDir)\Engine\Binaries\Win64\zen.exe
-
-	FString CustomZenPath;
-	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
-	{
-		// Priority 1: Config setting
-		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-		UE_LOG(LogTemp, Log, TEXT("Using zen.exe path from config: %s"), *ZenExePath);
-	}
-	else
-	{
-		// Priority 2: Same directory as executable
-		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
-
-		if (!FPaths::FileExists(ZenExePath))
-		{
-			// Priority 3: Check -projectdir= command line argument
-			FString ProjectDir;
-			if (FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir))
-			{
-				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
-				ZenExePath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("Win64"), TEXT("zen.exe"));
-				UE_LOG(LogTemp, Log, TEXT("Checking for zen.exe using -projectdir: %s"), *ZenExePath);
-			}
-		}
-	}
-
-	// Search for OidcToken.exe
-	// 1. Config setting (if provided)
-	// 2. Standard Unreal Engine location relative to executable
-	// 3. If -projectdir= is specified, check project directory
-	// 4. Same directory as zen.exe (for convenience)
-
-	FString CustomOidcPath;
-	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("OidcTokenExePath"), CustomOidcPath, GEngineIni))
-	{
-		OidcExePath = FPaths::ConvertRelativePathToFull(CustomOidcPath);
-		UE_LOG(LogTemp, Log, TEXT("Using OidcToken.exe path from config: %s"), *OidcExePath);
-	}
-	else
-	{
-		// Default: Standard Unreal Engine location
-		OidcExePath = FPaths::ConvertRelativePathToFull(
-			FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
-
-		if (!FPaths::FileExists(OidcExePath))
-		{
-			// Check -projectdir= for OidcToken.exe
-			FString ProjectDir;
-			bool bCheckedProjectDir = FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir);
-			if (bCheckedProjectDir)
-			{
-				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
-				OidcExePath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe"));
-				UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in standard location, checking -projectdir: %s"), *OidcExePath);
-			}
-
-			if (!FPaths::FileExists(OidcExePath))
-			{
-				// Fallback: Same directory as zen.exe (only if zen.exe exists)
-				if (FPaths::FileExists(ZenExePath))
-				{
-					FString ZenDir = FPaths::GetPath(ZenExePath);
-					OidcExePath = FPaths::Combine(ZenDir, TEXT("OidcToken.exe"));
-					if (bCheckedProjectDir)
-					{
-						UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in project directory, checking zen.exe directory: %s"), *OidcExePath);
-					}
-					else
-					{
-						UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in standard location, checking zen.exe directory: %s"), *OidcExePath);
-					}
-				}
-			}
-		}
-	}
+	// Find zen.exe and OidcToken.exe using unified config helpers
+	IoStoreConfig::FindZenExePath(ZenExePath);
+	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
 	// Validate paths
 	if (!FPaths::FileExists(ZenExePath))
@@ -812,7 +755,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 		IFileManager::Get().Delete(*TempResultPath);
 	}
 
-	// Convert map to array and sort by date
+	// Convert map to array and sort by CL number (descending - newest first)
 	for (auto& Pair : BuildGroups)
 	{
 		BuildList.Add(Pair.Value);
@@ -821,12 +764,19 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 
 	BuildList.Sort([](const TSharedPtr<FCloudBuild>& A, const TSharedPtr<FCloudBuild>& B)
 	{
-		return A->CreatedAt > B->CreatedAt;
+		// Sort by CL number descending (newest first)
+		int32 CL_A = FCString::Atoi(*A->Changelist);
+		int32 CL_B = FCString::Atoi(*B->Changelist);
+		return CL_A > CL_B;
 	});
+
+	// Apply filter to populate FilteredBuildList (also handles SelectedBuild intelligently)
+	ApplyBuildFilter();
 
 	if (BuildList.Num() > 0)
 	{
-		SelectedBuild = BuildList[0];
+		// ApplyBuildFilter() already set SelectedBuild to the first filtered build (or preserved existing selection)
+		// Don't overwrite it with BuildList[0] - that would break filtering
 		if (BuildComboBox.IsValid())
 		{
 			BuildComboBox->RefreshOptions();
@@ -998,6 +948,33 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 
 	bDownloadInitiated = true;
 	bPartialDownloadUsed = bUsePartialDownloads;
+
+	// Save download.ini file with build information for future reference
+	FString DownloadIniPath = FPaths::Combine(DownloadDirectory, TEXT("download.ini"));
+	FConfigFile DownloadConfig;
+
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildName"), *Build.BuildName);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildId"), *Build.BuildId);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Changelist"), *Build.Changelist);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Namespace"), *Build.Namespace);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BucketId"), *Build.BucketId);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Host"), *ProxyUrl);
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("CreatedAt"), *Build.CreatedAt.ToString());
+	DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), bUsePartialDownloads ? TEXT("true") : TEXT("false"));
+
+	if (Build.Platforms.Num() > 0)
+	{
+		DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Platforms"), *FString::Join(Build.Platforms, TEXT(", ")));
+	}
+
+	if (!DownloadConfig.Write(DownloadIniPath))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Failed to write download.ini to: %s"), *DownloadIniPath);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("Saved download information to: %s"), *DownloadIniPath);
+	}
 
 	return true;
 }
@@ -1373,6 +1350,12 @@ void SCloudDownloadDialog::OnDownloadDirectoryChanged(const FText& NewText)
 	DownloadDirectory = NewText.ToString();
 }
 
+void SCloudDownloadDialog::OnBuildFilterTextChanged(const FText& NewText)
+{
+	BuildFilterText = NewText.ToString();
+	ApplyBuildFilter();
+}
+
 TSharedRef<SWidget> SCloudDownloadDialog::OnGenerateStreamWidget(TSharedPtr<FString> InItem)
 {
 	return SNew(STextBlock).Text(FText::FromString(*InItem));
@@ -1625,4 +1608,65 @@ TArray<FString> SCloudDownloadDialog::GetMatchingBuckets() const
 	}
 
 	return MatchingBuckets;
+}
+
+void SCloudDownloadDialog::ApplyBuildFilter()
+{
+	FilteredBuildList.Empty();
+
+	if (BuildFilterText.IsEmpty())
+	{
+		// No filter - show all builds
+		FilteredBuildList = BuildList;
+	}
+	else
+	{
+		// Apply regex filter
+		FRegexPattern Pattern(BuildFilterText);
+
+		for (const TSharedPtr<FCloudBuild>& Build : BuildList)
+		{
+			if (!Build.IsValid())
+			{
+				continue;
+			}
+
+			// Test against BuildName (which contains the CL number)
+			FRegexMatcher Matcher(Pattern, Build->BuildName);
+			if (Matcher.FindNext())
+			{
+				FilteredBuildList.Add(Build);
+			}
+		}
+	}
+
+	// Preserve selection if it's still in the filtered list
+	bool bSelectionStillValid = false;
+	if (SelectedBuild.IsValid())
+	{
+		for (const TSharedPtr<FCloudBuild>& Build : FilteredBuildList)
+		{
+			if (Build == SelectedBuild)
+			{
+				bSelectionStillValid = true;
+				break;
+			}
+		}
+	}
+
+	// Select first build if current selection is not in filtered list
+	if (!bSelectionStillValid && FilteredBuildList.Num() > 0)
+	{
+		SelectedBuild = FilteredBuildList[0];
+	}
+	else if (!bSelectionStillValid)
+	{
+		SelectedBuild.Reset();
+	}
+
+	// Refresh the combo box
+	if (BuildComboBox.IsValid())
+	{
+		BuildComboBox->RefreshOptions();
+	}
 }

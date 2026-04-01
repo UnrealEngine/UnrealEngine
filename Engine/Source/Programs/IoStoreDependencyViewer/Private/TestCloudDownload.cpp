@@ -12,6 +12,7 @@
 #include "Dom/JsonObject.h"
 #include "IO/IoStore.h"
 #include "IO/IoDispatcher.h"
+#include "IoStoreConfigHelpers.h"
 
 /**
  * Escapes a string for safe use as a command-line argument value on Windows.
@@ -240,25 +241,11 @@ void TestCloudDownload(const FString& DownloadPath)
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Testing Cloud Download ==="));
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Download Path: %s"), *DownloadPath);
 
-	// Get zen.exe path - check for custom path in config first
+	// Get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
-	FString CustomZenPath;
-	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
-	{
-		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
-	}
-	else
-	{
-		// Default: relative to current executable
-		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
-	}
-
-	// Get OidcToken.exe path relative to current executable
-	// Use standard Engine layout: ../DotNET/OidcToken/win-x64/ (same as SCloudDownloadDialog and TestCloudDownloadSpecific)
-	FString OidcExePath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
+	FString OidcExePath;
+	IoStoreConfig::FindZenExePath(ZenExePath);
+	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
 	// Load Engine.ini to get host URL from [StorageServers] Cloud setting
 	FString ProxyUrl;
@@ -691,22 +678,11 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	Build.Changelist = TEXT("Unknown");
 
 	// Use the SAME download logic as SCloudDownloadDialog::DownloadBuild
-	// Get zen.exe path - check for custom path in config first (SAME as SCloudDownloadDialog::LoadCloudSettings)
+	// Get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
-	FString CustomZenPath;
-	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
-	{
-		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
-	}
-	else
-	{
-		// Default: relative to current executable
-		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
-	}
-	FString OidcExePath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
+	FString OidcExePath;
+	IoStoreConfig::FindZenExePath(ZenExePath);
+	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
 	// Load proxy URL - SAME as SCloudDownloadDialog::LoadCloudSettings
 	FString ProxyUrl;
@@ -764,14 +740,23 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	// EXACT SAME download command as SCloudDownloadDialog::DownloadBuild (line 606)
 	// Added --verbose for progress visibility
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Starting download..."));
+
+	// Pre-escape arguments for format string validator
+	FString EscapedNamespace = EscapeCommandLineArgument(Build.Namespace);
+	FString EscapedBucket = EscapeCommandLineArgument(Build.BucketId);
+	FString EscapedBuildId = EscapeCommandLineArgument(Build.BuildId);
+	FString EscapedDownloadPath = EscapeCommandLineArgument(DownloadPath);
+	FString EscapedProxyUrl = EscapeCommandLineArgument(ProxyUrl);
+	FString EscapedOidcExePath = EscapeCommandLineArgument(OidcExePath);
+
 	FString Command = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --enable-scavenge --verbose"),
-		*EscapeCommandLineArgument(Build.Namespace),
-		*EscapeCommandLineArgument(Build.BucketId),
-		*EscapeCommandLineArgument(Build.BuildId),
-		*EscapeCommandLineArgument(DownloadPath),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath)
+		*EscapedNamespace,
+		*EscapedBucket,
+		*EscapedBuildId,
+		*EscapedDownloadPath,
+		*EscapedProxyUrl,
+		*EscapedOidcExePath
 	);
 
 	FString Result;
@@ -855,22 +840,11 @@ void TestTocToCSVFromCommandLine()
 	FString TempDir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("IoStoreDependencyViewer"), TEXT("TocCsvTest"));
 	IFileManager::Get().MakeDirectory(*TempDir, true);
 
-	// Download TOC files - check for custom zen.exe path in config first
+	// Download TOC files - get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
-	FString CustomZenPath;
-	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
-	{
-		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
-	}
-	else
-	{
-		// Default: relative to current executable
-		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
-	}
-	FString OidcExePath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
+	FString OidcExePath;
+	IoStoreConfig::FindZenExePath(ZenExePath);
+	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
 	// Load Engine.ini to get host URL from [StorageServers] Cloud setting
 	FString ProxyUrl;
@@ -906,10 +880,18 @@ void TestTocToCSVFromCommandLine()
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Downloading TOC files..."));
 
+	// Pre-escape arguments for format string validator
+	FString EscapedNamespace2 = EscapeCommandLineArgument(Namespace);
+	FString EscapedBucket2 = EscapeCommandLineArgument(Bucket);
+	FString EscapedBuildId2 = EscapeCommandLineArgument(BuildId);
+	FString EscapedTempDir = EscapeCommandLineArgument(TempDir);
+	FString EscapedProxyUrl2 = EscapeCommandLineArgument(ProxyUrl);
+	FString EscapedOidcExePath2 = EscapeCommandLineArgument(OidcExePath);
+
 	FString ZenCommand = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --wildcard=\"*.utoc;*.ucas\" --host \"%s\" --oidctoken-exe-path \"%s\""),
-		*EscapeCommandLineArgument(Namespace), *EscapeCommandLineArgument(Bucket), *EscapeCommandLineArgument(BuildId),
-		*EscapeCommandLineArgument(TempDir), *EscapeCommandLineArgument(ProxyUrl), *EscapeCommandLineArgument(OidcExePath));
+		*EscapedNamespace2, *EscapedBucket2, *EscapedBuildId2,
+		*EscapedTempDir, *EscapedProxyUrl2, *EscapedOidcExePath2);
 
 	FString ZenOutput;
 	int32 ZenResult = RunZenCommand(ZenExePath, ZenCommand, ZenOutput);

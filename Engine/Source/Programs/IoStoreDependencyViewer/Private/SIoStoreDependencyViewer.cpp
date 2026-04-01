@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
 #include "SIoStoreDependencyViewer.h"
+#include "CoreMinimal.h"
 #include "IoStoreDependencyViewer.h"
+#include "IoStoreConfigHelpers.h"
 #include "SDependencyGraphPanel.h"
 #include "SCloudDownloadDialog.h"
 #include "IoStoreReaderAdapter.h"
@@ -25,6 +26,7 @@
 #include "IDesktopPlatform.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
@@ -95,6 +97,15 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 				.Text(LOCTEXT("CloudDownload", "Cloud Download"))
 				.ToolTipText(LOCTEXT("CloudDownloadTooltip", "Download builds from cloud storage"))
 				.OnClicked(this, &SIoStoreDependencyViewer::OnCloudDownloadClicked)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("LoadCloudBuild", "Load Cloud Build"))
+				.ToolTipText(LOCTEXT("LoadCloudBuildTooltip", "Load a previously downloaded cloud build from download.ini"))
+				.OnClicked(this, &SIoStoreDependencyViewer::OnLoadCloudBuildClicked)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -631,6 +642,149 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("No .utoc files found in download directory: %s"), *DownloadDir);
 				StatusText->SetText(LOCTEXT("NoTocFiles", "No .utoc files found in download directory"));
 			}
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
+{
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return FReply::Handled();
+	}
+
+	TArray<FString> OutFiles;
+	const bool bOpened = DesktopPlatform->OpenFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		TEXT("Select download.ini from a previously downloaded cloud build"),
+		TEXT(""),
+		TEXT(""),
+		TEXT("Configuration Files (*.ini)|*.ini"),
+		EFileDialogFlags::None,
+		OutFiles
+	);
+
+	if (bOpened && OutFiles.Num() > 0)
+	{
+		FString DownloadIniPath = OutFiles[0];
+		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading cloud build from: %s"), *DownloadIniPath);
+
+		// Read the download.ini file
+		FConfigFile DownloadConfig;
+		DownloadConfig.Read(DownloadIniPath);
+
+		FString ConfigNamespace, ConfigBucket, ConfigBuildId, ConfigHost;
+		FString PartialDownloadsEnabled;
+
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Namespace"), ConfigNamespace);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BucketId"), ConfigBucket);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildId"), ConfigBuildId);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Host"), ConfigHost);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), PartialDownloadsEnabled);
+
+		// Verify we have the required info
+		if (ConfigNamespace.IsEmpty() || ConfigBucket.IsEmpty() || ConfigBuildId.IsEmpty())
+		{
+			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("download.ini is missing required cloud build information"));
+			StatusText->SetText(LOCTEXT("InvalidDownloadIni", "Invalid download.ini - missing build information"));
+			return FReply::Handled();
+		}
+
+		bool bIsPartialDownload = PartialDownloadsEnabled.Equals(TEXT("true"), ESearchCase::IgnoreCase);
+		FString SelectedDirectory = FPaths::GetPath(DownloadIniPath);
+
+		// Verify .utoc files exist
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		TArray<FString> UtocFiles;
+		PlatformFile.FindFilesRecursively(UtocFiles, *SelectedDirectory, TEXT(".utoc"));
+
+		if (UtocFiles.Num() == 0)
+		{
+			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("No .utoc files found in directory: %s"), *SelectedDirectory);
+			StatusText->SetText(LOCTEXT("NoTocFilesInCloudBuild", "No .utoc files found in cloud build directory"));
+			return FReply::Handled();
+		}
+
+		// Clear all data before loading
+		ClearAllData();
+
+		if (bIsPartialDownload)
+		{
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading partial download: %s/%s/%s"),
+				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
+
+			// Delete PartCache directory for fresh start
+			FString PartCacheDir = FPaths::Combine(SelectedDirectory, TEXT("PartCache"));
+			if (FPaths::DirectoryExists(PartCacheDir))
+			{
+				if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
+				{
+					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Cleaned up PartCache directory: %s"), *PartCacheDir);
+				}
+				else
+				{
+					UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to delete PartCache directory: %s"), *PartCacheDir);
+				}
+			}
+
+			// Find and validate zen.exe and OidcToken.exe
+			FString LocalZenExePath;
+			FString LocalOidcExePath;
+
+			IoStoreConfig::FindZenExePath(LocalZenExePath);
+			if (!IoStoreConfig::ValidateZenExe(LocalZenExePath, true))
+			{
+				return FReply::Handled();
+			}
+
+			IoStoreConfig::FindOidcTokenExePath(LocalOidcExePath, LocalZenExePath);
+			IoStoreConfig::ValidateOidcTokenExe(LocalOidcExePath, true);
+
+			// Configure cloud build parameters
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Configuring zen reader for partial downloads"));
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  zen.exe: %s"), *LocalZenExePath);
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  OidcToken.exe: %s"), *LocalOidcExePath);
+
+			SetCloudBuildParameters(
+				LocalZenExePath,
+				LocalOidcExePath,
+				ConfigNamespace,
+				ConfigBucket,
+				ConfigBuildId,
+				ConfigHost,
+				SelectedDirectory,  // Base download directory
+				true  // bUsePartialDownloads
+			);
+		}
+		else
+		{
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading full download: %s/%s/%s"),
+				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
+		}
+
+		// LoadFromDirectory is synchronous with modal progress dialog
+		if (LoadFromDirectory(SelectedDirectory))
+		{
+			if (bIsPartialDownload)
+			{
+				LoadedBuildSource = FString::Printf(TEXT("Cloud: %s/%s/%s"), *ConfigNamespace, *ConfigBucket, *ConfigBuildId);
+				StatusText->SetText(FText::FromString(FString::Printf(TEXT("Loaded: %s/%s/%s (%d assets)"),
+					*ConfigNamespace, *ConfigBucket, *ConfigBuildId, AllAssets.Num())));
+			}
+			else
+			{
+				LoadedBuildSource = FString::Printf(TEXT("Cloud (full download): %s/%s/%s"), *ConfigNamespace, *ConfigBucket, *ConfigBuildId);
+				StatusText->SetText(FText::FromString(FString::Printf(TEXT("Loaded: %s/%s/%s (%d assets)"),
+					*ConfigNamespace, *ConfigBucket, *ConfigBuildId, AllAssets.Num())));
+			}
+		}
+		else
+		{
+			LoadedBuildSource.Empty();
+			StatusText->SetText(LOCTEXT("LoadFailed", "Failed to load IoStore containers"));
 		}
 	}
 
@@ -1544,6 +1698,15 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	Progress.WaitForUserToClose();
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Container loading dialog closed"));
+
+	// Clear download caches now that loading is complete to free memory
+	for (const TSharedPtr<FIoStoreReaderAdapter>& Adapter : IoStoreAdapters)
+	{
+		if (Adapter.IsValid() && Adapter->GetZenReader())
+		{
+			Adapter->GetZenReader()->ClearCache();
+		}
+	}
 
 	return true;
 }

@@ -12,6 +12,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoContainerHeader.h"
 #include "Containers/StringConv.h"
+#include "IoStoreConfigHelpers.h"
 
 /**
  * Baseline UCAS Reading Test
@@ -190,33 +191,26 @@ namespace BaselineUcasTest
 
 		// Build zen.exe command to download full build part
 		// zen.exe builds download --host=X --namespace=X --bucket=Y --build-id=Z --local-path=D:\Test --oidctoken-exe-path=...
-		// Check for custom zen.exe path in config first
 		FString ZenExePath;
-		FString CustomZenPath;
-		if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+		IoStoreConfig::FindZenExePath(ZenExePath);
+		if (!IoStoreConfig::ValidateZenExe(ZenExePath, false))
 		{
-			ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-			UE_LOG(LogBaselineUcasTest, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
-		}
-		else
-		{
-			// Default: use fully qualified path relative to executable to prevent search-order hijacking (binary planting attack)
-			FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-			ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
-		}
-
-		// Validate zen.exe exists before attempting to execute
-		if (!FPaths::FileExists(ZenExePath))
-		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Cannot proceed without zen.exe"));
 			return false;
 		}
 		// All arguments must be both escaped AND quoted for proper Windows command-line parsing
 		// Escaping alone doesn't prevent whitespace from splitting values into multiple tokens
+
+		// Pre-escape arguments for format string validator
+		FString EscapedHost = EscapeCommandLineArgument(Host);
+		FString EscapedNamespace = EscapeCommandLineArgument(Namespace);
+		FString EscapedBucket = EscapeCommandLineArgument(Bucket);
+		FString EscapedBuildId = EscapeCommandLineArgument(BuildId);
+		FString EscapedLocalPath = EscapeCommandLineArgument(LocalPath);
+		FString EscapedOidcExePath = EscapeCommandLineArgument(OidcExePath);
+
 		FString Arguments = FString::Printf(TEXT("builds download --host=\"%s\" --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --oidctoken-exe-path=\"%s\""),
-			*EscapeCommandLineArgument(Host), *EscapeCommandLineArgument(Namespace), *EscapeCommandLineArgument(Bucket),
-			*EscapeCommandLineArgument(BuildId), *EscapeCommandLineArgument(LocalPath), *EscapeCommandLineArgument(OidcExePath));
+			*EscapedHost, *EscapedNamespace, *EscapedBucket,
+			*EscapedBuildId, *EscapedLocalPath, *EscapedOidcExePath);
 
 		UE_LOG(LogBaselineUcasTest, Display, TEXT("Executing: %s %s"), *ZenExePath, *Arguments);
 		UE_LOG(LogBaselineUcasTest, Display, TEXT("This may take several minutes for large builds..."));

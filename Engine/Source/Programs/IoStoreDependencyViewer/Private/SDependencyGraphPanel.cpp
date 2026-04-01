@@ -1734,10 +1734,10 @@ void SDependencyGraphPanel::CopyEntireGraphToClipboard()
 
 	if (RootNode.IsValid())
 	{
-		// Build referencers (left side)
+		// Build referencers (left side) - start at max depth and work outward to leaves at indent 0
 		FString ReferencerText;
 		TSet<TSharedPtr<FGraphNode>> ReferencerVisited;
-		BuildReferencerTreeTextRecursive(RootNode, 0, ReferencerVisited, ReferencerText, false, 0, CurrentReferencerDepth);
+		BuildReferencerTreeTextRecursive(RootNode, CurrentReferencerDepth, ReferencerVisited, ReferencerText, false, 0, CurrentReferencerDepth);
 
 		// Build dependencies (right side)
 		FString DependencyText;
@@ -1788,9 +1788,10 @@ void SDependencyGraphPanel::CopyHighlightedPathToClipboard()
 	TSet<TSharedPtr<FGraphNode>> Visited;
 
 	// Build referencer tree (upward, from matched to selected)
+	// Start at max depth and work outward to leaves at indent 0
 	FString ReferencerText;
 	TSet<TSharedPtr<FGraphNode>> ReferencerVisited;
-	BuildReferencerTreeTextRecursive(SelectedNode, 0, ReferencerVisited, ReferencerText, true, 0, CurrentReferencerDepth);
+	BuildReferencerTreeTextRecursive(SelectedNode, CurrentReferencerDepth, ReferencerVisited, ReferencerText, true, 0, CurrentReferencerDepth);
 
 	// Build dependency tree (downward, from selected to matched)
 	FString DependencyText;
@@ -2156,7 +2157,9 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 		}
 	}
 
-	// Process each referencer
+	// Process each referencer - recurse FIRST to print leaves before parents
+	// Decrement indent as we go outward (leaves get indent 0, root gets max indent)
+	int32 ReferencerIndex = 0;
 	for (const TSharedPtr<FGraphNode>& Referencer : Referencers)
 	{
 		if (Visited.Contains(Referencer))
@@ -2164,35 +2167,55 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 			continue;
 		}
 
-		// Create indentation
-		FString IndentStr;
-		for (int32 i = 0; i < Indent; ++i)
-		{
-			IndentStr += TEXT("   ");
-		}
-
-		// Format node information
-		FString NodeInfo;
-		if (Referencer->bIsContainer)
-		{
-			NodeInfo = FString::Printf(TEXT("%s%s (Container)\n"), *IndentStr, *Referencer->ContainerName);
-		}
-		else if (Referencer->AssetInfo.IsValid())
-		{
-			FString ChunkIdStr;
-			Referencer->AssetInfo->ChunkId.ToString(ChunkIdStr);
-			NodeInfo = FString::Printf(TEXT("%s%s (0x%s) - %s\n"),
-				*IndentStr,
-				*Referencer->AssetInfo->FileName,
-				*ChunkIdStr,
-				*Referencer->AssetInfo->ContainerName);
-		}
-
-		OutText += NodeInfo;
-
-		// Recursively process this referencer's referencers
-		BuildReferencerTreeTextRecursive(Referencer, Indent + 1, Visited, OutText, bOnlyHighlighted, CurrentDepth + 1, MaxDepth);
+		// Recursively process this referencer's referencers FIRST with DECREMENTED indent
+		// Leaves will have Indent=0, working back to root with Indent=MaxDepth
+		BuildReferencerTreeTextRecursive(Referencer, Indent - 1, Visited, OutText, bOnlyHighlighted, CurrentDepth + 1, MaxDepth);
+		ReferencerIndex++;
 	}
+
+	// Print current node AFTER processing all referencers (so leaves print first)
+	// Root node will have highest indent (CurrentDepth=0, Indent=MaxDepth)
+	// Leaves will have lowest indent (Indent=0)
+	// Create indentation with tree characters
+	FString IndentStr;
+	for (int32 i = 0; i < Indent; ++i)
+	{
+		IndentStr += TEXT("   ");
+	}
+
+	// Add arrow indicator showing this node is referenced by N nodes above
+	FString ArrowIndicator;
+	if (ReferencerIndex > 0)
+	{
+		if (ReferencerIndex == 1)
+		{
+			ArrowIndicator = TEXT("└─ ");
+		}
+		else
+		{
+			ArrowIndicator = FString::Printf(TEXT("└─ [%d refs] "), ReferencerIndex);
+		}
+	}
+
+	// Format node information
+	FString NodeInfo;
+	if (Node->bIsContainer)
+	{
+		NodeInfo = FString::Printf(TEXT("%s%s%s (Container)\n"), *IndentStr, *ArrowIndicator, *Node->ContainerName);
+	}
+	else if (Node->AssetInfo.IsValid())
+	{
+		FString ChunkIdStr;
+		Node->AssetInfo->ChunkId.ToString(ChunkIdStr);
+		NodeInfo = FString::Printf(TEXT("%s%s%s (0x%s) - %s\n"),
+			*IndentStr,
+			*ArrowIndicator,
+			*Node->AssetInfo->FileName,
+			*ChunkIdStr,
+			*Node->AssetInfo->ContainerName);
+	}
+
+	OutText += NodeInfo;
 }
 
 #undef LOCTEXT_NAMESPACE
