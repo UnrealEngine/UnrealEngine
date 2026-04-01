@@ -111,7 +111,7 @@ namespace UE::UAF
 			TickRecord.bLooping = bIsLooping;
 
 			FAnimNotifyContext NotifyContext(TickRecord);
-			AnimSequencePtr->GetAnimNotifies(PreviousTime, CurrentTime, NotifyContext);
+			AnimSequencePtr->GetAnimNotifies(PreviousTime, DeltaTimeRecord.Delta, NotifyContext);
 
 			Evaluator.GetNotifies().Append(NotifyContext.ActiveNotifies);
 		}
