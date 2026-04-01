@@ -740,9 +740,13 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			}
 		}
 
-		// Use the full 8-byte FXxHash64 key for both PSO and group entries
-		const uint8* PSOKey = Entry.Key.GetData();
-		const int    PSOKeySize = Entry.Key.Num();
+		// PSO key: 16 bytes, zero-padded from Entry.Key (8-byte FXxHash64).
+		// The D3D12 compiler exe expects 16-byte keys in pipeline_states.Key and groups.PSOKey.
+		// We use Entry.Key directly (padded) rather than re-hashing -- it already uniquely
+		// identifies the PSO for all shader types (compute and graphics). Padding to 16 bytes
+		// does not reduce collision resistance since Entry.Key is already a 64-bit hash.
+		uint8 FinalPSOKey[16] = {};
+		FMemory::Memcpy(FinalPSOKey, Entry.Key.GetData(), FMath::Min(Entry.Key.Num(), 16));
 		const void* RootSigKeyPtr = Entry.RootSigBlob ? RootSigKey : nullptr;
 		const int RootSigKeySize = Entry.RootSigBlob ? 16 : 0;
 
@@ -759,7 +763,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			bool bHasAS = InsertShaderBytecode(StmtBytecode, Entry.StageDXBC[SF_Amplification], "AS", KeyAS);
 
 			// Insert graphics pipeline state
-			sqlite3_bind_blob(StmtPSO_Graphics, 1, PSOKey, PSOKeySize, SQLITE_STATIC);
+			sqlite3_bind_blob(StmtPSO_Graphics, 1, FinalPSOKey, 16, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO_Graphics, 2, RootSigKeyPtr, RootSigKeySize, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO_Graphics, 3, bHasVS ? KeyVS : nullptr, bHasVS ? 16 : 0, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO_Graphics, 4, bHasPS ? KeyPS : nullptr, bHasPS ? 16 : 0, SQLITE_STATIC);
@@ -783,8 +787,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			{
 				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert shader bytecode"));
 			}
-
-			sqlite3_bind_blob(StmtPSO, 1, PSOKey, PSOKeySize, SQLITE_STATIC);
+			sqlite3_bind_blob(StmtPSO, 1, FinalPSOKey, 16, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO, 2, RootSigKeyPtr, RootSigKeySize, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO, 3, BytecodeKey, 16, SQLITE_STATIC);
 			StepResult = sqlite3_step(StmtPSO);
@@ -796,9 +799,9 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			UE_LOG(LogASDTool, Warning, TEXT("Failed to insert pipeline state"));
 		}
 
-		// Insert group entry -- key and PSO key are both the full 8-byte FXxHash64
+		// Insert group entry -- Key is 8-byte FXxHash64 (routing), PSOKey FK is 16-byte
 		sqlite3_bind_blob(StmtGroup, 1, Entry.Key.GetData(), Entry.Key.Num(), SQLITE_STATIC);
-		sqlite3_bind_blob(StmtGroup, 2, PSOKey, PSOKeySize, SQLITE_STATIC);
+		sqlite3_bind_blob(StmtGroup, 2, FinalPSOKey, 16, SQLITE_STATIC);
 		StepResult = sqlite3_step(StmtGroup);
 		sqlite3_reset(StmtGroup);
 		if (StepResult != SQLITE_DONE)
@@ -935,8 +938,13 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 {
 	const FString Filename = FPaths::GetCleanFilename(SODBPath);
 
+	// Disable the d3d12 sodb read path because the darta can't be used for PSO compilation
+	// becasue the retrieved data can't be used directly as noted in the spec:
+	// Note: May contain CD3DX12_GLOBAL_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT or CD3DX12_LOCAL_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT
+	// which cannot currently be consumed by the compiler or runtime.
+	bool bAllowD3D12ReadPath = false;
 	FString KeysPath = SODBPath + TEXT(".keys");
-	if (FPaths::FileExists(KeysPath))
+	if (bAllowD3D12ReadPath && FPaths::FileExists(KeysPath))
 	{
 		FSODBFactory Factory;
 		if (Factory.Initialize())

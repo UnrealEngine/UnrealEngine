@@ -487,7 +487,7 @@ struct FRegisterPSDBsArgs
 // Usage
 // ------------------------------------------------------------------
 
-static void PrintUsage()
+static void PrintRegisterPSDBsUsage()
 {
 	UE_LOG(LogASDTool, Display, TEXT("RegisterPSDBs: register Precompiled Shader Databases with the D3D12 runtime"));
 	UE_LOG(LogASDTool, Display, TEXT(""));
@@ -546,7 +546,7 @@ static bool ValidateRegistrationArgs(const FRegisterPSDBsArgs& Args)
 	if (Args.PSDBDir.IsEmpty() || Args.SODBPath.IsEmpty() || Args.AppName.IsEmpty() ||
 		Args.ExeFilename.IsEmpty() || Args.ExePath.IsEmpty() || Args.EngineName.IsEmpty())
 	{
-		PrintUsage();
+		PrintRegisterPSDBsUsage();
 		if (Args.PSDBDir.IsEmpty())     UE_LOG(LogASDTool, Error, TEXT("Missing -PSDBDir"));
 		if (Args.SODBPath.IsEmpty())    UE_LOG(LogASDTool, Error, TEXT("Missing -SODBPath"));
 		if (Args.AppName.IsEmpty())     UE_LOG(LogASDTool, Error, TEXT("Missing -Name"));
@@ -687,7 +687,7 @@ int32 RegisterPSDBs()
 
 	if (FParse::Param(CmdLine, TEXT("h")) || FParse::Param(CmdLine, TEXT("help")))
 	{
-		PrintUsage();
+		PrintRegisterPSDBsUsage();
 		return 0;
 	}
 

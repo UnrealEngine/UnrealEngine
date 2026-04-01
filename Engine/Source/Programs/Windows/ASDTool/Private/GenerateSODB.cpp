@@ -88,7 +88,7 @@ struct FGenerateSODBStats
 // Usage / arg parsing
 //--------------------------------------------------------------------------------------------------
 
-static void PrintUsage()
+static void PrintGenerateSODBUsage()
 {
 	UE_LOG(LogASDTool, Display, TEXT("GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders"));
 	UE_LOG(LogASDTool, Display, TEXT("  Extracts shader DXBC bytecode from cooked shader archives and writes"));
@@ -141,7 +141,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	if (OutArgs.OutputDir.IsEmpty() || OutArgs.ShaderCodeDir.IsEmpty() || !bHasCollectionSource ||
 		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty() || OutArgs.EngineName.IsEmpty())
 	{
-		PrintUsage();
+		PrintGenerateSODBUsage();
 		if (OutArgs.OutputDir.IsEmpty())        { UE_LOG(LogASDTool, Error, TEXT("No output directory specified.")); }
 		if (OutArgs.ShaderCodeDir.IsEmpty())    { UE_LOG(LogASDTool, Error, TEXT("No shader code directory specified.")); }
 		if (!bHasCollectionSource)              { UE_LOG(LogASDTool, Error, TEXT("Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)")); }
@@ -162,7 +162,8 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 
 //--------------------------------------------------------------------------------------------------
 // PrepareOutputDirectory
-// Deletes stale .sodb files from the output directory if -Clean was requested, then creates it.
+// Deletes stale .sodb and .sodb.keys files from the output directory if -Clean was requested,
+// then creates the directory.
 //--------------------------------------------------------------------------------------------------
 
 static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
@@ -173,15 +174,27 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 		IFileManager::Get().FindFiles(ExistingSODBs, *Args.OutputDir, TEXT(".sodb"));
 		for (const FString& Existing : ExistingSODBs)
 		{
-			const FString FullPath = Args.OutputDir / Existing;
-			if (!IFileManager::Get().Delete(*FullPath))
+			const FString SODBPath = Args.OutputDir / Existing;
+			if (!IFileManager::Get().Delete(*SODBPath))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to delete: %s"), *FullPath);
+				UE_LOG(LogASDTool, Warning, TEXT("Failed to delete: %s"), *SODBPath);
 			}
 		}
-		if (ExistingSODBs.Num() > 0)
+
+		TArray<FString> ExistingKeys;
+		IFileManager::Get().FindFiles(ExistingKeys, *Args.OutputDir, TEXT(".sodb.keys"));
+		for (const FString& Existing : ExistingKeys)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("Cleaned %d existing .sodb files."), ExistingSODBs.Num());
+			const FString KeysPath = Args.OutputDir / Existing;
+			if (!IFileManager::Get().Delete(*KeysPath))
+			{
+				UE_LOG(LogASDTool, Warning, TEXT("Failed to delete: %s"), *KeysPath);
+			}
+		}
+
+		if (ExistingSODBs.Num() > 0 || ExistingKeys.Num() > 0)
+		{
+			UE_LOG(LogASDTool, Display, TEXT("Cleaned %d existing .sodb file(s) (and %d .sodb.keys files)."), ExistingSODBs.Num(), ExistingKeys.Num());
 		}
 	}
 
@@ -901,7 +914,7 @@ int32 GenerateSODBs()
 
 	if (FParse::Param(CmdLine, TEXT("h")) || FParse::Param(CmdLine, TEXT("help")))
 	{
-		PrintUsage();
+		PrintGenerateSODBUsage();
 		return 0;
 	}
 
