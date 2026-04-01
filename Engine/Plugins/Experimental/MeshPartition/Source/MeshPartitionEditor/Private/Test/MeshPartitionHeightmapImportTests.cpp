@@ -22,7 +22,7 @@
 using namespace UE::MeshPartition;
 
 /**
- * Tests for MegaMesh Heightmap Import
+ * Tests for MeshPartition Heightmap Import
  */
 TEST_CLASS_WITH_FLAGS(HeightmapImport, "MeshPartition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
@@ -30,12 +30,13 @@ private:
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	// Core test objects
 	UWorld* World = nullptr;
-	AMeshPartition* MegaMesh = nullptr;
-	UMeshPartitionEditorComponent* MegaMeshEditorComponent = nullptr;
+	AMeshPartition* MeshPartition = nullptr;
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = nullptr;
 
 	// Test data
 	TArray<TObjectPtr<UStaticMesh>> GroundTruthBaseMeshes;
@@ -72,6 +73,7 @@ public:
 		InitializationValues.CreateAISystem(false);
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
 
 		// Spawn world
 		ScopedEditorWorld = FAutomationEditorCommonUtils::CreateScopedEditorWorld(LevelPath, InitializationValues);
@@ -81,20 +83,22 @@ public:
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		ASSERT_THAT(IsNotNull(TestEnvironment.Get(), TEXT("Failed to get scoped test environment")));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	/**
-	 * Verifies that heightmap import correctly generates the expected MegaMesh structure
+	 * Verifies that heightmap import correctly generates the expected MeshPartition structure
 	 * with proper modifiers and preview sections that match ground truth meshes.
 	 */
 	TEST_METHOD(Verify_HeightmapImport_Creates_Expected_Modifiers_And_PreviewSections)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Import heightmap using MegaMeshHeightmapImporter"), [this]()
+			.Do(TEXT("Import heightmap using MeshPartitionHeightmapImporter"), [this]()
 				{
 					const FString PluginDirectory = IPluginManager::Get().FindPlugin(TEXT("MeshPartition"))->GetBaseDir();
 
@@ -117,17 +121,17 @@ public:
 					FPackageSourceControlHelper* SourceControlHelper = nullptr;
 					Importer.Import(SourceControlHelper);
 
-					MegaMesh = Importer.GetMegaMesh();
-					ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to get MegaMesh from imported heightmap")));
+					MeshPartition = Importer.GetMegaMesh();
+					ASSERT_THAT(IsNotNull(MeshPartition, TEXT("Failed to get MeshPartition from imported heightmap")));
 				})
 			.Then(TEXT("Build preview sections and configure editor component"), [this]()
 				{
-					MegaMeshEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
-					ASSERT_THAT(IsNotNull(MegaMeshEditorComponent,
-						TEXT("Failed to get MegaMeshEditorComponent from imported MegaMesh")));
+					MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+					ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent,
+						TEXT("Failed to get MeshPartitionEditorComponent from imported MeshPartition")));
 
 					// Pausing Transformer pipeline during the test to avoid potential race condition
-					MegaMeshEditorComponent->SetPauseTransformerPipeline(true);
+					MeshPartitionEditorComponent->SetPauseTransformerPipeline(true);
 
 					// Build preview sections with infinite bounds
 					TArray InfiniteBounds = {
@@ -135,17 +139,17 @@ public:
 							FVector3d(HALF_WORLD_MAX, HALF_WORLD_MAX, HALF_WORLD_MAX))
 					};
 
-					MegaMeshEditorComponent->BuildMegaMeshPreviewSections(InfiniteBounds);
-					MegaMeshEditorComponent->Update();
+					MeshPartitionEditorComponent->BuildMegaMeshPreviewSections(InfiniteBounds);
+					MeshPartitionEditorComponent->Update();
 				})
 			.Until(TEXT("Wait for preview section build to complete"), [this]()
 				{
-					return !MegaMeshEditorComponent->IsAnyPreviewSectionBuildActive();
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 				})
 			.Then(TEXT("Validate expected number of base modifiers were created"), [this]()
 				{
 					// Get all base modifiers
-					Modifiers = MegaMeshEditorComponent->GetModifiersFiltered([](const UModifierComponent* Modifier)
+					Modifiers = MeshPartitionEditorComponent->GetModifiersFiltered([](const UModifierComponent* Modifier)
 					{
 						return Modifier->IsBase() && Cast<UMeshProviderModifier>(Modifier);
 					});
@@ -196,7 +200,7 @@ public:
 
 					// Validate preview sections were created
 					int32 ActualPreviewSectionCount = 0;
-					MegaMeshEditorComponent->ForAllPreviewSections([&ActualPreviewSectionCount](const APreviewSection* PreviewSection)
+					MeshPartitionEditorComponent->ForAllPreviewSections([&ActualPreviewSectionCount](const APreviewSection* PreviewSection)
 						{
 							if (IsValid(PreviewSection))
 							{

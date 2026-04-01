@@ -15,17 +15,20 @@
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
 
+using namespace UE::MeshPartition;
+
 TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	UWorld* World = nullptr;
-	UE::MeshPartition::AMeshPartition* MegaMesh = nullptr;
+	UE::MeshPartition::AMeshPartition* MeshPartition = nullptr;
 	UE::MeshPartition::UMeshPartitionEditorComponent* MeshPartitionEditorComponent = nullptr;
 	TArray<TObjectPtr<UStaticMesh>> GroundTruthPreviewMeshes;
 
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	BEFORE_EACH()
 	{
@@ -49,28 +52,31 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 		World = ScopedEditorWorld->GetWorld();
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world.")));
 
-		MegaMesh = World->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-		ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to spawn MegaMesh actor.")));
+		MeshPartition = World->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
+		ASSERT_THAT(IsNotNull(MeshPartition, TEXT("Failed to spawn MeshPartition actor.")));
 
 		MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(
-			MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MeshPartitionEditorComponent"));
-		ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent, TEXT("Failed to create editor component for MegaMesh.")));
+			MeshPartition, UMeshPartitionEditorComponent::StaticClass(), TEXT("MeshPartitionEditorComponent"));
+		ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent, TEXT("Failed to create editor component for MeshPartition.")));
 
 		// Set up component hierarchy
-		MegaMesh->SetMeshPartitionComponent(MeshPartitionEditorComponent);
+		MeshPartition->SetMeshPartitionComponent(MeshPartitionEditorComponent);
 		MeshPartitionEditorComponent->RegisterComponent();
 
 		// Pausing Transformer pipeline during the test to avoid potential race condition
 		MeshPartitionEditorComponent->SetPauseTransformerPipeline(true);
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	/**
-	 * Verifies that MegaMesh correctly creates preview sections based on complexity settings,
+	 * Verifies that MeshPartition correctly creates preview sections based on complexity settings,
 	 * merging low-complexity sections and separating high-complexity ones
 	 */
 	TEST_METHOD(Verify_PreviewSection_Complexity_Threshold_Behavior)
@@ -85,7 +91,7 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 				UE::MeshPartition::FCommonBuildVariant Variant = Definition->GetPreviewSectionBuildVariant();
 				Variant.MaxSectionComplexity = 50;
 				Definition->SetPreviewSectionBuildVariant(Variant);
-				MegaMesh->SetMeshPartitionDefinition(Definition);
+				MeshPartition->SetMeshPartitionDefinition(Definition);
 
 				TArray<FBox> Bounds;
 				// Create two base modifiers with two triangle quads
@@ -119,7 +125,7 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 	}
 
 	/**
-	 * Verifies that MegaMesh correctly applies transforms when creating preview sections,
+	 * Verifies that MeshPartition correctly applies transforms when creating preview sections,
 	 * ensuring the generated mesh matches the expected ground truth
 	 */
 	TEST_METHOD(Verify_PreviewSection_Preserves_Transforms)
@@ -169,7 +175,7 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 	}
 
 	/**
-	 * Verifies that MegaMesh correctly merges overlapping geometry into a single preview section
+	 * Verifies that MeshPartition correctly merges overlapping geometry into a single preview section
 	 */
 	TEST_METHOD(Verify_PreviewSection_Merges_Overlapping_Geometry)
 	{
@@ -218,7 +224,7 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 	}
 
 	/**
-	 * Verifies that MegaMesh correctly maintains separate preview sections for non-overlapping geometry
+	 * Verifies that MeshPartition correctly maintains separate preview sections for non-overlapping geometry
 	 */
 	TEST_METHOD(Verify_PreviewSection_Preserves_NonOnverlapping_Geometry)
 	{
@@ -265,7 +271,7 @@ TEST_CLASS_WITH_FLAGS(PreviewSection, "MeshPartition", EAutomationTestFlags::Edi
 	}
 
 	/**
-	 * Verifies that MegaMesh correctly handles aggregated bounds from multiple modifiers
+	 * Verifies that MeshPartition correctly handles aggregated bounds from multiple modifiers
 	 */
 	TEST_METHOD(Verify_PreviewSection_Handles_Aggregated_Bounds)
 	{

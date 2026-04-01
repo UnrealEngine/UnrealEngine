@@ -7,7 +7,6 @@
 #include "Editor.h"
 #include "MeshPartition.h"
 #include "MeshPartitionHeightmapImporter.h"
-#include "MeshPartitionPreviewSection.h"
 #include "Interfaces/IPluginManager.h"
 #include "Modifiers/MeshPartitionRemeshModifier.h"
 #include "Test/MeshPartitionTestUtils.h"
@@ -25,13 +24,14 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 
 	UWorld* World = nullptr;
-	AMeshPartition* MegaMesh = nullptr;
+	AMeshPartition* MeshPartition = nullptr;
 	UMeshPartitionEditorComponent* MeshPartitionComponent = nullptr;
 	AActor* RemeshModifierActor = nullptr;
 	URemeshModifier* RemeshModifier = nullptr;
 
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	// Test configuration
 	const FString LevelPath = TEXT("/MeshPartition/UnitTests/MeshPartitionUnitTests");
@@ -51,6 +51,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 		InitializationValues.CreateAISystem(false);
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
 
 
 #if AUTOMATED_TESTING_EXECUTE_IN_EDITOR_WORLD
@@ -65,16 +66,25 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 		ASSERT_THAT(IsNotNull(World, TEXT("World is not valid")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 
-		// Setup MegaMesh
-		MegaMesh = ImportHeightmap();
-		ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to import heightmap into mesh terrain.")));
+		// Setup MeshPartition
+		MeshPartition = ImportHeightmap();
+		ASSERT_THAT(IsNotNull(MeshPartition, TEXT("Failed to import heightmap into mesh terrain.")));
 
-		MeshPartitionComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
-		ASSERT_THAT(IsNotNull(MeshPartitionComponent, TEXT("Failed to get MegaMeshEditorComponent")));
+		MeshPartitionComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+		ASSERT_THAT(IsNotNull(MeshPartitionComponent, TEXT("Failed to get MeshPartitionEditorComponent")));
+
+		// Setting default MeshPartitionDefinition
+		const FString TestAutomationDefaultDefinitionPath = TEXT("/MeshPartition/UnitTests/DataAssets/MPD_AutomationTestDefault.MPD_AutomationTestDefault");
+		UMeshPartitionDefinition* MeshPartitionDefinition = LoadObject<UMeshPartitionDefinition>(nullptr, TestAutomationDefaultDefinitionPath);
+		if (!MeshPartitionDefinition)
+		{
+			UE_LOG(LogMegaMeshEditor, Warning,
+				TEXT("Failed to load MeshPartitionDefinition (%s)"), *TestAutomationDefaultDefinitionPath);
+		}
+		MeshPartition->SetMeshPartitionDefinition(MeshPartitionDefinition);
 
 		// Pausing Transformer pipeline during the test to avoid potential race condition
 		MeshPartitionComponent->SetPauseTransformerPipeline(true);
@@ -90,20 +100,23 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 		// Create Remesh modifier and assign it to RemeshModifierActor as component
 		RemeshModifier = TestUtils::CreateRemeshModifier(
 			RemeshModifierActor,
-			MegaMesh, 
+			MeshPartition, 
 			FVector::ZeroVector,
 			UnscaledCoverage
 		);
 		RemeshModifier->SetTargetEdgeLength(10);
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	TEST_METHOD(Verify_RemeshModifier_Can_Be_Added)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
-					MeshPartitionComponent->BuildMegaMeshPreviewSections(RemeshModifier->ComputeBounds());
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -119,7 +132,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Translation_Functions_Correctly)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -147,7 +160,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Rotation_Functions_Correctly)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -175,7 +188,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Scaling_Functions_Correctly)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -203,7 +216,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_EdgeLength_Affects_Triangulation)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -230,7 +243,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Iterations_Are_Adjustable)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -257,7 +270,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Smoothing_Is_Adjustable)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -284,7 +297,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Supports_Component_Tags)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -309,7 +322,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	TEST_METHOD(Verify_RemeshModifier_Can_Be_Disabled_And_Enabled)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Notify MegaMesh that modifier has been assigned"), [this]()
+			.Do(TEXT("Notify MeshPartition that modifier has been assigned"), [this]()
 				{
 					MeshPartitionComponent->OnModifierAssigned();
 				})
@@ -368,9 +381,9 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 
 	private:
 	/**
-	 * Imports a heightmap and creates a MegaMesh from it
+	 * Imports a heightmap and creates a MeshPartition from it
 	 * 
-	 * @return	Pointer to the created AMegaMesh, or nullptr if import failed
+	 * @return	Pointer to the created AMeshPartition, or nullptr if import failed
 	 */
 	AMeshPartition* ImportHeightmap() const
 	{
@@ -382,7 +395,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MeshPartition"));
 		if (!Plugin.IsValid())
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("ImportHeightmap: MegaMesh plugin not found"));
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("ImportHeightmap: MeshPartition plugin not found"));
 			return nullptr;
 		}
 

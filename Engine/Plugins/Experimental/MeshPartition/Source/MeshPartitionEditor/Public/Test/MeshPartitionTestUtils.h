@@ -7,11 +7,9 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 
-#include "Containers/ArrayView.h"
 #include "Containers/Array.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/SoftObjectPtr.h"
-#include "MeshPartitionMeshData.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "Modifiers/MeshPartitionPatchModifier.h"
@@ -43,39 +41,39 @@ MESHPARTITIONEDITOR_API AMeshPartition* CreateTestMesh(UWorld* InWorld, int InWi
 /**
 * Creates a rectangular mesh modifier with specified complexity and transform
 *
-* @param MegaMeshEditorComponent	Width of rectangle
-* @param Width						Width of rectangle
-* @param Height					Height of rectangle
-* @param WidthVertexCount			Number of vertices along width of the rectangle
-* @param HeightVertexCount			Number of vertices along height of the rectangle
-* @param OutBounds					Array to store the resulting bounding box
-* @param Transform					World transform to apply to the modifier (defaults to identity)
-* @return							Pointer to the created actor
+* @param MeshPartitionEditorComponent	Component for affected MeshPartition
+* @param Width							Width of rectangle
+* @param Height							Height of rectangle
+* @param WidthVertexCount				Number of vertices along width of the rectangle
+* @param HeightVertexCount				Number of vertices along height of the rectangle
+* @param OutBounds						Array to store the resulting bounding box
+* @param Transform						World transform to apply to the modifier (defaults to identity)
+* @return								Pointer to the created actor
 */
-AActor* CreateRectangleModifier(UMeshPartitionEditorComponent* MegaMeshEditorComponent, const double Width, const double Height, const int32 WidthVertexCount,
+AActor* CreateRectangleModifier(UMeshPartitionEditorComponent* MeshPartitionEditorComponent, const double Width, const double Height, const int32 WidthVertexCount,
 	const int32 HeightVertexCount, TArray<FBox>& OutBounds, const FTransform& Transform = FTransform::Identity);
 
 /**
  * Creates Patch Modifier with specified world location and build priority
  *
  * @param PatchActor				Modifier Actor
- * @param MegaMesh					Affected MegaMesh by modifier
+ * @param MeshPartition				Affected MeshPartition by modifier
  * @param ModifierWorldLocation		Location of the modifier actor
  * @param Priority					Build priority (Default = 0.0)
  * @return							Pointer to the created UPatchModifier
  */
-UPatchModifier* CreatePatchModifier(AActor* PatchActor, AMeshPartition* MegaMesh, const FVector& ModifierWorldLocation, const float Priority = 0.0);
+UPatchModifier* CreatePatchModifier(AActor* PatchActor, AMeshPartition* MeshPartition, const FVector& ModifierWorldLocation, const float Priority = 0.0);
 
 /**
  * Creates Remesh modifier with specified Location and UnscaledCoverage property
  *
  * @param Actor						Modifier's actor
- * @param MegaMesh					Affected MegaMesh
+ * @param MeshPartition				Affected MeshPartition
  * @param ModifierWorldLocation		Location of the modifier
  * @param UnscaledCoverage			Remesh Modifier's Unscaled Coverage property (Bounding box)
- * @return							Returns MegaMeshRemeshModifier
+ * @return							Returns RemeshModifier
  */
-MESHPARTITIONEDITOR_API URemeshModifier* CreateRemeshModifier(AActor* Actor, AMeshPartition* MegaMesh, const FVector& ModifierWorldLocation, const FVector3d& UnscaledCoverage);
+MESHPARTITIONEDITOR_API URemeshModifier* CreateRemeshModifier(AActor* Actor, AMeshPartition* MeshPartition, const FVector& ModifierWorldLocation, const FVector3d& UnscaledCoverage);
 
 /**
 * Helper utility that creates a multiple base modifier plane meshes with specified worldspace width/height and vertex counts.
@@ -86,6 +84,15 @@ MESHPARTITIONEDITOR_API AMeshPartition* CreateTestMeshSectioned(UWorld* InWorld,
 * Helper utility to load a bunch of soft object pointers to static meshes so we can test against their vertex data.
 */
 MESHPARTITIONEDITOR_API bool LoadMeshes(TArray<TObjectPtr<UStaticMesh>>& OutMeshes, TArrayView<const TSoftObjectPtr<UStaticMesh>> InSoftPointers);
+
+/**
+ * Loads a region of partitioned world.
+ *
+ * @param InWorld World pointer.
+ * @param InWorldBoxExtent FVector extent for WorldBox that is to be loaded, defaults to 10k if unspecified.
+ * @return true if the region was loaded successfully.
+ */
+MESHPARTITIONEDITOR_API bool LoadWorldPartitionRegion(UWorld* InWorld, const FVector& InWorldBoxExtent = FVector(10000));
 
 /**
 * Helper utility that compares the vertex positions of a saved ground truth static mesh asset with the generated dynamic mesh.
@@ -185,7 +192,49 @@ MESHPARTITIONEDITOR_API bool CreateOrUpdateReference(const UMeshPartitionEditorC
                                                      const FString& ReferencePackage,
                                                      const TArray<FString>& ReferenceMeshNames,
                                                      const FString& TestName);
-} // namespace UE::MeshPartition::Utils
+
+/**
+ * RAII guard that saves a CVar's current value on construction,
+ * forces it to a new value for the duration of the scope, then restores it
+ * on destruction, even if the test throws or fails early.
+ */
+struct FScopedCVarOverride
+{
+	FScopedCVarOverride(const TCHAR* InName, const TCHAR* NewValue, const EConsoleVariableFlags SetBy = ECVF_SetByTemp)
+		: CVar(IConsoleManager::Get().FindConsoleVariable(InName))
+		, SetByPriority(SetBy)
+	{
+		if (CVar)
+		{
+			OriginalValue = CVar->GetString();
+			CVar->Set(NewValue, SetBy);
+		}
+		else
+		{
+			UE_LOG(LogMegaMeshEditor, Warning, TEXT("FScopedCVarOverride: CVar '%s' not found."), InName);
+		}
+	}
+
+	~FScopedCVarOverride()
+	{
+		if (CVar)
+		{
+			CVar->Set(*OriginalValue, SetByPriority);
+		}
+	}
+
+	// Non-copyable, non-movable, must live on the stack
+	FScopedCVarOverride(const FScopedCVarOverride&) = delete;
+	FScopedCVarOverride& operator=(const FScopedCVarOverride&) = delete;
+	FScopedCVarOverride(FScopedCVarOverride&&) = delete;
+	FScopedCVarOverride& operator=(FScopedCVarOverride&&) = delete;
+
+private:
+	IConsoleVariable* CVar;
+	FString OriginalValue;
+	EConsoleVariableFlags SetByPriority;
+};
+} // namespace UE::MeshPartition::TestUtils
 
 
 #endif // WITH_DEV_AUTOMATION_TESTS

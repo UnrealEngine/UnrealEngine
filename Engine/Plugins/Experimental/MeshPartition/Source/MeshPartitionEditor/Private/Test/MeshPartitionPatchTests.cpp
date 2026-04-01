@@ -16,7 +16,7 @@
 using namespace UE::MeshPartition;
 
 /**
- * Tests for MegaMesh Patch modifier
+ * Tests for MeshPartition Patch modifier
  */
 TEST_CLASS_WITH_FLAGS(Patch, "MeshPartition.Modifier", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
@@ -24,12 +24,13 @@ private:
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	// Core test objects
 	UWorld* World = nullptr;
-	AMeshPartition* MegaMesh = nullptr;
-	UMeshPartitionEditorComponent* MegaMeshEditorComponent = nullptr;
+	AMeshPartition* MeshPartition = nullptr;
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = nullptr;
 
 	// Test constants
 	static constexpr int32 MeshWidth = 20000;
@@ -38,6 +39,7 @@ private:
 	static constexpr int32 MeshHeightVertexCount = 100;
 	static constexpr int32 ExpectedPreviewSectionCount = 1;
 	static inline const FString LevelPath = TEXT("/MeshPartition/UnitTests/MeshPartitionUnitTests");
+	const FString ReferencePath = TEXT("/MeshPartition/UnitTests/PatchModifierTests");
 
 public:
 	BEFORE_EACH()
@@ -51,6 +53,7 @@ public:
 		InitializationValues.CreateAISystem(false);
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
 
 		// Spawn world
 		ScopedEditorWorld = FAutomationEditorCommonUtils::CreateScopedEditorWorld(LevelPath, InitializationValues);
@@ -60,11 +63,12 @@ public:
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		ASSERT_THAT(IsNotNull(TestEnvironment.Get(), TEXT("Failed to get scoped test environment")));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	/**
@@ -74,17 +78,21 @@ public:
 	TEST_METHOD(Verify_PatchModifier_Priority_System_Applies_Higher_Priority_First)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Create MegaMesh with test dimensions"), [this]()
+			.Do(TEXT("Create MeshPartition with test dimensions"), [this]()
 			{
-				// Create MegaMesh
-				MegaMesh = TestUtils::CreateTestMesh(
+				// Create MeshPartition
+				MeshPartition = TestUtils::CreateTestMesh(
 					World, MeshWidth, MeshHeight, MeshWidthVertexCount, MeshHeightVertexCount);
-				ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to create MegaMesh")));
+				ASSERT_THAT(IsNotNull(MeshPartition, TEXT("Failed to create MeshPartition")));
 
-				MegaMeshEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
-				ASSERT_THAT(IsNotNull(MegaMeshEditorComponent,
-					TEXT("Failed to get MegaMeshEditorComponent from MegaMesh")));
+				MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
+				ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent,
+					TEXT("Failed to get MeshPartitionEditorComponent from MeshPartition")));
 			})
+			.Until(TEXT("Wait for preview section build to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Then(TEXT("Create overlapping patch modifiers with different priorities"), [this]()
 			{
 				// Create high priority patch modifier
@@ -93,26 +101,26 @@ public:
 					constexpr double HighPriority = 1.0;
 					AActor* HighPriorityPatchActor = World->SpawnActor<AActor>(AActor::StaticClass(),
 						FTransform::Identity);
-					ASSERT_THAT(IsNotNull(HighPriorityPatchActor, TEXT("Failed to spawn high priority MegaMeshModifier")));
+					ASSERT_THAT(IsNotNull(HighPriorityPatchActor, TEXT("Failed to spawn high priority MeshPartitionModifier")));
 
-					TestUtils::CreatePatchModifier(HighPriorityPatchActor, MegaMesh, ModifierWorldLocation, HighPriority);
+					TestUtils::CreatePatchModifier(HighPriorityPatchActor, MeshPartition, ModifierWorldLocation, HighPriority);
 				}
 				// Create low priority patch modifier
 				{
 					const FVector ModifierWorldLocation = FVector(0.0, 1000.0, 2500.0);
 					AActor* LowPriorityPatchActor = World->SpawnActor<AActor>(AActor::StaticClass(),
 						FTransform::Identity);
-					ASSERT_THAT(IsNotNull(LowPriorityPatchActor, TEXT("Failed to spawn low priority MegaMeshModifier")));
+					ASSERT_THAT(IsNotNull(LowPriorityPatchActor, TEXT("Failed to spawn low priority MeshPartitionModifier")));
 
-					TestUtils::CreatePatchModifier(LowPriorityPatchActor, MegaMesh, ModifierWorldLocation);
+					TestUtils::CreatePatchModifier(LowPriorityPatchActor, MeshPartition, ModifierWorldLocation);
 				}
 
 				// Notify the editor component that modifiers have been assigned
-				MegaMeshEditorComponent->OnModifierAssigned();
+				MeshPartitionEditorComponent->OnModifierAssigned();
 			})
 			.Until(TEXT("Wait for preview section build to complete"), [this]()
 			{
-				return !MegaMeshEditorComponent->IsAnyPreviewSectionBuildActive();
+				return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 			})
 			.Then(TEXT("Validate preview section matches expected mesh"), [this]()
 			{
@@ -120,7 +128,7 @@ public:
 				int32 PreviewSectionCount = 0;
 
 				// Count and capture preview sections
-				MegaMeshEditorComponent->ForAllPreviewSections([&](const APreviewSection* InPreviewSection)
+				MeshPartitionEditorComponent->ForAllPreviewSections([&](const APreviewSection* InPreviewSection)
 				{
 					PreviewSection = InPreviewSection;
 					++PreviewSectionCount;
@@ -130,22 +138,11 @@ public:
 				// Validate preview section count
 				ASSERT_THAT(AreEqual(ExpectedPreviewSectionCount, PreviewSectionCount,
 					*FString::Printf(TEXT("PreviewSectionCount should be %d"), ExpectedPreviewSectionCount)));
-				ASSERT_THAT(IsNotNull(PreviewSection, TEXT("MegaMesh PreviewSection is null")));
+				ASSERT_THAT(IsNotNull(PreviewSection, TEXT("MeshPartition PreviewSection is null")));
 
 				// Validate preview mesh matches ground truth
 				const FString GroundTruthAsset = TEXT("Verify_PatchModifier_Priority_System_Applies_Higher_Priority_First_GroundTruth");
-				const FString GroundTruthPath = FString::Printf(
-					TEXT("/MeshPartition/UnitTests/PatchModifierTests/%s.%s"),
-					*GroundTruthAsset,
-					*GroundTruthAsset
-				);
-				FString ErrorMessage;
-				const bool bValid = TestUtils::ValidatePreviewMeshAgainstGroundTruth(
-					MegaMeshEditorComponent,
-					{ GroundTruthPath },
-					ErrorMessage);
-
-				ASSERT_THAT(IsTrue(bValid, *ErrorMessage));
+				CompareToReferenceAsset(GroundTruthAsset);
 			});
 	}
 
@@ -153,6 +150,27 @@ public:
 	{
 		ScopedEditorWorld.Reset();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
+private:
+	void CompareToReferenceAsset(const FString& TestName)
+	{
+		const FString ReferencePackagePath = ReferencePath / TestName;
+		const FString ReferenceAssetPath = ReferencePackagePath + "." + TestName;
+
+		if (TestUtils::ShouldUpdateReferenceAssets())
+		{
+			[[maybe_unused]] const bool bSuccess =
+				TestUtils::CreateOrUpdateReference(MeshPartitionEditorComponent, ReferencePackagePath, { TestName }, TestName);
+		}
+
+		FString ErrorMessage;
+		bool bValid = TestUtils::ValidatePreviewMeshAgainstGroundTruth(
+			MeshPartitionEditorComponent,
+			{ ReferenceAssetPath },
+			ErrorMessage);
+
+		ASSERT_THAT(IsTrue(bValid, *ErrorMessage));
 	}
 };
 

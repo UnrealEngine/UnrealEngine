@@ -5,6 +5,9 @@
 
 #include "CQTest.h"
 #include "Editor.h"
+#include "FileHelpers.h"
+#include "GameMapsSettings.h"
+#include "LevelEditorSubsystem.h"
 #include "MeshPartition.h"
 #include "ScopedTransaction.h"
 #include "Modifiers/MeshPartitionBooleanModifier.h"
@@ -15,14 +18,15 @@
 using namespace UE::MeshPartition;
 
 /**
- * Tests for MegaMesh Boolean Modifier
+ * Tests for MeshPartition Boolean Modifier
  */
 TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	UWorld* World = nullptr;
 	AMeshPartition* MeshPartition = nullptr;
@@ -59,6 +63,7 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 		InitializationValues.CreateAISystem(false);
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
 
 #if AUTOMATED_TESTING_EXECUTE_IN_EDITOR_WORLD
 		World = GEditor->GetEditorWorldContext().World();
@@ -72,9 +77,8 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 		ASSERT_THAT(IsNotNull(World, TEXT("World is not valid")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 
 		MeshPartition = TestUtils::CreateTestMesh(
 			World, MeshWidth, MeshHeight, MeshWidthVertexCount, MeshHeightVertexCount
@@ -86,6 +90,10 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 
 		// Pausing the transformer pipeline during the test to avoid potential race condition
 		MeshPartitionEditorComponent->SetPauseTransformerPipeline(true);
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	// UE-TC-22590
@@ -141,7 +149,7 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
-					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(BooleanModifier);
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 				})
 			.Then(TEXT("Validate preview mesh against ground truth"), [this]()
 				{
@@ -508,6 +516,10 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 	TEST_METHOD(Verify_Boolean_Modifier_Affects_Assigned_MeshTerrain_Only)
 	{
 		TestCommandBuilder
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Do(TEXT("Create second MeshPartition and move it"), [this]()
 				{
 					MeshPartition2 = TestUtils::CreateTestMesh(
@@ -576,6 +588,10 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 	TEST_METHOD(Verify_Boolean_Modifier_AffectedMeshPartition_Reassignment_Affects_New_Terrain_Only)
 	{
 		TestCommandBuilder
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Do(TEXT("Create second MeshPartition and move it"), [this]()
 				{
 					MeshPartition2 = TestUtils::CreateTestMesh(
@@ -645,6 +661,10 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 	TEST_METHOD(Verify_Boolean_Modifier_AffectedMeshPartition_Assignment_UndoRedo_RevertsAndReapplies)
 	{
 		TestCommandBuilder
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Do(TEXT("Create second MeshPartition and move it"), [this]()
 				{
 					MeshPartition2 = TestUtils::CreateTestMesh(

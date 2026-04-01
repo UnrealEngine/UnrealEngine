@@ -16,6 +16,9 @@
 #include "Modifiers/MeshPartitionPatchModifier.h"
 #include "Modifiers/MeshPartitionRemeshModifier.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
+#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 
 namespace UE::MeshPartition::TestUtils
 {
@@ -36,22 +39,31 @@ namespace UE::MeshPartition::TestUtils
 
 	AMeshPartition* CreateTestMesh(UWorld* InWorld, int InWidth, int InHeight, int InWidthVertexCount, int InHeightVertexCount)
 	{
-		AMeshPartition* MegaMesh = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-		UMeshPartitionEditorComponent* MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
-		MegaMeshEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
-		MegaMesh->SetMeshPartitionComponent(MegaMeshEditorComponent);
+		AMeshPartition* MeshPartition = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
+		UMeshPartitionEditorComponent* MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MeshPartition, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
+		MeshPartitionEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
+		MeshPartition->SetMeshPartitionComponent(MeshPartitionEditorComponent);
+
+		const FString TestAutomationDefaultDefinitionPath = TEXT("/MeshPartition/UnitTests/DataAssets/MPD_AutomationTestDefault.MPD_AutomationTestDefault");
+		UMeshPartitionDefinition* MeshPartitionDefinition = LoadObject<UMeshPartitionDefinition>(nullptr, TestAutomationDefaultDefinitionPath);
+		if (!MeshPartitionDefinition)
+		{
+			UE_LOG(LogMegaMeshEditor, Warning,
+				TEXT("CreateTestMesh: Failed to load MeshPartitionDefinition (%s)"), *TestAutomationDefaultDefinitionPath);
+		}
+		MeshPartition->SetMeshPartitionDefinition(MeshPartitionDefinition);
 
 		Geometry::FRectangleMeshGenerator RectGen;
 		RectGen.Width = InWidth;
 		RectGen.Height = InHeight;
 		RectGen.WidthVertexCount = InWidthVertexCount;
 		RectGen.HeightVertexCount = InHeightVertexCount;
-		MegaMeshEditorComponent->SpawnBaseModifier(FDynamicMesh3(&RectGen.Generate()), {}, FTransform::Identity);
+		MeshPartitionEditorComponent->SpawnBaseModifier(FDynamicMesh3(&RectGen.Generate()), {}, FTransform::Identity);
 
-		return MegaMesh;
+		return MeshPartition;
 	}
 
-	AActor* CreateRectangleModifier(UMeshPartitionEditorComponent* MegaMeshEditorComponent, const double Width, const double Height, const int32 WidthVertexCount,
+	AActor* CreateRectangleModifier(UMeshPartitionEditorComponent* MeshPartitionEditorComponent, const double Width, const double Height, const int32 WidthVertexCount,
 		const int32 HeightVertexCount, TArray<FBox>& OutBounds, const FTransform& Transform)
 	{
 		// Configure rectangle mesh generator
@@ -62,7 +74,7 @@ namespace UE::MeshPartition::TestUtils
 		RectGen.HeightVertexCount = HeightVertexCount;
 
 		// Spawn a base modifier actor using the generated mesh
-		AActor* BaseModifier = MegaMeshEditorComponent->SpawnBaseModifier(
+		AActor* BaseModifier = MeshPartitionEditorComponent->SpawnBaseModifier(
 			FDynamicMesh3(&RectGen.Generate()),
 			{},
 			Transform
@@ -76,7 +88,7 @@ namespace UE::MeshPartition::TestUtils
 		return BaseModifier;
 	}
 
-	UPatchModifier* CreatePatchModifier(AActor* PatchActor, AMeshPartition* MegaMesh, const FVector& ModifierWorldLocation, const float Priority)
+	UPatchModifier* CreatePatchModifier(AActor* PatchActor, AMeshPartition* MeshPartition, const FVector& ModifierWorldLocation, const float Priority)
 	{
 		if (!IsValid(PatchActor))
 		{
@@ -84,9 +96,9 @@ namespace UE::MeshPartition::TestUtils
 			return nullptr;
 		}
 
-		if (!IsValid(MegaMesh))
+		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreatePatchModifier: MegaMesh is null or invalid"));
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreatePatchModifier: MeshPartition is null or invalid"));
 			return nullptr;
 		}
 
@@ -111,7 +123,7 @@ namespace UE::MeshPartition::TestUtils
 		PatchModifier->SetWorldLocation(ModifierWorldLocation);
 		PatchModifier->SetPriority(Priority);
 		PatchActor->AddInstanceComponent(PatchModifier);
-		PatchModifier->SetAffectedMeshPartition(MegaMesh);
+		PatchModifier->SetAffectedMeshPartition(MeshPartition);
 		// Attach to root component
 		if (USceneComponent* RootComp = PatchActor->GetRootComponent())
 		{
@@ -128,7 +140,7 @@ namespace UE::MeshPartition::TestUtils
 		return PatchModifier;
 	}
 
-	URemeshModifier* CreateRemeshModifier(AActor* Actor, AMeshPartition* MegaMesh, const FVector& ModifierWorldLocation,
+	URemeshModifier* CreateRemeshModifier(AActor* Actor, AMeshPartition* MeshPartition, const FVector& ModifierWorldLocation,
 		const FVector3d& UnscaledCoverage)
 	{
 		if (!IsValid(Actor))
@@ -137,9 +149,9 @@ namespace UE::MeshPartition::TestUtils
 			return nullptr;
 		}
 
-		if (!IsValid(MegaMesh))
+		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateRemeshModifier: MegaMesh is null or invalid"));
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateRemeshModifier: MeshPartition is null or invalid"));
 			return nullptr;
 		}
 
@@ -160,7 +172,7 @@ namespace UE::MeshPartition::TestUtils
 		RemeshModifier->SetWorldLocation(ModifierWorldLocation);
 		RemeshModifier->SetUnscaledCoverage(UnscaledCoverage);
 		Actor->AddInstanceComponent(RemeshModifier);
-		RemeshModifier->SetAffectedMeshPartition(MegaMesh);
+		RemeshModifier->SetAffectedMeshPartition(MeshPartition);
 		// Attach to root component
 		if (USceneComponent* RootComp = Actor->GetRootComponent())
 		{
@@ -180,10 +192,10 @@ namespace UE::MeshPartition::TestUtils
 
 	AMeshPartition* CreateTestMeshSectioned(UWorld* InWorld, int InSectionCountX, int InSectionCountY, int InSectionWidth, int InSectionHeight, int InSectionWidthVertexCount, int InSectionHeightVertexCount)
 	{
-		AMeshPartition* MegaMesh = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-		UMeshPartitionEditorComponent* MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
-		MegaMeshEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
-		MegaMesh->SetMeshPartitionComponent(MegaMeshEditorComponent);
+		AMeshPartition* MeshPartition = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
+		UMeshPartitionEditorComponent* MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MeshPartition, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
+		MeshPartitionEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
+		MeshPartition->SetMeshPartitionComponent(MeshPartitionEditorComponent);
 
 		for (int SectionIndexY = 0; SectionIndexY < InSectionCountY; ++SectionIndexY)
 		{
@@ -194,11 +206,11 @@ namespace UE::MeshPartition::TestUtils
 				RectGen.Height = InSectionHeight;
 				RectGen.WidthVertexCount = InSectionWidthVertexCount;
 				RectGen.HeightVertexCount = InSectionHeightVertexCount;
-				MegaMeshEditorComponent->SpawnBaseModifier(FDynamicMesh3(&RectGen.Generate()), {}, FTransform(FVector(SectionIndexX * InSectionWidth, SectionIndexY * InSectionHeight, 0.)));
+				MeshPartitionEditorComponent->SpawnBaseModifier(FDynamicMesh3(&RectGen.Generate()), {}, FTransform(FVector(SectionIndexX * InSectionWidth, SectionIndexY * InSectionHeight, 0.)));
 			}
 		}
 
-		return MegaMesh;
+		return MeshPartition;
 	}
 	
 	bool LoadMeshes(TArray<TObjectPtr<UStaticMesh>>& OutMeshes, TArrayView<const TSoftObjectPtr<UStaticMesh>> InSoftPointers)
@@ -215,6 +227,29 @@ namespace UE::MeshPartition::TestUtils
 
 			OutMeshes.Add(Mesh);
 		}
+
+		return true;
+	}
+
+	bool LoadWorldPartitionRegion(UWorld* InWorld, const FVector& InWorldBoxExtent)
+	{
+		FBox WorldBox(-InWorldBoxExtent, InWorldBoxExtent);
+		UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
+		if (!WorldPartition)
+		{
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("WorldPartition is null."));
+			return false;
+		}
+
+		UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter =
+			WorldPartition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(InWorld, WorldBox, TEXT("Loaded Region"));
+		if (!EditorLoaderAdapter)
+		{
+			UE_LOG(LogMegaMeshEditor, Error, TEXT("Editor loader adapter creation failed."));
+			return false;
+		}
+		EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
+		EditorLoaderAdapter->GetLoaderAdapter()->Load();
 
 		return true;
 	}

@@ -6,14 +6,12 @@
 #include "CQTest.h"
 #include "Editor.h"
 #include "MeshPartition.h"
-#include "MeshPartitionPreviewSection.h"
 #include "Components/SplineComponent.h"
 #include "Modifiers/MeshPartitionSplineModifier.h"
 #include "Test/MeshPartitionTestUtils.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "ScopedTransaction.h"
-
 
 using namespace UE::MeshPartition;
 
@@ -25,7 +23,8 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	UWorld* World = nullptr;
 	AActor* SplineActor = nullptr;
@@ -103,9 +102,8 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));					
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 		
 		// Create MeshPartition
 		MeshPartition = TestUtils::CreateTestMesh(World, MeshWidth, MeshHeight, MeshWidthVertexCount, MeshHeightVertexCount);
@@ -113,6 +111,13 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 
 		MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
 		ASSERT_THAT(IsNotNull(MeshPartitionEditorComponent, TEXT("Failed to get MeshPartitionEditorComponent")));
+		
+		// Pausing the transformer pipeline during the test to avoid potential race condition
+		MeshPartitionEditorComponent->SetPauseTransformerPipeline(true);
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 
 		// Create spline actor and component
 		SplineActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity);

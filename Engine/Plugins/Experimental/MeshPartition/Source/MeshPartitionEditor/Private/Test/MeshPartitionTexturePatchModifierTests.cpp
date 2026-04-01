@@ -29,7 +29,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	UWorld* World = nullptr;
 	AMeshPartition* MeshPartition = nullptr;
@@ -72,9 +73,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 
 		MeshPartition = TestUtils::CreateTestMesh(
 			World, MeshWidth, MeshHeight, MeshWidthVertexCount, MeshHeightVertexCount
@@ -102,6 +102,10 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 		TexturePatchHeightEntry->SetTextureAsset(Texture);
 
 		TexturePatchModifier->SetHeightChannel(TexturePatchHeightEntry);
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	TEST_METHOD(Verify_TexturePatch_Modifier_TextureAsset_Input_Projects_To_MeshTerrain)

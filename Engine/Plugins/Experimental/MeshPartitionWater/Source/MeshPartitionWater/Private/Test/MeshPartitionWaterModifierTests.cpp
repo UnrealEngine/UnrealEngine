@@ -23,19 +23,20 @@
 using namespace UE::MeshPartition;
 
 /**
- * Tests for MegaMesh Water Modifier
+ * Tests for MeshPartition Water Modifier
  */
 TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	// MegaMesh components under test
 	UWorld* World = nullptr;
 	AMeshPartition* MegaMesh = nullptr;
-	UMeshPartitionEditorComponent* MegaMeshEditorComponent = nullptr;
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = nullptr;
 	URiverModifier* RiverModifier = nullptr;
 	ULakeModifier* LakeModifier = nullptr;
 
@@ -43,6 +44,7 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 	TArray<TObjectPtr<UStaticMesh>> GroundTruth;
 
 	const FString LevelPath = TEXT("/MeshPartition/UnitTests/MeshPartitionUnitTests");
+	const FString ReferencePath = TEXT("/MeshPartitionWater/UnitTests");
 
 	/*
 	 * Defines the types of water body configurations to test
@@ -66,28 +68,25 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 	};
 
 	/*
-	 * Returns ground truth mesh paths for each water test type.
+	 * Returns ground truth mesh asset names for each water test type.
 	 */
-	static const TMap<EWaterTestType, TSoftObjectPtr<UStaticMesh>>& GetGroundTruthPath()
+	static const TMap<EWaterTestType, const FString>& GetGroundTruthAsset()
 	{
-		static TMap<EWaterTestType, TSoftObjectPtr<UStaticMesh>> GroundTruthPaths;
+		static TMap<EWaterTestType, const FString> GroundTruthPaths;
 
 		if (GroundTruthPaths.Num() == 0)
 		{
 			GroundTruthPaths.Add(
 				EWaterTestType::Lake,
-				TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
-					TEXT("/MeshPartitionWater/UnitTests/Lake_PreviewSection.Lake_PreviewSection")))
+				TEXT("Lake_PreviewSection")
 			);
 			GroundTruthPaths.Add(
 				EWaterTestType::River,
-				TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
-					TEXT("/MeshPartitionWater/UnitTests/River_PreviewSection.River_PreviewSection")))
+				TEXT("River_PreviewSection")
 			);
 			GroundTruthPaths.Add(
 				EWaterTestType::LakeAndRiver,
-				TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
-					TEXT("/MeshPartitionWater/UnitTests/CombinedLakeAndRiverModifierGroundTruth.CombinedLakeAndRiverModifierGroundTruth")))
+				TEXT("CombinedLakeAndRiverModifierGroundTruth")
 			);
 		}
 
@@ -106,26 +105,24 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
 
+#if AUTOMATED_TESTING_EXECUTE_IN_EDITOR_WORLD
+		World = GEditor->GetEditorWorldContext().World();
+#else
 		// Spawn world
 		ScopedEditorWorld = FAutomationEditorCommonUtils::CreateScopedEditorWorld(LevelPath, InitializationValues);
 		ASSERT_THAT(IsNotNull(ScopedEditorWorld.Get(), TEXT("Failed to create scoped editor world")));
 
 		World = ScopedEditorWorld->GetWorld();
-		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world")));
+#endif
+		ASSERT_THAT(IsNotNull(World, TEXT("World is not valid")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
 	}
 
 	AFTER_EACH()
 	{
-		if (MegaMesh && MegaMesh->IsValidLowLevel())
-		{
-			MegaMesh->Destroy();
-		}
-
 		ScopedEditorWorld.Reset();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
@@ -148,20 +145,13 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 	TEST_METHOD(Verify_RiverModifier_MaxZDistance_Updates_Mesh)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Load ground truth meshes"), [this]()
+			.Do(TEXT("Create MeshTerrain"), [this]()
 				{
-					const bool bSuccessfullyLoadedMeshes = TestUtils::LoadMeshes(GroundTruth,
-						{
-							TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/MeshPartitionWater/UnitTests/RiverModifierDefaultZHeightGroundTruth.RiverModifierDefaultZHeightGroundTruth"))),
-							TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/MeshPartitionWater/UnitTests/RiverModifierModifiedZHeightGroundTruth.RiverModifierModifiedZHeightGroundTruth")))
-						});
-					ASSERT_THAT(IsTrue(bSuccessfullyLoadedMeshes, TEXT("Failed to load ground truth meshes")));
-
 					// Create sectioned MegaMesh for testing
 					MegaMesh = TestUtils::CreateTestMeshSectioned(World, 2, 2, 10000, 10000, 50, 50);
 					ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to create MegaMesh")));
 
-					MegaMeshEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
+					MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
 				})
 			.Then(TEXT("Create river modifier"), [this]()
 				{
@@ -175,18 +165,18 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 						EWaterTestType::River, DefaultRiverConfig
 					);
 
-					MegaMeshEditorComponent->OnModifierAssigned();
+					MeshPartitionEditorComponent->OnModifierAssigned();
 				})
 			.Until(TEXT("Wait for preview section build"), [this]()
 				{
-					return !MegaMeshEditorComponent->IsAnyPreviewSectionBuildActive();
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 				})
 			.Then(TEXT("Validate initial mesh"), [this]()
 				{
 					APreviewSection* PreviewSection = nullptr;
 					int32 PreviewSectionCount = 0;
 
-					MegaMeshEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
+					MeshPartitionEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
 						{
 							PreviewSection = InPreviewSection;
 							++PreviewSectionCount;
@@ -195,8 +185,8 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 					ASSERT_THAT(AreEqual(PreviewSectionCount, 1, TEXT("PreviewSection count should be 1")));
 					ASSERT_THAT(IsNotNull(PreviewSection, TEXT("PreviewSection should not be null")));
 
-					const bool bAreMeshesEqual = TestUtils::CompareMesh(GroundTruth[0], PreviewSection->GetPreviewMesh().Get());
-					ASSERT_THAT(IsTrue(bAreMeshesEqual, TEXT("Meshes are not equal")));
+					const FString GroundTruthAsset = TEXT("RiverModifierDefaultZHeightGroundTruth");
+					CompareToReferenceAsset(GroundTruthAsset, MeshPartitionEditorComponent);
 
 					// Update MaxZDistance parameter
 					RiverModifier->SetMaxZDistance(1.f);
@@ -204,17 +194,17 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 						FBox(FVector3d(-HALF_WORLD_MAX, -HALF_WORLD_MAX, -HALF_WORLD_MAX),
 						FVector3d(HALF_WORLD_MAX, HALF_WORLD_MAX, HALF_WORLD_MAX)) },
 						EChangeType::StateChange);
-					MegaMeshEditorComponent->Update();
+					MeshPartitionEditorComponent->Update();
 				})
 			.Until(TEXT("Wait for preview section build"), [this]()
 				{
-					return !MegaMeshEditorComponent->IsAnyPreviewSectionBuildActive();
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 				})
 			.Then(TEXT("Validate updated mesh with MaxZDistance"), [this]()
 				{
 					APreviewSection* PreviewSection = nullptr;
 					int32 PreviewSectionCount = 0;
-					MegaMeshEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
+					MeshPartitionEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
 						{
 							PreviewSection = InPreviewSection;
 							++PreviewSectionCount;
@@ -223,8 +213,8 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 					ASSERT_THAT(AreEqual(PreviewSectionCount, 1, TEXT("PreviewSectionCount should be 1")));
 					ASSERT_THAT(IsNotNull(PreviewSection, TEXT("PreviewSection should not be null")));
 
-					const bool bAreMeshesEqual = TestUtils::CompareMesh(GroundTruth[1], PreviewSection->GetPreviewMesh().Get());
-					ASSERT_THAT(IsTrue(bAreMeshesEqual, TEXT("Meshes are not equal")));
+					const FString GroundTruthAsset = TEXT("RiverModifierModifiedZHeightGroundTruth");
+					CompareToReferenceAsset(GroundTruthAsset, MeshPartitionEditorComponent);
 				});
 	}
 
@@ -240,17 +230,10 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 		TestCommandBuilder
 			.Do(TEXT("Setup test environment"), [this, Type]()
 				{
-					const auto& GroundTruthPath = GetGroundTruthPath()[Type];
-					const bool bSuccessfullyLoadedMeshes = TestUtils::LoadMeshes(
-						GroundTruth, { GroundTruthPath }
-					);
-
-					ASSERT_THAT(IsTrue(bSuccessfullyLoadedMeshes, TEXT("Failed to load the ground truth meshes")));
-
 					MegaMesh = TestUtils::CreateTestMesh(World, 20000, 20000, 100, 100);
 					ASSERT_THAT(IsNotNull(MegaMesh, TEXT("Failed to create test MegaMesh")));
 
-					MegaMeshEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
+					MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMesh->GetMeshPartitionComponent());
 				})
 			.Then(TEXT("Create water body modifiers"), [this, Type]()
 				{
@@ -292,17 +275,17 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 					}
 
 					// Notify MegaMesh that modifiers have been assigned
-					MegaMeshEditorComponent->OnModifierAssigned();
+					MeshPartitionEditorComponent->OnModifierAssigned();
 				})
 			.Until(TEXT("Wait for preview section generation"), [this]()
 				{
-					return !MegaMeshEditorComponent->IsAnyPreviewSectionBuildActive();
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
 				})
-			.Then(TEXT("Validate preview section and mesh"), [this]()
+			.Then(TEXT("Validate preview section and mesh"), [this, Type]()
 				{
 					APreviewSection* PreviewSection = nullptr;
 					int32 PreviewSectionCount = 0;
-					MegaMeshEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
+					MeshPartitionEditorComponent->ForAllPreviewSections([&](APreviewSection* InPreviewSection)
 						{
 							PreviewSection = InPreviewSection;
 							++PreviewSectionCount;
@@ -312,8 +295,8 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 					ASSERT_THAT(AreEqual(PreviewSectionCount, 1, TEXT("Expected PreviewSectionCount to be 1")));
 					ASSERT_THAT(IsNotNull(PreviewSection, TEXT("PreviewSection can not be null")));
 
-					const bool bAreMeshesEqual = TestUtils::CompareMesh(GroundTruth[0], PreviewSection->GetPreviewMesh().Get());
-					ASSERT_THAT(IsTrue(bAreMeshesEqual, TEXT("Meshes are not equal")));
+					const auto& GroundTruthAsset = GetGroundTruthAsset()[Type];
+					CompareToReferenceAsset(GroundTruthAsset, MeshPartitionEditorComponent);
 				});
 	}
 
@@ -360,6 +343,26 @@ TEST_CLASS_WITH_FLAGS(Water, "MeshPartition", EAutomationTestFlags::EditorContex
 		Modifier->RegisterComponent();
 
 		return Modifier;
+	}
+
+	void CompareToReferenceAsset(const FString& TestName, const UMeshPartitionEditorComponent* MeshPartitionComponent)
+	{
+		const FString ReferencePackagePath = ReferencePath / TestName;
+		const FString ReferenceAssetPath = ReferencePackagePath + "." + TestName;
+
+		if (TestUtils::ShouldUpdateReferenceAssets())
+		{
+			[[maybe_unused]] const bool bSuccess =
+				TestUtils::CreateOrUpdateReference(MeshPartitionComponent, ReferencePackagePath, { TestName }, TestName);
+		}
+
+		FString ErrorMessage;
+		bool bValid = TestUtils::ValidatePreviewMeshAgainstGroundTruth(
+			MeshPartitionComponent,
+			{ ReferenceAssetPath },
+			ErrorMessage);
+
+		ASSERT_THAT(IsTrue(bValid, *ErrorMessage));
 	}
 };
 

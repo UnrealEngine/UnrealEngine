@@ -12,9 +12,10 @@
 #include "Engine/World.h"
 #include "MeshPartitionTestModifier.h"
 #include "CQTest.h"
-#include "MeshPartitionEditorSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
+
+using namespace UE::MeshPartition;
 
 /**
  * Tests for MeshPartition Modifier lifecycle initialization and cleanup
@@ -37,7 +38,8 @@ TEST_CLASS_WITH_FLAGS(Initialization, "MeshPartition.Modifier", EAutomationTestF
 	const float TickDelta = 0.016f;
 
 	// CVars
-	TSharedPtr<FScopedTestEnvironment> TestEnvironment;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCWrite;
+	TOptional<TestUtils::FScopedCVarOverride> DisableDDCRead;
 
 	BEFORE_EACH()
 	{
@@ -50,6 +52,7 @@ TEST_CLASS_WITH_FLAGS(Initialization, "MeshPartition.Modifier", EAutomationTestF
 		InitializationValues.CreateAISystem(false);
 		InitializationValues.AllowAudioPlayback(false);
 		InitializationValues.CreatePhysicsScene(true);
+		InitializationValues.CreateWorldPartition(true);
 
 		// Spawn world
 		const FString LevelPath = TEXT("/MeshPartition/UnitTests/MeshPartitionUnitTests");
@@ -59,9 +62,12 @@ TEST_CLASS_WITH_FLAGS(Initialization, "MeshPartition.Modifier", EAutomationTestF
 		ASSERT_THAT(IsNotNull(World, TEXT("Failed to create valid test world.")));
 
 		// Need to disable DDC read/write, so that generated preview sections aren't written to DDC
-		TestEnvironment = FScopedTestEnvironment::Get();
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
-		TestEnvironment->SetConsoleVariableValue(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+		DisableDDCWrite.Emplace(TEXT("MegaMesh.Preview.EnableDDCWrite"), TEXT("0"));
+		DisableDDCRead.Emplace(TEXT("MegaMesh.Preview.EnableDDCRead"), TEXT("0"));
+
+		// Load WorldPartition Region
+		const bool bSuccessfullyLoadedWorldPartition = UE::MeshPartition::TestUtils::LoadWorldPartitionRegion(World);
+		ASSERT_THAT(IsTrue(bSuccessfullyLoadedWorldPartition, TEXT("Failed to load WorldPartition region")));
 	}
 
 	/**
