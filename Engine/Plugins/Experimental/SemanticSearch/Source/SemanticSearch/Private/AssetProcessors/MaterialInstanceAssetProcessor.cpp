@@ -19,7 +19,7 @@ UClass& FMaterialInstanceProcessor::GetSupportedClass() const
 
 bool FMaterialInstanceProcessor::SupportDerivedClasses() const
 {
-	return false;
+	return true;
 }
 
 TSharedPtr<FJsonObject> FMaterialInstanceProcessor::GetMetadata(const TSharedRef<const FAssetData>& InAsset) const
