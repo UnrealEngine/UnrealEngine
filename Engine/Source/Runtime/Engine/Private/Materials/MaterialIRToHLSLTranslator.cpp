@@ -271,6 +271,20 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 	return Printer;
 }
 
+// Prints the name of the property as it is called in the HLSL shader template.
+static void PrintMaterialPropertyName(FPrinter& Printer, EMaterialProperty Property)
+{
+	if (Property == MP_SubsurfaceColor)
+	{
+		// Because, for some reason, this is called "Subsurface" in the shader.
+		Printer << TEXTVIEW("Subsurface");
+	}
+	else
+	{
+		Printer << FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+	}
+}
+
 // This struct encapsulates the full state and logic required to translate a single Material IR entry point into HLSL. It outputs
 // a the generated HLSL that evaluates a given entry point as described in the module.
 struct FEntryPointCodeGen
@@ -1044,7 +1058,8 @@ struct FEntryPointCodeGen
 		}
 		else
 		{
-			Printer << (CurrentStage != MIR::Stage_Vertex && SetMaterialOutput->Property != MP_CustomOutput ? TEXTVIEW("PixelMaterialInputs.") : TEXTVIEW("Parameters.")) << SetMaterialOutput->Name.ToView();
+			Printer << (CurrentStage != MIR::Stage_Vertex && SetMaterialOutput->Property != MP_CustomOutput ? TEXTVIEW("PixelMaterialInputs.") : TEXTVIEW("Parameters."));
+			PrintMaterialPropertyName(Printer, SetMaterialOutput->Property);
 		}
 
 		Printer << TEXTVIEW(" = ") << LowerValue(SetMaterialOutput->Arg);
@@ -2183,14 +2198,12 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 
 	// Generate pixel stage HLSL
 	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Pixel);
-	Result.NonNormalHLSL += TEXTVIEW("PixelMaterialInputs.Subsurface = 0;\n");
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate compute stage HLSL
 	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Compute);
-	Result.NonNormalHLSL += TEXTVIEW("PixelMaterialInputs.Subsurface = 0;\n");
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
@@ -2385,7 +2398,9 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 			}
 			if (const FMaterialAggregateAttribute* PropertyAggregate = MaterialAttributesAggregate::GetAttribute(Property))
 			{
-				Printer << MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType()) << TEXT(' ') << *PropertyAggregate->Name.ToString() << EndOfStatement;
+				Printer << MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType()) << TEXT(' ');
+				PrintMaterialPropertyName(Printer, Property);
+				Printer << EndOfStatement;
 			}
 		}
 

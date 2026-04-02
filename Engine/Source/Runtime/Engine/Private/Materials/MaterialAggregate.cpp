@@ -198,10 +198,10 @@ static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Propert
 static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
 { 
 	FMaterialAggregateAttribute Attribute;
-	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+	Attribute.Name = FName(FMaterialAttributeDefinitionMap::GetAttributeName(Property));
 	Attribute.Type = GetPropertyType(Property);
 	
-	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
+	// ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
 	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
 	
 	return Attribute;

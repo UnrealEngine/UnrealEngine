@@ -37,6 +37,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
 #include "SubstrateTranslatorCommon.h"
+#include "Engine/SubsurfaceProfile.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
@@ -184,7 +185,7 @@ struct FMaterialIRModuleBuilderImpl
 
 	void Step_PushRootExpressionDependencies()
 	{
-		//If we are processing from the Material Attributes output node, push that dependency here.
+		// If we are processing from the Material Attributes output node, push that dependency here.
 		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription Input;
@@ -198,6 +199,12 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				// Ignore deactivated properties.
 				if (!PropertyIsActiveInMaterial(Property))
+				{
+					continue;
+				}
+
+				// Skip evaluating shading model property if not set to "From Expression"
+				if (Property == MP_ShadingModel && !Emitter.MaterialInterface->IsShadingModelFromMaterialExpression())
 				{
 					continue;
 				}
@@ -734,9 +741,17 @@ struct FMaterialIRModuleBuilderImpl
 				FlowValueThroughConnection(InputDesc.Input);
 				PropertyValue = MIR::Internal::FetchValueFromExpressionInput(this, InputDesc.Input);
 			}
-
-			if (PropertyValue)
+			
+			// Determine the value to assign to this material attribute "SetMaterialOutput" instruction
+			if (Property == MP_ShadingModel && !Emitter.MaterialInterface->IsShadingModelFromMaterialExpression())
 			{
+				// Don't use shading model coming from expressions if the material states a shading model explicitly, intead of setting it "FromMaterialExpression".
+				PropertyValue = Emitter.ConstantInt(Emitter.MaterialInterface->GetShadingModels().GetFirstShadingModel());
+			}
+			else if (PropertyValue)
+			{
+				// Case when the value to assigne to the material attribute is given.
+
 				// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 				if (Property == MP_EmissiveColor && PreviewInput.IsConnected())
 				{
@@ -753,7 +768,7 @@ struct FMaterialIRModuleBuilderImpl
 				}
 				else if (Property == MP_FrontMaterial)
 				{
-					// Just check that we get a struct for now. 
+					// Just check that we get a struct for now.
 					// SUBSTRATE_TODO We should probably add a proper SubstrateData struct enum?
 					if (InputDesc.Type != UE::Shader::EValueType::Struct)
 					{
@@ -776,11 +791,13 @@ struct FMaterialIRModuleBuilderImpl
 			}
 			else if (Property == MP_FrontMaterial && PropertyValue == nullptr && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
 			{
+				// SUBSTRATE_TODO Explain this case
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
 			}
 			else if (Property != MP_Normal && InputDesc.bUseConstant)
 			{
-				// If input is marked to use constant, assign this output to the specified constant value.
+				// If non-Normal input is marked to use constant, assign this output to the specified constant value.
+				// The Normal attribute should never use the constant as they have special default values.
 				PropertyValue = Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);
 			}
 			else
@@ -805,6 +822,20 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				MIR::FValue* SelectionColor = Emitter.NamedPrimitiveUniform(NAME_SelectionColor, Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.f, 0.f, 0.f, 0.f }));
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
+			}
+			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4,
+			// matching the old translator's behavior (HLSLMaterialTranslator.cpp:1623-1636).
+			else if (Property == MP_SubsurfaceColor)
+			{
+				MIR::FValueRef ColorRGB = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
+				MIR::FValueRef ProfileParam = Emitter.CastToFloat(Emitter.NamedPrimitiveUniform(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), Emitter.ConstantFloat(1.0f)), 1);
+				PropertyValue = Emitter.Vector4(ColorRGB, ProfileParam);
+			}
+			
+			// Quit if some error occurred in the operations above.
+			if (!Module->IsValid())
+			{
+				return false;
 			}
 
 			// Emit the SetMaterialProperty instruction
