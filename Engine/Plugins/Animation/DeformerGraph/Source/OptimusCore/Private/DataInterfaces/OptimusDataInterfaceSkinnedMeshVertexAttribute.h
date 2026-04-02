@@ -7,9 +7,11 @@
 
 #include "ComputeFramework/ComputeDataProvider.h"
 
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceSkinnedMeshVertexAttribute.generated.h"
 
 
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinnedMeshVertexAttributeDataInterfaceParameters;
 
@@ -95,7 +97,8 @@ public:
 private:
 	using FParameters = FSkinnedMeshVertexAttributeDataInterfaceParameters;
 	
-	FSkeletalMeshObject* SkeletalMeshObject;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	FName AttributeName;
 	float DefaultValue;
 };

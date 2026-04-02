@@ -6,10 +6,12 @@
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "RHIFwd.h"
 
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceSkinnedMesh.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinnedMeshDataInterfaceParameters;
 class USkinnedMeshComponent;
@@ -70,8 +72,9 @@ public:
 private:
 	using FParameters = FSkinnedMeshDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject;
-	
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
+
 	FShaderResourceViewRHIRef IndexBufferSRV;
 	FShaderResourceViewRHIRef TangentsSRV;
 	FShaderResourceViewRHIRef TexCoordsSRV;

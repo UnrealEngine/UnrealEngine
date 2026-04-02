@@ -5,6 +5,7 @@
 #include "IOptimusDeformerInstanceAccessor.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "RHIFwd.h"
 
 #include "OptimusDataInterfaceSkinnedMeshRead.generated.h"
@@ -13,6 +14,7 @@
 
 class FRDGBuffer;
 class FRDGBufferSRV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinnedMeshReadDataInterfaceParameters;
 class USkinnedMeshComponent;
@@ -64,9 +66,6 @@ public:
 
 	uint64 InputMask = 0;
 
-	// Served as persistent storage for the provider proxy, should not be used by the data provider itself
-	int32 LastLodIndexCachedByRenderProxy = 0;
-
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
@@ -82,7 +81,7 @@ private:
 class FOptimusSkinnedMeshReadDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, EMeshDeformerOutputBuffer InOutputBuffersWithValidData, int32* InLastLodIndexPtr);
+	FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, bool bInIsPrimaryComponent, FName InReaderExecutionGroup);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -94,10 +93,11 @@ public:
 private:
 	using FParameters = FSkinnedMeshReadDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint64 InputMask = 0;
-	int32* LastLodIndexPtr = nullptr;
-	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances;
+	bool bIsPrimaryComponent = true;
+	FName ReaderExecutionGroup;
 
 	FShaderResourceViewRHIRef TangentsSRV;
 	FShaderResourceViewRHIRef ColorsSRV;

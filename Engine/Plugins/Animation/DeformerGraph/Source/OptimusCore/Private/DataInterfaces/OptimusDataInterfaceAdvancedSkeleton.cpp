@@ -823,7 +823,9 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 			
 
 			// Pipe data into proxy
-			Proxy->SkeletalMeshObject = SkeletalMeshObject;
+			Proxy->SceneInterface = SkeletalMesh->GetScene();
+			Proxy->ComponentId = SkeletalMesh->GetPrimitiveSceneId();
+			
 			Proxy->SkinWeightProfile = SkinWeightProfile;
 			Proxy->ParameterBuffer.AddDefaulted(ParameterBufferSize);
 			Proxy->LayeredBoneMatrices = MoveTemp(LayeredBoneMatrices);
@@ -842,11 +844,12 @@ FOptimusAdvancedSkeletonDataProviderProxy::FOptimusAdvancedSkeletonDataProviderP
 
 bool FOptimusAdvancedSkeletonDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != ParameterBuffer.Num())
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != ParameterBuffer.Num())
 	{
 		return false;
 	}
@@ -875,6 +878,7 @@ bool FOptimusAdvancedSkeletonDataProviderProxy::IsValid(FValidationData const& I
 
 void FOptimusAdvancedSkeletonDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const& LodRenderData = SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -978,6 +982,7 @@ struct FAdvancedSkeletonDataInterfacePermutationIds
 
 void FOptimusAdvancedSkeletonDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -1015,6 +1020,7 @@ void FOptimusAdvancedSkeletonDataProviderProxy::GatherPermutations(FPermutationD
 
 void FOptimusAdvancedSkeletonDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

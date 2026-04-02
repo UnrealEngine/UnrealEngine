@@ -106,9 +106,10 @@ FComputeDataProviderRenderProxy* UOptimusMorphTargetDataProvider::GetRenderProxy
 
 FOptimusMorphTargetDataProviderProxy::FOptimusMorphTargetDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->GetScene() != nullptr)
+	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
 	{
-		SkeletalMeshObject = SkinnedMeshComponent->MeshObject;
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 		FrameNumber = SkinnedMeshComponent->GetScene()->GetFrameNumber() + 1; // +1 matches the logic for FrameNumberToPrepare in FSkeletalMeshObjectGPUSkin::Update()
 	}
 }
@@ -119,23 +120,12 @@ bool FOptimusMorphTargetDataProviderProxy::IsValid(FValidationData const& InVali
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-
-	const int32 LodIndex = SkeletalMeshObject->GetLOD();
-	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
-
-	// this mismatch can happen during map load for one frame sometimes, when predicted lod != actual lod
-	// TODO: avoid the mismatch in the first place, use actual lod to query NumInvocations
-	if (LodRenderData->RenderSections.Num() != InValidationData.NumInvocations)
-	{
-		return false;
-	}
-
-	
 
 	return true;
 }
@@ -156,13 +146,15 @@ struct FMorphTargetDataInterfacePermutationIds
 
 void FOptimusMorphTargetDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 
 	FMorphTargetDataInterfacePermutationIds PermutationIds(InOutPermutationData.PermutationVector);
 	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
 	{
-		const bool bPreviousFrame = false;
-		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, InvocationIndex, FrameNumber, bPreviousFrame);
+		constexpr bool bPreviousFrame = false;
+		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, bPreviousFrame);
 		const bool bValidMorph = MorphBufferSRV != nullptr;
 
 		InOutPermutationData.PermutationIds[InvocationIndex] |= (bValidMorph ? PermutationIds.EnableDeformerMorphTarget : 0);
@@ -171,6 +163,8 @@ void FOptimusMorphTargetDataProviderProxy::GatherPermutations(FPermutationData& 
 
 void FOptimusMorphTargetDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
@@ -180,8 +174,8 @@ void FOptimusMorphTargetDataProviderProxy::GatherDispatchData(FDispatchData cons
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		const bool bPreviousFrame = false;
-		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, InvocationIndex, FrameNumber, bPreviousFrame);
+		constexpr bool bPreviousFrame = false;
+		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, bPreviousFrame);
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();

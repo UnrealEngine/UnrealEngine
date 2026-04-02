@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "IOptimusDeformerInstanceAccessor.h"
 #include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusOutputBufferWriter.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.generated.h"
@@ -14,9 +16,11 @@
 
 class FRDGBuffer;
 class FRDGBufferUAV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinedMeshWriteDataInterfaceParameters;
 class USkinnedMeshComponent;
+enum class EMeshDeformerOutputBuffer : uint8;
 
 #if WITH_EDITORONLY_DATA
 class USkeletalMesh;
@@ -64,6 +68,7 @@ private:
 UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
 class UOptimusSkinnedMeshWriteDataProvider :
 	public UComputeDataProvider,
+	public IOptimusDeformerInstanceAccessor,
 	public IOptimusDeformerGeometryReadbackProvider
 {
 	GENERATED_BODY()
@@ -80,6 +85,10 @@ public:
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
+
+	//~ Begin IOptimusDeformerInstanceAccessor Interface
+	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
+	//~ End IOptimusDeformerInstanceAccessor Interface
 	
 #if WITH_EDITORONLY_DATA	
 	//~ Begin IOptimusDeformerGeometryReadbackProvider Interface
@@ -87,8 +96,7 @@ public:
 	//~ End IOptimusDeformerGeometryReadbackProvider Interface
 #endif // WITH_EDITORONLY_DATA	
 private:
-	// Served as persistent storage for the provider proxy, should not be used by the data provider itself
-	int32 LastLodIndexCachedByRenderProxy = 0;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance = nullptr;
 
 #if WITH_EDITORONLY_DATA
 	/** Readback requests for the current frame */
@@ -106,9 +114,10 @@ public:
 	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint64 OutputMask = 0;
-	int32* LastLodIndexPtr = nullptr;
+	FName ExecutionGroup;
 
 #if WITH_EDITORONLY_DATA
 

@@ -137,7 +137,11 @@ FComputeDataProviderRenderProxy* UOptimusSkeletonWithQuatsDataProvider::GetRende
 
 FOptimusSkeletonWithQuatsDataProviderProxy::FOptimusSkeletonWithQuatsDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 {
-	SkeletalMeshObject = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->MeshObject : nullptr;
+	if (SkinnedMeshComponent && SkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 	BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 }
 
@@ -147,7 +151,9 @@ bool FOptimusSkeletonWithQuatsDataProviderProxy::IsValid(FValidationData const& 
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
@@ -193,6 +199,7 @@ struct FSkeletonWithQuatsDataInterfacePermutationIds
 
 void FOptimusSkeletonWithQuatsDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -223,6 +230,7 @@ void FOptimusSkeletonWithQuatsDataProviderProxy::GatherPermutations(FPermutation
 
 void FOptimusSkeletonWithQuatsDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	TArray<FQuat4f> RefToLocalQuats;
 	CacheRefToLocalQuats(RefToLocalQuats);
 
@@ -271,6 +279,7 @@ void FOptimusSkeletonWithQuatsDataProviderProxy::AllocateResources(FRDGBuilder& 
 
 void FOptimusSkeletonWithQuatsDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -307,6 +316,8 @@ void FOptimusSkeletonWithQuatsDataProviderProxy::GatherDispatchData(FDispatchDat
 void FOptimusSkeletonWithQuatsDataProviderProxy::CacheRefToLocalQuats(TArray<FQuat4f>& OutRefToLocalQuats) const
 {
 	OutRefToLocalQuats.Reset();
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	if (!SkeletalMeshObject || !SkeletalMeshObject->HaveValidDynamicData())
 	{
 		return;

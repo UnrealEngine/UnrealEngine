@@ -181,10 +181,12 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 						FComputeDataProviderRenderProxy::FValidationData ValidationData{ NumSubInvocations, (int32)Member.GetStructMetadata()->GetSize() };
 						bIsValid &= DataProvider->IsValid(ValidationData);
 
-						if (bIsValid)
+						if (!bIsValid)
 						{
-							DataProvider->GatherPermutations(PermutationData);
+							continue;
 						}
+						
+						DataProvider->GatherPermutations(PermutationData);
 					}
 				}
 			}
@@ -301,11 +303,6 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 					// 1. Data interfaces sharing the same binding (primary) as the kernel should present its data in a way that
 					// matches the kernel dispatch method, which can be either unified(full buffer) or non-unified (per invocation window into the full buffer)
 					// 2. Data interfaces not sharing the same binding (secondary) should always provide a full view to its data (unified)
-					// Note: In case of non-unified kernel, extra work maybe needed to read from secondary buffers.
-					// When kernel is non-unified, index = 0...section.max for each invocation/section, 
-					// so user may want to consider using a dummy buffer that maps section index to the indices of secondary buffers
-					// for example, given a non-unified kernel, primary and secondary components sharing the same vertex count, we might want to create a buffer
-					// in the primary group that is simply [0,1,2...,NumVerts-1], which we can then index into to map section vert index to the global vert index
 					DispatchData.bUnifiedDispatch = KernelInvocation.BoundProviderIsPrimary[MemberIndex]? bIsUnifiedDispatch : true;
 					DispatchData.ParameterStructSize = Member.GetStructMetadata()->GetSize();
 					DispatchData.ParameterBufferOffset = Member.GetOffset();

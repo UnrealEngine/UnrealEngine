@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceHalfEdge.h"
 
 #include "Components/SkinnedMeshComponent.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
@@ -251,18 +252,23 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 FOptimusHalfEdgeDataProviderProxy::FOptimusHalfEdgeDataProviderProxy(
 	USkinnedMeshComponent* InSkinnedMeshComponent, 
 	TArray<FHalfEdgeBuffers>& InOnDemandHalfEdgeBuffers)
-	: SkeletalMeshObject(InSkinnedMeshComponent != nullptr ? InSkinnedMeshComponent->MeshObject : nullptr)
-	, OnDemandHalfEdgeBuffers(InOnDemandHalfEdgeBuffers)
+	: OnDemandHalfEdgeBuffers(InOnDemandHalfEdgeBuffers)
 {
+	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = InSkinnedMeshComponent->GetScene();
+		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 }
 
 bool FOptimusHalfEdgeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
@@ -289,6 +295,8 @@ bool FOptimusHalfEdgeDataProviderProxy::IsValid(FValidationData const& InValidat
 
 void FOptimusHalfEdgeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	FallbackSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
 	
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
@@ -322,6 +330,8 @@ void FOptimusHalfEdgeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuil
 
 void FOptimusHalfEdgeDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

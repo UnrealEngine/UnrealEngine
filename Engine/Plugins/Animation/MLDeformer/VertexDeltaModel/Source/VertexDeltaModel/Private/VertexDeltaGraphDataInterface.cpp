@@ -8,6 +8,7 @@
 #include "MLDeformerModelInstance.h"
 #include "MLDeformerAsset.h"
 #include "MLDeformerComponent.h"
+#include "SkeletalMeshDeformerHelpers.h"
 
 #include "VertexDeltaModelInstance.h"
 #include "OptimusDataDomain.h"
@@ -114,7 +115,12 @@ namespace UE::VertexDeltaModel
 			VertexDeltaModelInstance = Cast<UVertexDeltaModelInstance>(ModelInstance);
 			if (VertexDeltaModelInstance)
 			{
-				SkeletalMeshObject = ModelInstance->GetSkeletalMeshComponent()->MeshObject;
+				USkinnedMeshComponent* SkinnedMeshComp = ModelInstance->GetSkeletalMeshComponent();
+				if (SkinnedMeshComp && SkinnedMeshComp->IsRegistered())
+				{
+					SceneInterface = SkinnedMeshComp->GetScene();
+					ComponentId = SkinnedMeshComp->GetPrimitiveSceneId();
+				}
 				NNEModelInstanceRDG = VertexDeltaModelInstance->GetNNEModelInstanceRDG();
 
 				if (NNEModelInstanceRDG)
@@ -133,7 +139,8 @@ namespace UE::VertexDeltaModel
 			return false;
 		}
 
-		if (SkeletalMeshObject == nullptr || NNEModelInstanceRDG == nullptr || VertexMapBufferSRV == nullptr)
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+		if (!SkeletalMeshObject || NNEModelInstanceRDG == nullptr || VertexMapBufferSRV == nullptr)
 		{
 			return false;
 		}
@@ -153,6 +160,7 @@ namespace UE::VertexDeltaModel
 
 	void FVertexDeltaGraphDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 	{
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
 		const TStridedView<FVertexDeltaGraphDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDataInterfaceParameters>(InDispatchData);

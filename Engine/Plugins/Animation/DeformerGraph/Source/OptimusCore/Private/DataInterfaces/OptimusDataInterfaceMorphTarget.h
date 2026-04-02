@@ -4,12 +4,14 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 #include "OptimusDataInterfaceMorphTarget.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 class FMorphTargetDataInterfaceParameters;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -28,7 +30,7 @@ public:
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("MorphTarget"); }
-	bool CanSupportUnifiedDispatch() const override {return false;}
+	bool CanSupportUnifiedDispatch() const override {return true;}
 	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	UE_API void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
@@ -70,7 +72,8 @@ public:
 private:
 	using FParameters = FMorphTargetDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint32 FrameNumber = 0;
 };
 

@@ -537,6 +537,9 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 
 
 	
+	// Store the execution group name for data providers to use
+	CurrentExecutionGroupName = ExecutionGroupName;
+
 	// Enqueue work.
 	bool bIsWorkEnqueued = false;
 	if (bCanBeActive)

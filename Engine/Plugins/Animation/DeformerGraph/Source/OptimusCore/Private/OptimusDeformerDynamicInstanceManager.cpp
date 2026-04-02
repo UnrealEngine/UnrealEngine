@@ -113,14 +113,10 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 	
 	// Making sure instances in the queue are dispatched sequentially
 	uint8 NumComputeGraphsPossiblyEnqueued = 0;
-	// Used to inform later instances whether specific buffers have valid data in them
-	EMeshDeformerOutputBuffer OutputBuffers = EMeshDeformerOutputBuffer::None;
 	
 	for (int32 Index = 0; Index < SortedInstances.Num(); Index++)
 	{
 		UOptimusDeformerInstance* Instance = SortedInstances[Index];
-		Instance->OutputBuffersFromPreviousInstances = OutputBuffers;
-		OutputBuffers |= Instance->GetOutputBuffers();
 		
 		Instance->GraphSortPriorityOffset = NumComputeGraphsPossiblyEnqueued;
 		NumComputeGraphsPossiblyEnqueued += Instance->ComputeGraphExecInfos.Num();

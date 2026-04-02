@@ -2,6 +2,8 @@
 
 #include "OptimusDataInterfaceSkinnedMeshVertexAttribute.h"
 
+#include "Components/SkinnedMeshComponent.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "OptimusDataTypeRegistry.h"
 #include "OptimusDeformerInstance.h"
 #include "OptimusValueContainerStruct.h"
@@ -171,7 +173,11 @@ FOptimusSkinnedMeshVertexAttributeDataProviderProxy::FOptimusSkinnedMeshVertexAt
 	float InDefaultValue
 	)
 {
-	SkeletalMeshObject = InSkinnedMeshComponent ? InSkinnedMeshComponent->MeshObject : nullptr;
+	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = InSkinnedMeshComponent->GetScene();
+		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 	AttributeName = InAttributeName;
 	DefaultValue = InDefaultValue;
 }
@@ -179,11 +185,12 @@ FOptimusSkinnedMeshVertexAttributeDataProviderProxy::FOptimusSkinnedMeshVertexAt
 
 bool FOptimusSkinnedMeshVertexAttributeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
@@ -196,6 +203,7 @@ void FOptimusSkinnedMeshVertexAttributeDataProviderProxy::GatherDispatchData(
 	FDispatchData const& InDispatchData
 	)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

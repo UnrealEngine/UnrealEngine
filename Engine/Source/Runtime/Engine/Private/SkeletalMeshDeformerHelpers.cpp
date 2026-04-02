@@ -2,10 +2,13 @@
 #include "SkeletalMeshDeformerHelpers.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "PrimitiveSceneInfo.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#include "SceneInterface.h"
+#include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderGPUSkin.h"
 
 FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
@@ -31,10 +34,8 @@ FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
 }
 
 FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(
-	FSkeletalMeshObject const* InMeshObject,
+	const FSkeletalMeshObject* InMeshObject,
 	int32 InLodIndex,
-	int32 InSectionIndex,
-	uint32 InFrameNumber,
 	bool bInPreviousFrame)
 {
 	if (InMeshObject->IsCPUSkinned())
@@ -42,11 +43,13 @@ FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForRea
 		return nullptr;
 	}
 
-	FSkeletalMeshObjectGPUSkin const* MeshObjectGPU = static_cast<FSkeletalMeshObjectGPUSkin const*>(InMeshObject);
-	FGPUBaseSkinVertexFactory const* BaseVertexFactory = MeshObjectGPU->GetBaseSkinVertexFactory(InLodIndex, InSectionIndex);
-	FMorphVertexBuffer const* MorphVertexBuffer = BaseVertexFactory != nullptr ? BaseVertexFactory->GetMorphVertexBuffer(bInPreviousFrame) : nullptr;
-
-	return MorphVertexBuffer != nullptr ? MorphVertexBuffer->GetSRV() : nullptr;
+	const FSkeletalMeshObjectGPUSkin* MeshObjectGPU = static_cast<const FSkeletalMeshObjectGPUSkin *>(InMeshObject);
+	if (!MeshObjectGPU->LODs[InLodIndex].MorphVertexBufferPool->IsInitialized())
+	{
+		return nullptr;
+	}
+	const FMorphVertexBuffer& MorphVertexBuffer = MeshObjectGPU->LODs[InLodIndex].MorphVertexBufferPool->GetMorphVertexBufferForReading(bInPreviousFrame);
+	return MorphVertexBuffer.GetSRV();
 }
 
 FSkeletalMeshDeformerHelpers::FClothBuffers FSkeletalMeshDeformerHelpers::GetClothBuffersForReading(
@@ -153,6 +156,28 @@ int32 FSkeletalMeshDeformerHelpers::GetIndexOfFirstAvailableSection(FSkeletalMes
 	}
 
 	return Result;
+}
+
+FSkeletalMeshObject* FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(FSceneInterface* InSceneInterface, FPrimitiveComponentId InComponentId)
+{
+	if (!InSceneInterface || !InComponentId.IsValid())
+	{
+		return nullptr;
+	}
+
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = InSceneInterface->GetPrimitiveSceneInfo(InComponentId);
+	if (!PrimitiveSceneInfo || !PrimitiveSceneInfo->Proxy || !PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
+	{
+		return nullptr;
+	}
+
+	FSkeletalMeshObject* MeshObject = static_cast<FSkeletalMeshSceneProxy*>(PrimitiveSceneInfo->Proxy)->GetMeshObject();
+	if (!MeshObject || MeshObject->IsCPUSkinned())
+	{
+		return nullptr;
+	}
+
+	return MeshObject;
 }
 
 FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
@@ -414,6 +439,14 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FSkeletalM
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UpdateVertexFactoryBufferOverrides(FRHICommandListImmediate::Get(), InMeshObject, InLodIndex);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(FSkeletalMeshObject const* InMeshObject, int32 InLodIndex,
+	int32 InSectionIndex, uint32 InFrameNumber, bool bInPreviousFrame)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetMorphTargetBufferForReading(InMeshObject, InLodIndex, bInPreviousFrame);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

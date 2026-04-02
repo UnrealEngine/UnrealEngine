@@ -133,7 +133,11 @@ namespace UE::MLDeformer
 {
 	FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 	{
-		SkeletalMeshObject = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->MeshObject : nullptr;
+		if (SkinnedMeshComponent && SkinnedMeshComponent->IsRegistered())
+		{
+			SceneInterface = SkinnedMeshComponent->GetScene();
+			ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		}
 		BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 	}
 
@@ -143,7 +147,8 @@ namespace UE::MLDeformer
 		{
 			return false;
 		}
-		if (SkeletalMeshObject == nullptr)
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+		if (!SkeletalMeshObject)
 		{
 			return false;
 		}
@@ -189,6 +194,7 @@ namespace UE::MLDeformer
 
 	void FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 	{
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const int32 LodIndex = SkeletalMeshObject->GetLOD();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -227,6 +233,7 @@ namespace UE::MLDeformer
 			return;
 		}
 
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const int32 LodIndex = SkeletalMeshObject->GetLOD();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -268,6 +275,7 @@ namespace UE::MLDeformer
 
 	void FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 	{
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const int32 LodIndex = SkeletalMeshObject->GetLOD();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -304,6 +312,7 @@ namespace UE::MLDeformer
 	void FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::CacheRefToLocalQuats(TArray<FQuat4f>& OutRefToLocalQuats) const
 	{
 		OutRefToLocalQuats.Reset();
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		if (!SkeletalMeshObject || !SkeletalMeshObject->HaveValidDynamicData())
 		{
 			return;

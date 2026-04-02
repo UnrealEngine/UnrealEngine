@@ -265,11 +265,15 @@ FDIFleshDeformerProviderProxy::FDIFleshDeformerProviderProxy(
 	UDeformableTetrahedralComponent* FleshComponentIn,
 	FFleshDeformerParameters const& FleshDeformerParametersIn)
 	: SkinnedMeshComponent(SkinnedMeshComponentIn)
-	, SkeletalMeshObject(SkinnedMeshComponentIn ? SkinnedMeshComponentIn->MeshObject : nullptr)
 	, FleshComponent(FleshComponentIn)
 	, FleshDeformerParameters(FleshDeformerParametersIn)
 {
-	LodIndex = SkeletalMeshObject ? SkeletalMeshObject->GetLOD() : 0;
+	if (SkinnedMeshComponentIn && SkinnedMeshComponentIn->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponentIn->GetScene();
+		ComponentId = SkinnedMeshComponentIn->GetPrimitiveSceneId();
+	}
+
 	if (SkinnedMeshComponent)
 	{
 		if (USkinnedAsset* SkinnedAsset = SkinnedMeshComponent->GetSkinnedAsset())
@@ -287,7 +291,9 @@ FDIFleshDeformerProviderProxy::IsValid(FValidationData const& InValidationData) 
 	{
 		return false;
 	}
-	if (SkinnedMeshComponent == nullptr || SkeletalMeshObject == nullptr || FleshComponent == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (SkinnedMeshComponent == nullptr || !SkeletalMeshObject || FleshComponent == nullptr)
 	{
 		return false;
 	}
@@ -307,7 +313,7 @@ FDIFleshDeformerProviderProxy::IsValid(FValidationData const& InValidationData) 
 	// This function is called every draw call.  It may be better to do this initialization
 	// higher in the stack, but we do it here to support on the fly LOD switching.  I think...
 	FName MeshName(*MeshId, MeshId.Len());
-	if (!FleshComponent->GetGPUBufferManager().InitGPUBindingsBuffer(SkinnedMeshComponent, MeshName, LodIndex))
+	if (!FleshComponent->GetGPUBufferManager().InitGPUBindingsBuffer(SkinnedMeshComponent, MeshName, SkeletalMeshObject->GetLOD()))
 	{
 		return false;
 	}
@@ -347,13 +353,14 @@ FDIFleshDeformerProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAll
 void
 FDIFleshDeformerProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[SkeletalMeshObject->GetLOD()];
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 
 	FName MeshName(*MeshId, MeshId.Len());
 	Chaos::Softs::FChaosFleshDeformableGPUManager& GPUManager = FleshComponent->GetGPUBufferManager();
-	Chaos::Softs::FChaosFleshDeformableGPUManager::FBindingsBuffer* Bindings = GPUManager.GetBindingsBuffer(SkinnedMeshComponent, MeshName, LodIndex);
+	Chaos::Softs::FChaosFleshDeformableGPUManager::FBindingsBuffer* Bindings = GPUManager.GetBindingsBuffer(SkinnedMeshComponent, MeshName, SkeletalMeshObject->GetLOD());
 	if (!Bindings)
 	{
 		return;

@@ -310,9 +310,13 @@ public:
 	
 	/** Making sure compute graphs belong to this instance does not run before instances before it */
 	int32 GraphSortPriorityOffset = 0;
-	
-	/** Used to see which buffers have valid data produced by dispatched instances and are safe to access for the current instance */	
-	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances = EMeshDeformerOutputBuffer::None;
+
+	/** The execution group name for the current EnqueueWork call (e.g. EndOfFrameUpdate, BeginInitViews).
+	 *  Set on game thread before GetRenderProxy() calls, used by read/write proxies to inform the tracking extension. */
+	FName CurrentExecutionGroupName = NAME_None;
+
+	/** Get the primary mesh component that owns this deformer instance. */
+	UMeshComponent* GetMeshComponent() const { return MeshComponent.Get(); }
 protected:
 	friend class UOptimusDeformerDynamicInstanceManager;
 

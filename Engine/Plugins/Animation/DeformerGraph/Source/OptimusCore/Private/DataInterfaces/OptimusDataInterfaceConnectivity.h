@@ -4,6 +4,7 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceConnectivity.generated.h"
 
 #define UE_API OPTIMUSCORE_API
@@ -11,6 +12,7 @@
 class FConnectivityDataInterfaceParameters;
 class FRDGBuffer;
 class FRDGBufferSRV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -76,7 +78,8 @@ public:
 private:
 	using FParameters = FConnectivityDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	TArray< TArray<uint32> > const& AdjacencyBufferPerLod;
 
 	FRDGBuffer* ConnectivityBuffer = nullptr;

@@ -9,11 +9,13 @@
 #include "OptimusValueContainerStruct.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceAdvancedSkeleton.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 struct FOptimusAnimAttributeDescription;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FAdvancedSkeletonDataInterfaceDefaultParameters;
 class USkeletalMeshComponent;
@@ -263,7 +265,8 @@ public:
 	using FDefaultParameters = FAdvancedSkeletonDataInterfaceDefaultParameters;
 
 	// Data supplied by data provider
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	FName SkinWeightProfile = NAME_None;
 	
 	TArray<uint8> ParameterBuffer;

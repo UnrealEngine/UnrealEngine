@@ -4,11 +4,13 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 #include "OptimusDataInterfaceSkeleton.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkeletonDataInterfaceParameters;
 class USkinnedMeshComponent;
@@ -71,7 +73,8 @@ public:
 private:
 	using FParameters = FSkeletonDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint32 BoneRevisionNumber = 0;
 };
 

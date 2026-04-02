@@ -234,9 +234,13 @@ FComputeDataProviderRenderProxy* UOptimusConnectivityDataProvider::GetRenderProx
 
 
 FOptimusConnectivityDataProviderProxy::FOptimusConnectivityDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent, TArray< TArray<uint32> >& InAdjacencyBufferPerLod)
-	: SkeletalMeshObject(SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->MeshObject : nullptr)
-	, AdjacencyBufferPerLod(InAdjacencyBufferPerLod)
+	: AdjacencyBufferPerLod(InAdjacencyBufferPerLod)
 {
+	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 }
 
 bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -245,7 +249,9 @@ bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InVal
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr || AdjacencyBufferPerLod.Num() == 0)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject || AdjacencyBufferPerLod.Num() == 0)
 	{
 		return false;
 	}
@@ -255,6 +261,7 @@ bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InVal
 
 void FOptimusConnectivityDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	TArray<uint32> const& ConnectivityData = AdjacencyBufferPerLod[LodIndex];
 
@@ -266,6 +273,7 @@ void FOptimusConnectivityDataProviderProxy::AllocateResources(FRDGBuilder& Graph
 
 void FOptimusConnectivityDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

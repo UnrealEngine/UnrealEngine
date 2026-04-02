@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "MLDeformerModel.h"
+#include "PrimitiveComponentId.h"
 #include "VertexDeltaGraphDataInterface.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
@@ -12,6 +13,7 @@
 class FRDGBuffer;
 class FRDGBufferSRV;
 class FRHIShaderResourceView;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class UMLDeformerAsset;
 class USkeletalMeshComponent;
@@ -92,7 +94,8 @@ namespace UE::VertexDeltaModel
 
 	protected:
 		TObjectPtr<UDEPRECATED_VertexDeltaGraphDebugDataProvider> Provider = nullptr;
-		FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+		FSceneInterface* SceneInterface = nullptr;
+		FPrimitiveComponentId ComponentId;
 		TArray<FVector3f> GroundTruthPositions;
 		FRHIShaderResourceView* VertexMapBufferSRV = nullptr;
 		FRDGBuffer* GroundTruthBuffer = nullptr;

@@ -6,6 +6,7 @@
 #include "MLDeformerModel.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "MLDeformerGraphDebugDataInterface.generated.h"
 
 #define UE_API MLDEFORMERFRAMEWORK_API
@@ -13,6 +14,7 @@
 class FRDGBuffer;
 class FRDGBufferSRV;
 class FRHIShaderResourceView;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class UMLDeformerAsset;
 class USkeletalMeshComponent;
@@ -93,7 +95,8 @@ namespace UE::MLDeformer
 
 	protected:
 		TObjectPtr<UMLDeformerGraphDebugDataProvider> Provider = nullptr;
-		FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+		FSceneInterface* SceneInterface = nullptr;
+		FPrimitiveComponentId ComponentId;
 		TArray<FVector3f> GroundTruthPositions;
 		FRHIShaderResourceView* VertexMapBufferSRV = nullptr;
 		FRDGBuffer* GroundTruthBuffer = nullptr;

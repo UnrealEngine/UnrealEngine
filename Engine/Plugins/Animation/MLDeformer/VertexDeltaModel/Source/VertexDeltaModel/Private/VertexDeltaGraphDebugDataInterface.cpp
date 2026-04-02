@@ -5,6 +5,7 @@
 #include "MLDeformerAsset.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerVizSettings.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -158,7 +159,12 @@ namespace UE::VertexDeltaModel
 			const UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
 			const UMLDeformerModelInstance* ModelInstance = DeformerComponent->GetModelInstance();
 
-			SkeletalMeshObject = ModelInstance->GetSkeletalMeshComponent()->MeshObject;
+			USkinnedMeshComponent* SkinnedMeshComp = ModelInstance->GetSkeletalMeshComponent();
+			if (SkinnedMeshComp && SkinnedMeshComp->IsRegistered())
+			{
+				SceneInterface = SkinnedMeshComp->GetScene();
+				ComponentId = SkinnedMeshComp->GetPrimitiveSceneId();
+			}
 			VertexMapBufferSRV = Model->GetVertexMapBuffer().ShaderResourceViewRHI;
 			HeatMapMode = static_cast<int32>(VizSettings->GetHeatMapMode());
 			HeatMapMax = 1.0f / FMath::Max(VizSettings->GetHeatMapMax(), 0.00001f);
@@ -190,7 +196,9 @@ namespace UE::VertexDeltaModel
 		{
 			return false;
 		}
-		if (SkeletalMeshObject == nullptr || VertexMapBufferSRV == nullptr)
+
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+		if (!SkeletalMeshObject || VertexMapBufferSRV == nullptr)
 		{
 			return false;
 		}
@@ -207,6 +215,7 @@ namespace UE::VertexDeltaModel
 
 	void FVertexDeltaGraphDebugDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 	{
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
 		const TStridedView<FVertexDeltaGraphDebugDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDebugDataInterfaceParameters>(InDispatchData);

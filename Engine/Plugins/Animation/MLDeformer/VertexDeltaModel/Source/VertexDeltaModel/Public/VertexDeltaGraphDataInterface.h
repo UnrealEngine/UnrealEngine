@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkeletalRenderPublic.h"
@@ -16,6 +17,7 @@
 class FRDGBuffer;
 class FRDGBufferSRV;
 class FRHIShaderResourceView;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class UMLDeformerComponent;
 class USkeletalMeshComponent;
@@ -84,7 +86,8 @@ namespace UE::VertexDeltaModel
 		// ~END FComputeDataProviderRenderProxy overrides.
 
 	protected:
-		FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+		FSceneInterface* SceneInterface = nullptr;
+		FPrimitiveComponentId ComponentId;
 		UE::NNE::IModelInstanceRDG* NNEModelInstanceRDG = nullptr;
 		UVertexDeltaModelInstance* VertexDeltaModelInstance = nullptr;
 		FRHIShaderResourceView* VertexMapBufferSRV = nullptr;
