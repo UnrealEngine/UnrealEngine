@@ -46,6 +46,7 @@ void FWorldPartitionHLODDetailsCustomization::CustomizeDetails(IDetailLayoutBuil
 
 	IDetailCategoryBuilder& PluginCategory = DetailLayoutBuilder.EditCategory("Tools");
 	PluginCategory.AddCustomRow(LOCTEXT("HLODTools", "HLOD Tools"), false)
+	.RowTag("HLOD_Tools")
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
