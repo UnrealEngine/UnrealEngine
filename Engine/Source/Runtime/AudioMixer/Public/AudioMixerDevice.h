@@ -15,10 +15,10 @@
 #include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+#if UE_AUDIO_PROFILERTRACE_ENABLED
 #include "DSP/EnvelopeFollower.h"
 #include "DSP/LKFSAnalyzer.h"
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 // Forward Declarations
 class FOnSubmixEnvelopeBP;
@@ -420,7 +420,6 @@ namespace Audio
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
-#if !WITH_EDITOR
 		void InitializeMainSubmixTruePeakEnvelopeFollower(int32 InSampleRate, int32 InNumChannels, int32 InNumSamples);
 		void InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels);
 
@@ -428,7 +427,6 @@ namespace Audio
 
 		void UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
 		void UpdateAndSendMainSubmixLKFSValuesMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
-#endif // !WITH_EDITOR
 	
 		void SendSubmixesAlivePing();
 		void UpdateSubmixesAlivePingTime();
@@ -444,6 +442,13 @@ namespace Audio
 		void StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
 
 		void AutomaticallyStartSubmixEnvelopeFollowers();
+
+		void RegisterResetMainSubmixAnalyzersCmd();
+		void UnregisterResetMainSubmixAnalyzersCmd();
+
+		void OnResetMainSubmixAnalyzersCmdInvoked();
+
+		void ResetMainSubmixAnalyzers();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		TArray<USoundSubmix*> RequiredSubmixes;
@@ -537,14 +542,13 @@ namespace Audio
 
 		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
+		IConsoleObject*   ResetMainSubmixAnalyzersCmd     = nullptr;
 
-#if !WITH_EDITOR
 		TUniquePtr<FEnvelopeFollower> MainSubmixTruePeakEnvelopeFollower;
 		FAlignedFloatBuffer MainSubmixTruePeakOutputEnvelope;
 
 		TUniquePtr<FLKFSAnalyzer> MainSubmixLKFSAnalyzer;
 		FLKFSAnalyzerResults MainSubmixLKFSAnalyzerResults;
-#endif // !WITH_EDITOR
 
 		double SubmixesAlivePingTimeSec = 0.0;
 		static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;
