@@ -105,11 +105,13 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 
 #if WITH_EDITOR
 void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
-	const TArray<UMaterialInstanceConstant*>& FaceMaterials,
+	const TArray<UMaterialInstance*>& FaceMaterials,
 	const TArray<int32>& LODToMaterial,
 	FName SlotName, 
-	const FInstancedPropertyBag& InstanceParameters, 
+	const FInstancedPropertyBag& InstanceParameters,
+	bool bIsProduction,
 	bool bHideHair,
+	bool bForceCards,
 	int32& OutFirstLODBaked) const
 {
 	check(FaceMaterials.Num() > 0);
@@ -131,7 +133,7 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
 	{
 		// Not baking the texture, but the material parameter exists, so set it to the default
 
-		for (UMaterialInstanceConstant* Material : FaceMaterials)
+		for (UMaterialInstance* Material : FaceMaterials)
 		{
 			SetFaceMaterialParametersForLOD(Material, SlotName, InstanceParameters, DefaultTexture);
 		}
@@ -140,8 +142,6 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
 	}
 
 	OutFirstLODBaked = FMath::Max(GroomTextureMinLOD, 0);
-	const bool bIsProduction = true;
-	const bool bForceCards = false;
 
 	if (!bIsProduction 
 		&& bForceCards 
@@ -168,7 +168,7 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
 			continue;
 		}
 
-		UMaterialInstanceConstant* Material = FaceMaterials[MaterialIndex];
+		UMaterialInstance* Material = FaceMaterials[MaterialIndex];
 		check(Material);
 
 		if (LODIndex < OutFirstLODBaked)
@@ -182,54 +182,90 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
 	}
 }
 
-static void TrySetScalarParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
+static void SetScalarParameterValue(TNotNull<UMaterialInstance*> Material, FName ParameterName, float Value)
+{
+	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
+	{
+		MIC->SetScalarParameterValueEditorOnly(ParameterName, Value);
+	}
+	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
+	{
+		MID->SetScalarParameterValue(ParameterName, Value);
+	}
+}
+
+static void SetVectorParameterValue(TNotNull<UMaterialInstance*> Material, FName ParameterName, FLinearColor Value)
+{
+	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
+	{
+		MIC->SetVectorParameterValueEditorOnly(ParameterName, Value);
+	}
+	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
+	{
+		MID->SetVectorParameterValue(ParameterName, Value);
+	}
+}
+
+static void SetTextureParameterValue(TNotNull<UMaterialInstance*> Material, FName ParameterName, UTexture* Texture)
+{
+	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
+	{
+		MIC->SetTextureParameterValueEditorOnly(ParameterName, Texture);
+	}
+	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
+	{
+		MID->SetTextureParameterValue(ParameterName, Texture);
+	}
+}
+
+static void TrySetScalarParameterFromPropertyBag(UMaterialInstance* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
 	TValueOrError<float, EPropertyBagResult> ValueFloat = InstanceParameters.GetValueFloat(PropertyName);
 	if (const float* Value = ValueFloat.TryGetValue())
 	{
-		Material->SetScalarParameterValueEditorOnly(ParameterName, *Value);
+		SetScalarParameterValue(Material, ParameterName, *Value);
 	}
 }
 
-static void TrySetBooleanScalarParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
+static void TrySetBooleanScalarParameterFromPropertyBag(UMaterialInstance* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
 	TValueOrError<bool, EPropertyBagResult> ValueBool = InstanceParameters.GetValueBool(PropertyName);
 	if (const bool* Value = ValueBool.TryGetValue())
 	{
-		Material->SetScalarParameterValueEditorOnly(ParameterName, *Value ? 1.0f : 0.0f);
+		SetScalarParameterValue(Material, ParameterName, *Value ? 1.0f : 0.0f);
 	}
 }
 
-static void TrySetVectorParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
+static void TrySetVectorParameterFromPropertyBag(UMaterialInstance* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
 	TValueOrError<FStructView, EPropertyBagResult> ValueStruct = InstanceParameters.GetValueStruct(PropertyName, TBaseStructure<FLinearColor>::Get());
 	if (const FStructView* Value = ValueStruct.TryGetValue())
 	{
-		Material->SetVectorParameterValueEditorOnly(ParameterName, Value->Get<FLinearColor>());
+		SetVectorParameterValue(Material, ParameterName, Value->Get<FLinearColor>());
 	}
 }
 
-static void TrySetTextureParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
+static void TrySetTextureParameterFromPropertyBag(UMaterialInstance* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
 	TValueOrError<UObject*, EPropertyBagResult> ValueObject = InstanceParameters.GetValueObject(PropertyName, UTexture::StaticClass());
 	if (UObject* const* Value = ValueObject.TryGetValue())
 	{
-		Material->SetTextureParameterValueEditorOnly(ParameterName, CastChecked<UTexture>(*Value));
+		SetTextureParameterValue(Material, ParameterName, CastChecked<UTexture>(*Value));
 	}
 }
 
 void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParametersForLOD(
-	UMaterialInstanceConstant* FaceMaterial, 
+	UMaterialInstance* FaceMaterial, 
 	FName SlotName, 
 	const FInstancedPropertyBag& InstanceParameters,
 	UTexture* Texture) const
 {
-	FaceMaterial->SetTextureParameterValueEditorOnly(*(SlotName.ToString() + TEXT("AttributeMap")), Texture);
+	SetTextureParameterValue(FaceMaterial, FName(SlotName.ToString() + TEXT("AttributeMap")), Texture);
 	TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, *(SlotName.ToString() + TEXT("Melanin")), GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Melanin));
 	TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, *(SlotName.ToString() + TEXT("Redness")), GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Redness));
 	TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, *(SlotName.ToString() + TEXT("WhiteAmount")), GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Whiteness));
 	TrySetVectorParameterFromPropertyBag(FaceMaterial, InstanceParameters, *(SlotName.ToString() + TEXT("DyeColor")), GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor));
-	FaceMaterial->SetScalarParameterValueEditorOnly(FName("ShowBakedGroomTextures"), 1.0f);
+	SetScalarParameterValue(FaceMaterial, FName("ShowBakedGroomTextures"), 1.0f);
 
 	// For now, only hair slot can have secondary colors
 	if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Hair)
@@ -265,20 +301,55 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParametersForLOD(
 			TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, "HighlightsBlending", GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsBlending));
 			TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, "HighlightsIntensity", GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsIntensity));
 			TrySetScalarParameterFromPropertyBag(FaceMaterial, InstanceParameters, "HighlightsVariationNumber", GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsVariation));
-			FaceMaterial->SetScalarParameterValueEditorOnly(FName("HighlightsRootDistance"), HighlightsRootDistance);
+			SetScalarParameterValue(FaceMaterial, FName("HighlightsRootDistance"), HighlightsRootDistance);
 		}
 
 		if (UTexture* LoadedHighlightsMask = HighlightsMask.LoadSynchronous())
 		{
-			FaceMaterial->SetTextureParameterValueEditorOnly(FName("HighlightsMask"), LoadedHighlightsMask);
+			SetTextureParameterValue(FaceMaterial, FName("HighlightsMask"), LoadedHighlightsMask);
 		}
 		else
 		{
 			UTexture* DefaultHighlightsMask = nullptr;
 			if (FaceMaterial->GetTextureParameterDefaultValue(FName("HighlightsMask"), DefaultHighlightsMask))
 			{
-				FaceMaterial->SetTextureParameterValueEditorOnly(FName("HighlightsMask"), DefaultHighlightsMask);
+				SetTextureParameterValue(FaceMaterial, FName("HighlightsMask"), DefaultHighlightsMask);
 			}
+		}
+	}
+}
+
+void UMetaHumanDefaultGroomPipeline::SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const
+{
+	Super::SetPostAssemblyParameters(Params, InOutItemAssemblyOutput);
+
+	const FMetaHumanGroomPipelineAssemblyOutput* GroomAssemblyOutput = InOutItemAssemblyOutput.GetPtr<FMetaHumanGroomPipelineAssemblyOutput>();
+	if (!GroomAssemblyOutput || GroomAssemblyOutput->FaceMeshOverrideMaterials.IsEmpty())
+	{
+		return;
+	}
+
+	// Get the groom slot name (e.g. "Hair", "Eyebrows") for param name prefixing
+	const FMetaHumanPipelineBuiltData* BuiltData = Params.ItemBuiltData.Find(Params.BaseItemPath);
+	if (!BuiltData)
+	{
+		return;
+	}
+	const FName SlotName = BuiltData->SlotName;
+
+	UTexture* BakedTex = BakedGroomTexture.LoadSynchronous();
+
+	if (!BakedTex)
+	{
+		return;
+	}
+
+	// Update face material because we have the baked texture
+	for (const TPair<FName, TObjectPtr<UMaterialInstanceDynamic>>& Pair : GroomAssemblyOutput->FaceMeshOverrideMaterials)
+	{
+		if (UMaterialInstanceDynamic* MID = Pair.Value.Get())
+		{
+			SetFaceMaterialParametersForLOD(MID, SlotName, Params.ModifiedPostAssemblyParameters, BakedTex);
 		}
 	}
 }

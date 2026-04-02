@@ -6256,6 +6256,8 @@ void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull
 	{
 		ToggleEyelashesGrooms(InCharacter, CharacterData->HeadModelSettings.IsSet() ? CharacterData->HeadModelSettings->Eyelashes : InCharacter->HeadModelSettings.Eyelashes);
 	}
+
+	RunCharacterEditorPipelineForPreview(InCharacter);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)

@@ -51,6 +51,10 @@ public:
 	// Key is slot name
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Groom")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	// Key is slot name, face mesh skin MIDs for baked groom color param updates
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> FaceMeshOverrideMaterials;
 };
 
 UCLASS(Blueprintable, EditInlineNew)

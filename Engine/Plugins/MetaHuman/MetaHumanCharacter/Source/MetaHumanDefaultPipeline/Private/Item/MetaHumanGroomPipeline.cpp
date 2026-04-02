@@ -160,6 +160,15 @@ void UMetaHumanGroomPipeline::AssembleItem(const FAssembleItemParams& Params, co
 				AssemblyOutput.PostAssemblyParameters.Edit().Add(Params.BaseItemPath, MoveTemp(PostAssemblyParameterOutput));
 			}
 		}
+
+		// Populate face mesh skin MIDs so SetPostAssemblyParameters can update baked groom color params
+		for (const FSkeletalMaterial& SkelMat : GroomAssemblyInput.TargetMesh->GetMaterials())
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(SkelMat.MaterialInterface))
+			{
+				GroomAssemblyOutput.FaceMeshOverrideMaterials.Add(SkelMat.MaterialSlotName, MID);
+			}
+		}
 	}
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));

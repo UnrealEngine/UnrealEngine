@@ -115,6 +115,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bAlwaysUseHairCards = false;
 
+	UPROPERTY(Transient)
+	bool bHairHiddenInPreviewScene = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowViewportOverlays = true;
 

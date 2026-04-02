@@ -1678,9 +1678,12 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	UAnimSequence* DefaultFaceTemplateAnimation = PreviewSceneDescription->GetTemplateAnimation(true, PreviewSceneDescription->FaceTemplateAnimation);
 	DrivingActor->SetAnimation(DefaultFaceTemplateAnimation, DefaultBodyTemplateAnimation);
 
-	PreviewSceneDescription->OnGroomHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
+	PreviewSceneDescription->OnGroomHiddenChanged.BindLambda([this, MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanPreviewAssemblyVisibility InValue)
 	{
-		PreviewActor->SetHairVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanHairVisibilityState::Hidden : EMetaHumanHairVisibilityState::Shown);		
+		const bool bHideHair = InValue == EMetaHumanPreviewAssemblyVisibility::Hidden;
+		MetaHumanCharacter->ViewportSettings.bHairHiddenInPreviewScene = bHideHair;
+		PreviewActor->SetHairVisibilityState(bHideHair ? EMetaHumanHairVisibilityState::Hidden : EMetaHumanHairVisibilityState::Shown);
+		MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
 	});
 
 	PreviewSceneDescription->OnClothingHiddenChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanPreviewAssemblyVisibility InValue)

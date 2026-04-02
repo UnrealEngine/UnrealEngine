@@ -376,6 +376,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 				// no skin transfer is required when no rig is available as animation is disabled anyhow
 				PipelineData.bTransferSkinWeights = Character->HasFaceDNA();
 				PipelineData.bStripSimMesh = !Character->HasFaceDNA();
+				PipelineData.bForceCards = Character->ViewportSettings.bAlwaysUseHairCards;
+				PipelineData.bHideHair = Character->ViewportSettings.bHairHiddenInPreviewScene;
 
 				PipelineData.FaceMaterialChangesPerLOD.AddZeroed(PipelineData.FaceMesh->GetLODNum());
 			}
@@ -1135,7 +1137,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	// face materials. This reduces the number of texture samplers needed in the skin material.
 	TMap<EMetaHumanCharacterSkinMaterialSlot, TStrongObjectPtr<UMaterialInstanceConstant>> PinnedBakedGroomMaterials;
 	TArray<int32> PinnedBakedGroomLODToMaterial;
-	TArray<UMaterialInstanceConstant*> PinnedBakedGroomMaterialArray;
+	TArray<UMaterialInstance*> PinnedBakedGroomMaterialArray;
 	int32 FirstLODPinnedBakedGrooms = MAX_int32;
 	// Only in production for now
 	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production
@@ -1360,13 +1362,17 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						if (PinnedBakedGroomMaterials.Num() > 0)
 						{
 							int32 FirstLODBaked = INDEX_NONE;
+							const bool bIsProduction = true;
 							const bool bHideHair = false;
+							const bool bForceCards = false;
 							GroomPipeline->SetFaceMaterialParameters(
 								PinnedBakedGroomMaterialArray,
 								PinnedBakedGroomLODToMaterial,
 								Item.SlotName,
 								PinnedItem->AssemblyParameters,
+								bIsProduction,
 								bHideHair,
+								bForceCards,
 								FirstLODBaked);
 
 							if (FirstLODBaked > INDEX_NONE)
@@ -1378,15 +1384,13 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						{
 							for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 							{
-								if (!Pair.Value.bIsGeneratedAssetsValid
-									|| !Pair.Value.FaceMesh)
+								if (!Pair.Value.FaceMesh)
 								{
-									// Only enabled on non-preview meshes for now
 									continue;
 								}
 
 								const FMetaHumanCharacterFaceMaterialSet FaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(Pair.Value.FaceMesh);
-								TArray<UMaterialInstanceConstant*> FaceMaterials;
+								TArray<UMaterialInstance*> FaceMaterials;
 								TArray<int32> LODToMaterial;
 								LODToMaterial.Reserve(NumFaceLODs);
 								for (int32 Index = 0; Index < NumFaceLODs; Index++)
@@ -1394,8 +1398,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 									LODToMaterial.Add(INDEX_NONE);
 								}
 
-								FaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
-									[&FaceMaterials, &LODToMaterial](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstanceConstant* Material)
+								FaceMaterialSet.ForEachSkinMaterial<UMaterialInstance>(
+									[&FaceMaterials, &LODToMaterial](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstance* Material)
 									{
 										const int32 MaterialIndex = FaceMaterials.Add(Material);
 
@@ -1406,14 +1410,18 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 								// still contain some entries set to INDEX_NONE.
 
 								int32 FirstLODBaked = INDEX_NONE;
+								const bool bIsProduction = Quality == EMetaHumanCharacterPaletteBuildQuality::Production;
+								const bool bHideHair = Pair.Value.bHideHair;
+								const bool bForceCards = Pair.Value.bForceCards;
 
-								const bool bHideHair = false;
 								GroomPipeline->SetFaceMaterialParameters(
 									FaceMaterials,
 									LODToMaterial,
 									Item.SlotName,
 									PinnedItem->AssemblyParameters,
+									bIsProduction,
 									bHideHair,
+									bForceCards,
 									FirstLODBaked);
 
 								// LODs from FirstLODBaked onwards have had their materials changed
