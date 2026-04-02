@@ -35,6 +35,8 @@ public:
 	
 	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const override { return Visualization.DebugSettings; }
 	virtual bool IsDebug() const override { return bDebug; }
+	virtual bool IsCollectionRenderingEnabled() const override { return true; }
+	virtual bool IsVisualizationCollectionsRenderingEnabled() const override { return true; }
 #endif
 	
 	//~UPCGSettings interface implementation

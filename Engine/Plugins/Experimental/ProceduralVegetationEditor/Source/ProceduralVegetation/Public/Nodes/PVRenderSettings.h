@@ -29,5 +29,7 @@ public:
 	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const = 0;
 
 	virtual bool IsDebug() const = 0;
+	virtual bool IsCollectionRenderingEnabled() const = 0;
+	virtual bool IsVisualizationCollectionsRenderingEnabled() const = 0;
 #endif
 };

@@ -10,6 +10,7 @@
 #include "UObject/ObjectPtr.h"
 
 class UPVBaseSettings;
+class UPVBaseInteractiveTool;
 class UInteractiveToolManager;
 class UEditorInteractiveToolsContext;
 
@@ -42,6 +43,10 @@ public:
 	 * Checks if there is a tool running
 	 */
 	bool HasActiveTool();
+
+private:
+
+	void RegisterNodeTool(TSubclassOf<UPVBaseInteractiveTool> ToolClass, TSubclassOf<UPVBaseSettings> NodeClass);
 
 protected:
 	TMap<TObjectPtr<UClass>, FString> NodeSettingsToToolMapping;

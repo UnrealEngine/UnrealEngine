@@ -138,16 +138,6 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		TipVisualization.Color = FColor::Red;
 		TipVisualization.GizmoScale = 6.5f;
 
-		FPVVisualizationSettings& UserRootPositionsVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
-		UserRootPositionsVisualization.DebugType = EPVDebugType::Custom;
-		UserRootPositionsVisualization.bShowAnchorPoints = false;
-		UserRootPositionsVisualization.bDrawPointAsMesh = false;
-		UserRootPositionsVisualization.AttributeToFilter = PVImportNames::UserRootPositionsAttribute;
-		UserRootPositionsVisualization.CustomGroupToFilter = PVImportNames::UserRootPositionsGroup;
-		UserRootPositionsVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
-		UserRootPositionsVisualization.Color = FColor::Blue;
-		UserRootPositionsVisualization.GizmoScale = 10;
-
 		FPVVisualizationSettings& LabelVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 		LabelVisualization.DebugType = EPVDebugType::Custom;
 		LabelVisualization.bShowAnchorPoints = false;
@@ -157,7 +147,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		LabelVisualization.CustomPivotScaleAttributeName = PVImportNames::LabelScaleAttribute;
 		LabelVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Text;
 		LabelVisualization.Color = FColor::Black;
-		LabelVisualization.TextScale = 10.f;
+		LabelVisualization.TextScale = 30.f;
 
 		return OutVisualizationSettings;
 	});
@@ -193,23 +183,24 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return false;
 	}
 
+	const bool bVisualizeDebugCollection = ImportTexture2DOutput.DebugCollection.IsSet() && PV::Utilities::DebugModeEnabled();
+
 	// Add Combined output
 	{
 		UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 		OutVariantData->AddManagedResource(TextureVisualizationMaterialInstance);
 #if WITH_EDITOR
-		OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
-#endif
-
-		if (ImportTexture2DOutput.DebugCollection.IsSet() && PV::Utilities::DebugModeEnabled())
+		if (bVisualizeDebugCollection)
 		{
-			OutVariantData->Initialize(MoveTemp(ImportTexture2DOutput.DebugCollection.GetValue()));
+			OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.DebugCollection.GetValue(), Settings->GetDebugVisualizationSettings().VisualizationSettings);
 		}
 		else
 		{
-			OutVariantData->Initialize(MoveTemp(ImportTexture2DOutput.CombinedPlantCollection));
+			OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
 		}
+#endif
+		OutVariantData->Initialize(MoveTemp(ImportTexture2DOutput.CombinedPlantCollection));
 
 		FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 		CollectionOutput.Data = OutVariantData;
@@ -225,7 +216,14 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		// TODO: For now we add the visualization to all outputs as we cannot control which pin gets inspected
 		OutVariantData->AddManagedResource(TextureVisualizationMaterialInstance);
 #if WITH_EDITOR
-		OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
+		if (bVisualizeDebugCollection)
+		{
+			OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.DebugCollection.GetValue(), Settings->GetDebugVisualizationSettings().VisualizationSettings);
+		}
+		else
+		{
+			OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
+		}
 #endif
 
 		FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();

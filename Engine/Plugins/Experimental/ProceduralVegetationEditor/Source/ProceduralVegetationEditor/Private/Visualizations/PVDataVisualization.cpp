@@ -115,20 +115,34 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			InOutParams.Scene->HandleTogglePostProcessing();
 		}
  
-		const FManagedArrayCollection& Collection = WeakData->GetCollection();
- 
-		FBoxSphereBounds Bounds(ForceInit);
- 
-		for (const EPVRenderType& RenderType : RenderSettings->GetCurrentRenderTypes())
-		{
-			if (RenderMap.Contains(RenderType))
-			{
-				InOutParams.Scene->GetLineBatcher()->Flush();
-				RenderMap[RenderType].Execute(WeakData.Get(), Collection, InOutParams, Bounds);
+		InOutParams.Scene->GetLineBatcher()->Flush();
 
-				for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
+		FBoxSphereBounds Bounds(ForceInit);
+
+		const bool bIsCollectionRenderingEnabled = RenderSettings->IsCollectionRenderingEnabled();
+		const bool bIsVisualizationCollectionsRenderingEnabled = RenderSettings->IsVisualizationCollectionsRenderingEnabled();
+
+		if (bIsCollectionRenderingEnabled || bIsVisualizationCollectionsRenderingEnabled)
+		{
+			for (const EPVRenderType& RenderType : RenderSettings->GetCurrentRenderTypes())
+			{
+				const FPVRenderCallback* RenderCallback = RenderMap.Find(RenderType);
+				if (!ensure(RenderCallback != nullptr))
 				{
-					RenderMap[RenderType].Execute(WeakData.Get(), VisualizationCollection.Collection, InOutParams, Bounds);
+					continue;
+				}
+
+				if (bIsCollectionRenderingEnabled)
+				{
+					RenderCallback->Execute(WeakData.Get(), WeakData->GetCollection(), InOutParams, Bounds);
+				}
+
+				if (bIsVisualizationCollectionsRenderingEnabled)
+				{
+					for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
+					{
+						RenderCallback->Execute(WeakData.Get(), VisualizationCollection.Collection, InOutParams, Bounds);
+					}
 				}
 			}
 		}

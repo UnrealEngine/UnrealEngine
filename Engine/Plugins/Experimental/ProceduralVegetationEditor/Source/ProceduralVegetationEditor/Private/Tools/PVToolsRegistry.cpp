@@ -8,19 +8,13 @@
 #include "Contexts/PVToolContext.h"
 
 #include "Nodes/PVSkeletonEditSettings.h"
+#include "Nodes/PVTexture2DImporterSettings.h"
 
 #include "NodeTools/PVColliderTransformTool.h"
 #include "NodeTools/PVSkeletonEditTool.h"
+#include "NodeTools/PVTexture2DImporterTool.h"
 
 #include "Tools/EdModeInteractiveToolsContext.h"
-
-#define REGISTER_PVE_TOOL(Tool, Node)																								\
-	{																																\
-		UPVToolBuilder* const ToolBuilder = NewObject<UPVToolBuilder>(ToolsContext);												\
-		ToolBuilder->ToolClass = Tool::StaticClass();																				\
-		ToolManager->RegisterToolType(Tool::StaticClass()->GetName(), ToolBuilder);													\
-		NodeSettingsToToolMapping.Add(Node::StaticClass(), Tool::StaticClass()->GetName());											\
-	}
 
 FPVToolsRegistry::FPVToolsRegistry(const TObjectPtr<UEditorInteractiveToolsContext>& InToolsContext)
 	: ToolsContext(InToolsContext)
@@ -34,8 +28,9 @@ void FPVToolsRegistry::RegisterTools()
 {
 	check(ToolsContext);
 
-	REGISTER_PVE_TOOL(UPVColliderTransformTool, UPVObjectInteractionSettings);
-	REGISTER_PVE_TOOL(UPVSkeletonEditTool, UPVSkeletonEditSettings);
+	RegisterNodeTool(UPVColliderTransformTool::StaticClass(), UPVObjectInteractionSettings::StaticClass());
+	RegisterNodeTool(UPVSkeletonEditTool::StaticClass(), UPVSkeletonEditSettings::StaticClass());
+	RegisterNodeTool(UPVTexture2DImporterTool::StaticClass(), UPVTexture2DImporterSettings::StaticClass());
 }
 
 void FPVToolsRegistry::UnregisterTools()
@@ -95,4 +90,22 @@ bool FPVToolsRegistry::ShutdownCurrentTool(const EToolShutdownType ShutdownType)
 bool FPVToolsRegistry::HasActiveTool()
 {
 	return ToolManager->HasActiveTool(EToolSide::Left);
+}
+
+void FPVToolsRegistry::RegisterNodeTool(TSubclassOf<UPVBaseInteractiveTool> ToolClass, TSubclassOf<UPVBaseSettings> NodeClass)
+{
+	if (!ensure(ToolClass && NodeClass))
+	{
+		return;
+	}
+
+	if (!ensure(!NodeSettingsToToolMapping.Contains(NodeClass)))
+	{
+		return;
+	}
+
+	UPVToolBuilder* const ToolBuilder = NewObject<UPVToolBuilder>(ToolsContext);
+	ToolBuilder->ToolClass = ToolClass;
+	ToolManager->RegisterToolType(ToolClass->GetName(), ToolBuilder);
+	NodeSettingsToToolMapping.Add(NodeClass, ToolClass->GetName());
 }

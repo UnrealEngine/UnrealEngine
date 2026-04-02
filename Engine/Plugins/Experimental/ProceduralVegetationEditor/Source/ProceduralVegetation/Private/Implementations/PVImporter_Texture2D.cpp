@@ -1014,8 +1014,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
-	const float HypotenuseLength = FMath::Sqrt(InParams.Scale * InParams.Scale * 2);
-	const FVector VisualizationOffset = FVector(0, -InParams.Scale / 2, HypotenuseLength);
+	const FVector VisualizationOffset = FVector(0, -InParams.Scale / 2, 25.f);
 
 	// Add end points visualization before applying root points as that transforms the DynamicMesh
 	AddDynamicMeshVerticesToCollection(

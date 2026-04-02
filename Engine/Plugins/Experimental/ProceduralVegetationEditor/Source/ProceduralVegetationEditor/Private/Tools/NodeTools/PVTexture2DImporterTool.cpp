@@ -1,0 +1,203 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PVTexture2DImporterTool.h"
+
+#include "Nodes/PVTexture2DImporterSettings.h"
+
+#include "BaseBehaviors/ClickDragBehavior.h"
+#include "HitProxies.h"
+#include "UnrealClient.h"
+#include "InteractiveToolManager.h"
+#include "PrimitiveDrawInterface.h"
+
+#define LOCTEXT_NAMESPACE "PVTexture2DImportTool"
+
+namespace PVTexture2DImporterTool
+{
+	class HPVRootPointProxy : public HHitProxy
+	{
+		DECLARE_HIT_PROXY();
+
+	public:
+		const int32 PlantIndex = INDEX_NONE;
+		const bool bIsRotation = false;
+
+		HPVRootPointProxy(const int32 InPlantIndex, const bool bInIsRotation)
+			: HHitProxy(HPP_Wireframe)
+			, PlantIndex(InPlantIndex)
+			, bIsRotation(bInIsRotation)
+		{
+		}
+
+		virtual EMouseCursor::Type GetMouseCursor() override
+		{
+			return EMouseCursor::GrabHand;
+		}
+	};
+
+	IMPLEMENT_HIT_PROXY(HPVRootPointProxy, HHitProxy)
+
+	template<typename Vector3dType = float, typename Vector2dType = float>
+	UE::Math::TVector<Vector3dType> UVToVec3(const UE::Math::TVector2<Vector2dType>& Vec2D, float Scale)
+	{
+		return UE::Math::TVector<Vector3dType>(0, Vec2D.X * Scale - Scale / 2.0, (1.0 - Vec2D.Y) * Scale + 25.0);
+	}
+
+	template<typename Vector2dType = float, typename Vector3dType = float>
+	UE::Math::TVector2<Vector2dType> Vec3ToUV(const UE::Math::TVector<Vector3dType>& Vec3D, float Scale)
+	{
+		if (FMath::IsNearlyZero(Scale))
+		{
+			return UE::Math::TVector2<Vector2dType>::ZeroVector;
+		}
+		return UE::Math::TVector2<Vector2dType>((Vec3D.Y + Scale / 2.0) / Scale, 1.0 - (Vec3D.Z - 25.0) / Scale);
+	}
+}
+
+UPVTexture2DImporterTool::UPVTexture2DImporterTool()
+{
+	SetFlags(RF_Transactional);
+}
+
+void UPVTexture2DImporterTool::Setup()
+{
+	Super::Setup();
+
+	UClickDragInputBehavior* DragBehavior = NewObject<UClickDragInputBehavior>(this);
+	DragBehavior->Initialize(this);
+	AddInputBehavior(DragBehavior);
+}
+
+void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
+{
+	using namespace PVTexture2DImporterTool;
+
+	const TObjectPtr<UPVTexture2DImporterSettings> Texture2DImporterSettings = GetNodeSettings<UPVTexture2DImporterSettings>();
+	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
+
+	const FPVImportTexture2DParams& ImportTexture2DParams = Texture2DImporterSettings->Params;
+
+	constexpr float ScaleFactor = 0.15f;
+	const float GizmoScale = ImportTexture2DParams.Scale * ScaleFactor;
+	for (int32 PlantIndex = 0; PlantIndex < ImportTexture2DParams.PlantSettings.Num(); ++PlantIndex)
+	{
+		const FPVImportTexture2DPlantSettings& PlantSettings = ImportTexture2DParams.PlantSettings[PlantIndex];
+		const FVector3f RootPointPosition = UVToVec3(PlantSettings.RootPosition, ImportTexture2DParams.Scale);
+
+		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, false));
+		PDI->DrawPoint(FVector(RootPointPosition), FColor::Blue, 0.2f * GizmoScale, SDPG_Foreground);
+		PDI->SetHitProxy(nullptr);
+
+		const float RotationRad = FMath::DegreesToRadians(PlantSettings.Rotation);
+		const FVector RotationDir(0.f, -FMath::Sin(RotationRad), FMath::Cos(RotationRad));
+		const FVector RotationGizmoEndPoint = FVector(RootPointPosition) + RotationDir * GizmoScale;
+
+		PDI->DrawLine(FVector(RootPointPosition), RotationGizmoEndPoint, FColor::Orange, SDPG_Foreground, 0.025f * GizmoScale);
+		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, true));
+		PDI->DrawPoint(RotationGizmoEndPoint, FColor::Orange, 0.15f * GizmoScale, SDPG_Foreground);
+		PDI->SetHitProxy(nullptr);
+	}
+}
+
+FInputRayHit UPVTexture2DImporterTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
+{
+	using namespace PVTexture2DImporterTool;
+
+	if (FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
+	{
+		const HHitProxy* HitProxy = Viewport->GetHitProxy(PressPos.ScreenPosition.X, PressPos.ScreenPosition.Y);
+		if (HitProxy && HitProxy->IsA(HPVRootPointProxy::StaticGetType()))
+		{
+			return FInputRayHit(1.f);
+		}
+	}
+	return FInputRayHit();
+}
+
+void UPVTexture2DImporterTool::OnClickPress(const FInputDeviceRay& PressPos)
+{
+	using namespace PVTexture2DImporterTool;
+
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	if (!Viewport)
+	{
+		return;
+	}
+
+	const HHitProxy* HitProxy = Viewport->GetHitProxy(PressPos.ScreenPosition.X, PressPos.ScreenPosition.Y);
+	if (HitProxy && HitProxy->IsA(HPVRootPointProxy::StaticGetType()))
+	{
+		const HPVRootPointProxy* RootPointProxy = static_cast<const HPVRootPointProxy*>(HitProxy);
+		DraggedPlantIndex = RootPointProxy->PlantIndex;
+		bDraggingRotation = RootPointProxy->bIsRotation;
+		GetToolManager()->BeginUndoTransaction(bDraggingRotation ? LOCTEXT("RotatePlant", "Rotate Plant") : LOCTEXT("MoveRootPoint", "Move Root Point"));
+		GetNodeSettings<UPVTexture2DImporterSettings>()->Modify();
+	}
+}
+
+void UPVTexture2DImporterTool::OnClickDrag(const FInputDeviceRay& DragPos)
+{
+	using namespace PVTexture2DImporterTool;
+
+	const TObjectPtr<UPVTexture2DImporterSettings> Settings = GetNodeSettings<UPVTexture2DImporterSettings>();
+
+	if (DraggedPlantIndex == INDEX_NONE || !Settings->Params.PlantSettings.IsValidIndex(DraggedPlantIndex))
+	{
+		return;
+	}
+
+	// All root points lie in the plane at X=0 in world space (UVToVec3 always produces X=0).
+	// Intersect the drag ray with that plane to find where the cursor is in 3D.
+	const FRay& WorldRay = DragPos.WorldRay;
+	if (FMath::IsNearlyZero(WorldRay.Direction.X))
+	{
+		return;
+	}
+
+	const float T = -WorldRay.Origin.X / WorldRay.Direction.X;
+	if (T < 0.f)
+	{
+		return;
+	}
+
+	const float Scale = Settings->Params.Scale;
+	const FVector2f HitPointUV = Vec3ToUV(FVector3f(WorldRay.PointAt(T)), Scale);
+
+	FPVImportTexture2DPlantSettings& PlantSettings = Settings->Params.PlantSettings[DraggedPlantIndex];
+
+	if (bDraggingRotation)
+	{
+		const FVector2f Offset = PlantSettings.RootPosition - HitPointUV;
+		PlantSettings.Rotation = FMath::RadiansToDegrees(FMath::Atan2(Offset.X, Offset.Y));
+	}
+	else
+	{
+		PlantSettings.RootPosition = FVector2f(
+			FMath::Clamp(HitPointUV.X, 0.f, 1.f),
+			FMath::Clamp(HitPointUV.Y, 0.f, 1.f)
+		);
+	}
+}
+
+void UPVTexture2DImporterTool::OnClickRelease(const FInputDeviceRay& ReleasePos)
+{
+	EndClickDragBehavior();
+}
+
+void UPVTexture2DImporterTool::OnTerminateDragSequence()
+{
+	EndClickDragBehavior();
+}
+
+void UPVTexture2DImporterTool::EndClickDragBehavior()
+{
+	if (DraggedPlantIndex != INDEX_NONE)
+	{
+		GetNodeSettings()->PostEditChange();
+		GetToolManager()->EndUndoTransaction();
+		DraggedPlantIndex = INDEX_NONE;
+		bDraggingRotation = false;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
