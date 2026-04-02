@@ -467,6 +467,7 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			V_DIE_IF(DestSlot.CanDefQuickly() || SrcSlot.CanDefQuickly());
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
+			V_DIE_IF(SrcValue.IsPlaceholder());
 			if (bTransactional)
 			{
 				DestSlot.SetTransactionally(Context, SrcValue);
@@ -680,6 +681,10 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 			V_RETURN(*Function);
 		}
 		V_RETURN(Verse::VFunction::New(Context, Function->Procedure.Get(), Self, Function->ParentScope.Get()));
+	}
+	else if (Value.IsPlaceholder())
+	{
+		return {Verse::FOpResult::Block, Value};
 	}
 	else
 	{

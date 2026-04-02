@@ -206,7 +206,6 @@ public:
 
 private:
 	//~ Begin UObject interface
-	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	virtual bool IsAsset() const override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -339,9 +338,6 @@ public:
 
 	// The VShape representing this class's layout. This is a placeholder before linking.
 	Verse::VRestValue Shape{0};
-
-	// A pointer to the CDO. This is a placeholder before its Verse constructor has run.
-	Verse::VRestValue ConstructedDefaultObject{0};
 
 	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 

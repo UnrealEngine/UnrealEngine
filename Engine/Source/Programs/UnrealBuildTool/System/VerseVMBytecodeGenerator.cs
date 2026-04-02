@@ -1219,25 +1219,6 @@ namespace UnrealBuildTool
 			Inst("JumpIfDefaultSubObject")
 				.Arg("Object", Role.Use)
 				.Jump("OnDefaultSubObject");
-			Inst("BeginDefaultConstructor")
-				.Arg("Object", Role.Use);
-			Inst("EndDefaultConstructor")
-				.Arg("Object", Role.Use)
-				.Arg("ConstructedToken", Role.Use)
-				.Suspends();
-			Inst("RequireConcreteDefaultField")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("Object", Role.Use)
-				.Arg("FieldInitialized", Role.Use)
-				.Arg("FieldValue", Role.Use)
-				.CapturesReturnEffectToken()
-				.Suspends();
-			Inst("MoveConcreteDefaultObject")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("Outgoing", Role.UnifyDef)
-				.Arg("Incoming", Role.UnifyDef)
-				.Arg("Source", Role.Use)
-				.Suspends();
 			Inst("BeginModule")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Package", Role.Use)
@@ -1302,14 +1283,12 @@ namespace UnrealBuildTool
 					.Suspends();
 			}
 			Inst("UnifyField")
-				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
 				.CapturesReturnEffectToken()
 				.Suspends();
 			Inst("InitializeVar")
-				.Arg("Dest", Role.UnifyDef)
 				.Arg("TokenDest", Role.UnifyDef)
 				.Arg("Token", Role.Use)
 				.Arg("Object", Role.Use)

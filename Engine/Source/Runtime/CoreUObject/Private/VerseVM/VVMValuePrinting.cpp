@@ -70,7 +70,7 @@ void VValue::AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& 
 
 	if (IsInt())
 	{
-		if (IsCellFormat(Format) && (*this == VValue::EffectDoneMarker() || *this == VValue::CreateFieldMarker() || *this == VValue::ConstructedMarker()))
+		if (IsCellFormat(Format) && (*this == VValue::EffectDoneMarker() || *this == VValue::CreateFieldMarker()))
 		{
 			AsInt().AppendHexToString(Builder);
 		}

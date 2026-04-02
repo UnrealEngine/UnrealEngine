@@ -10,6 +10,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
@@ -303,13 +304,6 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 
 	VEmergentType& EmergentType = GetOrCreateEmergentTypeForNativeStruct(Context);
 	VNativeStruct& NewObject = VNativeStruct::NewUninitialized(Context, EmergentType);
-
-	// TODO(SOL-7928): Remove this check. It is a hack for BPVM compatibility.
-	if (EnumHasAllFlags(FInstantiationScope::Context.Flags, RF_ArchetypeObject))
-	{
-		NewObject.Misc2 |= VCell::ArchetypeTag;
-	}
-
 	return VNativeConstructorWrapper::New(Context, *this, NewObject);
 }
 
@@ -347,6 +341,8 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 		}
 		if (bInstanceSubobjects)
 		{
+			V_DIE_UNLESS(Class->GetDefaultObject(false) != nullptr);
+
 			// Initialize properties, and instance subobjects, but do not run blocks.
 			EObjectInitializerOptions Options = EObjectInitializerOptions::InitializeProperties;
 			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::None);
@@ -1258,30 +1254,50 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 		MarkSuperFieldsCreatedFunction.Set(Context, &VFunction::New(Context, NativeProcedure, VValue()));
 	}
 
+	FInstantiationScope InitCtx(FInstantiationContext(CDO, RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject));
 	FPackageScope PackageScope = Context.SetCurrentPackage(Package.Get());
 
 	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *this, CDO);
-	VFunction::Args Arguments{
-		/*CreateFieldToken = */ VValue::CreateFieldMarker(),
-		/*OutConstructedToken = */ VValue::Placeholder(VPlaceholder::New(Context, 0)),
-		/*InConstructedToken = */ Self,
-		/*SkipBlocks = */ GlobalTrue(),
-		/*InitSuper = */ *MarkSuperFieldsCreatedFunction};
-	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), {}, {});
+	VValue CreateFieldToken = VValue::CreateFieldMarker();
+	VValue SkipBlocks = GlobalTrue();
+	VValue InitSuper = *MarkSuperFieldsCreatedFunction;
+	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, {CreateFieldToken, SkipBlocks, InitSuper});
 	if (!Result.IsReturn())
 	{
+		V_DIE_UNLESS(Result.IsError());
 		return Result;
 	}
 
+	// Ensure all default initializers have run.
+	// Note that this does not ensure all placeholders are resolved, particularly in subobjects,
+	// which is checked on-demand by FVRestValueProperty::CopyValuesInternal and InstanceSubobjects.
+	V_DIE_UNLESS(Result.Value == VValue::CreateFieldMarker());
+	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+	int32 BaseIndex = 0;
+	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
+		[&](VArchetype::VEntry& Entry, int32, VClass&) {
+			if (Entry.HasDefaultValueExpression())
+			{
+				int32 FieldIndex = Shape.GetFieldIndex(*Entry.Name);
+				V_DIE_UNLESS(Self.LoadField(Context, FieldIndex).IsUninitialized());
+			}
+		});
+
+#if WITH_EDITORONLY_DATA
+	VerseClass->TrackDefaultInitializedProperties(CDO);
+#endif
+
+	FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
+
 #if WITH_METADATA
-	Result = Context.Close([&] {
-		UVerseClass::PrePopulateVerseFields(VerseClass, CDO);
-	});
+	Result = Context.Close([&] { UVerseClass::PrePopulateVerseFields(VerseClass, CDO); });
 	if (!Result.IsReturn())
 	{
 		return Result;
 	}
 #endif // WITH_METADATA
+
+	UVerseClass::RenameDefaultSubobjects(CDO);
 
 	return {FOpResult::Return};
 }
@@ -1447,13 +1463,10 @@ static bool Construct(
 	EValueJSONFormat Format)
 {
 	bool bSkipBlocks = Format == EValueJSONFormat::Persistence;
-	VFunction::Args Arguments{
-		/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
-		/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
-		/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
-		/*SkipBlocks = */ bSkipBlocks ? VValue(GlobalTrue()) : VValue(),
-		/*InitSuper = */ {}};
-	FOpResult Result = Class.GetConstructor().InvokeWithSelf(Context, Object, MoveTemp(Arguments));
+	VValue CreateFieldToken = VValue::CreateFieldMarker();
+	VValue SkipBlocks = bSkipBlocks ? GlobalTrue() : VValue();
+	VValue InitSuper = VValue();
+	FOpResult Result = Class.GetConstructor().InvokeWithSelf(Context, Object, {CreateFieldToken, SkipBlocks, InitSuper});
 	if (!Result.IsReturn())
 	{
 		return false;

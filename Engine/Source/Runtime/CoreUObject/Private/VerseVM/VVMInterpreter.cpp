@@ -3197,199 +3197,6 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult RequireConcreteDefaultFieldImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		const VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		EExecutionLoopKind ExecutionLoopKind)
-	{
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
-		{
-			// VObject::LoadField() can call into VNativeRef::PeekStruct(), which
-			// can switch to the closed. See SOL-8852.
-			// TODO(SOL-8863): The call to VObject::LoadField() could be avoided
-			// by recursively walking the fields in-place and just looking for
-			// VValue-based properties. This could avoid the call into the closed
-			// and remove the need to require a concrete effect token.
-			BumpEffectEpoch();
-			REQUIRE_CONCRETE(IncomingEffectToken);
-		}
-
-		VValue ObjectOperand = GetOperand(Op.Object);
-		REQUIRE_CONCRETE(ObjectOperand);
-
-		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			VValue Object = ObjectWrapper->WrappedObject();
-			bool bArchetype;
-			if (UObject* NativeObject = Object.ExtractUObject())
-			{
-				bArchetype = NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject);
-			}
-			else if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
-			{
-				bArchetype = NativeStruct->Misc2 & VCell::ArchetypeTag;
-			}
-			else
-			{
-				V_DIE("Unexpected wrapped object");
-			}
-			if (bArchetype)
-			{
-				VValue FieldInitialized = GetOperand(Op.FieldInitialized);
-				REQUIRE_CONCRETE(FieldInitialized);
-
-				VValue FieldValue = GetOperand(Op.FieldValue);
-				FOpResult Result = RequireConcreteFieldValue(FieldValue);
-				if (!Result.IsReturn())
-				{
-					return Result;
-				}
-			}
-		}
-
-		DEF(Op.Dest, ObjectOperand);
-
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
-		{
-			DEF(EffectToken, IncomingEffectToken);
-		}
-
-		return {FOpResult::Return};
-	}
-
-	// Ensure FieldValue is sufficiently concrete for FVRestValueProperty::CopyValuesInternal and InstanceSubobjects
-	FOpResult RequireConcreteFieldValue(VValue FieldValue)
-	{
-		REQUIRE_CONCRETE(FieldValue);
-		V_DIE_IF(FieldValue.IsCellOfType<VRef>());
-		if (VObject* Struct = FieldValue.DynamicCast<VObject>(); Struct && Struct->IsStruct())
-		{
-			VEmergentType* EmergentType = Struct->GetEmergentType();
-			if (EmergentType->Shape)
-			{
-				for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
-				{
-					FOpResult Result = Struct->LoadField(Context, *EmergentType, &It->Value);
-					V_DIE_UNLESS(Result.IsReturn());
-					FOpResult FieldResult = RequireConcreteFieldValue(Result.Value);
-					if (!FieldResult.IsReturn())
-					{
-						return FieldResult;
-					}
-				}
-			}
-		}
-		else if (VArrayBase* Array = FieldValue.DynamicCast<VArrayBase>())
-		{
-			for (uint32 Index = 0; Index < Array->Num(); ++Index)
-			{
-				FOpResult Result = RequireConcreteFieldValue(Array->GetValue(Index));
-				if (!Result.IsReturn())
-				{
-					return Result;
-				}
-			}
-		}
-		else if (VMapBase* Map = FieldValue.DynamicCast<VMapBase>())
-		{
-			for (TPair<VValue, VValue> Entry : *Map)
-			{
-				FOpResult KeyResult = RequireConcreteFieldValue(Entry.Key);
-				if (!KeyResult.IsReturn())
-				{
-					return KeyResult;
-				}
-				FOpResult ValueResult = RequireConcreteFieldValue(Entry.Value);
-				if (!ValueResult.IsReturn())
-				{
-					return ValueResult;
-				}
-			}
-		}
-		else if (VOption* Option = FieldValue.DynamicCast<VOption>())
-		{
-			FOpResult Result = RequireConcreteFieldValue(Option->GetValue());
-			if (!Result.IsReturn())
-			{
-				return Result;
-			}
-		}
-		return {FOpResult::Return};
-	}
-
-	template <typename OpType>
-	FOpResult MoveConcreteDefaultObjectImpl(OpType& Op)
-	{
-		VValue ObjectOperand = GetOperand(Op.Source);
-		REQUIRE_CONCRETE(ObjectOperand);
-
-		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			VValue Object = ObjectWrapper->WrappedObject();
-			bool bArchetype;
-			if (UObject* NativeObject = Object.ExtractUObject())
-			{
-				bArchetype = NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject);
-			}
-			else if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
-			{
-				bArchetype = NativeStruct->Misc2 & VCell::ArchetypeTag;
-			}
-			else
-			{
-				V_DIE("Unexpected wrapped object");
-			}
-			if (bArchetype)
-			{
-				VValue OutgoingOperand = GetOperand(Op.Outgoing);
-				DEF(Op.Dest, OutgoingOperand);
-				DEF(Op.Incoming, ObjectOperand);
-				return {FOpResult::Return};
-			}
-		}
-
-		DEF(Op.Dest, ObjectOperand);
-		DEF(Op.Outgoing, VValue::ConstructedMarker());
-		DEF(Op.Incoming, VValue::ConstructedMarker());
-		return {FOpResult::Return};
-	}
-
-	template <typename OpType>
-	FOpResult EndDefaultConstructorImpl(OpType& Op)
-	{
-		VValue ObjectOperand = GetOperand(Op.ConstructedToken);
-		REQUIRE_CONCRETE(ObjectOperand);
-
-		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			if (UObject* Object = ObjectWrapper->WrappedObject().ExtractUObject())
-			{
-				if (Object->HasAnyFlags(RF_ClassDefaultObject))
-				{
-					if (UVerseClass* VerseClass = Cast<UVerseClass>(Object->GetClass()))
-					{
-#if WITH_EDITORONLY_DATA
-						VerseClass->TrackDefaultInitializedProperties(Object);
-#endif
-
-						FOverridableManager::Get().Disable(Object, /*bPropagateToSubObjects*/ true);
-
-						UVerseClass::RenameDefaultSubobjects(Object);
-
-						ECompares Compares = DefTrailed(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
-						V_DIE_UNLESS(Compares == ECompares::Eq);
-					}
-				}
-			}
-		}
-
-		return {FOpResult::Return};
-	}
-
 	template <typename OpType>
 	FOpResult EndModuleDataImpl(OpType& Op)
 	{
@@ -3496,20 +3303,6 @@ class AUTORTFM_DISABLE FInterpreter
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 				{
 					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
-					if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
-					{
-						VRestValue& CDO = VerseClass->ConstructedDefaultObject;
-						if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(VerseClass))
-						{
-							VValue Placeholder = CDO.Get(Context);
-							Placeholder.AsPlaceholder().AddRef(Context);
-							REQUIRE_CONCRETE(Placeholder);
-						}
-						else
-						{
-							REQUIRE_CONCRETE(CDO.Get(Context));
-						}
-					}
 				}
 
 				if (!verse::CanAllocateUObjects())
@@ -3977,8 +3770,6 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE("Unsupported object operand to UnifyField");
 		}
 
-		DEF(Op.Dest, GlobalFalse());
-
 		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
 		{
 			DEF(EffectToken, IncomingEffectToken);
@@ -4027,9 +3818,8 @@ class AUTORTFM_DISABLE FInterpreter
 			return {FOpResult::Error};
 		}
 
-		// Lookup the value for Op.Dest early, as CallSetter() may change
+		// Lookup the value for Op.TokenDest early, as CallSetter() may change
 		// the frame, resulting in an incorrect register lookup.
-		auto& DestValue = ValueForOp(Op.Dest);
 		auto& TokenDestValue = ValueForOp(Op.TokenDest);
 		VValue TokenOperand = GetOperand(Op.Token);
 
@@ -4211,9 +4001,8 @@ class AUTORTFM_DISABLE FInterpreter
 		// immediately. Instead, the frame is setup for the call and the PC is
 		// set to the setter function. If the setter suspends, then we will
 		// define Op.Dest too early, allowing instructions that should wait on
-		// Op.Dest to run before the setter has complete. We need only define
-		// Op.Dest once the setter has complete.
-		DEF(DestValue, GlobalFalse());
+		// Op.TokenDest to run before the setter has complete. We need only define
+		// Op.TokenDest once the setter has complete.
 		DEF(TokenDestValue, TokenOperand);
 		return {FOpResult::Return};
 	}
@@ -5278,8 +5067,6 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(NewClass)
 	OP(BindNativeClass)
-	OP_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP(MoveConcreteDefaultObject)
 	OP(EndModuleData)
 
 	BEGIN_OP_CASE(ConstructNativeDefaultObject)
@@ -5335,43 +5122,6 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 	END_OP_CASE(JumpIfDefaultSubObject)
-
-	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
-	// This is currently the case because CallWithSelf requires a concrete Self.
-	BEGIN_OP_CASE(BeginDefaultConstructor)
-	{
-		VValue ObjectOperand = GetOperand(Op.Object);
-		V_DIE_IF(ObjectOperand.IsPlaceholder());
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			if (UObject* Object = Wrapper->WrappedObject().ExtractUObject())
-			{
-				if (Object->HasAnyFlags(RF_ClassDefaultObject))
-				{
-					InstantiationContext.Emplace(FInstantiationContext{.Outer = Object, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
-				}
-			}
-		}
-	}
-	END_OP_CASE(BeginDefaultConstructor)
-	BEGIN_OP_CASE(EndDefaultConstructor)
-	{
-		VValue SelfOperand = GetOperand(Op.Object);
-		V_DIE_IF(SelfOperand.IsPlaceholder());
-		if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
-			{
-				if (Object->HasAnyFlags(RF_ClassDefaultObject))
-				{
-					InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
-				}
-			}
-		}
-
-		OP_IMPL_HELPER(EndDefaultConstructorImpl)
-	}
-	END_OP_CASE(EndDefaultConstructor)
 
 	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	BEGIN_OP_CASE(BeginModule)
@@ -6265,9 +6015,6 @@ class AUTORTFM_DISABLE FInterpreter
 
 						OP(NewClass)
 						OP(BindNativeClass)
-						OP(EndDefaultConstructor)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, EExecutionLoopKind::Suspension)
-						OP(MoveConcreteDefaultObject)
 						OP(EndModuleData)
 
 						OP(LoadConstructor)

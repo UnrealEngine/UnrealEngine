@@ -96,11 +96,6 @@ struct VValue
 		return FromInt32(static_cast<int32>(0xc2ea7e));
 	}
 
-	static VValue ConstructedMarker()
-	{
-		return FromInt32(static_cast<int32>(0x5e7));
-	}
-
 	// Copy constructor/assignment operator
 	constexpr VValue(const VValue& Copyee)
 		: EncodedBits(Copyee.EncodedBits)

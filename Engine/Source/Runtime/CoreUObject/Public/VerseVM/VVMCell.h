@@ -66,14 +66,11 @@ struct VCell
 	mutable std::atomic<uint8> Mutex{0};
 	// The first bit of Misc2 being set indicates this cell is deeply mutable.
 	static constexpr uint8 DeeplyMutableTag = 1;
-	// The second bit of Misc2 being set indicates this cell is a subobject of a CDO.
-	// TODO(SOL-7928): Remove this bit. It is a hack for BPVM compatibility.
-	static constexpr uint8 ArchetypeTag = 2;
-	// The third bit of Misc2 being set indicates a melted VNativeStruct.
+	// The second bit of Misc2 being set indicates a melted VNativeStruct.
 	// Note: This is being used by VNativeStructs to avoid creating Ref's for
 	// all of their fields when melting which is what Verse semantics prescribe. Instead,
 	// we check this when loading fields from a VNativeStruct and create Refs as needed.
-	static constexpr uint8 MeltedNativeStructTag = 4;
+	static constexpr uint8 MeltedNativeStructTag = 2;
 	union
 	{
 		struct

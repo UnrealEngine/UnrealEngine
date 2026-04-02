@@ -266,21 +266,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 }
 
-void UVerseClass::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	if (Ar.IsLoading())
-	{
-		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-
-		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
-		ConstructedDefaultObject.Set(Context, GetDefaultObject(/*bCreateIfNeeded*/ false));
-	}
-#endif
-}
-
 void UVerseClass::PreloadChildren(FArchive& Ar)
 {
 #if WITH_VERSE_BPVM
@@ -948,13 +933,10 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 
 			if (Verse::CVarUObjectLeniency.GetValueOnAnyThread())
 			{
-				Verse::VFunction::Args Arguments{
-					/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
-					/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
-					/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
-					/*SkipBlocks = */ {},
-					/*InitSuper = */ {}};
-				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Wrapper, MoveTemp(Arguments));
+				Verse::VValue CreateFieldToken = Verse::VValue::CreateFieldMarker();
+				Verse::VValue SkipBlocks = Verse::VValue();
+				Verse::VValue InitSuper = Verse::VValue();
+				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Wrapper, {CreateFieldToken, SkipBlocks, InitSuper});
 			}
 			else
 			{
@@ -1714,7 +1696,6 @@ void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Col
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseClass* This = static_cast<UVerseClass*>(InThis);
 	Collector.AddReferencedVerseValue(This->Shape);
-	Collector.AddReferencedVerseValue(This->ConstructedDefaultObject);
 }
 #endif
 
@@ -1941,7 +1922,6 @@ UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Shape.Reset(0);
-	ConstructedDefaultObject.Reset(0);
 #endif
 
 	FStaleClassInfo StaleState;
