@@ -26,8 +26,6 @@ void FChaosClothAssetSimulationCollisionConfigNode::AddProperties(FPropertyHelpe
 {
 	PropertyHelper.SetPropertyBool(this, &bUseCCD);
 	PropertyHelper.SetPropertyWeighted(this, &InnerCollisionThickness);
-
-	PropertyHelper.SetProperty(this, &ProximityStiffness);
 	
 	PropertyHelper.SetFabricProperty(FName(TEXT("CollisionThickness")), CollisionThicknessImported,
 		[](UE::Chaos::ClothAsset::FCollectionClothFabricFacade& FabricFacade)-> float
