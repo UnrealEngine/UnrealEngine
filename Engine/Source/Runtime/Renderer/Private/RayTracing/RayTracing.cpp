@@ -1008,23 +1008,26 @@ namespace RayTracing
 
 					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometry(Geometry);
 
-					if (Geometry->IsEvicted())
+					if (!ensureMsgf(!Geometry->IsEvicted(),
+						TEXT("Dynamic ray tracing instance skipped because geometry '%s' is evicted."),
+						*GeometryInitializer.DebugName.ToString()))
 					{
 						continue;
 					}
 
-					// If geometry still has pending build request then add to list which requires a force build
-					if (Geometry->HasPendingBuildRequest())
+					if (!ensureMsgf(!Geometry->HasPendingBuildRequest(),
+						TEXT("Dynamic ray tracing instance skipped because geometry '%s' has a pending build request."),
+						*GeometryInitializer.DebugName.ToString()))
 					{
-						RayTracingScene.GeometriesToBuild.Add(Geometry);
+						continue;
 					}
 
 					TConstArrayView<FMeshBatch> InstanceMaterials = Instance.GetMaterials();
 
 					// Validate the material/segment counts
 					if (!ensureMsgf(InstanceMaterials.Num() <= NumSegments,
-						TEXT("Ray tracing material assignment validation failed for geometry '%s'. "
-							"Instance.GetMaterials().Num() = %d, GeometryInitializer.Segments.Num() = %d."),
+						TEXT("Ray tracing material assignment validation failed for geometry '%s'. ")
+						TEXT("Instance.GetMaterials().Num() = %d, GeometryInitializer.Segments.Num() = %d."),
 						*GeometryInitializer.DebugName.ToString(), InstanceMaterials.Num(),
 						NumSegments))
 					{

@@ -211,9 +211,6 @@ public:
 
 	// Public members for initial refactoring step (previously were public members of FViewInfo).
 
-	// Geometries which still have a pending build request but are used this frame and require a force build.
-	TArray<const FRayTracingGeometry*> GeometriesToBuild;
-
 	uint8 LightingChannelAndMask = 0xFF;
 
 	UE::Tasks::FTask InitTask; // Task to asynchronously call BuildInitializationData()

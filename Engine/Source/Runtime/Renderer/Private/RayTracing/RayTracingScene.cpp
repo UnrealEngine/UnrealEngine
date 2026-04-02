@@ -1216,8 +1216,6 @@ void FRayTracingScene::Reset()
 
 	InstanceStatsBuffer = nullptr;
 
-	GeometriesToBuild.Reset();
-
 	Allocator.Flush();
 
 	LightingChannelAndMask = 0xFF;
@@ -1247,8 +1245,6 @@ void FRayTracingScene::EndFrame()
 				LayerView.RayTracingScenePooledBuffer = nullptr;
 			}
 		}
-
-		GeometriesToBuild.Empty();
 
 		ReleaseFeedbackReadbackBuffers();
 		ReleaseReadbackBuffers();
