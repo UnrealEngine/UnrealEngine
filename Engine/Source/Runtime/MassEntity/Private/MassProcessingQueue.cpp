@@ -156,13 +156,6 @@ namespace UE::Mass
 			FPlatformProcess::YieldCycles(1);
 		}
 
-		// this needs to happen after the ProcessingScope is destroyed:
-		if (OnPreCommandFlushNotification)
-		{
-			// this will unlock observers so they execute when commands are flushed:
-			OnPreCommandFlushNotification();
-		}
-
 		//@todo: Command buffers need to be merged to sort them, but it would probably be faster to
 			//	 sort them in place and process the commands directly. This would need a multi-container 
 			//	 sort method.
@@ -175,6 +168,13 @@ namespace UE::Mass
 		while (CommandBufferPool.Num() > 0)
 		{
 			ExecutionContext.Defer().MoveAppend(*CommandBufferPool.Pop());
+		}
+
+		// this needs to happen after the ProcessingScope is destroyed:
+		if (OnPreCommandFlushNotification)
+		{
+			// this will unlock observers so they execute when commands are flushed:
+			OnPreCommandFlushNotification();
 		}
 
 		ExecutionContext.SetFlushDeferredCommands(true);
