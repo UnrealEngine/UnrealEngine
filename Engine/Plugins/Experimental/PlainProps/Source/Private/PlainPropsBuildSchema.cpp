@@ -433,7 +433,13 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 
 void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Struct, FMemberId Member)
 {
-	check(NotedWidth == NullOpt || NotedWidth == Width);
+	checkf(NotedWidth == NullOpt || NotedWidth == Width,
+		TEXT("Enum '%s' in '%s' first added as '%.*hs' and later as '%.*hs' for value '%llx'."),
+		*Debug.Print(Member), *Debug.Print(Struct),
+		ToString(*NotedWidth).Len(), ToString(*NotedWidth).GetData(),
+		ToString(Width).Len(), ToString(Width).GetData(),
+		Value);
+
 	NotedWidth = Width;
 
 	if (Declaration.Mode == EEnumMode::Flag)
