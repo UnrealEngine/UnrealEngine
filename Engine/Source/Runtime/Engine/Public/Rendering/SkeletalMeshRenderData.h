@@ -148,6 +148,12 @@ public:
 		return UnifiedBoneMap;
 	}
 
+	/** Initialize the render data's unified bone map from the last LOD's storage. Call after LOD render data is fully built. */
+	void InitUnifiedBoneMapFromLODs()
+	{
+		UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().GetUnifiedBoneMap() : TConstArrayView<FBoneIndexType>{};
+	}
+
 	ENGINE_API bool HasValidNaniteData() const;
 
 	ENGINE_API bool IsLODDataReady() const;

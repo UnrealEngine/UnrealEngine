@@ -302,7 +302,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 		// If we have an initial build, the ddc key will be computed only after the build. Some structure are missing until we first build the asset to get the drived data key
 		
 		TArray64<uint8> DerivedData;
-		if(bAllowDDCFetch && DDCUtils64Bit::GetSynchronous(DerivedDataKey, Owner, DerivedData))
+		if (bAllowDDCFetch && DDCUtils64Bit::GetSynchronous(DerivedDataKey, Owner, DerivedData))
 		{
 			COOK_STAT(Timer.AddHit(DerivedData.Num()));
 
@@ -406,8 +406,8 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}
 
-			// Assign to the last LOD storage.
-			UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().UnifiedBoneMap : TConstArrayView<FBoneIndexType>{};
+			// Point the render data's unified bone map at the last LOD's storage.
+			InitUnifiedBoneMapFromLODs();
 
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 
@@ -636,7 +636,7 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 
 	if (Ar.IsLoading())
 	{
-		UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().UnifiedBoneMap : TConstArrayView<FBoneIndexType>();
+		InitUnifiedBoneMapFromLODs();
 	}
 
 	check(NaniteResourcesPtr.IsValid());
