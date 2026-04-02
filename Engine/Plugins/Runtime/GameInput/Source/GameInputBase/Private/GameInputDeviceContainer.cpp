@@ -63,7 +63,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 
 	const GameInputKind DeviceKind = Info->supportedInput;
 
-	UE_LOG(LogGameInput, Log, TEXT("InitalizeDeviceProcessors for device kind %s with an allowed kind of %s"), *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
+	UE_LOGF(LogGameInput, Log, "InitalizeDeviceProcessors for device kind %ls with an allowed kind of %ls", *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
 
 	InitalizeDeviceProcessors_Impl();
 }
@@ -138,10 +138,10 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogGameInput,
 				Warning,
-				TEXT("A game input controller device (%s) was connected but will not be processed because it does not have an explict device configuration"),
+				"A game input controller device (%ls) was connected but will not be processed because it does not have an explict device configuration",
 				*UE::GameInput::LexToString(Device));
 		}
 	}
@@ -161,10 +161,10 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogGameInput,
 				Warning,
-				TEXT("A raw game input device (%s) was connected but will not be processed because it does not have an explicit device configuration"),
+				"A raw game input device (%ls) was connected but will not be processed because it does not have an explicit device configuration",
 				*UE::GameInput::LexToString(Device));
 		}
 	}

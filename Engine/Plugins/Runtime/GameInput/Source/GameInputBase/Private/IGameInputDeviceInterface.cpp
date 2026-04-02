@@ -501,7 +501,7 @@ void IGameInputDeviceInterface::HandleHapticsReady(IGameInputDevice* Device, uin
 	HRESULT Res = Device->GetHapticInfo(&HapticInfo);
 	if (FAILED(Res))
 	{
-		UE_LOG(LogGameInput, Error, TEXT("Failed to get haptic info for device %s"), *UE::GameInput::LexToString(Device));
+		UE_LOGF(LogGameInput, Error, "Failed to get haptic info for device %ls", *UE::GameInput::LexToString(Device));
 		return;
 	}
 	

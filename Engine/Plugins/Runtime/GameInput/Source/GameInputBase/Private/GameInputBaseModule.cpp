@@ -40,49 +40,49 @@ bool FGameInputBaseModule::IsAvailable()
 
 void FGameInputBaseModule::StartupModule()
 {
-	UE_LOG(LogGameInput, Log, TEXT("GameInputBase module startup..."));
+	UE_LOGF(LogGameInput, Log, "GameInputBase module startup...");
 	
 	// We don't care for Game Input if we are running a commandlet, like when we are cooking.
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initialized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initialized.");
 		return;
 	}
 
 	// If there is no project name then we don't need game input either. This means we are in the project launcher
 	if (!FApp::HasProjectName())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because there is no project name. GameInput will not be initialized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because there is no project name. GameInput will not be initialized.");
 		return;
 	}
 
 	// Unattended app can't receive any user input, so there is no need to try and create the GameInput interface.
 	if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized.");
 		return;
 	}
 
 	// Doesn't make sense to have headless apps create game input
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized.");
 		return;
 	}
 
 #if GAME_INPUT_SUPPORT
 
-	UE_LOG(LogGameInput, Log, TEXT("Compiled using GameInput major Version: %d"), GAMEINPUT_API_VERSION);
+	UE_LOGF(LogGameInput, Log, "Compiled using GameInput major Version: %d", GAMEINPUT_API_VERSION);
 	
 #if PLATFORM_WINDOWS
 
 	if (!UE::GameInput::HasValidVersionOfGameInput())
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because a valid GameInput version is not installed. GameInput will not be initialized. Is it installed correctly?"), __func__);
+		UE_LOGF(LogGameInput, Warning, "[%hs] module is exiting because a valid GameInput version is not installed. GameInput will not be initialized. Is it installed correctly?", __func__);
 		return;
 	}
 
-	UE_LOG(LogGameInput, Log, TEXT("Executing with detected GameInput Version: %s"), *UE::GameInput::GetInstalledGameInputVersionInfoString());
+	UE_LOGF(LogGameInput, Log, "Executing with detected GameInput Version: %ls", *UE::GameInput::GetInstalledGameInputVersionInfoString());
 
 // Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
 #pragma warning(push)
@@ -99,11 +99,11 @@ void FGameInputBaseModule::StartupModule()
 		
 		if (SUCCEEDED(HResult))
 		{
-			UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
+			UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
 		}
 		else
 		{
-			UE_LOG(LogGameInput, Warning, TEXT("Failed to initialize GameInput: 0x%X"), HResult);	
+			UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput: 0x%X", HResult);	
 		}
 
 		struct FBroadcastCreationDelegateFunctor
@@ -144,11 +144,11 @@ void FGameInputBaseModule::StartupModule()
 	const HRESULT HResult = GameInputCreate(&UE::GameInput::GGameInputInterface);
 	if (SUCCEEDED(HResult))
 	{
-		UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
+		UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
 	}
 	else
 	{
-		UE_LOG(LogGameInput, Error, TEXT("Failed to initialize GameInput: 0x%X"), HResult);
+		UE_LOGF(LogGameInput, Error, "Failed to initialize GameInput: 0x%X", HResult);
 	}
 	OnGameInputCreation.Broadcast(UE::GameInput::GGameInputInterface);
 	
@@ -157,7 +157,7 @@ void FGameInputBaseModule::StartupModule()
 	InitializeGameInputKeys();
 	
 #else
-	UE_LOG(LogGameInput, Warning, TEXT("Failed to initialize GameInput! GAME_INPUT_SUPPORT is false!"));
+	UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput! GAME_INPUT_SUPPORT is false!");
 #endif	// #if GAME_INPUT_SUPPORT
 }
 

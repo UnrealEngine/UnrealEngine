@@ -59,7 +59,7 @@ const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::Internal_Attem
 	
 	if (!ReadingToUse)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Error, "[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 		return nullptr;
 	}
 
@@ -67,7 +67,7 @@ const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::Internal_Attem
 	const bool bSuccessfulReading = ReadingToUse->GetRawReport(&RawReport);
 	if (!bSuccessfulReading)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Unsuccessful reading of raw input report! (GetRawReport failed) (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Error, "[ReadCurrentRawInputState] Unsuccessful reading of raw input report! (GetRawReport failed) (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 		return nullptr;
 	}
 
@@ -89,7 +89,7 @@ const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::Internal_Attem
 	const GameInputRawDeviceReportInfo* RawReportInfo = RawReport->GetReportInfo();
 	if (!RawReportInfo)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("[ProcessRawReport] Unsuccessful reading of raw input report! (GameInputRawDeviceReportInfo is null) (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Warning, "[ProcessRawReport] Unsuccessful reading of raw input report! (GameInputRawDeviceReportInfo is null) (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 	}
 
 	return RawReportInfo;
@@ -107,7 +107,7 @@ GameInputRawDeviceReportInfo FGameInputRawDeviceProcessor::ReadCurrentRawInputSt
 #if GAMEINPUT_API_VERSION >= 3
 	if (!ReadingToUse)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Error, "[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 		return RawReportInfo;
 	}
 
@@ -115,7 +115,7 @@ GameInputRawDeviceReportInfo FGameInputRawDeviceProcessor::ReadCurrentRawInputSt
 	const bool bSuccessfulReading = ReadingToUse->GetRawReport(&RawReport);
 	if (!bSuccessfulReading)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Unsuccessful reading of raw input report! (GetRawReport failed) (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Error, "[ReadCurrentRawInputState] Unsuccessful reading of raw input report! (GetRawReport failed) (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 		return RawReportInfo;
 	}
 
@@ -146,7 +146,7 @@ GameInputRawDeviceReportInfo FGameInputRawDeviceProcessor::ReadCurrentRawInputSt
 	}
 
 #else
-	UE_LOG(LogGameInput, Error, TEXT("A GameInput version of 3+ is required for raw device support. (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+	UE_LOGF(LogGameInput, Error, "A GameInput version of 3+ is required for raw device support. (Device %ls) ", *UE::GameInput::LexToString(Params.Device));
 #endif	// #if GAMEINPUT_API_VERSION >= 3
 	
 	return RawReportInfo;
@@ -167,7 +167,7 @@ bool FGameInputRawDeviceProcessor::ProcessInput(const FGameInputEventParams& Par
 	// Check that we have a valid config before bothering to read the raw report
 	if (!DeviceConfig)
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[ProcessRawReport] (Device %s) Does not have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting."), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Verbose, "[ProcessRawReport] (Device %ls) Does not have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting.", *UE::GameInput::LexToString(Params.Device));
 		return bRes;
 	}
 
@@ -215,7 +215,7 @@ bool FGameInputRawDeviceProcessor::PostProcessInput(const FGameInputEventParams&
 	// Check that we have a valid config before bothering to read the raw report
 	if (!DeviceConfig)
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[ProcessRawReport] (Device %s) Does not have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting."), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Verbose, "[ProcessRawReport] (Device %ls) Does not have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting.", *UE::GameInput::LexToString(Params.Device));
 		return bRes;
 	}
 
@@ -303,12 +303,12 @@ bool FGameInputRawDeviceProcessor::ProcessAllRawValues(const FGameInputEventPara
 			else
 			{
 				// You want a valid key name here, throw a warning if your config is wrong
-				UE_LOG(LogGameInput, Warning, TEXT("[ProcessRawReport] Invalid key name for raw report axis at index %d with value of %u (Device %s)"), i, Val, *UE::GameInput::LexToString(Params.Device));
+				UE_LOGF(LogGameInput, Warning, "[ProcessRawReport] Invalid key name for raw report axis at index %d with value of %u (Device %ls)", i, Val, *UE::GameInput::LexToString(Params.Device));
 			}
 		}
 		else if (Val > 0)
 		{
-			UE_LOG(LogGameInput, VeryVerbose, TEXT("[ProcessRawReport] (Device %s) No raw device report config for axis '%d' with value of %u"), *UE::GameInput::LexToString(Params.Device), i, Val);
+			UE_LOGF(LogGameInput, VeryVerbose, "[ProcessRawReport] (Device %ls) No raw device report config for axis '%d' with value of %u", *UE::GameInput::LexToString(Params.Device), i, Val);
 		}
 	}
 
@@ -395,7 +395,7 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsAanalog(const FGameInpu
 	// A valid FKey is required
 	if (!FKey(AxisData->KeyName).IsValid())
 	{
-		UE_LOG(LogGameInput, Error, TEXT("Attempting to report an invalid key name '%s' (Device %s) "), *AxisData->KeyName.ToString(), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Error, "Attempting to report an invalid key name '%ls' (Device %ls) ", *AxisData->KeyName.ToString(), *UE::GameInput::LexToString(Params.Device));
 		return false;
 	}
 
@@ -494,7 +494,7 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog(
 	// We can't tell slate about input messages from an invalid platform user
 	if (!Params.PlatformUserId.IsValid())
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", Params.PlatformUserId.GetInternalId());
 		return;
 	}
 
@@ -520,7 +520,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				continue;
 			}
 			
-			UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Value %.3f"),
+			UE_LOGF(LogGameInput, Verbose, "[FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Value %.3f",
 				Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString(), CurrentValueFloat);
 			
 			Params.MessageHandler->OnControllerAnalog(KeyName, Params.PlatformUserId, Params.InputDeviceId, CurrentValueFloat);	
@@ -538,13 +538,13 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsButtonEvents
 	// We can't tell slate about input messages from an invalid platform user
 	if (!Params.PlatformUserId.IsValid())
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", Params.PlatformUserId.GetInternalId());
 		return;
 	}
 
 	if (!RepeatTime)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[IGameInputDeviceProcessor::EvaluateButtonStates] Invalid RepeatTime array given to evaluate button states!"));
+		UE_LOGF(LogGameInput, Error, "[IGameInputDeviceProcessor::EvaluateButtonStates] Invalid RepeatTime array given to evaluate button states!");
 		return;
 	}
 
@@ -581,7 +581,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Pressed"),
+				UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Pressed",
 					Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 					
 				Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
@@ -593,7 +593,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Released"),
+				UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Released",
 					Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 					
 				Params.MessageHandler->OnControllerButtonReleased(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
@@ -610,7 +610,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
 		{
-			UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"),
+			UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Repeat Pressed",
 				Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 				
 			Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, true);
@@ -631,7 +631,7 @@ void FGameInputRawDeviceProcessor::ClearState(const FGameInputEventParams& Param
 	// Check that we have a valid config before bothering to read the raw report
 	if (!DeviceConfig)
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[ClearStateRawReport] No have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting. (Device %s)"), *UE::GameInput::LexToString(Params.Device));
+		UE_LOGF(LogGameInput, Verbose, "[ClearStateRawReport] No have a valid FGameInputDeviceConfiguration in the UGameInputDeveloperSettings. We can't process Raw Input without it. Exiting. (Device %ls)", *UE::GameInput::LexToString(Params.Device));
 		return;
 	}
 

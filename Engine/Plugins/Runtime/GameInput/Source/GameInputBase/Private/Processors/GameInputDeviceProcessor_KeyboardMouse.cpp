@@ -58,19 +58,19 @@ void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameIn
 		{
 			KeyRepeatTime.Add(KeyCode, CurrentTime + GKeyboardRepeatInitialDelay);
 			Params.MessageHandler->OnKeyDown(KeyCode, 0, false);
-			UE_LOG(LogGameInput, Verbose, TEXT("Key Press 0x%X"), KeyCode);
+			UE_LOGF(LogGameInput, Verbose, "Key Press 0x%X", KeyCode);
 
 			if (KeyCode == VK_CAPITAL)
 			{
 				SetSimulatedCapsLock(!bSimulatedCapsLock);
-				UE_LOG(LogGameInput, Verbose, TEXT("Simulated caps lock is %s"), bSimulatedCapsLock ? TEXT("ON") : TEXT("OFF"));
+				UE_LOGF(LogGameInput, Verbose, "Simulated caps lock is %ls", bSimulatedCapsLock ? TEXT("ON") : TEXT("OFF"));
 			}
 		}
 		else if (CurrentTime > KeyRepeatTime[KeyCode])
 		{
 			KeyRepeatTime.Add(KeyCode, CurrentTime + GKeyboardRepeatDelay);
 			Params.MessageHandler->OnKeyDown(KeyCode, 0, true);
-			UE_LOG(LogGameInput, Verbose, TEXT("Key Press 0x%X (repeat)"), KeyCode);
+			UE_LOGF(LogGameInput, Verbose, "Key Press 0x%X (repeat)", KeyCode);
 		}
 	}
 
@@ -81,7 +81,7 @@ void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameIn
 		{
 			KeyRepeatTime.Remove(KeyCode);
 			Params.MessageHandler->OnKeyUp(KeyCode, 0, false);
-			UE_LOG(LogGameInput, Verbose, TEXT("Key Release 0x%X"), KeyCode);
+			UE_LOGF(LogGameInput, Verbose, "Key Release 0x%X", KeyCode);
 		}
 	}
 
@@ -230,7 +230,7 @@ bool FGameInputMouseDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		LastMouseOffset.X += MouseDX;
 		LastMouseOffset.Y += MouseDY;
 
-		UE_LOG(LogGameInput, VeryVerbose, TEXT("Device %s (InputDeviceId = %d) - Mouse RawDX %d, RawDY %d, DX %0.2f, DY %.2f  %s"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), RawMouseDX, RawMouseDY, MouseDX, MouseDY, bHighPrecisionMouseMode ? TEXT("(high precision)") : TEXT(""));
+		UE_LOGF(LogGameInput, VeryVerbose, "Device %ls (InputDeviceId = %d) - Mouse RawDX %d, RawDY %d, DX %0.2f, DY %.2f  %ls", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), RawMouseDX, RawMouseDY, MouseDX, MouseDY, bHighPrecisionMouseMode ? TEXT("(high precision)") : TEXT(""));
 
 		// OnRawMouseMove may be used to process player character controls so, as the name suggests, these should be raw data without any smoothing.
 		Params.MessageHandler->OnRawMouseMove(RawMouseDX, RawMouseDY);
@@ -242,7 +242,7 @@ bool FGameInputMouseDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	float MouseWheelDY = (float)(MouseState.wheelY - PreviousMouseState.wheelY);
 	if (MouseWheelDY != 0)
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("Device %s (InputDeviceId = %d) - Mouse Wheel DY %.2f"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), MouseWheelDY);
+		UE_LOGF(LogGameInput, Verbose, "Device %ls (InputDeviceId = %d) - Mouse Wheel DY %.2f", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), MouseWheelDY);
 		Params.MessageHandler->OnMouseWheel(MouseWheelDY * MouseWheelSpinFactor);
 	}
 
@@ -266,12 +266,12 @@ bool FGameInputMouseDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 			const bool bHasDoubleClick = (GMouseDoubleClickDelay > 0) && (CurrentTime <= RepeatTime[ButtonIndex]) && (LastMouseOffset.SizeSquared() <= FMath::Square(GMouseDoubleClickArea));
 			if (bHasDoubleClick)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("Device %s (DeviceIndex = %d) - %s Double Click"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
+				UE_LOGF(LogGameInput, Verbose, "Device %ls (DeviceIndex = %d) - %ls Double Click", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
 				Params.MessageHandler->OnMouseDoubleClick(nullptr, MouseButton);
 			}
 			else
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("Device %s (DeviceIndex = %d) - %s Pressed"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
+				UE_LOGF(LogGameInput, Verbose, "Device %ls (DeviceIndex = %d) - %ls Pressed", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
 				Params.MessageHandler->OnMouseDown(nullptr, MouseButton);
 			}
 
@@ -280,7 +280,7 @@ bool FGameInputMouseDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		}
 		else
 		{
-			UE_LOG(LogGameInput, Verbose, TEXT("Device %s (DeviceIndex = %d) - %s Released"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
+			UE_LOGF(LogGameInput, Verbose, "Device %ls (DeviceIndex = %d) - %ls Released", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
 			Params.MessageHandler->OnMouseUp(MouseButton);
 		}
 	}
@@ -300,7 +300,7 @@ void FGameInputMouseDeviceProcessor::ClearState(const FGameInputEventParams& Par
 		if ((GameInputButton & LastButtonHeldMask) != 0)
 		{
 			EMouseButtons::Type MouseButton = UE::GameInput::MouseButtonMappings[ButtonIndex].MouseButton;
-			UE_LOG(LogGameInput, Verbose, TEXT("Device %s (InputDeviceId = %d) - %s Released (via ClearState)"), *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
+			UE_LOGF(LogGameInput, Verbose, "Device %ls (InputDeviceId = %d) - %ls Released (via ClearState)", *UE::GameInput::LexToString(Params.Device), Params.InputDeviceId.GetId(), UE::GameInput::GetMouseButtonName(MouseButton));
 			Params.MessageHandler->OnMouseUp(MouseButton);
 		}
 	}

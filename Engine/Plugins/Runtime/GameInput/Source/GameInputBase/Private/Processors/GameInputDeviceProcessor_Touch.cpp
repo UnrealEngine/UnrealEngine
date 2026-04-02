@@ -45,7 +45,7 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	// We can't tell slate about input messages from an invalid platform user
 	if (!Params.PlatformUserId.IsValid())
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputTouchDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "[FGameInputTouchDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", Params.PlatformUserId.GetInternalId());
 		return false;
 	}
 

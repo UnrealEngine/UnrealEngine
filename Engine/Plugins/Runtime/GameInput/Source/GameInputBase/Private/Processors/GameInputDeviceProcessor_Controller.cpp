@@ -276,7 +276,7 @@ bool FGameInputControllerDeviceProcessor::ProcessControllerButtonState(const FGa
 
 		if (ButtonStates[i])
 		{
-			UE_LOG(LogGameInput, Verbose, TEXT("[ProcessControllerButtonState] Device ID: %d   Button count: %d    index: %d  State: %d   %s"), 
+			UE_LOGF(LogGameInput, Verbose, "[ProcessControllerButtonState] Device ID: %d   Button count: %d    index: %d  State: %d   %ls", 
 				Params.InputDeviceId.GetId(),
 				ButtonCount, 
 				i,
@@ -351,20 +351,20 @@ bool FGameInputControllerDeviceProcessor::ProcessControllerAxisState(const FGame
 				}
 				else
 				{
-					UE_LOG(LogGameInput, VeryVerbose, TEXT("[ProcessControllerAxisState] (Device %s) Invalid key name configured for controller axis '%d': %.3f"), *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
+					UE_LOGF(LogGameInput, VeryVerbose, "[ProcessControllerAxisState] (Device %ls) Invalid key name configured for controller axis '%d': %.3f", *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
 				}
 			}
 			else
 			{
 				// TODO: Here is where could send a "Generic USB Axis X" key here which could allow for us to support many more devices via a key rebind screen
-				UE_LOG(LogGameInput, VeryVerbose, TEXT("[ProcessControllerAxisState] (Device %s) Controller axis '%d' has value: %.3f"), *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
+				UE_LOGF(LogGameInput, VeryVerbose, "[ProcessControllerAxisState] (Device %ls) Controller axis '%d' has value: %.3f", *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
 			}
 		}		
 		// You are receiving analog values from an axis that you might not know about, log it here
 		// in case you are trying to set something up
 		else
 		{
-			UE_LOG(LogGameInput, VeryVerbose, TEXT("[ProcessControllerAxisState] (Device %s) Receiving input from an unconfigured controller axis '%d': %.3f"), *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
+			UE_LOGF(LogGameInput, VeryVerbose, "[ProcessControllerAxisState] (Device %ls) Receiving input from an unconfigured controller axis '%d': %.3f", *UE::GameInput::LexToString(Params.Device), i, CurrentValue);
 		}
 	}
 

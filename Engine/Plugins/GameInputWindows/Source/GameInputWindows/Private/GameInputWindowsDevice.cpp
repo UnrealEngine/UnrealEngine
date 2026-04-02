@@ -46,12 +46,12 @@ GameInputKind FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport() con
 	{
 		if ((RegisterInputKindMask & GameInputKindKeyboard) != 0)
 		{
-			UE_LOG(LogGameInput, Log, TEXT("[FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport] Keyboard support was requested, but is not currently supported via the GameInput plugin on Windows."));
+			UE_LOGF(LogGameInput, Log, "[FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport] Keyboard support was requested, but is not currently supported via the GameInput plugin on Windows.");
 		}
 
 		if ((RegisterInputKindMask & GameInputKindMouse) != 0)
 		{
-			UE_LOG(LogGameInput, Log, TEXT("[FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport] Mouse support was requested, but is not currently supported via the GameInput plugin on Windows."));
+			UE_LOGF(LogGameInput, Log, "[FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport] Mouse support was requested, but is not currently supported via the GameInput plugin on Windows.");
 		}
 		bLogOnce = true;
 	}
@@ -75,7 +75,7 @@ void FGameInputWindowsInputDevice::HandleDeviceDisconnected(IGameInputDevice* De
 
 			// Set it's device to nullptr because it is now disconnected
 			Data->SetGameInputDevice(nullptr);
-			UE_LOG(LogGameInput, Log, TEXT("Game Input Device '%s' Disconnected Successfully at Input Device ID '%d'"), *UE::GameInput::LexToString(Device), Data->GetDeviceId().GetId());
+			UE_LOGF(LogGameInput, Log, "Game Input Device '%ls' Disconnected Successfully at Input Device ID '%d'", *UE::GameInput::LexToString(Device), Data->GetDeviceId().GetId());
 
 			// Remap this device to the "unpaired" user because it has been disconnected
 			const FPlatformUserId NewUserToAssign = IPlatformInputDeviceMapper::Get().GetUserForUnpairedInputDevices();
@@ -92,12 +92,12 @@ void FGameInputWindowsInputDevice::HandleDeviceDisconnected(IGameInputDevice* De
 		}
 		else
 		{
-			UE_LOG(LogGameInput, Error, TEXT("Game Input failed to disconnect a device. The Device '%s' did not have an associated FGameInputWindowsInputDevice!"), *UE::GameInput::LexToString(Device));
+			UE_LOGF(LogGameInput, Error, "Game Input failed to disconnect a device. The Device '%ls' did not have an associated FGameInputWindowsInputDevice!", *UE::GameInput::LexToString(Device));
 		}
 	}
 	else
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("Game Input failed to disconnect a device. The Device was null! %s"), *UE::GameInput::LexToString(Device));
+		UE_LOGF(LogGameInput, Warning, "Game Input failed to disconnect a device. The Device was null! %ls", *UE::GameInput::LexToString(Device));
 	}
 
 	EnumerateCurrentlyConnectedDeviceTypes();
@@ -107,7 +107,7 @@ void FGameInputWindowsInputDevice::HandleDeviceConnected(IGameInputDevice* Devic
 {
 	// get device information
 	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
-	UE_LOG(LogGameInput, Log, TEXT("Game Input Device Connected: %s  of kind: %s"), *UE::GameInput::LexToString(Device), *UE::GameInput::LexToString(Info->supportedInput));
+	UE_LOGF(LogGameInput, Log, "Game Input Device Connected: %ls  of kind: %ls", *UE::GameInput::LexToString(Device), *UE::GameInput::LexToString(Info->supportedInput));
 	
 	FGameInputDeviceContainer* Data = GetOrCreateDeviceData(Device);
 	check(Data);
@@ -145,14 +145,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Data->SetPlatformUserId(UserToAssign);
 		}
 
-		UE_LOG(LogGameInput, Log, TEXT("Using PlatformUserId %d and InputDeviceId %d for device %s"),
+		UE_LOGF(LogGameInput, Log, "Using PlatformUserId %d and InputDeviceId %d for device %ls",
 			UserToAssign.GetInternalId(),
 			DeviceId.GetId(),
 			*UE::GameInput::LexToString(Device));
 	}
 	else
 	{
-		UE_LOG(LogGameInput, Log, TEXT("Game Input Device %s had no processors, so it will not be assiged to a platform user. You may need to configure it in the project settings."),
+		UE_LOGF(LogGameInput, Log, "Game Input Device %ls had no processors, so it will not be assiged to a platform user. You may need to configure it in the project settings.",
 			*UE::GameInput::LexToString(Device));
 	}
 	
@@ -222,7 +222,7 @@ void FGameInputWindowsInputDevice::HandleEditorSettingChanged()
 		IGameInputDevice* GameInputDevice = Device->GetGameInputDevice();
 		if (!IsSupportedDevice(GameInputDevice))
 		{
-			UE_LOG(LogGameInput, Log, TEXT("'%s' is not supported (the settings have changed) and input will no longer be processed for it."), *UE::GameInput::LexToString(GameInputDevice));
+			UE_LOGF(LogGameInput, Log, "'%ls' is not supported (the settings have changed) and input will no longer be processed for it.", *UE::GameInput::LexToString(GameInputDevice));
 			SupportedKind = GameInputKind::GameInputKindUnknown;
 		}
 		

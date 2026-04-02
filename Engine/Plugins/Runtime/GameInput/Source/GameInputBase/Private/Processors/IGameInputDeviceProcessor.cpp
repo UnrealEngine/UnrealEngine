@@ -42,7 +42,7 @@ void IGameInputDeviceProcessor::OnControllerAnalog(const FGameInputEventParams& 
 {
 	if (OldAxisValueNormalized != NewAxisValueNormalized || FMath::Abs(NewAxisValueNormalized) > DeadZone)
 	{		
-		UE_LOG(LogGameInput, VeryVerbose, TEXT("Device %s (PlatformUserId = %d, InputDeviceId = %d) - Analog %s : %.3f"),
+		UE_LOGF(LogGameInput, VeryVerbose, "Device %ls (PlatformUserId = %d, InputDeviceId = %d) - Analog %ls : %.3f",
 			*UE::GameInput::LexToString(Params.Device),
 			Params.PlatformUserId.GetInternalId(),
 			Params.InputDeviceId.GetId(),
@@ -87,7 +87,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 
 	if (!RepeatTime)
 	{
-		UE_LOG(LogGameInput, Error, TEXT("[IGameInputDeviceProcessor::EvaluateButtonStates] Invalid RepeatTime array given to evaluate button states!"));
+		UE_LOGF(LogGameInput, Error, "[IGameInputDeviceProcessor::EvaluateButtonStates] Invalid RepeatTime array given to evaluate button states!");
 		return;
 	}
 
@@ -100,7 +100,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 	// We can't tell slate about input messages from an invalid platform user
 	if (!Params.PlatformUserId.IsValid())
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[IGameInputDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "[IGameInputDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", Params.PlatformUserId.GetInternalId());
 		return;
 	}
 
@@ -122,13 +122,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (0 != (CurrentButtonHeldMask & BitMask))
 				{
-					UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
+					UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Pressed", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
 					Params.MessageHandler->OnControllerButtonPressed(ButtonKey, Params.PlatformUserId, Params.InputDeviceId, false);
 					RepeatTime[n] = CurrentTime + InitialButtonRepeatDelay;
 				}
 				else
 				{
-					UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Released"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
+					UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Released", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
 					Params.MessageHandler->OnControllerButtonReleased(ButtonKey, Params.PlatformUserId, Params.InputDeviceId, false);
 					RepeatTime[n] = 0.0;
 				}
@@ -142,7 +142,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				RepeatTime[n] = CurrentTime + ButtonRepeatDelay;
-				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
+				UE_LOGF(LogGameInput, Verbose, "[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%ls' Repeat Pressed", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
 				Params.MessageHandler->OnControllerButtonPressed(ButtonKey, Params.PlatformUserId, Params.InputDeviceId, true);
 			}
 		}
@@ -175,7 +175,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 	// We can't send any slate input events to slate if the platform user is invalid
 	if (!Params.PlatformUserId.IsValid())
 	{
-		UE_LOG(LogGameInput, Verbose, TEXT("[IGameInputDeviceProcessor::EvaluateSwitchState] Attempting to evaluate button states with an invalid platform user id of '%d'. The input messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "[IGameInputDeviceProcessor::EvaluateSwitchState] Attempting to evaluate button states with an invalid platform user id of '%d'. The input messages will not be sent.", Params.PlatformUserId.GetInternalId());
 		return;
 	}
 
@@ -191,7 +191,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 		{
 			for (const FGamepadKeyNames::Type KeyName : *PrevKeyArray)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%s' Released"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+				UE_LOGF(LogGameInput, Verbose, "[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%ls' Released", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 				Params.MessageHandler->OnControllerButtonReleased(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
 			}
 
@@ -203,7 +203,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 		{
 			for (const FGamepadKeyNames::Type KeyName : *CurrentKeyArray)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%s' Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+				UE_LOGF(LogGameInput, Verbose, "[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%ls' Pressed", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 				Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
 			}
 
@@ -217,7 +217,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 		{
 			for (const FGamepadKeyNames::Type KeyName : *CurrentKeyArray)
 			{
-				UE_LOG(LogGameInput, Verbose, TEXT("[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%s' Repeat Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+				UE_LOGF(LogGameInput, Verbose, "[EvaluateSwitchState] (PlatformUserId = %d, InputDeviceId = %d) - Switch '%ls' Repeat Pressed", Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
 				Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, true);
 			}
 		}

@@ -181,7 +181,7 @@ bool FGameInputGamepadSensorDeviceProcessor::ProcessGamepadSensorState(const FGa
 				Params.InputDeviceId
 			);
 
-		UE_LOG(LogGameInput, VeryVerbose, TEXT("[%hs] OnMotionDetected PlatUser: %d DeviceId %d  MotionSpace: %d"),
+		UE_LOGF(LogGameInput, VeryVerbose, "[%hs] OnMotionDetected PlatUser: %d DeviceId %d  MotionSpace: %d",
 			__func__,
 			Params.PlatformUserId.GetInternalId(),
 			Params.InputDeviceId.GetId(),
@@ -200,7 +200,7 @@ bool FGameInputGamepadSensorDeviceProcessor::ProcessGamepadSensorState(const FGa
 			PreviousState.headingInDegreesFromMagneticNorth,
 			UE::GameInput::SensorMagneticNorthDeadzone);
 
-		UE_LOG(LogGameInput, VeryVerbose, TEXT("[ProcessGamepadSensorState] (Device %s) Degrees From Magnetic North: %.2f (Accuracy: %s) "),
+		UE_LOGF(LogGameInput, VeryVerbose, "[ProcessGamepadSensorState] (Device %ls) Degrees From Magnetic North: %.2f (Accuracy: %ls) ",
 			*UE::GameInput::LexToString(Params.Device), SensorState.headingInDegreesFromMagneticNorth, *UE::GameInput::LexToString(SensorState.headingAccuracy));
 	}
 	
