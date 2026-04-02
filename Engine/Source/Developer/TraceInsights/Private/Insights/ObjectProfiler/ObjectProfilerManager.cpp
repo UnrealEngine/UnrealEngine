@@ -200,6 +200,10 @@ TSharedRef<SDockTab> FObjectProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 
 	AssignProfilerWindow(Window);
 
+	// Apply any externally registered asset info provider (e.g. from UEFN MemoryViewExtender).
+	IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	AssetInfoProvider = InsightsModule.GetAssetInfoProvider();
+
 	if (!AssetInfoProvider)
 	{
 #if WITH_EDITOR

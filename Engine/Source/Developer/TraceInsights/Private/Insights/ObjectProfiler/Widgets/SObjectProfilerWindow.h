@@ -88,6 +88,8 @@ public:
 
 	virtual TSharedRef<SWidget> GetWidget() override { return SharedThis(this); }
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 protected:
 	virtual const TCHAR* GetAnalyticsEventName() const override;
 	virtual TSharedRef<FWorkspaceItem> CreateWorkspaceMenuGroup() override;

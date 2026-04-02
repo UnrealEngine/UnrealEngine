@@ -66,6 +66,7 @@ protected:
 	EVisibility GetActorsVisibility() const;
 	FSlateColor GetColorForSelectedObjectName() const;
 	FText GetSelectedObjectName() const;
+	FText GetValidationIssuesText() const;
 	FText GetSelectedObjectSizeText() const;
 	FText GetSelectedObjectToolTip() const;
 	FText GetSelectedObjectThumbnailToolTip() const;
@@ -80,6 +81,7 @@ private:
 	TSharedPtr<const FObjectNode> SelectedObjectNode;
 	FAssetData SelectedAssetData;
 	FName SelectedAssetClassName;
+	TArray<FText> ValidationIssues;
 
 	/** List of matched asset info nodes shown in the list view. */
 	TArray<TSharedPtr<FAssetInfoNode>> AssetEntries;

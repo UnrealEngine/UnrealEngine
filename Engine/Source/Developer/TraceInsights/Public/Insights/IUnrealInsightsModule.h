@@ -388,9 +388,14 @@ public:
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) = 0;
 
 	/**
-	* Creates and returns an ObjectProfilerMemoryView object.
-	*/
-	virtual TSharedRef<UE::Insights::ObjectProfiler::IObjectProfilerMemoryView> CreateMemoryView() const = 0;
+	 * Sets an IAssetInfoProvider to be applied to the ObjectProfiler window.
+	 * If the window is already open, the provider is applied immediately.
+	 * Otherwise it is stored and applied when the window next opens.
+	 */
+	virtual void SetAssetInfoProvider(TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> InProvider) = 0;
+
+	/** Returns the currently registered ObjectProfiler IAssetInfoProvider, or nullptr. */
+	virtual TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> GetAssetInfoProvider() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

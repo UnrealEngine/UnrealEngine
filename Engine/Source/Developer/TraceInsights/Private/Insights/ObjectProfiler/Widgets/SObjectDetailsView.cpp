@@ -21,7 +21,6 @@
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
-#include "Insights/ObjectProfiler/Widgets/SMemoryView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectDetailsView"
@@ -255,7 +254,7 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 		[
 			SNew(STextBlock)
 			.Visibility(this, &SObjectDetailsView::GetValidationIssuesVisibility)
-			.Text(LOCTEXT("TODO", "<placeholder>"))
+			.Text(this, &SObjectDetailsView::GetValidationIssuesText)
 		]
 
 		+ SVerticalBox::Slot()
@@ -312,6 +311,7 @@ void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
 	SelectedObjectNode = InObjectNode;
 	SelectedAssetData = FAssetData();
 	SelectedAssetClassName = NAME_None;
+	ValidationIssues.Empty();
 
 	AssetEntries.Empty();
 
@@ -323,6 +323,11 @@ void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
 			AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
 			TSharedPtr<FObjectNode> ClassNode = InObjectNode->GetClass();
 			SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
+
+			if (SelectedAssetData.IsValid())
+			{
+				AssetInfoProvider->GetValidationIssues(SelectedAssetData, ValidationIssues);
+			}
 
 			const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
 			for (const FActorInfo& Actor : Actors)
@@ -355,8 +360,14 @@ EVisibility SObjectDetailsView::GetActorsVisibility() const
 
 EVisibility SObjectDetailsView::GetValidationIssuesVisibility() const
 {
-	//return SelectedObjectNode.IsValid() && ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-	return EVisibility::Collapsed;
+	return SelectedObjectNode.IsValid() && ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetValidationIssuesText() const
+{
+	return FText::Join(FText::FromString(TEXT("\n")), ValidationIssues);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

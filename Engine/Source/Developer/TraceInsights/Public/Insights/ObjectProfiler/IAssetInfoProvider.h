@@ -79,6 +79,8 @@ public:
 	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
 	virtual TMap<FName, TSet<FActorInfo>> MatchNamesToActors(const TArray<FName>& PackageNames) const { return TMap<FName, TSet<FActorInfo>>(); }
 
+	virtual void GetValidationIssues(const FAssetData& InAssetData, TArray<FText>& OutIssues) const {}
+
 	virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const { return false; }
 	virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const { return false; }
 };

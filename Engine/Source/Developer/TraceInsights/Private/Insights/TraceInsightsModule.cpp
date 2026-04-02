@@ -36,7 +36,6 @@
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
-#include "Insights/ObjectProfiler/Widgets/SMemoryView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
@@ -628,10 +627,29 @@ void FTraceInsightsModule::HandleCodeAccessorOpenFileFailed(const FString& Filen
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<UE::Insights::ObjectProfiler::IObjectProfilerMemoryView> FTraceInsightsModule::CreateMemoryView() const
+void FTraceInsightsModule::SetAssetInfoProvider(
+	TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> InProvider)
 {
-	return SNew(UE::Insights::ObjectProfiler::SMemoryView);
-	//return SNew(UE::Insights::ObjectProfiler::SObjectProfilerWindow);
+	AssetInfoProvider = InProvider;
+
+	// Apply immediately if the window is already open.
+	if (TSharedPtr<UE::Insights::ObjectProfiler::FObjectProfilerManager> Manager =
+		UE::Insights::ObjectProfiler::FObjectProfilerManager::Get())
+	{
+		if (TSharedPtr<UE::Insights::ObjectProfiler::SObjectProfilerWindow> Window =
+			Manager->GetProfilerWindow())
+		{
+			Window->SetAssetInfoProvider(InProvider);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider>
+FTraceInsightsModule::GetAssetInfoProvider() const
+{
+	return AssetInfoProvider;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

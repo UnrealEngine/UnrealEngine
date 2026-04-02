@@ -2,6 +2,8 @@
 
 #include "SObjectProfilerWindow.h"
 
+#include "Features/IModularFeature.h"
+#include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -11,10 +13,13 @@
 #include "InsightsCore/Widgets/SSegmentedBarGraph.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "Insights/ObjectProfiler/IObjectProfilerExtender.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectProfilerToolbar.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler"
@@ -25,6 +30,7 @@ namespace UE::Insights::ObjectProfiler
 const FName FObjectProfilerTabs::ObjectTableTreeViewId("ObjectTableTreeView");
 const FName FObjectProfilerTabs::ObjectDetailsViewId("ObjectDetailsView");
 const FName SObjectProfilerWindow::ObjectProfilerTabId("ObjectProfiler");
+const FName ObjectProfilerExtenderFeatureName("ObjectProfilerExtender");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -274,10 +280,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> Extender)
 {
-	//IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-	//const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(ObjectProfilerTabId);
-
-	//return SNew(SObjectProfilerToolbar, Config).ToolbarExtender(Extender);
+	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(ObjectProfilerTabId);
 
 #if 1 // debug code
 	auto Segment1 = MakeShared<FCustomBarGraphSegment>();
@@ -313,6 +317,13 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 
 			+ SVerticalBox::Slot()
 			.Padding(FMargin(4.0f, 4.0f, 4.0f, 0.0f))
+			.AutoHeight()
+			[
+				SNew(SObjectProfilerToolbar, Config)
+			]
+
+			+ SVerticalBox::Slot()
+			.Padding(FMargin(4.0f, 4.0f, 4.0f, 0.0f))
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("SegmentedBarGraphTitle", "Estimated Memory Breakdown"))
@@ -329,6 +340,23 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 				]
 			]
 		];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectProfilerWindow::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	TArray<IObjectProfilerExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IObjectProfilerExtender>(ObjectProfilerExtenderFeatureName);
+	for (IObjectProfilerExtender* Extender : Extenders)
+	{
+		if (Extender)
+		{
+			FObjectProfilerExtenderTickParams Params(FInsightsManager::Get()->GetSession().Get());
+			Params.CurrentTime = InCurrentTime;
+			Params.DeltaTime = InDeltaTime;
+			Extender->Tick(Params);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
