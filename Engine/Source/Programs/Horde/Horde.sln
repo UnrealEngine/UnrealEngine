@@ -236,6 +236,14 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		StorageTests.xml = StorageTests.xml
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.ClickHouseTelemetry", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\ClickHouseTelemetry\HordeServer.Epic.ClickHouseTelemetry\HordeServer.Epic.ClickHouseTelemetry.csproj", "{F55CDDF0-0A23-D357-80DC-37BE4995135C}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ClickHouseTelemetry", "ClickHouseTelemetry", "{CA23025C-F9C7-4D18-9D92-8793FCD4DBDD}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "StructuredAnalytics", "StructuredAnalytics", "{FAA3160C-CA43-4EE4-ACB8-0B99DD87E370}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.StructuredAnalytics", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\StructuredAnalytics\HordeServer.Epic.StructuredAnalytics\HordeServer.Epic.StructuredAnalytics.csproj", "{67B828C8-FFBA-882C-225F-DA37F3A88CC8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Analyze|Any CPU = Analyze|Any CPU
@@ -1182,6 +1190,30 @@ Global
 		{FCCB257F-638B-8161-0207-77E088B00902}.Release|Any CPU.Build.0 = Release|Any CPU
 		{FCCB257F-638B-8161-0207-77E088B00902}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
 		{FCCB257F-638B-8161-0207-77E088B00902}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Development|Any CPU.Build.0 = Development|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Development|Any CPU.Build.0 = Development|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1272,6 +1304,10 @@ Global
 		{0483D0B5-C038-78F5-A53E-CAFC45A2EE19} = {84144B9A-C142-4656-96C8-1D23B9A1C63D}
 		{277117C4-0725-0D37-C883-94566840D04F} = {84144B9A-C142-4656-96C8-1D23B9A1C63D}
 		{FCCB257F-638B-8161-0207-77E088B00902} = {84144B9A-C142-4656-96C8-1D23B9A1C63D}
+		{F55CDDF0-0A23-D357-80DC-37BE4995135C} = {CA23025C-F9C7-4D18-9D92-8793FCD4DBDD}
+		{CA23025C-F9C7-4D18-9D92-8793FCD4DBDD} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
+		{FAA3160C-CA43-4EE4-ACB8-0B99DD87E370} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
+		{67B828C8-FFBA-882C-225F-DA37F3A88CC8} = {FAA3160C-CA43-4EE4-ACB8-0B99DD87E370}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {F06D2583-1509-4254-BEE6-5921340022BF}
