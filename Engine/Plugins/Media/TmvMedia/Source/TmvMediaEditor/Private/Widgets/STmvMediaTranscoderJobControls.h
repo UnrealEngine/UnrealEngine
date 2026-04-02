@@ -37,6 +37,9 @@ private:
 	/** Stops and discards the current job and discards all pending jobs. */
 	void CleanUp();
 
+	/** Returns the Start Jobs button tool tip. */
+	FText GetStartJobsToolTip() const;
+
 	/** Returns true if the given job item can be started. */
 	bool CanStartJobItem(const FTmvMediaTranscodeListItem& InJobItem) const;
 	
@@ -45,7 +48,7 @@ private:
 
 	/** Called when we click on the start jobs button. */
 	FReply OnStartJobs();
-
+	
 	/** Returns true if the current set of running or pending jobs can be cancelled. */
 	bool CanCancelJobs() const;
 

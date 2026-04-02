@@ -30,6 +30,11 @@ public:
 	virtual void SetEncoderOptions(const TInstancedStruct<FTmvMediaEncoderOptions>& InOptions) {  }
 
 	/**
+	 * Returns the current encoder options if set or null otherwise.
+	 */
+	virtual const FTmvMediaEncoderOptions* GetEncoderOptions() const { return nullptr; }
+	
+	/**
 	 * Queries the encoder for the memory layout and format for frames of the given size, and doing so for each mips.
 	 * @param InParentJob Pointer to the parent job that contains the overall job settings.
 	 * @param InSourceTimeInfo Source sample time info, needed for frame duration (frame rate). Encoder might need it to compute some bitrate related settings.

@@ -163,6 +163,15 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		return;
 	}
 
+	// Update the video track info
+	if (InParentJob->Settings.FrameRate.Numerator > 0 && InParentJob->Settings.FrameRate.Denominator > 0)
+	{
+		FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
+		LocalVideoTrackInfo.FrameRate = InParentJob->Settings.FrameRate;
+		LocalVideoTrackInfo.Duration = FTimespan::FromSeconds(LocalVideoTrackInfo.FrameRate.AsInterval() * static_cast<double>(FoundFiles.Num()));
+		SetVideoTrackInfo(LocalVideoTrackInfo);
+	}
+
 	// Get number of threads to use.
 	int32 NumThreads = InParentJob->Settings.NumProducerThreads;
 	if (NumThreads <= 0)

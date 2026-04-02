@@ -37,7 +37,7 @@ private:
 	/**
 	 * Called when a directory is selected.
 	 */
-	void HandleDirectoryPickerDirectoryChanged(const FString& InPickedDirectory);
+	void HandleDirectoryPickerDirectoryChanged(const FString& InPickedDirectory, bool bInContentDir);
 
 	/**
 	 * Called when a drag operation enters the widget. 
@@ -49,7 +49,13 @@ private:
 	 */
 	FReply HandleDropEvent(const FGeometry& InGeometry, const FDragDropEvent& InDropEvent);
 
+	/** Returns true if the widget is enabled (editable). */
+	bool IsEnabled() const;
+
 	/** Pointer to the string that will be set when changing the path */
 	TSharedPtr<IPropertyHandle> PathStringProperty;
+
+	/** Indicates that the path will be picked using the Slate-style directory picker inside the game Content dir. */
+	bool bContentDir = false;
 };
 

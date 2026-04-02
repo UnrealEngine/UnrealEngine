@@ -24,6 +24,7 @@ public:
 
 	//~ Begin UTmvMediaFrameEncoder
 	virtual void SetEncoderOptions(const TInstancedStruct<FTmvMediaEncoderOptions>& InOptions) override;
+	virtual const FTmvMediaEncoderOptions* GetEncoderOptions() const override;
 	virtual bool RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) override;
 	virtual void ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InMips) override;
 	//~ End UTmvMediaFrameEncoder

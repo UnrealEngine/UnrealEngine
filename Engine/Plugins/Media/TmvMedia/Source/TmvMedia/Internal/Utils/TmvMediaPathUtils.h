@@ -4,6 +4,8 @@
 
 #include "Containers/UnrealString.h"
 
+class UMediaSource;
+
 #define UE_API TMVMEDIA_API
 
 /**
@@ -58,6 +60,13 @@ namespace UE::TmvMedia::PathUtils
 	 * @return formatted filename with frame index and extension appended. 
 	 */
 	UE_API FString MakeFrameFilename(const FString& InBaseName, int32 InFrameIndex, int32 InZeroPadFrameNumbers, const FString& InExtension);
+
+	/**
+	 * Utility function to retrieve the path that a media source is pointing to.
+	 * @param InMediaSource Media source
+	 * @return cleaned up path to an existing file or folder, or empty string if not supported by the media source.
+	 */
+	UE_API FString GetMediaSourceMediaFullPath(const UMediaSource* InMediaSource);
 }
 
 #undef UE_API

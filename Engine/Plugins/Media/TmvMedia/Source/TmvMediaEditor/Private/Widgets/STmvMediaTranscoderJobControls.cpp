@@ -11,6 +11,7 @@
 #include "TmvMediaEditorLog.h"
 #include "TmvMediaTranscodeListHandle.h"
 #include "TmvMediaTranscodeNotification.h"
+#include "TmvMediaTranscodeTaskMakeMediaSource.h"
 #include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaPlayerFrameProducer.h"
@@ -48,8 +49,8 @@ void STmvMediaTranscoderJobControls::Construct(const FArguments& InArgs, const T
 					.IsEnabled(this, &STmvMediaTranscoderJobControls::CanStartJobs)
 					.OnClicked(this, &STmvMediaTranscoderJobControls::OnStartJobs)
 					.ForegroundColor(FSlateColor::UseStyle())
-					.Text(LOCTEXT("StartJobButtonLabel", "Start Job(s)"))
-					.ToolTipText(LOCTEXT("StartJobButtonToolTip", "Start transcoding selected jobs."))
+					.Text(LOCTEXT("StartJobButtonLabel", "Start Selected Job(s)"))
+					.ToolTipText(this, &STmvMediaTranscoderJobControls::GetStartJobsToolTip)
 			]
 
 		+ SHorizontalBox::Slot()
@@ -77,14 +78,15 @@ namespace UE::TmvMediaEditor::Transcode
 	{
 		CleanupJob(InJob, FApp::GetCurrentTime());
 	}
-	
+
 	// todo: move this in a transcode job builder in the runtime module.
 	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem)
 	{
 		UTmvMediaTranscodeJob* TranscodeJob = NewObject<UTmvMediaTranscodeJob>(GetTransientPackage(), NAME_None);
 		TranscodeJob->SetId(InJobItem->Id);
+		TranscodeJob->JobName = InJobItem->Name;
 		TranscodeJob->Settings = InJobItem->Settings;
-		
+
 		if (TranscodeJob->Settings.bUseMediaPlayer)
 		{
 			TranscodeJob->AddStage(NewObject<UTmvMediaPlayerFrameProducer>(TranscodeJob, NAME_None));
@@ -93,13 +95,16 @@ namespace UE::TmvMediaEditor::Transcode
 		{
 			TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceFrameProducer>(TranscodeJob, NAME_None));
 		}
-		
+
 		TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(TranscodeJob, NAME_None));
 		TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(TranscodeJob, NAME_None));
 		//TranscodeJob->AddStage(NewObject<UTmvMediaTestFrameEncoder>(TranscodeJob, NAME_None));
 		TranscodeJob->AddStage(NewObject<UTmvMediaTranscodeMuxer>(TranscodeJob, NAME_None));
 		TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(InJobItem->EncoderOptions);
-		
+
+		// Extension editor tasks (can only be implemented in editor module).
+		UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask(TranscodeJob);
+
 		return TranscodeJob;
 	}
 }
@@ -154,9 +159,77 @@ bool STmvMediaTranscoderJobControls::IsJobProcessingOrPending(const FGuid& InJob
 	return false;
 }
 
+FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
+{
+	if (CanStartJobs())
+	{
+		return LOCTEXT("StartJobButtonToolTip", "Start transcoding selected jobs.");
+	}
+	
+	// If the jobs can't be started, find why and drop a hint to the user in the tool tip.
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (!List)
+	{
+		return LOCTEXT("StartJobButtonToolTip_InvalidListHandle", "Error: Invalid List Handle.");
+	}
+
+	FTextBuilder Reasons;
+	Reasons.Indent();	// Indent our list of reasons.
+
+	const TArray<int32> CurrentSelection = ListHandle->GetCurrentSelection();
+	
+	// Check that we don't have any items already started or that is not configured to run.
+	for (const int32 SelectedItem : CurrentSelection)
+	{
+		if (List->IsValidItemIndex(SelectedItem))
+		{
+			const FTmvMediaTranscodeListItem& JobItem = List->GetItem(SelectedItem); 
+			if (!CanStartJobItem(JobItem))
+			{
+				if (IsJobProcessingOrPending(JobItem.Id))
+				{
+					Reasons.AppendLineFormat(LOCTEXT("JobFailReason_IsProcessing", "-Item \"{0}\": Is already processing or pending."), FText::FromString(JobItem.Name));
+				}
+				else
+				{
+					if (!JobItem.Settings.IsInputPathSet())
+					{
+						Reasons.AppendLineFormat(LOCTEXT("JobFailReason_NoInputPath", "-Item \"{0}\": Input Path Not Set."), FText::FromString(JobItem.Name));
+					}
+					if (!JobItem.Settings.IsOutputPathSet())
+					{
+						Reasons.AppendLineFormat(LOCTEXT("JobFailReason_NoOutputPath", "-Item \"{0}\": Output Path Not Set."), FText::FromString(JobItem.Name));
+					}
+					if (JobItem.Settings.bMakeOutputAsset && JobItem.Settings.OutputAssetDirectory.Path.IsEmpty())
+					{
+						Reasons.AppendLineFormat(LOCTEXT("JobFailReason_NoOutputAssetDirectory", "-Item \"{0}\": Output Asset Directory Not Set."), FText::FromString(JobItem.Name));
+					}
+				}
+				
+				// Protection for too many items.
+				if (Reasons.GetNumLines() > 20)
+				{
+					Reasons.AppendLine(LOCTEXT("JobFailReason_Ellipsis", "..."));
+					break;
+				}
+			}
+		}
+	}
+	
+	if (CurrentSelection.IsEmpty() || Reasons.GetNumLines() == 0)
+	{
+		Reasons.AppendLine(LOCTEXT("StartJobButtonToolTip_NoSelectedJobs", "-Job selection is empty."));
+	}
+
+	return FText::Format(LOCTEXT("StartJobButtonToolTip_JobFailReasons", "Cannot start transcoding selected jobs:\n{0}"), Reasons.ToText());
+}
+
 bool STmvMediaTranscoderJobControls::CanStartJobItem(const FTmvMediaTranscodeListItem& InJobItem) const
 {
-	return InJobItem.Settings.IsInputPathSet() && InJobItem.Settings.IsOutputPathSet() && !IsJobProcessingOrPending(InJobItem.Id);
+	return InJobItem.Settings.IsInputPathSet()
+		&& InJobItem.Settings.IsOutputPathSet()
+		&& (!InJobItem.Settings.bMakeOutputAsset || !InJobItem.Settings.OutputAssetDirectory.Path.IsEmpty()) 
+		&& !IsJobProcessingOrPending(InJobItem.Id);
 }
 
 bool STmvMediaTranscoderJobControls::CanStartJobs() const

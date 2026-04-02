@@ -35,30 +35,17 @@ FString FTmvMediaTranscodeJobSettings::GetAbsoluteInputPath() const
 	// Get the media file from the media source.
 	if (UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
 	{
-		FString Url = MediaSource->GetUrl();
+		const FString MediaPath = UE::TmvMedia::PathUtils::GetMediaSourceMediaFullPath(MediaSource);
 
-		// Clean up to get just the filename.
-		const FString FilePrefix(TEXT("file://"));
-		const FString ImgPrefix(TEXT("img://"));
-
-		if (Url.StartsWith(FilePrefix))
+		if (MediaPath.IsEmpty())
 		{
-			return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Url.RightChop(FilePrefix.Len()));
-		}
-		
-		if (Url.StartsWith(ImgPrefix))
-		{
-			// Img Media only keeps the directory. For image sequence producer, it will then search for files in that directory.
-			return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Url.RightChop(ImgPrefix.Len()));
+			UE_LOG(LogTmvMedia, Error, TEXT("Media Source \"%s\" is not a supported codec for transcoding."), *MediaSource->GetUrl());
 		}
 
-		UE_LOG(LogTmvMedia, Error, TEXT("Media Source \"%s\" is not a supported codec for transcoding."), *Url);
-	}
-	else
-	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Unable to load asset \"%s\"."), *InputMediaSource.ToString());
+		return MediaPath;
 	}
 
+	UE_LOG(LogTmvMedia, Error, TEXT("Unable to load asset \"%s\"."), *InputMediaSource.ToString());
 	return FString();
 }
 
@@ -71,6 +58,32 @@ bool FTmvMediaTranscodeJobSettings::IsInputPathSet() const
 	}
 
 	return InputMediaSource.IsNull() == false;
+}
+
+FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
+{
+	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	{
+		// Get the frame rate from the media source if possible.
+		if (UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
+		{
+			if (FStructProperty* const FrameRateProperty = FindFProperty<FStructProperty>(MediaSource->GetClass(), TEXT("FrameRateOverride")))
+			{
+				if (const void* SrcPtr = FrameRateProperty->ContainerPtrToValuePtr<FFrameRate>(MediaSource, 0))
+				{
+					FFrameRate LocalFrameRate = FrameRate;
+					FrameRateProperty->CopyCompleteValue(&LocalFrameRate, SrcPtr);
+					return LocalFrameRate;
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Unable to load asset \"%s\"."), *InputMediaSource.ToString());
+		}
+	}
+
+	return FrameRate;
 }
 
 bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
@@ -184,8 +197,14 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 	// Check if the stages are actually stopped.
 	if (AreStagesStopped())
 	{
+		ETmvMediaTranscodeJobStatus PreviousJobStatus = JobStatus;
 		JobStatus = ETmvMediaTranscodeJobStatus::Stopped;	// truly stopped.
-		OnStopped(InCurrentTime);
+		
+		// Only call OnStopped if the job actually stopped.
+		if (PreviousJobStatus != JobStatus)
+		{
+			OnStopped(InCurrentTime);
+		}
 	}
 }
 

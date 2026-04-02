@@ -60,7 +60,7 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 		UE_LOG(LogTmvMedia, Error, TEXT("UTmvMediaPlayerFrameProducer::Start: InParentJob is null."));
 		return false;
 	}
-	
+
 	MaxProcessingFrames = InParentJob->Settings.NumProducerThreads;
 	if (MaxProcessingFrames <= 0)
 	{
@@ -539,6 +539,11 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 			UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Media has no video track."));
 			CurrentState = EState::NotSupported;
 		}
+		
+        // Update the track info
+        FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
+		LocalVideoTrackInfo.Duration =  MediaPlaybackRange.Size<FTimespan>();
+        SetVideoTrackInfo(LocalVideoTrackInfo);
 	}
 }
 
@@ -551,6 +556,21 @@ void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
 	{
 		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Media Frame Rate is %f."), FrameRate);
 		MediaFrameDuration = FTimespan::FromSeconds(1.0f / FrameRate);
+		
+        // Update the track info
+        FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
+        
+        // Fractional frame rates are considered "drop frame"
+        if (FMath::Fractional(FrameRate) > UE_KINDA_SMALL_NUMBER)
+        {
+        	LocalVideoTrackInfo.FrameRate = FFrameRate(FMath::CeilToInt(FrameRate) * 1000, 1001);
+        }
+        else
+        {
+        	LocalVideoTrackInfo.FrameRate = FFrameRate(FrameRate, 1);
+        }
+
+        SetVideoTrackInfo(LocalVideoTrackInfo);
 	}
 }
 

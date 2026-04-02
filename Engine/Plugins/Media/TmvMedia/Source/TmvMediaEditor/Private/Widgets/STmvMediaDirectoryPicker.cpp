@@ -2,7 +2,9 @@
 
 #include "STmvMediaDirectoryPicker.h"
 
+#include "ContentBrowserModule.h"
 #include "DesktopPlatformModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -16,6 +18,9 @@ void STmvMediaDirectoryPicker::Construct( const FArguments& InArgs )
 	BrowseDirectory = InArgs._BrowseDirectory;
 	DirectoryPath = InArgs._DirectoryPath;
 	OnDirectoryChanged = InArgs._OnDirectoryChanged;
+	bContentDir = InArgs._ContentDir;
+	bForceShowPluginContent = InArgs._ForceShowPluginContent;
+	bForceShowEngineContent = InArgs._ForceShowEngineContent;
 	
 	TSharedPtr<SButton> OpenButton;
 	ChildSlot
@@ -60,7 +65,7 @@ void STmvMediaDirectoryPicker::Construct( const FArguments& InArgs )
 
 void STmvMediaDirectoryPicker::OnDirectoryTextCommited(const FText& InText, ETextCommit::Type InCommitType)
 {
-	OnDirectoryChanged.ExecuteIfBound(InText.ToString());
+	OnDirectoryChanged.ExecuteIfBound(InText.ToString(), bContentDir);
 }
 
 FText STmvMediaDirectoryPicker::GetDirectoryTextBoxText() const
@@ -71,11 +76,17 @@ FText STmvMediaDirectoryPicker::GetDirectoryTextBoxText() const
 FReply STmvMediaDirectoryPicker::OnBrowseButtonClicked()
 {
 	const FString DefaultPath = BrowseDirectory.IsSet() ? BrowseDirectory.Get() : DirectoryPath.Get();
-	FString OutDirectory;
-
-	if ( OpenPlatformDirectoryPicker(OutDirectory, DefaultPath) )
+	if (bContentDir)
 	{
-		OnDirectoryChanged.ExecuteIfBound(OutDirectory);
+		OpenContentPathPicker(DefaultPath);
+	}
+	else
+	{
+		FString OutDirectory;
+		if ( OpenPlatformDirectoryPicker(OutDirectory, DefaultPath) )
+		{
+			OnDirectoryChanged.ExecuteIfBound(OutDirectory, /*bInContentDir*/ false);
+		}
 	}
 
 	return FReply::Handled();
@@ -106,6 +117,48 @@ bool STmvMediaDirectoryPicker::OpenPlatformDirectoryPicker(FString& OutDirectory
 	}
 
 	return bFolderSelected;
+}
+
+void STmvMediaDirectoryPicker::OpenContentPathPicker(const FString& InDefaultPath)
+{
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	FPathPickerConfig PathPickerConfig;
+	// PathPickerConfig.DefaultPath = InDefaultPath; // That seems to make it not work.
+	PathPickerConfig.bAllowContextMenu = false;
+	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &STmvMediaDirectoryPicker::OnContentPathPicked);
+	PathPickerConfig.bForceShowEngineContent = bForceShowEngineContent;
+	PathPickerConfig.bForceShowPluginContent = bForceShowPluginContent;
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+	MenuBuilder.AddWidget(SNew(SBox)
+		.WidthOverride(300.0f)
+		.HeightOverride(300.0f)
+		[
+			ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig)
+		], FText());
+
+	if (ContentPickerMenu.IsValid())
+	{
+		ContentPickerMenu->Dismiss();
+	}
+	
+	ContentPickerMenu = FSlateApplication::Get().PushMenu(
+		AsShared(),
+		FWidgetPath(),
+		MenuBuilder.MakeWidget(),
+		FSlateApplication::Get().GetCursorPos(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+}
+
+void STmvMediaDirectoryPicker::OnContentPathPicked(const FString& InPickedPath)
+{
+	if (ContentPickerMenu.IsValid())
+	{
+		ContentPickerMenu->Dismiss();
+		ContentPickerMenu.Reset();
+	}
+
+	OnDirectoryChanged.ExecuteIfBound(InPickedPath, /*bInContentDir*/ true);
 }
 
 #undef LOCTEXT_NAMESPACE

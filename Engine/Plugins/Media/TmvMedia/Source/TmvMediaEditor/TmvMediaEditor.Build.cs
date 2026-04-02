@@ -9,16 +9,19 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"ApplicationCore",
+					"AssetRegistry",
+					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
 					"DesktopWidgets",
 					"EditorWidgets",
 					"InputCore",
+					"MediaAssets",
 					"Slate",
 					"SlateCore",
 					"TmvMedia",
 					"UnrealEd",
-					"WorkspaceMenuStructure", 
+					"WorkspaceMenuStructure",
 				});
 		}
 	}

@@ -2,6 +2,7 @@
 
 #include "Utils/TmvMediaPathUtils.h"
 
+#include "MediaSource.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
@@ -261,5 +262,29 @@ namespace UE::TmvMedia::PathUtils
 		}
 		
 		return FPaths::MakeValidFileName(FormattedName);
+	}
+	
+	FString GetMediaSourceMediaFullPath(const UMediaSource* InMediaSource)
+	{
+		if (InMediaSource)
+		{
+			// For ImgMediaSource and FileMediaSource, the url will already return the full path.
+			const FString Url = InMediaSource->GetUrl();
+
+			// Clean up to get just the path.
+			const FString FilePrefix(TEXT("file://"));
+			const FString ImgPrefix(TEXT("img://"));
+
+			if (Url.StartsWith(FilePrefix))
+			{
+				return ConvertSanitizedPathToFull(Url.RightChop(FilePrefix.Len()));
+			}
+		
+			if (Url.StartsWith(ImgPrefix))
+			{
+				return ConvertSanitizedPathToFull(Url.RightChop(ImgPrefix.Len()));
+			}
+		}
+		return FString();
 	}
 }

@@ -2,6 +2,7 @@
 
 #include "TmvMediaDirectoryPathCustomization.h"
 
+#include "ContentBrowserDataDragDropOp.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "Input/DragAndDrop.h"
@@ -30,7 +31,12 @@ void FTmvMediaDirectoryPathCustomization::CustomizeChildren(TSharedRef<IProperty
 	IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	PathStringProperty = InPropertyHandle->GetChildHandle("Path");
-	
+
+	// Support same modifiers as FDirectoryPathStructCustomization::CustomizeHeader for content browser.
+	bContentDir = InPropertyHandle->HasMetaData( TEXT("ContentDir") ) || InPropertyHandle->HasMetaData(TEXT("LongPackageName"));
+	const bool bForceShowPluginContent = InPropertyHandle->HasMetaData(TEXT("ForceShowPluginContent"));
+	const bool bForceShowEngineContent = InPropertyHandle->HasMetaData(TEXT("ForceShowEngineContent"));
+
 	// Add Directory picker.
 	InChildBuilder.AddCustomRow(LOCTEXT("DirectoryPathLabel", "Path"))
 		.NameContent()
@@ -58,6 +64,10 @@ void FTmvMediaDirectoryPathCustomization::CustomizeChildren(TSharedRef<IProperty
 				.BrowseTitle(LOCTEXT("BrowseTitle", "Directory picker..."))
 				.DirectoryPath(this, &FTmvMediaDirectoryPathCustomization::GetDirectoryPath, /*bReturnEmptyOnMultiSelect*/ false)
 				.OnDirectoryChanged(this, &FTmvMediaDirectoryPathCustomization::HandleDirectoryPickerDirectoryChanged)
+				.IsEnabled(this, &FTmvMediaDirectoryPathCustomization::IsEnabled)
+				.ContentDir(bContentDir)
+				.ForceShowPluginContent(bForceShowPluginContent)
+				.ForceShowEngineContent(bForceShowEngineContent)
 			]
 		];
 }
@@ -75,16 +85,30 @@ FString FTmvMediaDirectoryPathCustomization::GetDirectoryPath(bool bReturnEmptyO
 	return FilePath;
 }
 
-void FTmvMediaDirectoryPathCustomization::HandleDirectoryPickerDirectoryChanged(const FString& InPickedDirectory)
+void FTmvMediaDirectoryPathCustomization::HandleDirectoryPickerDirectoryChanged(const FString& InPickedDirectory, bool bInContentDir)
 {
 	if (PathStringProperty)
 	{
-		PathStringProperty->SetValue(UE::TmvMedia::PathUtils::GetSanitizedPath(InPickedDirectory));
+		using namespace UE::TmvMedia::PathUtils;
+		PathStringProperty->SetValue(bInContentDir ? InPickedDirectory : GetSanitizedPath(InPickedDirectory));
 	}
 }
 
 bool FTmvMediaDirectoryPathCustomization::HandleVerifyDrag(TSharedPtr<FDragDropOperation> InDragOperation)
 {
+	if (bContentDir)
+	{
+		if (InDragOperation && InDragOperation->IsOfType<FContentBrowserDataDragDropOp>())
+		{
+			TSharedPtr<FContentBrowserDataDragDropOp> ContentDragDropOp = StaticCastSharedPtr<FContentBrowserDataDragDropOp>(InDragOperation);
+			return ContentDragDropOp &&
+				(!ContentDragDropOp->GetDraggedFolders().IsEmpty() ||
+				 !ContentDragDropOp->GetDraggedFiles().IsEmpty() ||
+				 !ContentDragDropOp->GetDraggedItems().IsEmpty());
+		}
+		return false;
+	}
+
 	if (InDragOperation && InDragOperation->IsOfType<FExternalDragOperation>())
 	{
 		TSharedPtr<FExternalDragOperation> ExternalDragOperation = StaticCastSharedPtr<FExternalDragOperation>(InDragOperation);
@@ -96,16 +120,57 @@ bool FTmvMediaDirectoryPathCustomization::HandleVerifyDrag(TSharedPtr<FDragDropO
 FReply FTmvMediaDirectoryPathCustomization::HandleDropEvent(const FGeometry& InGeometry, const FDragDropEvent& InDropEvent)
 {
 	const TSharedPtr<FDragDropOperation> DropOperation = InDropEvent.GetOperation();
+
+	if (bContentDir)
+	{
+		if (DropOperation && DropOperation->IsOfType<FContentBrowserDataDragDropOp>())
+		{
+			TSharedPtr<FContentBrowserDataDragDropOp> ContentDragDropOp = StaticCastSharedPtr<FContentBrowserDataDragDropOp>(DropOperation);
+			if (ContentDragDropOp)
+			{
+				FString ContentPath;
+				if (!ContentDragDropOp->GetDraggedFolders().IsEmpty())
+				{
+					ContentPath = ContentDragDropOp->GetDraggedFolders()[0].GetInternalPath().ToString();
+				}
+				else if (!ContentDragDropOp->GetDraggedFiles().IsEmpty())
+				{
+					ContentPath = FPaths::GetPath(ContentDragDropOp->GetDraggedFiles()[0].GetInternalPath().ToString());
+				}
+				else if (!ContentDragDropOp->GetDraggedItems().IsEmpty())
+				{
+					const FContentBrowserItem& Item = ContentDragDropOp->GetDraggedItems()[0];
+					ContentPath = Item.IsFolder()
+						? Item.GetInternalPath().ToString()
+						: FPaths::GetPath(Item.GetInternalPath().ToString());
+				}
+
+				if (!ContentPath.IsEmpty())
+				{
+					HandleDirectoryPickerDirectoryChanged(ContentPath, /*bInContentDir*/true);
+					return FReply::Handled();
+				}
+			}
+		}
+		return FReply::Unhandled();
+	}
+
 	if (DropOperation && DropOperation->IsOfType<FExternalDragOperation>())
 	{
 		TSharedPtr<FExternalDragOperation> ExternalDragOperation = StaticCastSharedPtr<FExternalDragOperation>(DropOperation);
 		if (ExternalDragOperation->HasFiles())
 		{
 			const FString SanitizedPath = UE::TmvMedia::PathUtils::GetSanitizedPath(ExternalDragOperation->GetFiles()[0]);
-			HandleDirectoryPickerDirectoryChanged(UE::TmvMedia::PathUtils::GetDirectoryFullPath(SanitizedPath));
+			HandleDirectoryPickerDirectoryChanged(UE::TmvMedia::PathUtils::GetDirectoryFullPath(SanitizedPath), /*bInContentDir*/false);
 			return FReply::Handled();
 		}
 	}
 	return FReply::Unhandled();
 }
+
+bool FTmvMediaDirectoryPathCustomization::IsEnabled() const
+{
+	return PathStringProperty ? PathStringProperty->IsEditable() : false;
+}
+
 #undef LOCTEXT_NAMESPACE

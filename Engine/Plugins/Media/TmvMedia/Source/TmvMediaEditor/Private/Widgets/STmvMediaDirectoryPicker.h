@@ -10,6 +10,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class IMenu;
 class SEditableTextBox;
 
 /**
@@ -23,12 +24,15 @@ class STmvMediaDirectoryPicker : public SCompoundWidget
 {
 public:
 	/** Declares a delegate that is executed when a directory was picked. */
-	DECLARE_DELEGATE_OneParam(FOnDirectoryChanged, const FString& /*Directory*/);
+	DECLARE_DELEGATE_TwoParams(FOnDirectoryChanged, const FString& /*Directory*/, bool /*bInContentDir*/);
 
 	SLATE_BEGIN_ARGS(STmvMediaDirectoryPicker)
 		: _BrowseButtonToolTip(NSLOCTEXT("STmvMediaDirectoryPicker", "BrowseButtonToolTip", "Choose a directory from this computer"))
 		, _Font()
 		, _IsReadOnly(false)
+		, _ContentDir(false)
+		, _ForceShowPluginContent(false)
+		, _ForceShowEngineContent(false)
 	{ }
 
 		/** Browse button image resource. */
@@ -55,6 +59,15 @@ public:
 		/** Whether the path text box can be modified by the user. */
 		SLATE_ATTRIBUTE(bool, IsReadOnly)
 
+		/** Indicates that the path will be picked using the Slate-style directory picker inside the game Content dir. */
+		SLATE_ARGUMENT(bool, ContentDir)
+
+		/** Indicates that the asset pickers should always show plugin content */
+		SLATE_ARGUMENT(bool, ForceShowPluginContent)
+
+		/** Indicates that the asset pickers should always show engine content */
+		SLATE_ARGUMENT(bool, ForceShowEngineContent)
+
 		/** Called when a path has been picked or modified. */
 		SLATE_EVENT(FOnDirectoryChanged, OnDirectoryChanged)
 
@@ -77,6 +90,12 @@ private:
 	/** Utility function to open a directory picker dialog. */
 	bool OpenPlatformDirectoryPicker(FString& OutDirectory, const FString& InDefaultPath) const;
 
+	/** Utility function to open a content path picker drop down menu. */
+	void OpenContentPathPicker(const FString& InDefaultPath);
+
+	/** Content Picker Menu - Called when a content path is picked. */
+	void OnContentPathPicked(const FString& InPickedPath);
+
 private:
 	/** Holds the directory path to browse by default. */
 	TAttribute<FString> BrowseDirectory;
@@ -92,4 +111,16 @@ private:
 
 	/** Editable text box for the directory path. */
 	TSharedPtr<SEditableTextBox> DirectoryTextBox;
+
+	/** The content pick button popup menu*/
+	TSharedPtr<IMenu> ContentPickerMenu;
+
+	/** Indicates that the path will be picked using the Slate-style directory picker inside the game Content dir. */
+	bool bContentDir = false;
+
+	/** Indicates that the asset pickers should always show plugin content */
+	bool bForceShowPluginContent = false;
+
+	/** Indicates that the asset pickers should always show engine content */
+	bool bForceShowEngineContent = false;
 };

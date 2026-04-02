@@ -214,6 +214,11 @@ void UTmvMediaTmvFrameEncoder::SetEncoderOptions(const TInstancedStruct<FTmvMedi
 	EncoderOptions = InOptions;
 }
 
+const FTmvMediaEncoderOptions* UTmvMediaTmvFrameEncoder::GetEncoderOptions() const
+{
+	return EncoderOptions.GetPtr();
+}
+
 bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
 {
 	if (!InParentJob)

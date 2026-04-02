@@ -59,6 +59,12 @@ struct FTmvMediaTranscodeJobSettings
 	/** Returns true if the input path is set. */
 	UE_API bool IsInputPathSet() const;
 
+	/** 
+	 * Returns the input frame rate setting. 
+	 * @remark will return the frame rate from the media source if specified.
+	 */
+	UE_API FFrameRate GetInputFramerate() const;
+
 	/** Returns true if the output path is set. */
 	UE_API bool IsOutputPathSet() const;
 
@@ -81,7 +87,7 @@ struct FTmvMediaTranscodeJobSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
 	FFrameRate FrameRate = FFrameRate(24, 1);
-	
+
 	/**
 	 * Specify an existing media source as the input.
 	 */
@@ -100,9 +106,16 @@ struct FTmvMediaTranscodeJobSettings
 	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta=(ClampMin=0, UIMin=0))
 	int32 ZeroPadFrameNumbers = 5;
 
-	/** todo - A media source will be made for the sequence. */
-	//UPROPERTY(EditAnywhere, Category = "Output Sequence")
-	//bool bMakeMediaSource = false;
+	/** If enabled, a media source asset will be made for the output sequence. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	bool bMakeOutputAsset = false;
+
+	/**
+	 * Destination content directory for the MediaSource asset to create or update (e.g. /Game/MediaSources) for the output sequence.
+	 * The asset name itself will be the current job name.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bMakeOutputAsset", EditConditionHides, ContentDir))
+	FDirectoryPath OutputAssetDirectory;
 
 	/** todo - Enable specification of the transcoding range. */
 	//UPROPERTY(EditAnywhere, Category = "Output Sequence")
@@ -197,7 +210,7 @@ struct FTmvMediaTranscodingJobStats
  * There can only be one stage of each class per pipeline and the order is fixed as listed above.
  *
  * Todo - Audio and other streams:
- * The current implementation only deals a single video stream.
+ * The current implementation only deals with a single video stream.
  * For audio streams, we will need to make the pipeline more complex and deal with different streams into a common muxer stage.
  */
 UCLASS(MinimalAPI)
@@ -364,6 +377,9 @@ private:
 	void OnStopped(double InCurrentTime);
 	
 public:
+	/** Original Job Item Name. */
+	FString JobName;
+	
 	/** Common job settings. */
 	UPROPERTY()
 	FTmvMediaTranscodeJobSettings Settings;
@@ -371,7 +387,7 @@ public:
 	/** Stages in this pipeline. */
 	UPROPERTY()
 	TArray<TObjectPtr<UTmvMediaTranscodeStage>> Stages;	// Might use a map lookup with class
-
+	
 	/**
 	 * Overall job state.
 	 * It is driven by control functions like Start, Stop and then synchronized with the
