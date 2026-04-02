@@ -107,9 +107,6 @@ private:
 	/** Callback whenever MovieScene data in the template sequence is changed */
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
 
-	/** Add/delete asset items from the content hierarchy tree based on the SubAssembly sections in the TemplateSequence MovieScene */
-	void UpdateContentHierarchyAssets();
-
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
 
@@ -118,6 +115,9 @@ private:
 
 	/** Returns the visibility of the display rate warning toolbar widget */
 	EVisibility GetDisplayRateWarningVisibility() const;
+
+	/** Mutes all tracks in the template sequence that we do not want to evaluate locally in this Sequencer widget */
+	void MuteTracks();
 
 	/** Cached content browser settings, used to restore defaults when closing the window */
 	bool bShowEngineContentCached = false;
