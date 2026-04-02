@@ -40,6 +40,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanItemPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanWardrobeItemFactory.h"
 #include "Verification/MetaHumanCharacterValidation.h"
@@ -745,14 +746,33 @@ UObject* SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem(const F
 	}
 
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	
-	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotIt : WardrobeToolProperties->Collection->GetPipeline()->GetSpecification()->Slots)
+	const UMetaHumanCollectionPipeline* CollectionPipeline = WardrobeToolProperties->Collection->GetPipeline();
+
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotIt : CollectionPipeline->GetSpecification()->Slots)
 	{
-		if (SlotIt.Value.SupportsAssetType(AssetObject->GetClass()))
+		const FMetaHumanCharacterPipelineSlot& Slot = SlotIt.Value;
+
+		if (Slot.SupportsAssetType(AssetObject->GetClass()))
 		{
 			const FString ObjectName = TEXT("WI_") + AssetObject->GetName();
 			UMetaHumanWardrobeItem* NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);
 			NewWardrobeItem->PrincipalAsset = AssetObject;
+
+			const TSoftClassPtr<UObject>* MatchedType = Slot.SupportedPrincipalAssetTypes.FindByPredicate(
+				[AssetObject](const TSoftClassPtr<UObject>& SupportedType)
+				{
+					const UClass* SupportedClass = SupportedType.LoadSynchronous();
+					return SupportedClass && AssetObject->GetClass()->IsChildOf(SupportedClass);
+				});
+
+			if (MatchedType)
+			{
+				if (const UMetaHumanItemPipeline* FallbackPipeline = CollectionPipeline->GetFallbackItemPipelineForAssetType(*MatchedType))
+				{
+					UMetaHumanItemPipeline* NewPipeline = NewObject<UMetaHumanItemPipeline>(NewWardrobeItem, FallbackPipeline->GetClass());
+					NewWardrobeItem->SetPipeline(NewPipeline);
+				}
+			}
 
 			return NewWardrobeItem;
 		}

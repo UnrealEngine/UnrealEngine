@@ -10,12 +10,6 @@
 class USkeletalMesh;
 class UTexture;
 
-USTRUCT()
-struct FMetaHumanSkeletalMeshPipelineBuildInput
-{
-	GENERATED_BODY()
-
-};
 
 UCLASS(EditInlineNew)
 class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanSkeletalMeshEditorPipeline : public UMetaHumanItemEditorPipeline

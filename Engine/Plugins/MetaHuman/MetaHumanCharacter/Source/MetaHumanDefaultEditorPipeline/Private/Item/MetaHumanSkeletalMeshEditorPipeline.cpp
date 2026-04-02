@@ -15,7 +15,6 @@
 UMetaHumanSkeletalMeshEditorPipeline::UMetaHumanSkeletalMeshEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
-	Specification->BuildInputStruct = FMetaHumanSkeletalMeshPipelineBuildInput::StaticStruct();
 }
 
 UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanSkeletalMeshEditorPipeline::BuildItem(const FBuildItemParams& Params) const
@@ -24,13 +23,6 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanSkeletalMeshEditorPipelin
 	if (!RuntimePipeline)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanSkeletalMeshPipeline", Params.ItemPath.ToDebugString());
-		
-		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
-	}
-
-	if (!Params.BuildInput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildInput>())
-	{
-		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to SkeletalMesh pipeline during build");
 		
 		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
