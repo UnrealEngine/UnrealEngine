@@ -1,63 +1,71 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <type_traits>
+#include "Containers/StringFwd.h"
 #include "DataStorage/CommonTypes.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	template<typename... TArgs>
-	TQueryContextImpl<QueryContext, SupportedCapabilities...>::TQueryContextImpl(TArgs&&... Args)
-		: Implementation(Forward<TArgs>(Args)...)
+	namespace Private
+	{
+		template<ContextCapability RequestedCapability, typename... ImplementationTypes>
+		struct FindImplementationType
+		{ 
+			using Type = void;
+		};
+
+		template<ContextCapability RequestedCapability, typename ImplementationType, typename... ImplementationTypes>
+		struct FindImplementationType<RequestedCapability, ImplementationType, ImplementationTypes...> {
+			using Type = std::conditional_t<
+				std::is_base_of_v<ImplementsContextCapability<RequestedCapability>, ImplementationType>,
+				ImplementationType,
+				typename FindImplementationType<RequestedCapability, ImplementationTypes...>::Type
+			>;
+		};
+
+		template<ContextCapability RequestedCapability, typename... ImplementationTypes>
+		using ImplementationType = typename FindImplementationType<RequestedCapability, ImplementationTypes...>::Type;
+	}
+
+	template<typename EnvironmentType, typename... ImplementationTypes>
+	TQueryContextImpl<EnvironmentType, ImplementationTypes...>::TQueryContextImpl(EnvironmentType& Environment)
+		: Environment(Environment)
 	{
 	}
 
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
+
+	template<typename EnvironmentType, typename... ImplementationTypes>
 	template<ContextCapability RequestedCapability>
-	constexpr bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::SupportsCapability()
+	constexpr bool TQueryContextImpl<EnvironmentType, ImplementationTypes...>::SupportsCapability()
 	{
-		if constexpr (sizeof...(SupportedCapabilities) > 0)
-		{
-			return std::is_base_of_v<RequestedCapability, QueryContext> && (std::is_same_v<RequestedCapability, SupportedCapabilities> || ...);
-		}
-		else
-		{
-			return std::is_base_of_v<RequestedCapability, QueryContext>;
-		}
+		return (std::is_base_of_v<ImplementsContextCapability<RequestedCapability>, ImplementationTypes> || ...);
 	}
 
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::SupportsCapability(const FName& Capability)
+	template<typename EnvironmentType, typename... ImplementationTypes>
+	bool TQueryContextImpl<EnvironmentType, ImplementationTypes...>::SupportsCapability(const FName& Capability)
 	{
-		if constexpr (sizeof...(SupportedCapabilities) > 0)
-		{
-			return IContextContract::SupportsCapability<QueryContext>(Capability) && ((SupportedCapabilities::Name == Capability) || ...);
-		}
-		else
-		{
-			return IContextContract::SupportsCapability<QueryContext>(Capability);
-		}
+		return ((Capability == ImplementationTypes::Name) || ...);
 	}
 
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::SupportsCapabilities(TConstArrayView<FName> Capabilities)
+	template<typename EnvironmentType, typename... ImplementationTypes>
+	constexpr bool TQueryContextImpl<EnvironmentType, ImplementationTypes...>::SupportsCapability(int32 CapabilityId)
 	{
-		for (const FName& Capability : Capabilities)
-		{
-			if (!SupportsCapability(Capability))
-			{
-				return false;
-			}
-		}
-		return true;
+		return ((CapabilityId == ImplementationTypes::Id) || ...);
 	}
+
 
 	// Use a macro for this since it's impossible to do with a template since the function pointer that would be needed might not exist.
 	// The macro also has the added benefit that it can print the function name for better reporting.
 #define CallFunction(Capability, ReturnValue, FunctionName, ...) \
-	if constexpr (SupportsCapability< Capability >()) \
+	if constexpr (SupportsCapability<Capability>()) \
 	{ \
-		return Implementation.FunctionName( __VA_ARGS__ ); \
+		using ImplementationType = Private::ImplementationType<Capability, ImplementationTypes...>; \
+		constexpr bool bFunctionFound = requires() \
+				{ \
+					{ ImplementationType:: FunctionName (Environment __VA_OPT__(,) __VA_ARGS__ ) } -> UE::CSameAs< ReturnValue >; \
+				}; \
+		static_assert(bFunctionFound, "Function '" #FunctionName "' in capability '" #Capability "' is missing from the implementation." ); \
+		return ImplementationType:: FunctionName ( Environment __VA_OPT__(,) __VA_ARGS__ ); \
 	} \
 	else \
 	{ \
@@ -67,10 +75,13 @@ namespace UE::Editor::DataStorage::Queries
 
 #define ArgTypeName(Type, Name) Type Name
 #define ArgName(Type, Name) Name
+#define ForwardArg(Type, Name) Forward< Type >( Name )
 
 #define FunctionCommon(ReturnType) \
-	template<typename QueryContext, ContextCapability... SupportedCapabilities> \
-	ReturnType TQueryContextImpl<QueryContext, SupportedCapabilities...>::
+	template<typename EnvironmentType, typename... ImplementationTypes> \
+	ReturnType TQueryContextImpl<EnvironmentType, ImplementationTypes...>::
+
+#define CapabilityStart(Capability, Flags)
 
 #define Function0(Capability, Return, Function) \
 	FunctionCommon(Return) Function() \
@@ -80,22 +91,22 @@ namespace UE::Editor::DataStorage::Queries
 #define Function1(Capability, Return, Function, Arg1) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1) \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1 ) \
 	}
 #define Function2(Capability, Return, Function, Arg1, Arg2) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2) \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2 ) \
 	}
 #define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2, ArgName Arg3 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3 ) \
 	}
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4 ) \
 	}
 
 #define ConstFunction0(Capability, Return, Function) \
@@ -106,31 +117,31 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction1(Capability, Return, Function, Arg1) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1) const \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1 ) \
 	}
 #define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2) const \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2 ) \
 	}
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) const \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2, ArgName Arg3 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3 ) \
 	}
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
 	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) const \
 	{ \
-		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4 ) \
+		CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4 ) \
 	}
 
-#define CapabilityStart(Capability, Flags)
 #define CapabilityEnd(Capability)
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 #undef ArgTypeName
 #undef ArgName
+#undef ForwardArg
 #undef FunctionCommon
 #undef Function0
 #undef Function1
@@ -148,35 +159,21 @@ namespace UE::Editor::DataStorage::Queries
 
 	//
 	// Generic access
-	// 
-
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	template<typename ReturnType>
-	bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::CheckCompatiblity(const TQueryFunction<ReturnType>& Function) const
+	
+	template<typename EnvironmentType, typename... ImplementationTypes>
+	TConstArrayView<FName> TQueryContextImpl<EnvironmentType, ImplementationTypes...>::StaticGetSupportedCapabilities()
 	{
-		bool Result = true;
-		for (const FName& Capability : Function.Capabilities)
-		{
-			if (!SupportsCapability(Capability))
-			{
-				Result = false;
-				checkf(false, TEXT("Requested query context '%s' is not supported by query context implementation."), 
-					*Capability.ToString());
-			}
-		}
+		static_assert(sizeof...(ImplementationTypes) > 0,
+			"At least one context capability needs to be implemented to work with a query context contract.");
+
+		static TArray<FName> Result = { ImplementationTypes::Name... };
 		return Result;
 	}
 
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	const QueryContext& TQueryContextImpl<QueryContext, SupportedCapabilities...>::GetContextImplementation() const
+	template<typename EnvironmentType, typename... ImplementationTypes>
+	TConstArrayView<FName> TQueryContextImpl<EnvironmentType, ImplementationTypes...>::GetSupportedCapabilities() const
 	{
-		return Implementation;
-	}
-
-	template<typename QueryContext, ContextCapability... SupportedCapabilities>
-	QueryContext& TQueryContextImpl<QueryContext, SupportedCapabilities...>::GetContextImplementation()
-	{
-		return Implementation;
+		return StaticGetSupportedCapabilities();
 	}
 }
 // namespace UE::Editor::DataStorage::Queries

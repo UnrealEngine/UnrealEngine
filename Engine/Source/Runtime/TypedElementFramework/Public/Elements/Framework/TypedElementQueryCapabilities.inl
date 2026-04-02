@@ -9,7 +9,7 @@
  * Capability to provide information about the currently active row.
  */
 CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
-	/*
+	/**
 	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
@@ -18,7 +18,7 @@ CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
 	ConstFunction0(SingleRowInfo, RowHandle, GetCurrentRow)
 
 #if defined(WithWrappers)
-	/*
+	/**
 	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
@@ -37,7 +37,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/** Returns the number of rows in the current batch. */
 	ConstFunction0(RowBatchInfo, uint32, GetBatchRowCount)
 	/** Returns an view with the rows used by this batch. */
-	ConstFunction0(RowBatchInfo, TConstArrayView<RowHandle>, GetBatchRowHandles)
+	ConstFunction0(RowBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
 	/** Checks if the rows in the current batch have the requested columns. */
 	ConstFunction1(RowBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Direct access to the const addresses of a column or null if not found in this query. */
@@ -107,7 +107,7 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 	/**
 	 * Executes the given callback for each known dynamic column that derives from the base template provided.
 	 */
-	ConstFunction2(DynamicColumnInfo, void, ForEachDynamicColumnType, (const UScriptStruct&, Template), (TFunctionRef<void(const UScriptStruct& Type)>, Callback))
+	ConstFunction2(DynamicColumnInfo, void, ForEachDynamicColumnType, (const UScriptStruct&, TemplateType), (TFunctionRef<void(const UScriptStruct& Type)>, Callback))
 
 #if defined(WithWrappers)
 	/**

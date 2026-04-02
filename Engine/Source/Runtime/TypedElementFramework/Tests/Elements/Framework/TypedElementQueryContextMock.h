@@ -155,9 +155,8 @@ namespace UE::Editor::DataStorage::Queries
 #define MockFuncVar Concat(Environment.MockFunction_, __LINE__)
 
 #define CapabilityStart(Capability, Flags) \
-		struct F##Capability##Mock : IContextCapability \
-		{ \
-			inline static const FName Name = #Capability;
+		struct F##Capability##Mock : ImplementsContextCapability< Capability > \
+		{
 
 #define Function0(Capability, Return, Function) \
 			static Return Function (FMockContextEnvironment& Environment) \
@@ -255,83 +254,10 @@ namespace UE::Editor::DataStorage::Queries
 #undef MockFuncVar
 
 	//
-	// Temporary forwarder that bridges FMockContextEnvironment with the capability interfaces.
-	//
-
-#define ArgTypeName(Type, Name) Type Name
-#define ArgName(Type, Name) Name
-#define CapabilityStart(Capability, Flags)
-#define CapabilityEnd(Capability)
-
-#define Function0(Capability, Return, Function) \
-		virtual Return Function() override \
-		{ return F##Capability##Mock::Function(*this); }
-
-#define Function1(Capability, Return, Function, Arg1) \
-		virtual Return Function(ArgTypeName Arg1) override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1); }
-
-#define Function2(Capability, Return, Function, Arg1, Arg2) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2); }
-
-#define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3); }
-
-#define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); }
-
-#define ConstFunction0(Capability, Return, Function) \
-		virtual Return Function() const override \
-		{ return F##Capability##Mock::Function(*this); }
-
-#define ConstFunction1(Capability, Return, Function, Arg1) \
-		virtual Return Function(ArgTypeName Arg1) const override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1); }
-
-#define ConstFunction2(Capability, Return, Function, Arg1, Arg2) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2) const override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2); }
-
-#define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3) const override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3); }
-
-#define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) \
-		virtual Return Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4) const override \
-		{ return F##Capability##Mock::Function(*this, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); }
-
-	struct FMockContextForwarder
-		: FMockContextEnvironment
-		, ISingleRowInfo<IContextCapability>
-		, IRowBatchInfo<IContextCapability>
-		, IDynamicColumnInfo<IContextCapability>
-	{
-#include "Elements/Framework/TypedElementQueryCapabilities.inl"
-	};
-
-#undef CapabilityStart
-#undef CapabilityEnd
-#undef Function0
-#undef Function1
-#undef Function2
-#undef Function3
-#undef Function4
-#undef ConstFunction0
-#undef ConstFunction1
-#undef ConstFunction2
-#undef ConstFunction3
-#undef ConstFunction4
-#undef ArgTypeName
-#undef ArgName
-
-	//
 	// Combine all mock implementations together into a final implementation.
 	//
 
-using QueryContextMock = TQueryContextImpl<FMockContextForwarder
+using QueryContextMock = TQueryContextImpl<FMockContextEnvironment
 
 #define Function0(Capability, Return, Function)
 #define Function1(Capability, Return, Function, Arg1)
@@ -345,7 +271,7 @@ using QueryContextMock = TQueryContextImpl<FMockContextForwarder
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
-#define CapabilityStart(Capability, Flags) , Capability
+#define CapabilityStart(Capability, Flags) , F##Capability##Mock
 #define CapabilityEnd(Capability)
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"

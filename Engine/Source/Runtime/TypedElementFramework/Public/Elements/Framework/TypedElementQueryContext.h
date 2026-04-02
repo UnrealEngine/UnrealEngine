@@ -10,9 +10,6 @@ namespace UE::Editor::DataStorage::Queries
 {
 	struct IContextContract;
 
-	template<typename T>
-	concept ContextCapability = std::is_base_of_v<IContextCapability, T> && !std::is_same_v<IContextCapability, T>;
-
 	template<ContextCapability... Capabilities>
 	struct TCapabilityStore : Capabilities... 
 	{
@@ -28,7 +25,7 @@ namespace UE::Editor::DataStorage::Queries
 	 * query callback to improve re-usability or use a predefined query context if the query callback doesn't need to be reused.
 	 */
 	template<ContextCapability... CapabilityTypes>
-	struct TQueryContext final : Private::TForwarder<CapabilityTypes...>
+	struct TQueryContext final : Private::TForwarder< CapabilityTypes...>
 	{
 		using Capabilities = TCapabilityStore<CapabilityTypes...>;
 
@@ -38,14 +35,15 @@ namespace UE::Editor::DataStorage::Queries
 		TQueryContext() = default;
 		TQueryContext(IContextContract& Contract);
 	};
-	
+
+
 	//
 	// Implementations.
 	//
 	
 	template<ContextCapability... CapabilityTypes>
 	TQueryContext<CapabilityTypes...>::TQueryContext(IContextContract& Contract)
-		: Private::TForwarder<CapabilityTypes...>(Contract)
+		: Private::TForwarder< CapabilityTypes...>(Contract)
 	{
 	}
 } // namespace UE::Editor::DataStorage::Queries

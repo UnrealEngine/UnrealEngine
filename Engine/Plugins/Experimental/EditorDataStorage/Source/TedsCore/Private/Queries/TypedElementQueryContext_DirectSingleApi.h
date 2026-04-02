@@ -4,67 +4,40 @@
 
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "TypedElementDatabaseEnvironment.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/RowBatch.h"
+#include "Queries/QueryContextCapabilities/SingleRow.h"
 
 class UEditorDataStorage;
 
 namespace UE::Editor::DataStorage::Queries
 {
-	/** 
-	 * Query context implementation for single row queries that call into TEDS Direct API.
-	 * Note: batch operations, for instance RowBatchInfo, are supported by this context, but
-	 * will in practice only run a single row. Batch mode was added for compatibility and offers
-	 * no performance benefits when using this context.
-	 */
-	class FQueryContext_DirectSingleApi final : 
-		public SingleRowInfo, 
-		public RowBatchInfo, 
-		public FDynamicColumnInfoContextCapability,
-		public IQueryFunctionResponse
+	struct FDirectContextEnvironment final : IContextEnvironment
 	{
-	public:
-		static const FName Name;
+		FDirectContextEnvironment() = default;
+		FDirectContextEnvironment(FEnvironment& Environment, UEditorDataStorage& DirectContext);
 
-		FQueryContext_DirectSingleApi(FEnvironment& Environment, UEditorDataStorage& DataStorage);
+		void SetBatch(FRowHandleArrayView InRows);
 
-		/**
-		 * @section ISingleRowInfo
-		 */
+		virtual FEnvironment* GetEnvironment() override;
+		virtual const FEnvironment* GetEnvironment() const override;
 
-		virtual bool CurrentRowHasColumns(TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
-		virtual RowHandle GetCurrentRow() const override;
-
-		/**
-		 * @section IRowBatchInfo
-		 */
-		virtual uint32 GetBatchRowCount() const override;
-		virtual TConstArrayView<RowHandle> GetBatchRowHandles() const override;
-		virtual bool CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*> Columns) const override;
-		virtual const void* GetColumnBatchAddress(const UScriptStruct* ColumnType) const override;
-		virtual void* GetMutableColumnBatchAddress(const UScriptStruct* ColumnType) override;
-
-		/**
-		 * @section IQueryFunctionResponse
-		 */
-		virtual bool NextBatch() override;
-		virtual bool NextRow() override;
-		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
+		virtual FRowHandleArrayView GetBatchRows() const override;
+		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
 		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
+		virtual void SetCurrentRow(RowHandle Row) override;
 
-		void SetCurrentRow(RowHandle Row);
-
-		/**
-		 * @section IQueryEnvironmentRetrieval
-		 */
-		virtual FEnvironment& GetEnvironment() override;
-		virtual const FEnvironment& GetEnvironment() const override;
-
-	private:
-		FEnvironment& Environment;
-		UEditorDataStorage& DataStorage;
+		FRowHandleArrayView Rows;
+		FEnvironment* Environment = nullptr;
+		UEditorDataStorage* DirectContext = nullptr;
 		RowHandle CurrentRow = InvalidRowHandle;
 	};
-	
-	using QueryContext_DirectSingleApi = TQueryContextImpl<FQueryContext_DirectSingleApi>;
+
+	using QueryContext_DirectApi = TQueryContextImpl<FDirectContextEnvironment,
+		FSingleRowInfoContextCapability,
+		FRowBatchInfoContextCapability,
+		FDynamicColumnInfoContextCapability>;
 } // namespace UE::Editor::DataStorage::Queries

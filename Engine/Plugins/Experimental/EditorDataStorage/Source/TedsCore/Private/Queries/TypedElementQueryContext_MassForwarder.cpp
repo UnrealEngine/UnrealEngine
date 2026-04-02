@@ -6,92 +6,34 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
-	const FName FQueryContext_MassForwarder::Name = "FQueryContext_MassForwarder";
+	//
+	// FProcessorContextEnvironment
+	//
 
-	FQueryContext_MassForwarder::FQueryContext_MassForwarder(FEnvironment& Environment, FMassExecutionContext& Context)
+	FProcessorContextEnvironment::FProcessorContextEnvironment(FEnvironment& Environment, FMassExecutionContext& MassContext)
 		: Environment(Environment)
-		, Context(Context)
+		, MassContext(MassContext)
 	{
-		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(Context.GetEntities());
-		CurrentRow = Rows.GetData();
-		EndRow = Rows.GetData() + Rows.Num();
 	}
 
-	bool FQueryContext_MassForwarder::CurrentRowHasColumns(TConstArrayView<const UScriptStruct*> ColumnTypes) const
+	FEnvironment* FProcessorContextEnvironment::GetEnvironment()
 	{
-		bool Result = true;
-		const UScriptStruct* const* It = ColumnTypes.GetData();
-		const UScriptStruct* const* End = ColumnTypes.GetData() + ColumnTypes.Num();
-
-		for (; Result && It != End; ++It)
-		{
-			const UScriptStruct* ColumnType = *It;
-			if (UE::Mass::IsA<FMassTag>(ColumnType))
-			{
-				Result = Context.DoesArchetypeHaveTag(ColumnType);
-			}
-			else if (UE::Mass::IsA<FMassFragment>(ColumnType))
-			{
-				Result = Context.DoesArchetypeHaveFragment(ColumnType);
-			}
-			else
-			{
-				const bool bIsTagOrFragment = false;
-				checkf(bIsTagOrFragment, TEXT("Attempting to check for a column type that is not a column or tag."));
-				return false;
-			}
-		}
-		return Result;
+		return &Environment;
 	}
 
-	RowHandle FQueryContext_MassForwarder::GetCurrentRow() const
+	const FEnvironment* FProcessorContextEnvironment::GetEnvironment() const
 	{
-		checkfSlow(CurrentRow != nullptr, TEXT("GetCurrentRow shouldn't be called if there are no rows."));
-		return *CurrentRow;
+		return &Environment;
 	}
 
-	uint32 FQueryContext_MassForwarder::GetBatchRowCount() const
+	FRowHandleArrayView FProcessorContextEnvironment::GetBatchRows() const
 	{
-		return static_cast<uint32>(Context.GetNumEntities());
+		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(MassContext.GetEntities());
+		return FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::IsUnique);
 	}
 
-	TConstArrayView<RowHandle> FQueryContext_MassForwarder::GetBatchRowHandles() const
-	{
-		return MassEntitiesToRowsConversion(Context.GetEntities());
-	}
-
-	bool FQueryContext_MassForwarder::CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*> ColumnTypes) const
-	{
-		return CurrentRowHasColumns(ColumnTypes);
-	}
-
-	const void* FQueryContext_MassForwarder::GetColumnBatchAddress(const UScriptStruct* ColumnType) const
-	{
-		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
-			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
-		return Context.GetFragmentView(ColumnType).GetData();
-	}
-
-	void* FQueryContext_MassForwarder::GetMutableColumnBatchAddress(const UScriptStruct* ColumnType)
-	{
-		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
-			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
-		return Context.GetMutableFragmentView(ColumnType).GetData();
-	}
-
-	bool FQueryContext_MassForwarder::NextBatch()
-	{
-		return false; // This only ever contains a single batch.
-	}
-
-	bool FQueryContext_MassForwarder::NextRow()
-	{
-		checkfSlow(CurrentRow != nullptr, TEXT("NextRow shouldn't be called if there are no rows."));
-		CurrentRow++;
-		return CurrentRow < EndRow;
-	}
-
-	void FQueryContext_MassForwarder::GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	void FProcessorContextEnvironment::GetConstColumns(
+		TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const
 	{
 		checkfSlow(ColumnsData.Num() >= ColumnTypes.Num(), TEXT("The list size of requested const column types (%i) doesn't match the "
 			"available space for the results (%i)"), ColumnTypes.Num(), ColumnsData.Num());
@@ -101,11 +43,12 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Unable to retrieve const column data for a column type without data: %s"), *ColumnType->GetFullName());
-			*ColumnsDataIt++ = Context.GetFragmentView(ColumnType).GetData();
+			*ColumnsDataIt++ = MassContext.GetFragmentView(ColumnType).GetData();
 		}
 	}
 
-	void FQueryContext_MassForwarder::GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	void FProcessorContextEnvironment::GetMutableColumns(
+		TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
 	{
 		checkfSlow(ColumnsData.Num() >= ColumnTypes.Num(), TEXT("The list size of requested mutable column types (%i) doesn't match the "
 			"available space for the results (%i)"), ColumnTypes.Num(), ColumnsData.Num());
@@ -115,17 +58,12 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Unable to retrieve mutable column data for a column type without data: %s"), *ColumnType->GetFullName());
-			*ColumnsDataIt++ = Context.GetMutableFragmentView(ColumnType).GetData();
+			*ColumnsDataIt++ = MassContext.GetMutableFragmentView(ColumnType).GetData();
 		}
 	}
 
-	FEnvironment& FQueryContext_MassForwarder::GetEnvironment()
+	void FProcessorContextEnvironment::SetCurrentRow(RowHandle Row)
 	{
-		return Environment;
-	}
-
-	const FEnvironment& FQueryContext_MassForwarder::GetEnvironment() const
-	{
-		return Environment;
+		CurrentRow = Row;
 	}
 } // namespace UE::Editor::DataStorage::Queries

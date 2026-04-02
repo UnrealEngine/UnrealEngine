@@ -5,90 +5,68 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
-	const FName FQueryContext_DirectSingleApi::Name = "FQueryContext_DirectSingleApi";
+	//
+	// FDirectContextEnvironment
+	//
 
-	FQueryContext_DirectSingleApi::FQueryContext_DirectSingleApi(FEnvironment& Environment, UEditorDataStorage& DataStorage)
-		: Environment(Environment)
-		, DataStorage(DataStorage)
+	FDirectContextEnvironment::FDirectContextEnvironment(FEnvironment& Environment, UEditorDataStorage& DirectContext)
+		: Environment(&Environment)
+		, DirectContext(&DirectContext)
 	{
 	}
 
-	bool FQueryContext_DirectSingleApi::CurrentRowHasColumns(TConstArrayView<const UScriptStruct*> ColumnTypes) const
+	void FDirectContextEnvironment::SetBatch(FRowHandleArrayView InRows)
 	{
-		return DataStorage.HasColumns(CurrentRow, ColumnTypes);
+		Rows = InRows;
 	}
 
-	RowHandle FQueryContext_DirectSingleApi::GetCurrentRow() const
+	FEnvironment* FDirectContextEnvironment::GetEnvironment()
 	{
-		return CurrentRow;
+		return Environment;
 	}
 
-	void FQueryContext_DirectSingleApi::SetCurrentRow(RowHandle Row)
+	const FEnvironment* FDirectContextEnvironment::GetEnvironment() const
+	{
+		return Environment;
+	}
+
+	FRowHandleArrayView FDirectContextEnvironment::GetBatchRows() const
+	{
+		return Rows;
+	}
+
+	void FDirectContextEnvironment::GetConstColumns(
+		TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const
+	{
+		if (!Rows.IsEmpty())
+		{
+			RowHandle Root = *Rows.GetData();
+			const void** ColumnsDataIt = ColumnsData.GetData();
+			for (const UScriptStruct* ColumnType : ColumnTypes)
+			{
+				*ColumnsDataIt++ = DirectContext->GetColumnData(Root, ColumnType);
+			}
+		}
+	}
+
+	void FDirectContextEnvironment::GetMutableColumns(
+		TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		if (!Rows.IsEmpty())
+		{
+			// At the time this is called there are guaranteed to be rows assigned.
+			RowHandle Root = *Rows.GetData();
+			void** ColumnsDataIt = ColumnsData.GetData();
+			for (const UScriptStruct* ColumnType : ColumnTypes)
+			{
+				*ColumnsDataIt++ = DirectContext->GetColumnData(Root, ColumnType);
+			}
+		}
+	}
+
+	void FDirectContextEnvironment::SetCurrentRow(RowHandle Row)
 	{
 		CurrentRow = Row;
 	}
 
-	bool FQueryContext_DirectSingleApi::NextBatch()
-	{
-		return false; // Only operates on a single row, so there are no more batches.
-	}
-
-	bool FQueryContext_DirectSingleApi::NextRow()
-	{
-		return false; // Only operates on a single row, so there are no more rows.
-	}
-
-	void FQueryContext_DirectSingleApi::GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
-	{
-		const void** ColumnsDataIt = ColumnsData.GetData();
-		const UEditorDataStorage& ConstDataStorage = DataStorage;
-		for (const UScriptStruct* ColumnType : ColumnTypes)
-		{
-			*ColumnsDataIt++ = DataStorage.GetColumnData(CurrentRow, ColumnType);
-		}
-	}
-
-	void FQueryContext_DirectSingleApi::GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
-	{
-		void** ColumnsDataIt = ColumnsData.GetData();
-		for (const UScriptStruct* ColumnType : ColumnTypes)
-		{
-			*ColumnsDataIt++ = DataStorage.GetColumnData(CurrentRow, ColumnType);
-		}
-	}
-
-	uint32 FQueryContext_DirectSingleApi::GetBatchRowCount() const
-	{
-		return 1;
-	}
-
-	TConstArrayView<RowHandle> FQueryContext_DirectSingleApi::GetBatchRowHandles() const
-	{
-		return TConstArrayView<RowHandle>(&CurrentRow, 1);
-	}
-
-	bool FQueryContext_DirectSingleApi::CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*> Columns) const
-	{
-		return CurrentRowHasColumns(Columns);
-	}
-
-	const void* FQueryContext_DirectSingleApi::GetColumnBatchAddress(const UScriptStruct* ColumnType) const
-	{
-		return DataStorage.GetColumnData(CurrentRow, ColumnType);
-	}
-
-	void* FQueryContext_DirectSingleApi::GetMutableColumnBatchAddress(const UScriptStruct* ColumnType)
-	{
-		return DataStorage.GetColumnData(CurrentRow, ColumnType);
-	}
-
-	FEnvironment& FQueryContext_DirectSingleApi::GetEnvironment()
-	{
-		return Environment;
-	}
-
-	const FEnvironment& FQueryContext_DirectSingleApi::GetEnvironment() const
-	{
-		return Environment;
-	}
 } // namespace UE::Editor::DataStorage::Queries

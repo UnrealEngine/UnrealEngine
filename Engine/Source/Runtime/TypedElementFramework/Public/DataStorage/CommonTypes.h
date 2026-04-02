@@ -66,6 +66,12 @@ namespace UE
 		using FColumn = FEditorDataStorageColumn;
 		using FTag = FEditorDataStorageTag;
 
+		template<typename T>
+		concept FunctionType =
+			requires { &std::remove_reference_t<T>::operator(); }			// non-generic lambdas & single-operator() functors
+			|| std::is_function_v<std::remove_pointer_t<std::decay_t<T>>>	// functions, function pointers & function references
+			|| std::is_member_function_pointer_v<std::decay_t<T>>;			// member function pointers
+
 		/**
 		 * Defines a dynamic type for a value tag
 		 * Example:
@@ -96,6 +102,7 @@ namespace UE
 			TYPEDELEMENTFRAMEWORK_API friend uint32 GetTypeHash(const FDynamicColumnDescription& Descriptor);
 			bool operator==(const FDynamicColumnDescription&) const = default;
 		};
+
 		// Standard callbacks.
 
 		using RowCreationCallbackRef = TFunctionRef<void(RowHandle Row)>;

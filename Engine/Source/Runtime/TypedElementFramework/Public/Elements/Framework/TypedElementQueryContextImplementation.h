@@ -11,6 +11,8 @@
 
 #define ArgTypeName(Type, Name) Type Name
 
+#define CapabilityStart(Capability, Flags)
+
 #define Function0(Capability, Return, Function) virtual Return Function() override;
 #define Function1(Capability, Return, Function, Arg1) virtual Return Function(ArgTypeName Arg1 ) override;
 #define Function2(Capability, Return, Function, Arg1, Arg2) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 ) override;
@@ -23,7 +25,6 @@
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) const override;
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const override;
 
-#define CapabilityStart(Capability, Flags)
 #define CapabilityEnd(Capability)
 
 #define WithWrappers 1
@@ -33,36 +34,32 @@ namespace UE::Editor::DataStorage::Queries
 	/** 
 	 * Base used for context implementations. This will verify if a context is correctly implemented.
 	 * Classes that implement capabilities should use this template to automatically satisfy the requirements
-	 * of a query contract. Any missing functionality will be filled in by this template with a placeholder
-	 * function that asserts. The supported capabilities are automatically extracted from the implementation type
-	 * but can be overruled by providing a list of capabilities as extra template arguments. Note that any
-	 * capabilities provided this way do need to be implemented by the implementation type.
+	 * of a query contract. Any missing functionality in a capability implementation will be reported as a compilation 
+	 * failure. This template will satisfy the IContextContract, but will implement placeholder functions for the
+	 * functions of capabilities that are not supported.
 	 */
-	template<typename ImplementationType, ContextCapability... SupportedCapabilities>
+	template<typename EnvironmentType, typename... ImplementationTypes>
 	class TQueryContextImpl final : public IContextContract
 	{
 	public:
-		template<typename... TArgs>
-		explicit TQueryContextImpl(TArgs&&... Args);
+		explicit TQueryContextImpl(EnvironmentType& Environment);
 
 		virtual ~TQueryContextImpl() override = default;
-
-		static bool SupportsCapabilities(TConstArrayView<FName> Capabilities);
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 		// Generic access
-		template<typename ReturnType>
-		bool CheckCompatiblity(const TQueryFunction<ReturnType>& Function) const;
-		const ImplementationType& GetContextImplementation() const;
-		ImplementationType& GetContextImplementation();
-	
-	private:
+
 		template<ContextCapability RequestedCapability>
 		static constexpr bool SupportsCapability();
 		static bool SupportsCapability(const FName& Capability);
+		static constexpr bool SupportsCapability(int32 CapabilityId);
 
-		ImplementationType Implementation;
+		static TConstArrayView<FName> StaticGetSupportedCapabilities();
+
+		virtual TConstArrayView<FName> GetSupportedCapabilities() const override;
+		
+		EnvironmentType& Environment;
 	};
 }
 // namespace UE::Editor::DataStorage::Queries

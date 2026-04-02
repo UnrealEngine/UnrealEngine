@@ -530,13 +530,13 @@ public:
 	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
 	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
 	 */
-	template<Queries::FunctionType Function>
+	template<FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback);
 	/**
 	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
 	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
 	 */
-	template<typename ResultType, Queries::FunctionType Function>
+	template<typename ResultType, FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback);
 	/**
 	 * Triggers all queries registered under the activation name to run for one update cycle. The activatable queries will be activated at
@@ -1054,13 +1054,13 @@ void ICoreProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& 
 	ForEachDynamicColumn(DynamicColumnTemplateType::StaticStruct(), Callback);
 }
 
-template<Queries::FunctionType Function>
+template<FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction<void>(Forward<Function>(Callback)));
 }
 
-template<typename ResultType, Queries::FunctionType Function>
+template<typename ResultType, FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction(Result, Forward<Function>(Callback)));

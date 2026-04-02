@@ -1081,10 +1081,11 @@ namespace UE::Editor::DataStorage
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassDirectContextForwarder final : Queries::Private::TImplementationForwarder<IDirectQueryContext, Queries::FDynamicColumnInfoContextCapability>
+		struct FMassDirectContextForwarder final : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, IDirectQueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
-				: Implementation(InContext, InEnvironment)
+				: TImplementationForwarder(InEnvironment, InContext)
+				, Implementation(InContext, InEnvironment)
 			{
 				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
 				HierarchyAccessInterface = InEnvironment.GetHierarchyRegistrar().GetAccessInterface(Handle);
@@ -1113,18 +1114,17 @@ namespace UE::Editor::DataStorage
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
 
-			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
-			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
 		public:
 
 			FMassContextCommon Implementation;
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassSubqueryContextForwarder : Queries::Private::TImplementationForwarder<ISubqueryContext, Queries::FDynamicColumnInfoContextCapability>
+		struct FMassSubqueryContextForwarder : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, ISubqueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
-				: Implementation(InContext, InEnvironment, Description.bShouldBatchModifications)
+				: TImplementationForwarder(InEnvironment, InContext)
+				, Implementation(InContext, InEnvironment, Description.bShouldBatchModifications)
 			{
 				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
 				Implementation.HierarchyAccessInterface = InEnvironment.GetHierarchyRegistrar().GetAccessInterface(Handle);
@@ -1167,9 +1167,6 @@ namespace UE::Editor::DataStorage
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
 			
-			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
-			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
-
 			FMassWithEnvironmentContextCommon Implementation;
 		};
 
@@ -1280,14 +1277,15 @@ namespace UE::Editor::DataStorage
 			FExtendedQueryStore& QueryStore;
 		};
 
-		struct FMassContextForwarder final : Queries::Private::TImplementationForwarder<IQueryContext, Queries::FDynamicColumnInfoContextCapability>
+		struct FMassContextForwarder final : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, IQueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassContextForwarder(
 				FQueryDescription& InQueryDescription,
-				FMassExecutionContext& InContext, 
+				FMassExecutionContext& InContext,
 				FExtendedQueryStore& InQueryStore,
 				FEnvironment& InEnvironment)
-					: Implementation(InQueryDescription, InContext, InQueryStore, InEnvironment)
+					: TImplementationForwarder(InEnvironment, InContext)
+					, Implementation(InQueryDescription, InContext, InQueryStore, InEnvironment)
 			{
 			}
 	
@@ -1332,9 +1330,6 @@ namespace UE::Editor::DataStorage
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
 
-			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
-			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
-		
 		protected:
 			FMassQueryContextImplementation Implementation;
 		};
@@ -1635,9 +1630,10 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 			{
 				using namespace Processors::Private;
 				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-				QueryContext_MassForwarder QueryContext(Environment, Context);
+				FProcessorContextEnvironment Env(Environment, Context);
+				QueryContext_ProcessorApi QueryContext(Env);
 				// This assumes that there already has been a check that the provided function is compatible with the query.
-				Callback.Call(QueryContext, QueryContext.GetContextImplementation());
+				Callback.Call(QueryContext, Env);
 				Result.Count += Context.GetNumEntities();
 			};
 		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ParallelizeChunks))

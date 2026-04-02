@@ -6,7 +6,6 @@
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementQueryContextMock.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
-#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -46,18 +45,13 @@ namespace UE::Editor::DataStorage::Queries::Tests
 	{
 		virtual ~FTestQueryFunctionResponse() override = default;
 
-		virtual bool NextBatch() override
+		virtual FRowHandleArrayView GetBatchRows() const override
 		{
-			return false;
+			CHECK_MESSAGE(TEXT("Row count was not set in test."), !FakeRows.IsEmpty());
+			return FRowHandleArrayView(FakeRows.GetData(), FakeRows.Num(), FRowHandleArrayView::EFlags::None);
 		}
 
-		virtual bool NextRow() override
-		{
-			++CurrentRow;
-			return CurrentRow < static_cast<RowHandle>(FakeRows.Num());
-		}
-
-		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override
+		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const override
 		{
 			CHECK_MESSAGE(TEXT("Row count was not set in test."), !FakeRows.IsEmpty());
 			for (int32 Index = 0, Num = ColumnTypes.Num(); Index < Num; ++Index)
@@ -97,7 +91,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			}
 		}
 
-		void SetCurrentRow(RowHandle Row)
+		virtual void SetCurrentRow(RowHandle Row) override
 		{
 			CurrentRow = Row;
 		}
@@ -111,7 +105,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			{
 				FakeRows.Add(Row);
 			}
-			CurrentRow = FakeRows[0];
 		}
 
 		template<TColumnType... ColumnType>
@@ -140,8 +133,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Empty function (void)")
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>([](){});
-			
-			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.Capabilities.IsEmpty());
+
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -150,7 +142,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		{
 			TQueryFunction<bool> Result = BuildQueryFunction<bool>([]() { return false; });
 
-			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.Capabilities.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -160,7 +151,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			bool bResult = false;
 			TQueryFunction<bool> Result = BuildQueryFunction<bool>([&bResult]() { return bResult; });
 
-			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.Capabilities.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -169,7 +159,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
 
-			CHECK_MESSAGE(TEXT("Expected exactly one capability."), Result.Capabilities.Num() == 1);
 			CHECK_MESSAGE(TEXT("Query with only context shouldn't have const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Query with only context shouldn't have mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -181,7 +170,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
-			CHECK_MESSAGE(TEXT("Query with only columns shouldn't have capabilities."), Result.Capabilities.IsEmpty());
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 		}
@@ -193,7 +181,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
-			CHECK_MESSAGE(TEXT("Expected exactly one capability."), Result.Capabilities.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
@@ -208,7 +195,6 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
-			CHECK_MESSAGE(TEXT("Expected exactly one capability."), Result.Capabilities.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
@@ -223,30 +209,11 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
-			CHECK_MESSAGE(TEXT("Expected exactly one capability."), Result.Capabilities.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
 			CHECK_MESSAGE(TEXT("Incorrect const column set."), Result.ConstColumnTypes[0] == FTestColumnString::StaticStruct());
 			CHECK_MESSAGE(TEXT("Incorrect mutable column set."), Result.MutableColumnTypes[0] == FTestColumnInt::StaticStruct());
-		}
-
-		SECTION("Check context compatibility without arguments")
-		{
-			TQueryFunction<void> Function = BuildQueryFunction<void>([](){});
-
-			QueryContextMock Context;
-			bool bResult = Context.CheckCompatiblity(Function);
-			CHECK_MESSAGE(TEXT("Function without context incorrectly found to not be matching."), bResult);
-		}
-
-		SECTION("Check context compatibility with context")
-		{
-			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
-
-			QueryContextMock Context;
-			bool bResult = Context.CheckCompatiblity(Function);
-			CHECK_MESSAGE(TEXT("Function with context incorrectly found to not be matching."), bResult);
 		}
 
 		SECTION("Call without arguments")
@@ -257,10 +224,11 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					return true;
 				});
 			
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 			FTestQueryFunctionResponse Response;
 			Response.SetRowCount(1);
-
+			
 			FBoolOrResultAccumulator Result;
 			Function.Call<EFunctionCallConfig::VerifyColumns>(Result, Context, Response);
 			CHECK_MESSAGE(TEXT("Query function wasn't called."), Result.Value);
@@ -274,7 +242,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					Column.TestString = TEXT("Callback");
 				});
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 			FTestColumnString Column;
 			Column.TestString = TEXT("Not set");
 			
@@ -294,7 +263,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					ColumnA.TestString = FString::Printf(TEXT("Test: %i"), ColumnB.TestInt);
 				});
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 			FTestColumnString ColumnA;
 			FTestColumnInt ColumnB;
 			ColumnB.TestInt = 42;
@@ -324,9 +294,10 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			FRowHandleArrayView RowsView(Rows.GetData(), Rows.Num(), 
 				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
-			QueryContextMock Context;
-			Context.GetContextImplementation().Assign_GetBatchRowCount_Const([]() { return RowCount; });
-			Context.GetContextImplementation().Assign_GetBatchRowHandles_Const([RowsView](){ return RowsView; });
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
+			Environment.Assign_GetBatchRowCount_Const([]() { return RowCount; });
+			Environment.Assign_GetBatchRowHandles_Const([RowsView](){ return RowsView; });
 			FTestColumnString ColumnsA[RowCount];
 			FTestColumnInt ColumnsB[] =
 			{
@@ -353,18 +324,19 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					Context.CurrentRowHasColumns<FTestColumnString>();
 				});
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 
 			bool bGetCurrentRowCalled = false;
-			Context.GetContextImplementation().Assign_GetCurrentRow_Const(
+			Environment.Assign_GetCurrentRow_Const(
 				[&bGetCurrentRowCalled]()
 				{
 					bGetCurrentRowCalled = true;
 					return 0;
 				});
-
+			
 			bool bCurrentRowHasColumnsCalled = false;
-			Context.GetContextImplementation().Assign_CurrentRowHasColumns_Const(
+			Environment.Assign_CurrentRowHasColumns_Const(
 				[&bCurrentRowHasColumnsCalled](TConstArrayView<const UScriptStruct*>)
 				{
 					bCurrentRowHasColumnsCalled = true;
@@ -391,10 +363,11 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					RowCheck.Add(Context.GetCurrentRow());
 				});
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 			FTestQueryFunctionResponse Response;
 
-			Context.GetContextImplementation().Assign_GetCurrentRow_Const(
+			Environment.Assign_GetCurrentRow_Const(
 				[&Response]()
 				{
 					return Response.CurrentRow;
@@ -414,7 +387,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		{
 			TQueryFunction<bool> Function = BuildQueryFunction<bool>([]() { return true; });
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 			FTestColumnString Column;
 
 			FBoolOrResultAccumulator Result;
@@ -435,8 +409,9 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					Result.Add(true);
 				});
 
-			QueryContextMock Context;
-			Context.GetContextImplementation().Assign_GetCurrentRow_Const([]() { return RowHandle(1); });
+			FMockContextEnvironment Environment;
+			Environment.Assign_GetCurrentRow_Const([]() { return RowHandle(1); });
+			QueryContextMock Context(Environment);
 			FTestColumnString Column;
 
 			FBoolOrResultAccumulator Result;
@@ -465,9 +440,10 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			FRowHandleArrayView RowsView(Rows.GetData(), Rows.Num(),
 				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
-			QueryContextMock Context;
-			Context.GetContextImplementation().Assign_GetBatchRowCount_Const([]() { return RowCount; });
-			Context.GetContextImplementation().Assign_GetBatchRowHandles_Const([RowsView]() { return RowsView; });
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
+			Environment.Assign_GetBatchRowCount_Const([]() { return RowCount; });
+			Environment.Assign_GetBatchRowHandles_Const([RowsView]() { return RowsView; });
 
 			FTestColumnInt Columns[] =
 			{
@@ -497,7 +473,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 					Flow = EFlowControl::Break;
 				});
 
-			QueryContextMock Context;
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
 
 			FTestColumnInt Columns[] =
 			{
@@ -513,6 +490,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 
 			CHECK_MESSAGE(TEXT("Iteration didn't stop on the first row."), LastValue == 1);
 		}
+
 	}
 } // namespace UE::Editor::DataStorage::Queries::Tests
 

@@ -11,6 +11,7 @@
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
 
 #include "TypedElementDatabase.generated.h"
 
@@ -27,12 +28,15 @@ namespace UE::Editor::DataStorage
 	class FEnvironment;
 } // namespace UE::Editor::DataStorage
 
+using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImplementationForwarder<
+	UE::Editor::DataStorage::Queries::FDirectContextEnvironment,
+	UE::Editor::DataStorage::ICoreProvider,
+	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>;
+
 UCLASS(MinimalAPI)
 class UEditorDataStorage final
 	: public UObject
-	, public UE::Editor::DataStorage::Queries::Private::TImplementationForwarder<
-		UE::Editor::DataStorage::ICoreProvider, 
-		UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>
+	, public ImplementationForwarder
 {
 	GENERATED_BODY()
 
@@ -237,8 +241,8 @@ public:
 	UE_API TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr();
 	UE_API TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr() const;
 
-	virtual UE::Editor::DataStorage::FEnvironment& GetEnvironment() override;
-	virtual const UE::Editor::DataStorage::FEnvironment& GetEnvironment() const override;
+	UE::Editor::DataStorage::FEnvironment& GetEnvironment();
+	const UE::Editor::DataStorage::FEnvironment& GetEnvironment() const;
 
 	UE_API FMassArchetypeHandle LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const;
 
@@ -293,7 +297,7 @@ private:
 	TArray<FFactoryTypePair> Factories;
 
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> Environment;
-	
+
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateDelegate;
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
 	FDelegateHandle OnPreMassTickHandle;

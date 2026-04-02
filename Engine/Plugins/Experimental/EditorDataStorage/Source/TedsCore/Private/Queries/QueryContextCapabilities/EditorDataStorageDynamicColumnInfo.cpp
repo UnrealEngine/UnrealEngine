@@ -2,17 +2,19 @@
 
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
+#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
+
 namespace UE::Editor::DataStorage::Queries
 {
 	const UScriptStruct* FDynamicColumnInfoContextCapability::FindDynamicColumnType(
-		const UScriptStruct& TemplateType, const FName& Identifier) const
+		const IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier)
 	{
-		return GetEnvironment().FindDynamicColumn(TemplateType, Identifier);
+		return Environment.GetEnvironment()->FindDynamicColumn(TemplateType, Identifier);
 	}
 
 	void FDynamicColumnInfoContextCapability::ForEachDynamicColumnType(
-		const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+		const IContextEnvironment& Environment, const UScriptStruct& TemplateType, TFunctionRef<void(const UScriptStruct& Type)> Callback)
 	{
-		GetEnvironment().ForEachDynamicColumn(Template, Callback);
+		Environment.GetEnvironment()->ForEachDynamicColumn(TemplateType, Callback);
 	}
 } // namespace UE::Editor::DataStorage::Queries
