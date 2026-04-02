@@ -318,8 +318,9 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 	Result.PreSkinnedPosition = Intermediates.UnpackedPosition.xyz;
 	Result.PreSkinnedNormal = Input.TangentZ.xyz;
-
-	// Assumes no instacing
+	Result.InstanceLocalToWorld = Intermediates.SceneData.InstanceData.LocalToWorld;
+	Result.InstanceWorldToLocal = Intermediates.SceneData.InstanceData.WorldToLocal;
+	Result.PerInstanceRandom = Intermediates.SceneData.InstanceData.RandomID;
 	Result.PrevFrameLocalToWorld = Intermediates.PrevLocalToWorld;
 
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
