@@ -436,17 +436,18 @@ static void SaveMemberDelta(FMemberBuilder& Out, const void* Struct, const void*
 	}
 }
 
+const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx);
+
 static void SaveSchemaBoundStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const FSaveContext& Ctx)
 {
 	FMemberVisitor It(Schema);
 	if (Declaration.Super)
 	{
 		FBindId SuperId = It.GrabSuper();
-		checkSlow(SuperId == ToOptionalStruct(Declaration.Super));
-		const FStructDeclaration* SuperDecl;
-		const FSchemaBinding& SuperSchema = Ctx.Schemas.GetStruct(SuperId, /* out */ SuperDecl);
-		SaveSchemaBoundStructDelta(Out, Struct, Base.Super(), SuperSchema, *SuperDecl, Ctx);
-		Out.BuildSuperStruct(Ctx.Scratch, *SuperDecl, Ctx.Schemas.GetDebug());
+		// A schema bound struct may have a custom bound super struct
+		check(LowerCast(SuperId) == Declaration.Super);
+		const FStructDeclaration& SuperDecl = SaveStructDelta(Out, Struct, Base.Super(), SuperId, Ctx);
+		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.Schemas.GetDebug());
 	}
 
 	const void* Default = Base.Get();
@@ -521,6 +522,12 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId 
 	}
 	
 	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
+}
+
+void SaveSuper(FMemberBuilder& Out, const void* Super, FBindId SuperId, const FSaveContext& Ctx)
+{
+	const FStructDeclaration& Declaration = SaveStruct(Out, Super, SuperId, Ctx);
+	Out.BuildSuperStruct(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
 }
 
 void SaveSuperDelta(FMemberBuilder& Out, const void* Super, FBaseline SuperBase, FBindId SuperId, const FSaveContext& Ctx)

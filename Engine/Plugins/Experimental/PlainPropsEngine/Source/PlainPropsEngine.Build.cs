@@ -25,6 +25,7 @@ public class PlainPropsEngine : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("BlueprintGraph");
 		}
 	}
 }

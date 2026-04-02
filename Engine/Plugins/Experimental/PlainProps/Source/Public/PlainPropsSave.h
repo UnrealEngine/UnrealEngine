@@ -60,6 +60,7 @@ private:
 [[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, FUnpackedLeafType Leaf, const FSaveContext& Ctx);
 [[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveStructRange(TConstArrayView<FBuiltStruct*> Structs, const FSaveContext& Ctx);
 
+PLAINPROPS_API void							SaveSuper(FMemberBuilder& Out, const void* Super, FBindId SuperId, const FSaveContext& Ctx);
 // Save Super if any members differ from SuperBase
 PLAINPROPS_API void							SaveSuperDelta(FMemberBuilder& Out, const void* Super, FBaseline SuperBase, FBindId SuperId, const FSaveContext& Ctx);
 

@@ -2,6 +2,7 @@
 
 #include "PlainPropsRoundtripTest.h"
 #include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsLoadMember.h"
@@ -283,6 +284,8 @@ public:
 			if (SuperIt == ArchClass)
 			{
 				Chain.Emplace(Arch);
+				check(Object->HasAllFlags(RF_ClassDefaultObject));
+				check(!Object->GetClass()->HasAllClassFlags(CLASS_Native));
 				return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
 			}
 		}
@@ -309,6 +312,13 @@ public:
 		}
 		ObjectMap.Add(SavedObjects.Num());
 		SavedObjects.Emplace(Id, Built, Object);
+	}
+
+	void SaveMeta(FBindId Id, const UStruct* Struct)
+	{
+		FBuiltStruct* Built = SaveStruct(Struct, Id, FlatCtx);
+		ObjectMap.Add(SavedObjects.Num());
+		SavedObjects.Emplace(Id, Built, Struct);
 	}
 
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, 
@@ -1453,22 +1463,39 @@ struct FPlainPropsLinkerSandbox
 		FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
 		for (const FObjectExport& Export : LinkerSave.ExportMap)
 		{
-			const UStruct* Struct = SkipEmptyBases(Export.Object->GetClass());
-			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
-			if (GUE.Schemas.FindStruct(Id))
+			const UStruct* Struct;
+#if PP_OVERRIDE_OBJECT_LOADING
+			if ((Struct = Cast<UStruct>(Export.Object)))
 			{
+				// Save data defined UStructs as meta structs (_C_META) with no archetype
+				check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
+				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+				if (GUE.Customs.FindStruct(Id))
+				{
+					BatchSaver.SaveMeta(Id, Struct);
+				}
+				else
+				{
+					BatchSaver.Skip(Id, Export.Object);
+				}
+			}
+			else
+#endif
+			{
+				Struct = SkipEmptyBases(Export.Object->GetClass());
+				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
 				if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 				{
 					BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
 				}
-				else
+				else if (GUE.Schemas.FindStruct(Id))
 				{
 					BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
 				}
-			}
-			else
-			{
-				BatchSaver.Skip(Id, Export.Object);
+				else
+				{
+					BatchSaver.Skip(Id, Export.Object);
+				}
 			}
 		}
 		TArray64<uint8> StableData = BatchSaver.Write();
@@ -1584,15 +1611,13 @@ struct FPlainPropsLinkerSandbox
 		}
 	}
 
-	static bool LoadObject(FStructuredArchive::FSlot& Slot, uint8* Data)
+	static bool LoadObject(UObject* Object, FArchive& Ar)
 	{
-		FArchive& Ar = Slot.GetUnderlyingArchive();
 		if (!Ar.IsLoading() || !Ar.IsPersistent() || Ar.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
 		{
 			return false;
 		}
 
-		UObject* Object = (UObject*)Data;
 		FName PackageName = Object->GetPackage()->GetFName();
 		TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(PackageName);
 		check(LinkerBatchPtr);
@@ -1659,17 +1684,31 @@ struct FPlainPropsLinkerSandbox
 				BatchLoader.LoadObject(Object, ExportIndex);
 			}
 		}
-
+		// We only need to adjust the archive when we override property loading,
+		// and not when completely overriding custom serialize object loading.
+		if (GSerializePropertiesOverride && !GSerializeObjectOverride)
+		{
 #if WITH_EDITOR
-		const int32 Pos = Ar.Tell();
-		check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
-		const int32 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
-		check(ScriptSerializationSize >= 0);
-		Ar.Seek(Pos + ScriptSerializationSize);
+			const int32 Pos = Ar.Tell();
+			check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
+			const int32 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
+			check(ScriptSerializationSize >= 0);
+			Ar.Seek(Pos + ScriptSerializationSize);
 #else
-		// todo: SerializedObjectScriptStartOffset does not exist in client builds
-		unimplemented();
+			// todo: SerializedObjectScriptStartOffset does not exist in client builds
+			unimplemented();
 #endif
+		}
+		return true;
+	}
+
+	static bool LoadProperties(FStructuredArchive::FSlot& Slot, uint8* Data)
+	{
+		FArchive& Ar = Slot.GetUnderlyingArchive();
+		if (!LoadObject((UObject*)Data, Ar))
+		{
+			return false;
+		}
 
 		return true;
 	}
@@ -2052,12 +2091,17 @@ struct FScopeLoadTestPackage
 {
 	FScopeLoadTestPackage(bool bInPlainProps)
 		: SerializePropertiesFunc(GSerializePropertiesOverride)
+		, SerializeObjectFunc(GSerializeObjectOverride)
 		, LoadFromPackageFileFunc(GLoadFromPackageFileOverride)
 		, bPlainProps(bInPlainProps)
 	{
 		if (bPlainProps)
 		{
-			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadObject;
+#if PP_OVERRIDE_OBJECT_LOADING
+			GSerializeObjectOverride = &FPlainPropsLinkerSandbox::LoadObject;
+#else
+			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
+#endif
 		}
 		GLoadFromPackageFileOverride = &FPlainPropsLinkerSandbox::OpenPackageReader;
 	}
@@ -2067,11 +2111,13 @@ struct FScopeLoadTestPackage
 		if (bPlainProps)
 		{
 			GSerializePropertiesOverride = SerializePropertiesFunc;
+			GSerializeObjectOverride = SerializeObjectFunc;
 		}
 		GLoadFromPackageFileOverride = LoadFromPackageFileFunc;
 	}
 
-	bool(*SerializePropertiesFunc)(class FStructuredArchiveSlot&, uint8*);
+	bool (*SerializePropertiesFunc)(FStructuredArchiveSlot&, uint8*) = nullptr;
+	bool (*SerializeObjectFunc)(UObject*, FArchive&) = nullptr;
 	bool (*LoadFromPackageFileFunc)(const FPackagePath&, FArchive*&) = nullptr;
 	bool bPlainProps;
 };

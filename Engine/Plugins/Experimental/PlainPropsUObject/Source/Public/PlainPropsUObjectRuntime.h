@@ -10,6 +10,7 @@
 #include "Containers/Map.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 struct FFieldPath;
@@ -81,6 +82,22 @@ struct FCommonEnumIds
 	FEnumId						PixelFormat;
 };
 
+struct FCommonPropertyStructIds
+{
+	explicit FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
+
+	FDualStructId				Property;
+	FDualStructId				EnumProperty;
+	FDualStructId				BoolProperty;
+	FDualStructId				StructProperty;
+	FDualStructId				ClassProperty;
+	FDualStructId				ObjectPropertyBase;
+	FDualStructId				ArrayProperty;
+	FDualStructId				SetProperty;
+	FDualStructId				MapProperty;
+	FDualStructId				OptionalProperty;
+};
+
 struct FCommonStructIds
 {
 	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
@@ -89,6 +106,10 @@ struct FCommonStructIds
 	FDualStructId				Text;
 	FDualStructId				Guid;
 	FDualStructId				FieldPath;
+	FDualStructId				Struct;
+	FDualStructId				Class;
+	FDualStructId				Function;
+	FDualStructId				ScriptStruct;
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
 	FDualStructId				ObjectPtr;
@@ -129,7 +150,15 @@ struct FCommonMemberIds
 struct FDynamicIds
 {
 	void			AddEnum(const UEnum* Enum, FEnumId Id)			{ Enums.Add(Enum, Id); }
-	void			AddStruct(const UStruct* Struct, FBindId Id)	{ Structs.Add(Struct, FDualStructId(Id)); }
+	void			AddStruct(const UStruct* Struct, FBindId Id)
+	{
+		// Don't store the new id when adding a duplicated schema for a nested schema struct a in custom binding.
+		// Todo: Can be cleaned up when interleaving custom binding members with schema members.
+		if (!Structs.Contains(Struct))
+		{
+			Structs.Add(Struct, FDualStructId(Id));
+		}
+	}
 
 	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
 	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
@@ -151,6 +180,7 @@ struct FGlobals
 	FCommonScopeIds				Scopes;
 	FCommonEnumIds				EnumIds;
 	FCommonStructIds			Structs;
+	FCommonPropertyStructIds	Properties;
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
@@ -340,6 +370,14 @@ namespace PlainProps
 template<Enumeration E> requires (requires { StaticEnum<E>(); })
 struct TCustomBind<TEnumAsByte<E>> { using Type = UE::TUEnumAsByteBinding<E>; };
 
+// Enable usage of TObjectPtr<T> as members in ctti reflected structs
+template<typename T> struct	TTypename<TObjectPtr<T>>	{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
+template<> struct TTypename<TObjectPtr<UClass>>			{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
+template<> struct TTypename<TObjectPtr<UObject>>		{ inline static constexpr std::string_view DeclName = "ObjectPtr"; };
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TObjectPtr<UClass>>>()	{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TObjectPtr<UObject>>>()	{ return UE::GUE.Scopes.CoreUObject; }
+
+// custom bindings
 template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };

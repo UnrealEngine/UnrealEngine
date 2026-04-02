@@ -2,8 +2,9 @@
 
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsRoundtripTest.h"
-#include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectModule.h"
+#include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsVisualize.h"
 #include "PlainPropsRestoreOverridableInternal.h"
@@ -304,11 +305,28 @@ FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensit
 : PixelFormat(Names.IndexEnum({Scopes.CoreUObject, Names.MakeTypename("PixelFormat")}))
 {}
 
+FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: Property(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FProperty")}))
+, EnumProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FEnumProperty")}))
+, BoolProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FBoolProperty")}))
+, StructProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FStructProperty")}))
+, ClassProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FClassProperty")}))
+, ObjectPropertyBase(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FObjectPropertyBase")}))
+, ArrayProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FArrayProperty")}))
+, SetProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FSetProperty")}))
+, MapProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FMapProperty")}))
+, OptionalProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FOptionalProperty")}))
+{}
+
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
 : Name(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Name")}))
 , Text(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Text")}))
 , Guid(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Guid")}))
 , FieldPath(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FieldPath")}))
+, Struct(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Struct")}))
+, Class(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Class")}))
+, Function(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Function")}))
+, ScriptStruct(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ScriptStruct")}))
 , SoftObjectPath(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("SoftObjectPath")}))
 , ClassPtr(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ClassPtr")}))
 , ObjectPtr(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ObjectPtr")}))
@@ -350,6 +368,7 @@ FGlobals::FGlobals()
 , Scopes(Names)
 , EnumIds(Scopes, Names)
 , Structs(Scopes, Names)
+, Properties(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
 , Numerals(Names)
@@ -402,24 +421,39 @@ static bool HasAny(uint64 Flags)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static FType IndexType(const UField* Field)
+static FScopeId IndexScope(const UField* Field)
 {
-	check(Field);
-	FTypenameId Name = GUE.Names.MakeTypename(Field->GetFName());
-	
 	// This wouldn't be needed in an intrusive or cached solution
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
 	for (const UObject* Outer = Field->GetOuter(); Outer; Outer = Outer->GetOuter())
 	{
 		ReversedOuters.Add(GUE.Names.NameScope(Outer->GetFName()));
 	}
-	
-	return { GUE.Names.NestReversedScopes(ReversedOuters), Name };
+	return GUE.Names.NestReversedScopes(ReversedOuters);
+}
+
+static FType IndexType(const UField* Field)
+{
+	return { IndexScope(Field), GUE.Names.MakeTypename(Field->GetFName()) };
+}
+
+static FType IndexType(const UField* Field, const char* Suffix)
+{
+	TUtf8StringBuilder<64> Str;
+	Field->GetFName().AppendString(Str);
+	Str.Append(Suffix);
+	FTypenameId Typename = GUE.Names.MakeTypename(*Str);
+	return { IndexScope(Field), Typename };
 }
 
 FType IndexStruct(const UStruct* Struct)
 {
 	return IndexType(Struct);
+}
+
+FType IndexStructMeta(const UStruct* Struct)
+{
+	return IndexType(Struct, "_Meta");
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -4295,6 +4329,132 @@ FStructDeclarationPtr FPropertyBinder::Declare() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Todo: Merge with SavePropertyMeta below
+FDualStructId PropertyStructIdMeta(const FProperty* Property)
+{
+	FName MemberTypename = Property->GetFName();
+	uint64 Flags = Property->GetCastFlags();
+	if (HasAny<LeafMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
+		{
+			return GUE.Properties.Property;
+		}
+		return HasAny<CASTCLASS_FEnumProperty>(Flags)
+			? GUE.Properties.EnumProperty
+			: GUE.Properties.BoolProperty;
+	}
+	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
+	{
+		return GUE.Properties.StructProperty;
+	}
+	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
+	{
+		return GUE.Properties.ClassProperty;
+	}
+	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
+	{
+		return GUE.Properties.ObjectPropertyBase;
+	}
+	else if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			return GUE.Properties.ArrayProperty;
+		}
+		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			return GUE.Properties.MapProperty;
+		}
+		return HasAny<CASTCLASS_FSetProperty>(Flags)
+			? GUE.Properties.SetProperty
+			: GUE.Properties.OptionalProperty;
+	}
+	return GUE.Properties.Property;
+}
+
+// Meta version similar to FPropertyBinder::BindSingleProperty
+FBuiltStruct* SavePropertyMeta(const FField* Field, const FSaveContext& Ctx)
+{
+	FName MemberTypename = Field->GetFName();
+	uint64 Flags = Field->GetCastFlags();
+	if (HasAny<LeafMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx);
+		}
+		return HasAny<CASTCLASS_FEnumProperty>(Flags)
+			? SaveStruct(Field, GUE.Properties.Property, Ctx) // Todo: FEnumPropertyBinding
+			: SaveStruct(Field, GUE.Properties.BoolProperty, Ctx);
+	}
+	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
+	{
+		return SaveStruct(Field, GUE.Properties.StructProperty, Ctx);
+	}
+	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
+	{
+		return SaveStruct(Field, GUE.Properties.ClassProperty, Ctx);
+	}
+	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
+	{
+		return SaveStruct(Field, GUE.Properties.ObjectPropertyBase, Ctx);
+	}
+	else if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FArrayPropertyBinding
+		}
+		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FMapPropertyBinding
+		}
+		return HasAny<CASTCLASS_FSetProperty>(Flags)
+			? SaveStruct(Field, GUE.Properties.Property, Ctx) // Todo: FSetPropertyBinding
+			: SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FOptionalBinding
+	}
+	else if (HasAny<StringMask>(Flags))
+	{
+		return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FStringPropertyBinding
+	}
+	else if (HasAny<MiscMask>(Flags))
+	{
+		return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FInterfaceBinding and FDelegateBindings
+	}
+#if WITH_VERSE_VM
+	else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
+	{
+		// return HasAny<CASTCLASS_FVValueProperty>(Flags)
+		// 	? BindVValue(static_cast<FVValueProperty*>(Property))
+		// 	: BindVRestValue(static_cast<FVRestValueProperty*>(Property)); 
+	}
+#else // Verse BPVM
+	else
+	{
+		if (MemberTypename == "VerseFunctionProperty") // Todo: FVerseFunctionProperty
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx);
+		}
+		else if (MemberTypename == "VerseDynamicProperty") // Todo: FVerseDynamicProperty
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx);
+		}
+		else if (MemberTypename == "ReferenceProperty") // Todo: FReferenceProperty
+		{
+			return SaveStruct(Field, GUE.Properties.Property, Ctx);
+		}
+	}
+#endif
+
+	// Todo: check for complete coverage after implementing all missing FProperty bindings.
+	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
+	// Flags, *MemberTypename.ToString(), *Field->GetName());
+	return SaveStruct(Field, GUE.Properties.Property, Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 static EPropertyFlags GDontBind;
 
 static bool ShouldBind(const FProperty* Property)
@@ -4325,6 +4485,18 @@ bool ShouldBind(const UStruct* Struct)
 	{
 		return !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative);
 	}
+#if PP_OVERRIDE_OBJECT_LOADING
+	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
+	// we also need to include all custom bound structs.
+	// temp: for now it is enough to check for the global common structs, but re-indexing every time is wasteful.
+	// todo: optimize and simplify and check for structs where the custom binding may not exist yet,
+	// probably needs a type trait...
+	FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -4427,6 +4599,14 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 	}
 }
 
+static void InitPropertiesMeta()
+{
+	GUE.Defaults.BindZeroes(GUE.Properties.Property, sizeof(FProperty), alignof(FProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.BoolProperty, sizeof(FBoolProperty), alignof(FBoolProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.StructProperty, sizeof(FStructProperty), alignof(FStructProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ClassProperty, sizeof(FClassProperty), alignof(FClassProperty));
+}
+
 static void InitBatchedProperties(EBatchType BatchType)
 {
 	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
@@ -4445,6 +4625,7 @@ static void InitBatchedProperties(EBatchType BatchType)
 
 void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 {
+	InitPropertiesMeta();
 	InitBatchedProperties(BatchType);
 
 	GDontBind = GetPropertiesToSkip(Mode);
@@ -4484,6 +4665,10 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 		}
 
 		BindStruct(Id, Struct);
+#if PP_OVERRIDE_OBJECT_LOADING
+		BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
+#endif
+
 		GScratchRanges.Reset();
 	}
 	GScratchRanges.Empty();
@@ -4506,6 +4691,22 @@ struct FPlainPropsBindingScope
 		, VerseFunction(GUE.Structs.VerseFunction)
 		, DynamicallyTypedValue(GUE.Structs.DynamicallyTypedValue)
 		, ReferencePropertyValue(GUE.Structs.ReferencePropertyValue)
+#if PP_OVERRIDE_OBJECT_LOADING
+		, ClassFlags()
+		, FunctionFlags()
+		, StructFlags()
+		, PropertyFlags()
+		, Property(GUE.Properties.Property)
+		, BoolProperty(GUE.Properties.BoolProperty)
+		, StructProperty(GUE.Properties.StructProperty)
+		, ClassProperty(GUE.Properties.ClassProperty)
+		, ObjectPropertyBase(GUE.Properties.ObjectPropertyBase)
+		, Struct(GUE.Structs.Struct)
+		, Class(GUE.Structs.Class)
+		, Function(GUE.Structs.Function)
+		, ScriptStruct(GUE.Structs.ScriptStruct)
+		, ImplementedInterface()
+#endif
 	{
 		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
 		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
@@ -4533,6 +4734,23 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FVerseFunction, FDefaultRuntime> VerseFunction;
 	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime> DynamicallyTypedValue;
 	TScopedStructBinding<FReferencePropertyValue, FDefaultRuntime> ReferencePropertyValue;
+
+#if PP_OVERRIDE_OBJECT_LOADING
+	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
+	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
+	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
+	TScopedEnumDeclaration<EPropertyFlags, EEnumMode::Flag, FDefaultRuntime> PropertyFlags;
+	TScopedStructBinding<FProperty, FDefaultRuntime> Property;
+	TScopedStructBinding<FBoolProperty, FDefaultRuntime> BoolProperty;
+	TScopedStructBinding<FStructProperty, FDefaultRuntime> StructProperty;
+	TScopedStructBinding<FClassProperty, FDefaultRuntime> ClassProperty;
+	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime> ObjectPropertyBase;
+	TScopedStructBinding<UStruct, FDefaultRuntime> Struct;
+	TScopedStructBinding<UClass, FDefaultRuntime> Class;
+	TScopedStructBinding<UFunction, FDefaultRuntime> Function;
+	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct;
+	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
+#endif
 };
 
 } // namespace PlainProps::UE

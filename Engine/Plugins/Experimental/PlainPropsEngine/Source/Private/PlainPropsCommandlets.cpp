@@ -312,6 +312,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		CustomBindEngineTypes(Mode);
 		CustomBindAnimationTypes(Mode);
 		CustomBindNiagaraTypes(Mode);
+		CustomBindBlueprintTypes(Mode);
 	}
 
 	// Default roundtrip options
