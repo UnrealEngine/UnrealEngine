@@ -130,7 +130,8 @@ namespace uba
 		#if !PLATFORM_WINDOWS
 		if (IsRunningDarling()) // bug in darling, this does not work
 			return true;
-		SharedMemoryAllocator allocator(logger);
+		FileMappingBackend backend;
+		SharedMemoryAllocator allocator(logger, backend);
 		allocator.Init(1024 * 1024);
 		FileMappingBuffer mappingBuffer(logger, allocator);
 		mappingBuffer.Init(TC(""), 64*1024, 64 * 1024);

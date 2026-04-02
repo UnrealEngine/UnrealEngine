@@ -62,7 +62,8 @@ namespace uba
 		UBA_FM_FUNC(UnmapPlaceholder) \
 		UBA_FM_FUNC(DuplicateFromHost) \
 		UBA_FM_FUNC(MapFromHost) \
-		//UBA_FM_FUNC(CopyMem) \
+
+		//UBA_FM_FUNC(CopyMem)
 
 	struct FileMappingBackend
 	{

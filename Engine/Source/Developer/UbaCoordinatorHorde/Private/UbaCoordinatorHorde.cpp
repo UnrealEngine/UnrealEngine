@@ -49,7 +49,11 @@ public:
 
 	virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) override
 	{
+		#if PLATFORM_WINDOWS
 		m_manager.SetUpdateStatusCallback(callback, userData);
+		#else
+		// TODO: Callback is char*  while unreal is wchar_t*
+		#endif
 	}
 
 	FUbaHordeAgentManager m_manager;
