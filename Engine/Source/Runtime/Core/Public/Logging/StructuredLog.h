@@ -293,7 +293,7 @@ UE_API void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor);
  *
  * Arrays and objects without custom formatting are converted to JSON.
  */
-template <typename ValueType UE_REQUIRES(TModels_V<CInsertable<FCbWriter&>, ValueType>)>
+template <CInsertableInto<FCbWriter&> ValueType>
 inline void SerializeForLog(FCbWriter& Writer, ValueType&& Value)
 {
 	Writer << (ValueType&&)Value;
