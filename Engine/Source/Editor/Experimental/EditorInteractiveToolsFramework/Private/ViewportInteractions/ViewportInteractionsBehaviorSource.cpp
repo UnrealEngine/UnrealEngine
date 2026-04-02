@@ -292,6 +292,7 @@ void UViewportInteractionsBehaviorSource::DeregisterBehaviorSources()
 	{
 		if (UInputRouter* InputRouter = InteractiveToolsContext->InputRouter)
 		{
+			InputRouter->ForceTerminateSource(this);
 			InputRouter->DeregisterSource(this);
 		}
 
