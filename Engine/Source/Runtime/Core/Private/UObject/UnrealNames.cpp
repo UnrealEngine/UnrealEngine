@@ -644,7 +644,6 @@ public:
 	template<class ScopeLock>
 	FNameEntryHandle Create(FNameStringView Name, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
 	{
-		LLM_SCOPE(ELLMTag::FName);
 		FPlatformMisc::Prefetch(Blocks[CurrentBlock]);
 
 		FNameEntryHandle Handle = AllocateRegular<ScopeLock>(Name);
@@ -668,7 +667,6 @@ public:
 	template<class ScopeLock>
 	FNameEntryHandle CreateWithNumber(const FNameEntryId& StringPart, uint32 NumberPart, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
 	{
-		LLM_SCOPE(ELLMTag::FName);
 		FPlatformMisc::Prefetch(Blocks[CurrentBlock]);
 		FNameEntryHandle Handle = AllocateNumbered<ScopeLock>();
 		FNameEntry& Entry = Resolve(Handle);
