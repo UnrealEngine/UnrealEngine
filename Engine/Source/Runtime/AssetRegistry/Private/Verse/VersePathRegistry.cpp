@@ -4,7 +4,110 @@
 
 #include "AssetRegistryPrivate.h"
 #include "Containers/StringFwd.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/Paths.h"
+#include "Serialization/Archive.h"
+
+FAutoConsoleCommand StaticVersePathRegistryDump(
+	TEXT("VersePathRegistry.Dump"), 
+	TEXT("Dumps paths in the Verse Path Registry.\n")
+	TEXT("Args: [<Path>] [-children] [-file]\n")
+	TEXT("\tPath: Verse path to dump. If not provided, all registry paths are dumped\n")
+	TEXT("\t-children: Prints all child paths for the provided path\n")
+	TEXT("\t-file: Output is print to a file instead of console\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
+		const bool bPrintChildren = Args.ContainsByPredicate([](const FString& Elem) 
+			{
+				return Elem.StartsWith(TEXT("-children"), ESearchCase::IgnoreCase);
+			});
+		const bool bPrintToFile = Args.ContainsByPredicate([](const FString& Elem)
+			{
+				return Elem.StartsWith(TEXT("-file"), ESearchCase::IgnoreCase);
+			});
+
+		const int32 OptionCount = bPrintChildren + bPrintToFile;
+		if (Args.Num() > (OptionCount + 1 /*Path Argument*/))
+		{
+			UE_LOGF(LogAssetRegistry, Error, "Too many arguments passed. Expected: '[<Path>] [-children] [-file]'");
+			return;
+		}
+
+		FString Path;
+		if (Args.Num() != OptionCount)
+		{
+			// Dump via path
+			Path = Args[0];
+		}
+		
+		if (!Path.IsEmpty() && Path[0] != TEXT('/'))
+		{
+			UE_LOGF(LogAssetRegistry, Error, "The first argument must be the verse path to dump, which should always start with a '/'.");
+			return;
+		}
+
+		TUniquePtr<FArchive> Ar = nullptr;
+		if (bPrintToFile)
+		{
+			FString OutputPath = FPaths::ProjectLogDir() / FString::Printf(TEXT("VersePathRegistry_%s.txt"), *FDateTime::Now().ToString());
+			Ar.Reset(IFileManager::Get().CreateFileWriter(*OutputPath));
+			if (!Ar)
+			{
+				UE_LOGF(LogAssetRegistry, Error, "Failed to create file %ls", *OutputPath);
+				return;
+			}
+			UE_LOGF(LogAssetRegistry, Display, "Writing output to %ls", *OutputPath);
+		}
+		Registry.Dump(Path, bPrintChildren, MoveTemp(Ar));
+	}));
+
+FAutoConsoleCommand StaticVersePathRegistryCanAccess(
+	TEXT("VersePathRegistry.CanAccess"),
+	TEXT("Check access permissions for two paths in the Verse Path Registry.\n")
+	TEXT("Can be thought of: Can <ContextPath> (read|write|construct) <TargetPath>?\n")
+	TEXT("Args: <ContextPath> <TargetPath>\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			using namespace UE::VersePathRegistry;
+
+			if (Args.Num() < 2)
+			{
+				UE_LOGF(LogAssetRegistry, Error, "Two path arguments are expected to VersePathRegistry.CanAccess: <ContextPath> <TargetPath>");
+				return;
+			}
+			const FString& ContextPath = Args[0];
+			const FString& TargetPath = Args[1];
+			FVersePathRegistry& Registry = FVersePathRegistry::Get();
+
+			if (Registry.FindPath(ContextPath).IsNull())
+			{
+				UE_LOGFMT(LogAssetRegistry, Error, "ContextPath path {ContextPath} isn't registered.", *ContextPath);
+				return;
+			}
+			FPathData TargetData;
+			if (!Registry.TryGetPathData(TargetPath, TargetData))
+			{
+				UE_LOGFMT(LogAssetRegistry, Error, "TargetPath path {TargetPath} isn't registered.", *TargetPath);
+				return;
+			}
+
+			TStringBuilder<256> Builder;
+			Builder.Appendf(TEXT("CanRead: %s"), (Registry.CanRead(ContextPath, TargetPath) ? TEXT("true") : TEXT("false")));
+
+			if (TargetData.Kind == EPathKind::Data)
+			{
+				Builder.Appendf(TEXT(", CanWrite: %s"), (Registry.CanWrite(ContextPath, TargetPath) ? TEXT("true") : TEXT("false")));
+			}
+			else if (TargetData.Kind == EPathKind::Class)
+			{
+				Builder.Appendf(TEXT(", CanConstruct: %s"), (Registry.CanConstruct(ContextPath, TargetPath) ? TEXT("true") : TEXT("false")));
+			}
+
+			UE_LOGFMT(LogAssetRegistry, Display, "{Builder}", Builder.ToString());
+		}));
 
 namespace UE::VersePathRegistry
 {
@@ -797,7 +900,7 @@ void FVersePathRegistry::Append(const FRegistryBuilder& Builder, FRegistryEvents
 	ShrinkNoLock();
 }
 
-void FVersePathRegistry::Dump() const
+void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
 {
 	TStringBuilder<1024> Builder;
 	Builder.AppendChar(TEXT('\n'));
@@ -880,24 +983,71 @@ void FVersePathRegistry::Dump() const
 			}
 		};
 
-	auto DumpChildren = [this, &AppendAccess, &AppendFlags](TStringBuilderBase<TCHAR>& Builder, uint32 Root, int32 Indent, auto&& DumpChildren) -> void
+	auto AppendPathData = [this, &AppendAccess, &AppendFlags](TStringBuilderBase<TCHAR>& Builder, const FPathData& PathData)
 		{
-			for (int32 i = 0; i < Indent; ++i)
-			{
-				Builder.AppendChar(TEXT('\t'));
-			}
-			const FPathData& PathData = PathDatas[Root];
 			Builder.Appendf(TEXT("%ls"), *PathData.Path);
 			Builder.Appendf(TEXT(" (Kind: %s"), LexToString(PathData.Kind));
 			Builder.Append(TEXT(", "));
 			AppendFlags(Builder, PathData.Flags);
 			Builder.Append(TEXT(", "));
 			AppendAccess(Builder, PathData);
-			Builder.Append(TEXT(")\n"));
+			Builder.Append(TEXT(")"));
+
+			if (!PathData.Parent.IsNull())
+			{
+				const FPathData& ParentData = PathDatas[PathData.Parent.Index];
+				Builder.Appendf(TEXT(" - Parent: %s"), *ParentData.Path);
+			}
+
+			if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
+			{
+				if (!PathData.ClassSuper.IsNull())
+				{
+					check(PathData.Kind == EPathKind::Class);
+					const FPathData& SuperData = PathDatas[PathData.ClassSuper.Index];
+					Builder.Appendf(TEXT(" - SuperClass: %s"), *SuperData.Path);
+				}
+
+				if (PathData.Interfaces.Num())
+				{
+					Builder.Append(TEXT(" - Interfaces: ["));
+					for (FPathHandle InterfaceHandle : PathData.Interfaces)
+					{
+						const FPathData& InterfaceData = PathDatas[InterfaceHandle.Index];
+						Builder.Appendf(TEXT("%s, "), *InterfaceData.Path);
+					}
+					Builder.RemoveSuffix(2);
+					Builder.Append(TEXT("]"));
+				}
+			}
+
+			Builder.Append(TEXT("\n"));
+		};
+
+	auto DumpChildren = [this, &AppendPathData](TStringBuilderBase<TCHAR>& Builder, uint32 Root, int32 Indent, auto&& DumpChildren) -> void
+		{
+			for (int32 i = 0; i < Indent; ++i)
+			{
+				Builder.AppendChar(TEXT('\t'));
+			}
+			const FPathData& PathData = PathDatas[Root];
+			AppendPathData(Builder, PathData);
 
 			if (const TSet<uint32>* Children = ParentToChildren.Find(Root))
 			{
-				for (const uint32 Child : *Children)
+				// Sort children for more deterministic output
+				TArray<uint32> SortedChildren;
+				for (const int32 Index : *Children)
+				{
+					SortedChildren.Add(Index);
+				}
+				SortedChildren.Sort([this](const int32& Lhs, const int32& Rhs)
+					{
+						return PathDatas[Lhs].Path < PathDatas[Rhs].Path;
+					});
+
+
+				for (const uint32 Child : SortedChildren)
 				{
 					Indent++;
 					DumpChildren(Builder, Child, Indent, DumpChildren);
@@ -906,11 +1056,52 @@ void FVersePathRegistry::Dump() const
 			}
 		};
 
-	for (uint32 Root : Roots)
+	// No path specified means print everything
+	UE::TReadScopeLock _(Lock);
+	if (DumpPath.IsEmpty())
 	{
-		DumpChildren(Builder, Root, 0, DumpChildren);
+		// Sort roots for more deterministic output
+		TArray<uint32> SortedRoots;
+		for (const int32 Index : Roots)
+		{
+			SortedRoots.Add(Index);
+		}
+		SortedRoots.Sort([this](const int32& Lhs, const int32& Rhs)
+			{
+				return PathDatas[Lhs].Path < PathDatas[Rhs].Path;
+			});
+
+		for (uint32 Root : SortedRoots)
+		{
+			DumpChildren(Builder, Root, 0, DumpChildren);
+		}
 	}
-	UE_LOGF(LogAssetRegistry, Display, "%ls", Builder.ToString());
+	else 
+	{
+		FPathHandle PathHandle = FindPathNoLock(DumpPath);
+		if (PathHandle.IsNull())
+		{
+			UE_LOGFMT(LogAssetRegistry, Error, "Path '{DumpPath}' is not in the registry.", DumpPath);
+		}
+		else if (bPrintChildren)
+		{
+			DumpChildren(Builder, PathHandle.Index, 0, DumpChildren);
+		}
+		else
+		{
+			const FPathData& PathData = PathDatas[PathHandle.Index];
+			AppendPathData(Builder, PathData);
+		}
+	}
+
+	if (Ar)
+	{
+		Ar->Logf(TEXT("%s"), Builder.ToString());
+	}
+	else
+	{
+		UE_LOGF(LogAssetRegistry, Display, "\n\n%ls", Builder.ToString());
+	}
 }
 
 ///////////////////////////////////////////////////////

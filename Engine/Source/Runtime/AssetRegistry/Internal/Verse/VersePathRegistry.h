@@ -198,8 +198,11 @@ public:
 	/** Returns the number of paths registered with the registry. */
 	int32 Num() const;
 
-	/** Logs the string representation of all paths in the registry. */
-	ASSETREGISTRY_API void Dump() const;
+	/** 
+	* Logs the string representation of the provided path in the registry. If no path is provided,
+	* all paths are dumped. Provided paths can optionally specify if child paths should also be dumped (default, true).
+	*/
+	ASSETREGISTRY_API void Dump(const FStringView DumpPath = {}, bool bPrintChildren = true, TUniquePtr<FArchive> Ar = nullptr) const;
 private:
 	friend class FSolarisIde;
 	friend struct FVersePathVisitor;
