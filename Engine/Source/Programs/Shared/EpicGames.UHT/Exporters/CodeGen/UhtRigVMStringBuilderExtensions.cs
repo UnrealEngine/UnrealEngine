@@ -44,9 +44,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				parameterTypeSpan = parameterTypeSpan[0..^1];
 			}
 			builder.Append(parameterTypeSpan);
-			if (parameterTypeSpan.Length > 0 && (parameterTypeSpan[0] == 'T' || parameterTypeSpan[0] == 'F'))
+
+			if (parameterTypeSpan.Length > 0)
 			{
-				builder.Append('&');
+				int namespaceEndIndex = parameterTypeSpan.LastIndexOf(':');
+				int firstTypeCharIndex = namespaceEndIndex >= 0 ? (namespaceEndIndex + 1) : 0;
+				if (parameterTypeSpan[firstTypeCharIndex] == 'T' || parameterTypeSpan[firstTypeCharIndex] == 'F')
+				{
+					builder.Append('&');
+				}
 			}
 			return builder;
 		}

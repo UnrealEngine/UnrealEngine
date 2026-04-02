@@ -430,7 +430,10 @@ namespace EpicGames.UHT.Types
 		public string TypeConstRef(bool castType = false)
 		{
 			string typeNoRef = TypeNoRef(castType);
-			if (typeNoRef.StartsWith('T') || typeNoRef.StartsWith('F'))
+			int namespaceEndIndex = typeNoRef.LastIndexOf(':');
+			int firstTypeCharIndex = namespaceEndIndex >= 0 ? (namespaceEndIndex + 1) : 0;
+
+			if (typeNoRef.Length > 0 && (typeNoRef[firstTypeCharIndex] == 'T' || typeNoRef[firstTypeCharIndex] == 'F'))
 			{
 				return $"const {typeNoRef}&";
 			}
