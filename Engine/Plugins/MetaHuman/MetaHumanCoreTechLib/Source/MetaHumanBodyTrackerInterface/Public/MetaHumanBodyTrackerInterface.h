@@ -32,6 +32,12 @@ public:
 	virtual void Update(const FFrameAnimationData& InAnimationData) { }
 
 	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> SMPLXSkeletalMeshSkinned;
+
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> MHSkeletalMeshSizedBare;
+
+	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> BodyDriverSkeletalMesh;
 };
 
