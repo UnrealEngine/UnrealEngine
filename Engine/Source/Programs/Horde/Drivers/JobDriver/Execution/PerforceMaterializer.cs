@@ -170,6 +170,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private List<string>? _streamView;
 	private int? _lastSyncedChangeNum;
 	private SyncOptions? _lastSyncOptions;
+    private bool _isFreshSync;
 	private const string StateFilename = "State.json";
 	private const bool PreferNativePerforceClient = true;
 	private const int MaxFilesLogged = 500;
@@ -280,7 +281,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 		_lastSyncOptions = options;
 		State? state = await LoadStateAsync(cancellationToken);
-		
+		_isFreshSync = state == null;
+
 		// Check if only the client name changed (edge server switch scenario)
 		// In this case, don't mark as dirty - the existing flush + sync will handle it correctly
 		bool isClientNameChange = state != null
@@ -432,7 +434,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		SyncOptions syncOptions = new () { RemoveUntracked = removeUntrackedFiles };
 		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, syncOptions, cancellationToken);
 		
-		if (removeUntrackedFiles)
+		if (removeUntrackedFiles && !_isFreshSync)
 		{
 			if (_perforceWithClient != null)
 			{
