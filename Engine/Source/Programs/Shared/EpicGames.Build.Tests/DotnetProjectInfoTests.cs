@@ -31,7 +31,7 @@ public class DotnetProjectInfoTests
 
 		// Test properties from the Directory.Build.props file
 		CollectionAssert.Contains(projectInfo.Properties.Keys.ToList(), "IsPackable");
-		Assert.AreEqual(projectInfo.Properties["IsPackable"], "false");
+		Assert.AreEqual("false", projectInfo.Properties["IsPackable"]);
 	}
 
 	[TestMethod]

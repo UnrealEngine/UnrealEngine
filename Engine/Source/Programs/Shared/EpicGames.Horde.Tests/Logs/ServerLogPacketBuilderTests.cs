@@ -50,11 +50,11 @@ namespace EpicGames.Horde.Tests
 			impl.LogInformation("Hello {Text}", "world");
 			impl.LogInformation("Hello {Text}", "world");
 
-			Assert.AreEqual(impl._lines.Count, 2);
-			Assert.AreEqual(impl._lines[0].ToString(), "Hello world");
-			Assert.AreEqual(impl._lines[0].GetProperty("Text")?.ToString(), "world");
-			Assert.AreEqual(impl._lines[1].ToString(), "Hello world");
-			Assert.AreEqual(impl._lines[1].GetProperty("Text")?.ToString(), "world");
+			Assert.AreEqual(2, impl._lines.Count);
+			Assert.AreEqual("Hello world", impl._lines[0].ToString());
+			Assert.AreEqual("world", impl._lines[0].GetProperty("Text")?.ToString());
+			Assert.AreEqual("Hello world", impl._lines[1].ToString());
+			Assert.AreEqual("world", impl._lines[1].GetProperty("Text")?.ToString());
 		}
 
 		static string[] SplitMultiLineMessage(string message)
@@ -114,8 +114,8 @@ namespace EpicGames.Horde.Tests
 
 			string[] result = SplitMultiLineMessage(Msg);
 			Assert.AreEqual(2, result.Length);
-			Assert.AreEqual(result[0], @"{""level"":""Information"",""message"":""This is "",""line"":0,""lineCount"":2}");
-			Assert.AreEqual(result[1], @"{""level"":""Information"",""message"":""a multi-line string"",""line"":1,""lineCount"":2}");
+			Assert.AreEqual(@"{""level"":""Information"",""message"":""This is "",""line"":0,""lineCount"":2}", result[0]);
+			Assert.AreEqual(@"{""level"":""Information"",""message"":""a multi-line string"",""line"":1,""lineCount"":2}", result[1]);
 		}
 
 		[TestMethod]
@@ -125,7 +125,7 @@ namespace EpicGames.Horde.Tests
 
 			string[] result = SplitMultiLineMessage(Msg);
 			Assert.AreEqual(1, result.Length);
-			Assert.AreEqual(result[0], Msg);
+			Assert.AreEqual(Msg, result[0]);
 		}
 
 		class GrpcHelpers

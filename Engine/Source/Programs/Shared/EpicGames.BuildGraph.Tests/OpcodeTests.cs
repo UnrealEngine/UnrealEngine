@@ -367,7 +367,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void EnumConstant()
 		{
 			object result = Evaluate((BgEnum<TestEnum>)TestEnum.ValueIs123);
-			Assert.AreEqual(result, 123);
+			Assert.AreEqual(123, result);
 		}
 
 		[TestMethod]
@@ -386,13 +386,13 @@ namespace EpicGames.BuildGraph.Tests
 		public void EnumToString()
 		{
 			object result1 = Evaluate(((BgEnum<TestEnum>)TestEnum.ValueIs123).ToBgString());
-			Assert.AreEqual(result1, nameof(TestEnum.ValueIs123));
+			Assert.AreEqual(nameof(TestEnum.ValueIs123), result1);
 
 			object result2 = Evaluate(((BgEnum<TestEnum>)TestEnum.ValueIs456).ToBgString());
-			Assert.AreEqual(result2, nameof(TestEnum.ValueIs456));
+			Assert.AreEqual(nameof(TestEnum.ValueIs456), result2);
 
 			object result3 = Evaluate(((BgEnum<TestEnum>)(TestEnum)789).ToBgString());
-			Assert.AreEqual(result3, "789");
+			Assert.AreEqual("789", result3);
 		}
 
 		#endregion

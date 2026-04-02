@@ -95,9 +95,9 @@ namespace HordeServer.Tests.Plugins
 			pluginCollection.Add(typeof(PluginsWithDependencies.PluginB));
 			pluginCollection.Add(typeof(PluginsWithDependencies.PluginC));
 			IReadOnlyList<ILoadedPlugin> sorted = PluginCollection.GetTopologicalSort(pluginCollection.LoadedPlugins);
-			Assert.AreEqual(sorted[0].Name.ToString(), "b");
-			Assert.AreEqual(sorted[1].Name.ToString(), "c");
-			Assert.AreEqual(sorted[2].Name.ToString(), "a");
+			Assert.AreEqual("b", sorted[0].Name.ToString());
+			Assert.AreEqual("c", sorted[1].Name.ToString());
+			Assert.AreEqual("a", sorted[2].Name.ToString());
 		}
 
 		[TestMethod]
@@ -108,9 +108,9 @@ namespace HordeServer.Tests.Plugins
 			pluginCollection.Add(typeof(PluginsWithoutDependencies.PluginB));
 			pluginCollection.Add(typeof(PluginsWithoutDependencies.PluginC));
 			IReadOnlyList<ILoadedPlugin> sorted = PluginCollection.GetTopologicalSort(pluginCollection.LoadedPlugins);
-			Assert.AreEqual(sorted[0].Name.ToString(), "a");
-			Assert.AreEqual(sorted[1].Name.ToString(), "b");
-			Assert.AreEqual(sorted[2].Name.ToString(), "c");
+			Assert.AreEqual("a", sorted[0].Name.ToString());
+			Assert.AreEqual("b", sorted[1].Name.ToString());
+			Assert.AreEqual("c", sorted[2].Name.ToString());
 		}
 
 		[TestMethod]
@@ -128,7 +128,7 @@ namespace HordeServer.Tests.Plugins
 			PluginCollection pluginCollection = new();
 			pluginCollection.Add(typeof(PluginsMissingDependencies.PluginA));
 			IReadOnlyList<ILoadedPlugin> sorted = PluginCollection.GetTopologicalSort(pluginCollection.LoadedPlugins);
-			Assert.AreEqual(sorted[0].Name.ToString(), "a");
+			Assert.AreEqual("a", sorted[0].Name.ToString());
 		}
 	}
 }

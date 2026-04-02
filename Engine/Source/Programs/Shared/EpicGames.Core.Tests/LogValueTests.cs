@@ -31,14 +31,14 @@ namespace EpicGames.Core.Tests
 		public void TaggedTypeTest()
 		{
 			string value = RenderLogValue(new TaggedType());
-			Assert.AreEqual(value, "{\"$type\":\"TaggedType\",\"$text\":\"hello\"}");
+			Assert.AreEqual("{\"$type\":\"TaggedType\",\"$text\":\"hello\"}", value);
 		}
 
 		[TestMethod]
 		public void LinkTest()
 		{
 			string value = RenderLogValue(LogValue.Link(new Uri("https://epicgames.com/"), "Epic Games"));
-			Assert.AreEqual(value, "{\"$type\":\"Link\",\"$text\":\"Epic Games\",\"target\":\"https://epicgames.com/\"}");
+			Assert.AreEqual("{\"$type\":\"Link\",\"$text\":\"Epic Games\",\"target\":\"https://epicgames.com/\"}", value);
 		}
 
 		[TestMethod]

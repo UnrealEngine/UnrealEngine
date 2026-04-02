@@ -224,6 +224,7 @@ public class WindowsProcessMemoryTrackerTests
 
 	[TestMethod]
 	[TestCategory("Windows")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0032:Assertion condition is always true", Justification = "")]
 	public void TrackerTruncatesLongCommandLines()
 	{
 		if (!OperatingSystem.IsWindows())

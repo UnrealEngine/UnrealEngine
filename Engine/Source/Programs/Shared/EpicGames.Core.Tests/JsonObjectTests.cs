@@ -272,7 +272,7 @@ namespace EpicGames.Core.Tests
 			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetEnumField<StatusEffect>(fieldName));
 			StatusEffect outValue;
 			Assert.IsFalse(_validTestObject.TryGetEnumField<StatusEffect>(fieldName, out outValue));
-			Assert.AreEqual(outValue, default);
+			Assert.AreEqual(default, outValue);
 		}
 
 		[TestMethod]

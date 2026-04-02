@@ -144,12 +144,12 @@ namespace HordeServer.Tests.Jobs
 
 			IJobStepBatch batch = job.Batches[0];
 
-			Assert.AreEqual(batch.Steps.Count, 4);
-			Assert.AreEqual(batch.Steps[0].State, JobStepState.Ready);
-			Assert.AreEqual(batch.Steps[1].State, JobStepState.Skipped);
-			Assert.AreEqual(batch.Steps[1].Error, JobStepError.Paused);
-			Assert.AreEqual(batch.Steps[2].State, JobStepState.Skipped);
-			Assert.AreEqual(batch.Steps[3].State, JobStepState.Waiting);
+			Assert.AreEqual(4, batch.Steps.Count);
+			Assert.AreEqual(JobStepState.Ready, batch.Steps[0].State);
+			Assert.AreEqual(JobStepState.Skipped, batch.Steps[1].State);
+			Assert.AreEqual(JobStepError.Paused, batch.Steps[1].Error);
+			Assert.AreEqual(JobStepState.Skipped, batch.Steps[2].State);
+			Assert.AreEqual(JobStepState.Waiting, batch.Steps[3].State);
 
 		}
 

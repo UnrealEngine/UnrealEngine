@@ -579,9 +579,9 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(JobStepState.Completed, job.Batches[2].Steps[0].State);
 			Assert.AreEqual(JobStepOutcome.Failure, job.Batches[2].Steps[0].Outcome);
 
-			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(3, job.Batches.Count);
 			job = Deref(await job.TryUpdateStepAsync(job.Batches[2].Id, job.Batches[2].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
-			Assert.AreEqual(job.Batches.Count, 4);
+			Assert.AreEqual(4, job.Batches.Count);
 		}
 
 		[TestMethod]
@@ -618,7 +618,7 @@ namespace HordeServer.Tests.Jobs
 			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
 
 			// Nodes A and B to be retried
-			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(3, job.Batches.Count);
 
 			Assert.AreEqual(JobStepState.Ready, job.Batches[1].Steps[0].State); // A
 			Assert.AreEqual(0, job.Batches[1].GroupIdx);
@@ -658,7 +658,7 @@ namespace HordeServer.Tests.Jobs
 			job = await RunBatchAsync(job, 0);
 			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Failure); // A
 
-			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(3, job.Batches.Count);
 			Assert.AreEqual(JobStepState.Completed, job.Batches[0].Steps[0].State); // A
 			Assert.AreEqual(JobStepState.Skipped, job.Batches[1].Steps[0].State); // B
 			Assert.AreEqual(JobStepState.Skipped, job.Batches[2].Steps[0].State); // C
@@ -666,7 +666,7 @@ namespace HordeServer.Tests.Jobs
 			// Retry Node C
 			job = Deref(await job.TryUpdateStepAsync(job.Batches[2].Id, job.Batches[2].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
 
-			Assert.AreEqual(job.Batches.Count, 4);
+			Assert.AreEqual(4, job.Batches.Count);
 
 			// Nodes A, B and C to be retried
 			Assert.AreEqual(JobStepState.Ready, job.Batches[1].Steps[0].State); // A
@@ -726,7 +726,7 @@ namespace HordeServer.Tests.Jobs
 
 			// Retry Node B
 			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
-			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(3, job.Batches.Count);
 			Assert.AreEqual(JobStepState.Ready, job.Batches[2].Steps[0].State);
 			Assert.AreEqual(1, job.Batches[2].GroupIdx);
 			Assert.AreEqual(1, job.Batches[2].Steps.Count);
@@ -1642,7 +1642,7 @@ namespace HordeServer.Tests.Jobs
 
 			parentJob = Deref(await JobCollection.GetAsync(parentJobId));
 
-			Assert.AreEqual(parentJob.Batches[0].Steps[0].SpawnedJobs?.Count, 1);
+			Assert.AreEqual(1, parentJob.Batches[0].Steps[0].SpawnedJobs?.Count);
 			Assert.AreEqual(parentJob.Batches[0].Steps[0].SpawnedJobs![0], childJobId);
 
 		}
@@ -1688,11 +1688,11 @@ namespace HordeServer.Tests.Jobs
 			job = Deref(await JobCollection.GetAsync(jobId));
 
 			Assert.IsNotNull(job);
-			Assert.AreEqual(job.Metadata.Count, 1);
-			Assert.AreEqual(job.Metadata[0], "TestMeta=42");
+			Assert.AreEqual(1, job.Metadata.Count);
+			Assert.AreEqual("TestMeta=42", job.Metadata[0]);
 
-			Assert.AreEqual(job.Batches[0].Steps[0].Metadata.Count, 1);
-			Assert.AreEqual(job.Batches[0].Steps[0].Metadata[0], "TestStepMeta=2025");
+			Assert.AreEqual(1, job.Batches[0].Steps[0].Metadata.Count);
+			Assert.AreEqual("TestStepMeta=2025", job.Batches[0].Steps[0].Metadata[0]);
 			
 			await JobStepRefCollection.UpdateAsync(job, job.Batches[0], job.Batches[0].Steps[0], job.Graph, null);
 
@@ -1700,8 +1700,8 @@ namespace HordeServer.Tests.Jobs
 
 			Assert.IsNotNull(jobStepRef);
 			Assert.IsNotNull(jobStepRef.Metadata);
-			Assert.AreEqual(jobStepRef.Metadata.Count, 1);
-			Assert.AreEqual(jobStepRef.Metadata[0], "TestStepMeta=2025");
+			Assert.AreEqual(1, jobStepRef.Metadata.Count);
+			Assert.AreEqual("TestStepMeta=2025", jobStepRef.Metadata[0]);
 		}
 
 		private async Task<IJob> AddJobAsync(IGraph graph, string commitId)

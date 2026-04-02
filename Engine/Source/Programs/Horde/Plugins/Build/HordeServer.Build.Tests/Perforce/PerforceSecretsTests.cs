@@ -45,7 +45,7 @@ public class PerforceSecretsTests : BuildTestSetup
 			Data = new Dictionary<string, string> { { "Password", "Hello, World!" } }
 		};
 		await AddCredentialsAsync(credentials, secret);
-		Assert.AreEqual(credentials.Password, "Hello, World!");
+		Assert.AreEqual("Hello, World!", credentials.Password);
 		Assert.AreEqual(credentials.Ticket, String.Empty);
 	}
 
@@ -59,7 +59,7 @@ public class PerforceSecretsTests : BuildTestSetup
 			Data = new Dictionary<string, string> { { "Ticket", "Hello, World!" } }
 		};
 		await AddCredentialsAsync(credentials, secret);
-		Assert.AreEqual(credentials.Ticket, "Hello, World!");
+		Assert.AreEqual("Hello, World!", credentials.Ticket);
 		Assert.AreEqual(credentials.Password, String.Empty);
 	}
 
@@ -68,8 +68,8 @@ public class PerforceSecretsTests : BuildTestSetup
 	{
 		PerforceCredentials credentials = new() { Password = "password", Ticket = "ticket" };
 		await AddCredentialsAsync(credentials, null);
-		Assert.AreEqual(credentials.Password, "password");
-		Assert.AreEqual(credentials.Ticket, "ticket");
+		Assert.AreEqual("password", credentials.Password);
+		Assert.AreEqual("ticket", credentials.Ticket);
 	}
 
 	[TestMethod]

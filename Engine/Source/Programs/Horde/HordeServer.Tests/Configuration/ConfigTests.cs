@@ -93,11 +93,11 @@ namespace HordeServer.Tests.Configuration
 			ConfigContext context = new ConfigContext(_jsonOptions, sources, NullLogger.Instance);
 
 			ConfigObject result = await context.ReadAsync<ConfigObject>(fooUri, cancellationToken);
-			Assert.AreEqual(result.TestString, "hello");
+			Assert.AreEqual("hello", result.TestString);
 			Assert.IsTrue(result.TestList.SequenceEqual(new[] { "secondobj", "there", "world" }));
-			Assert.AreEqual(result.TestObject!.ValueA, "hi");
-			Assert.AreEqual(result.TestObject!.ValueB, 123);
-			Assert.AreEqual(result.TestObject!.ValueC!.ValueA, "yo");
+			Assert.AreEqual("hi", result.TestObject!.ValueA);
+			Assert.AreEqual(123, result.TestObject!.ValueB);
+			Assert.AreEqual("yo", result.TestObject!.ValueC!.ValueA);
 		}
 
 		[TestMethod]
@@ -127,7 +127,7 @@ namespace HordeServer.Tests.Configuration
 			ConfigContext context = new ConfigContext(_jsonOptions, sources, NullLogger.Instance);
 
 			ConfigObject result = await context.ReadAsync<ConfigObject>(fooUri, cancellationToken);
-			Assert.AreEqual(result.TestString, "hello");
+			Assert.AreEqual("hello", result.TestString);
 
 			// Check it returns the same object if the timestamp hasn't changed
 			IConfigFile file1 = await source.GetAsync(fooUri, cancellationToken);

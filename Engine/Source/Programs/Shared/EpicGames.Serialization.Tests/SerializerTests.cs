@@ -56,11 +56,11 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(obj1, obj2);
 			Assert.IsTrue(mem1.Span.SequenceEqual(mem2.Span));
 
-			Assert.AreEqual(cbObj1.Find("D").AsString(), "hello");
+			Assert.AreEqual("hello", cbObj1.Find("D").AsString());
 			Assert.IsFalse(cbObj1.Find(nameof(TestObject.PropertyWithCustomName)).HasValue());
 			Assert.IsFalse(cbObj1.Find(nameof(TestObject.IgnoredProperty)).HasValue());
 
-			Assert.AreEqual(cbObj2.Find("Enum").AsInt32(), (int)TestEnum.Value3);
+			Assert.AreEqual((int)TestEnum.Value3, cbObj2.Find("Enum").AsInt32());
 		}
 
 		[TestMethod]
@@ -140,8 +140,8 @@ namespace EpicGames.Serialization.Tests
 			CbObject obj = CbSerializer.Serialize(input);
 
 			ObjectWithNullField output = CbSerializer.Deserialize<ObjectWithNullField>(obj.AsField());
-			Assert.AreEqual(output.Value, 123);
-			Assert.AreEqual(output.Items, null);
+			Assert.AreEqual(123, output.Value);
+			Assert.AreEqual(null, output.Items);
 		}
 
 		class ObjectWithReadOnlyCollection

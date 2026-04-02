@@ -37,7 +37,7 @@ namespace UnrealBuildTool.Tests
 		{
 			Exception ex = Assert.ThrowsExactly<Exception>(() => ProjectDescriptor.FromFile(uprojectFile));
 			Assert.IsNotNull(ex.InnerException);
-			Assert.AreEqual(ex.InnerException.GetType(), typeof(BuildLogEventException));
+			Assert.AreEqual(typeof(BuildLogEventException), ex.InnerException.GetType());
 			BuildLogEventException inner = (BuildLogEventException)ex.InnerException;
 
 			foreach (string text in requiredTexts)

@@ -528,7 +528,7 @@ namespace HordeServer.Tests.Issues
 				IIssue issue = issues[0];
 				await IssueService.UpdateIssueAsync(issue.Id, description: "Hello world!");
 				IIssue? newIssue = await IssueCollection.GetIssueAsync(issue.Id);
-				Assert.AreEqual(newIssue?.Description, "Hello world!");
+				Assert.AreEqual("Hello world!", newIssue?.Description);
 			}
 		}
 
@@ -1115,14 +1115,14 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue0 = issues[0];
-			Assert.AreEqual(issue0.Fingerprints.Count, 1);
+			Assert.AreEqual(1, issue0.Fingerprints.Count);
 			Assert.IsTrue(issue0.Fingerprints[0].Type.Contains("WorldLeak", StringComparison.OrdinalIgnoreCase));
 			Assert.IsTrue(issue0.Fingerprints[0].Type.Contains("(root) (NeverGCed)", StringComparison.OrdinalIgnoreCase));
 			Assert.IsTrue(issue0.Fingerprints[0].Type.Contains("GCObjectReferencer /Engine/Transient.GCObjectReferencer_2147482646", StringComparison.OrdinalIgnoreCase));
 			Assert.IsTrue(issue0.Fingerprints[0].Type.Contains("UObject* UObject::Outer = (Clustered)  Package /BlastBerryMapContent/GameplayCues/GCN_Rufus_Bush", StringComparison.OrdinalIgnoreCase));
 
 			IIssue issue1 = issues[1];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
 			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("WorldLeak", StringComparison.OrdinalIgnoreCase));
 			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("(root)", StringComparison.OrdinalIgnoreCase));
 			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("ReplicationSystem /Engine/Transient.ReplicationSystem_2147482646", StringComparison.OrdinalIgnoreCase));
@@ -1350,7 +1350,7 @@ namespace HordeServer.Tests.Issues
 
 				IIssue issue = issues[0];
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
-				Assert.AreEqual(spans.Count, 1);
+				Assert.AreEqual(1, spans.Count);
 
 				IIssueSpan stream = spans[0];
 				Assert.AreEqual(110, stream.LastSuccess?.CommitId.GetPerforceChange());
@@ -1381,7 +1381,7 @@ namespace HordeServer.Tests.Issues
 
 				IIssue issue = issues[0];
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
-				Assert.AreEqual(spans.Count, 1);
+				Assert.AreEqual(1, spans.Count);
 
 				IIssueSpan stream = spans[0];
 				Assert.AreEqual(110, stream.LastSuccess?.CommitId.GetPerforceChange());
@@ -1610,8 +1610,8 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(1, issues1.Count);
 
 			IIssue issue1 = issues1[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.AreEqual(issue1.Fingerprints[0].Type, "Hashed");
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual("Hashed", issue1.Fingerprints[0].Type);
 
 			// SAME ERROR BUT DIFFERENT CALLSTACK ADDRESSES
 
@@ -2158,9 +2158,9 @@ namespace HordeServer.Tests.Issues
 
 				IIssue issue = issues[0];
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
-				Assert.AreEqual(spans.Count, 1);
-				Assert.AreEqual(issue.Fingerprints.Count, 1);
-				Assert.AreEqual(issue.Fingerprints[0].Type, "Symbol");
+				Assert.AreEqual(1, spans.Count);
+				Assert.AreEqual(1, issue.Fingerprints.Count);
+				Assert.AreEqual("Symbol", issue.Fingerprints[0].Type);
 
 				IIssueSpan stream = spans[0];
 				Assert.AreEqual(105, stream.LastSuccess?.CommitId.GetPerforceChange());
@@ -2221,9 +2221,9 @@ namespace HordeServer.Tests.Issues
 
 				IIssue issue = issues[0];
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
-				Assert.AreEqual(spans.Count, 2);
-				Assert.AreEqual(issue.Fingerprints.Count, 1);
-				Assert.AreEqual(issue.Fingerprints[0].Type, "Symbol");
+				Assert.AreEqual(2, spans.Count);
+				Assert.AreEqual(1, issue.Fingerprints.Count);
+				Assert.AreEqual("Symbol", issue.Fingerprints[0].Type);
 
 				IIssueSpan span1 = spans[0];
 				Assert.AreEqual(105, span1.LastSuccess?.CommitId.GetPerforceChange());
@@ -2792,7 +2792,7 @@ namespace HordeServer.Tests.Issues
 
 				issueA = issues[0];
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issueA.Id);
-				Assert.AreEqual(spans.Count, 1);
+				Assert.AreEqual(1, spans.Count);
 				spanA = spans[0];
 			}
 
@@ -3076,7 +3076,7 @@ namespace HordeServer.Tests.Issues
 				Assert.IsNotNull(issue!.ResolvedAt);
 
 				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
-				Assert.AreEqual(spans.Count, 1);
+				Assert.AreEqual(1, spans.Count);
 			}
 		}
 
@@ -3115,7 +3115,7 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(1, spans.Count);
 
 				IIssueDetails details = await IssueService.GetIssueDetailsAsync(issues[0]);
-				Assert.AreEqual(details.Steps.Count, 1);
+				Assert.AreEqual(1, details.Steps.Count);
 
 			}
 

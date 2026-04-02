@@ -34,19 +34,19 @@ namespace EpicGames.BuildGraph.Tests
 			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).Requires(BgList<BgFileSet>.Create(nodeSpec2.DefaultOutput));
 
 			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
-			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
+			Assert.AreEqual("Cook Shooter Game Win64", node3.Name);
 			Assert.AreEqual(2, node3.InputDependencies.Count);
 			Assert.AreEqual(1, node3.Inputs.Count);
 			Assert.AreEqual(0, node3.OptionalInputs.Count);
 
 			BgNodeDef node2 = node3.Inputs[0].ProducingNode;
-			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
+			Assert.AreEqual("Compile Shooter Game Win64", node2.Name);
 			Assert.AreEqual(1, node2.InputDependencies.Count);
 			Assert.AreEqual(1, node2.Inputs.Count);
 			Assert.AreEqual(0, node2.OptionalInputs.Count);
 
 			BgNodeDef node1 = node2.Inputs[0].ProducingNode;
-			Assert.AreEqual(node1.Name, "Update Version Files");
+			Assert.AreEqual("Update Version Files", node1.Name);
 			Assert.AreEqual(0, node1.InputDependencies.Count);
 			Assert.AreEqual(0, node1.Inputs.Count);
 			Assert.AreEqual(0, node1.OptionalInputs.Count);
@@ -63,19 +63,19 @@ namespace EpicGames.BuildGraph.Tests
 			BgNode nodeSpec3 = agent.AddNode(x => CookShooterGameWin64()).OptionalRequires(BgList<BgFileSet>.Create(nodeSpec2.DefaultOutput));
 
 			BgNodeDef node3 = ((BgObjectDef)Evaluate(nodeSpec3)).Deserialize<BgNodeExpressionDef>();
-			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
+			Assert.AreEqual("Cook Shooter Game Win64", node3.Name);
 			Assert.AreEqual(0, node3.InputDependencies.Count);
 			Assert.AreEqual(0, node3.Inputs.Count);
 			Assert.AreEqual(1, node3.OptionalInputs.Count);
 
 			BgNodeDef node2 = node3.OptionalInputs[0].ProducingNode;
-			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
+			Assert.AreEqual("Compile Shooter Game Win64", node2.Name);
 			Assert.AreEqual(0, node2.InputDependencies.Count);
 			Assert.AreEqual(0, node2.Inputs.Count);
 			Assert.AreEqual(1, node2.OptionalInputs.Count);
 
 			BgNodeDef node1 = node2.OptionalInputs[0].ProducingNode;
-			Assert.AreEqual(node1.Name, "Update Version Files");
+			Assert.AreEqual("Update Version Files", node1.Name);
 			Assert.AreEqual(0, node1.InputDependencies.Count);
 			Assert.AreEqual(0, node1.Inputs.Count);
 			Assert.AreEqual(0, node1.OptionalInputs.Count);
@@ -96,25 +96,25 @@ namespace EpicGames.BuildGraph.Tests
 				OptionalRequires(BgList<BgFileSet>.Create(nodeSpec3.DefaultOutput));
 
 			BgNodeDef node4 = ((BgObjectDef)Evaluate(nodeSpec4)).Deserialize<BgNodeExpressionDef>();
-			Assert.AreEqual(node4.Name, "Package Shooter Game Win64");
+			Assert.AreEqual("Package Shooter Game Win64", node4.Name);
 			Assert.AreEqual(2, node4.InputDependencies.Count);
 			Assert.AreEqual(1, node4.Inputs.Count);
 			Assert.AreEqual(1, node4.OptionalInputs.Count);
 
 			BgNodeDef node3 = node4.OptionalInputs[0].ProducingNode;
-			Assert.AreEqual(node3.Name, "Cook Shooter Game Win64");
+			Assert.AreEqual("Cook Shooter Game Win64", node3.Name);
 			Assert.AreEqual(1, node3.InputDependencies.Count);
 			Assert.AreEqual(1, node3.Inputs.Count);
 			Assert.AreEqual(0, node3.OptionalInputs.Count);
 
 			BgNodeDef node2 = node4.Inputs[0].ProducingNode;
-			Assert.AreEqual(node2.Name, "Compile Shooter Game Win64");
+			Assert.AreEqual("Compile Shooter Game Win64", node2.Name);
 			Assert.AreEqual(1, node2.InputDependencies.Count);
 			Assert.AreEqual(1, node2.Inputs.Count);
 			Assert.AreEqual(0, node2.OptionalInputs.Count);
 
 			BgNodeDef node1 = node2.Inputs[0].ProducingNode;
-			Assert.AreEqual(node1.Name, "Update Version Files");
+			Assert.AreEqual("Update Version Files", node1.Name);
 			Assert.AreEqual(0, node1.InputDependencies.Count);
 			Assert.AreEqual(0, node1.Inputs.Count);
 			Assert.AreEqual(0, node1.OptionalInputs.Count);
@@ -258,8 +258,8 @@ namespace EpicGames.BuildGraph.Tests
 
 			BgLabelDef? label = aggregateExpr.Label;
 			Assert.IsNotNull(label);
-			Assert.AreEqual(label!.DashboardName, "name");
-			Assert.AreEqual(label!.DashboardCategory, "category");
+			Assert.AreEqual("name", label!.DashboardName);
+			Assert.AreEqual("category", label!.DashboardCategory);
 		}
 
 		[TestMethod]
@@ -296,8 +296,8 @@ namespace EpicGames.BuildGraph.Tests
 			BgNodeDef node2 = graph.NameToNode["Compile Shooter Game Win64"];
 
 			BgLabelDef label = graph.Labels[0];
-			Assert.AreEqual(label!.DashboardName, "name");
-			Assert.AreEqual(label!.DashboardCategory, "category");
+			Assert.AreEqual("name", label!.DashboardName);
+			Assert.AreEqual("category", label!.DashboardCategory);
 			Assert.IsTrue(label!.RequiredNodes.Contains(node1));
 			Assert.IsTrue(label!.RequiredNodes.Contains(node2));
 			Assert.IsTrue(label!.IncludedNodes.Contains(node1));

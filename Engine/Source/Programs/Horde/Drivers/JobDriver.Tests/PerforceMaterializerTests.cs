@@ -85,8 +85,6 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(7).AssertDepotFiles(pm.SyncDir.FullName);
 		await SubmitFileAsync(pm, "Adding new file", "hello.txt", "Hello world!");
 		await pm.FinalizeAsync(CancellationToken.None);
-
-		Assert.IsTrue(true, "Submit went through without exception being thrown");
 	}
 
 	[TestMethod]

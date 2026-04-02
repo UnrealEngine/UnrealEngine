@@ -44,8 +44,8 @@ namespace HordeServer.Tests.Tools
 
 			ITool tool = Deref(await collection.GetAsync(_toolId));
 			Assert.AreEqual(tool.Id, new ToolId("ugs"));
-			Assert.AreEqual(tool.Name, "UnrealGameSync");
-			Assert.AreEqual(tool.Description, "Tool for syncing content from source control");
+			Assert.AreEqual("UnrealGameSync", tool.Name);
+			Assert.AreEqual("Tool for syncing content from source control", tool.Description);
 
 			ITool tool2 = Deref(await collection.GetAsync(tool.Id));
 			Assert.AreEqual(tool.Id, tool2.Id);
@@ -126,7 +126,7 @@ namespace HordeServer.Tests.Tools
 			using (ZipArchive archive = new ZipArchive(dataStream, ZipArchiveMode.Read))
 			{
 				ZipArchiveEntry entry = archive.Entries.First();
-				Assert.AreEqual(entry.Name, FileName);
+				Assert.AreEqual(FileName, entry.Name);
 
 				byte[] outputFileData;
 				using (MemoryStream stream = new MemoryStream())

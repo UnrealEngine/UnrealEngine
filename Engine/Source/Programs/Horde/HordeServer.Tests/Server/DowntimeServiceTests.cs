@@ -321,7 +321,7 @@ namespace HordeServer.Tests.Server
 			Assert.AreEqual(DateTimeOffsetParse("2025-01-01T03:30:00-05:00"), downtime.FinishTime);
 			Assert.AreEqual(TimeSpan.FromMinutes(30), downtime.Duration);
 			Assert.AreEqual(ScheduledDowntimeFrequency.Once, downtime.Frequency);
-			Assert.AreEqual(downtime.TimeZone, "Eastern Standard Time");
+			Assert.AreEqual("Eastern Standard Time", downtime.TimeZone);
 		}
 
 		private static ScheduledDowntime GetWeeklyScheduledDowntime()

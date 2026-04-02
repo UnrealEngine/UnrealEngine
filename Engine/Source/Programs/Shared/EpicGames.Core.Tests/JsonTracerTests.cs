@@ -93,7 +93,7 @@ namespace EpicGames.Core.Tests
 				});
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 
 		private static async Task<bool> AsyncSpanTestAsync(JsonTracer tracer, IScope parentScope)
@@ -130,7 +130,7 @@ namespace EpicGames.Core.Tests
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
 
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 
 		private static async Task ForEachAsyncSpanTestAsync(JsonTracer tracer, IScope parentScope)
@@ -159,7 +159,7 @@ namespace EpicGames.Core.Tests
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
 
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 	}
 }

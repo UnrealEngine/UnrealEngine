@@ -21,8 +21,8 @@ namespace EpicGames.Serialization.Tests
 
 			byte[] data = writer.ToByteArray();
 			Assert.AreEqual(2, data.Length);
-			Assert.AreEqual(data[0], (byte)CbFieldType.Object);
-			Assert.AreEqual(data[1], 0);
+			Assert.AreEqual((byte)CbFieldType.Object, data[0]);
+			Assert.AreEqual(0, data[1]);
 		}
 
 		[TestMethod]

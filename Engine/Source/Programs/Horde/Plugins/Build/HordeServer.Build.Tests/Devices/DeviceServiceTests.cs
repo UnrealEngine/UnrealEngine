@@ -296,11 +296,11 @@ namespace HordeServer.Tests.Devices
 
 			// check that telemetry was created
 			List<GetDeviceTelemetryResponse> telemetry = (await DeviceController!.GetDeviceTelemetryAsync()).Value!;
-			Assert.AreEqual(telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry[0].StreamId, "ue5-main");
-			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, "abcd");
-			Assert.AreEqual(telemetry[0].Telemetry[0].JobName, "Test job");
+			Assert.AreEqual(1, telemetry.Count);
+			Assert.AreEqual(1, telemetry[0].Telemetry.Count);
+			Assert.AreEqual("ue5-main", telemetry[0].Telemetry[0].StreamId);
+			Assert.AreEqual("abcd", telemetry[0].Telemetry[0].StepId);
+			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
 		}
 
 		[TestMethod]
@@ -367,8 +367,8 @@ namespace HordeServer.Tests.Devices
 				if (i == 4)
 				{
 					// check parallel error conflict
-					Assert.AreEqual((result.Result as ConflictObjectResult)!.StatusCode, 409);
-					Assert.AreEqual((result.Result as ConflictObjectResult)!.Value, "Reserved nodes must not run in parallel: Run Test 3,Run Test 4");
+					Assert.AreEqual(409, (result.Result as ConflictObjectResult)!.StatusCode);
+					Assert.AreEqual("Reserved nodes must not run in parallel: Run Test 3,Run Test 4", (result.Result as ConflictObjectResult)!.Value);
 
 					// finish the step
 					job = await FinishStepAsync(job, 4, 3, JobStepOutcome.Success);
@@ -395,16 +395,16 @@ namespace HordeServer.Tests.Devices
 			}
 
 			List<IDeviceReservation> reservations = await DeviceService.GetReservationsAsync();
-			Assert.AreEqual(reservations.Count, 0);
+			Assert.AreEqual(0, reservations.Count);
 
 			// check that telemetry was created
 			List<GetDeviceTelemetryResponse> telemetry = (await DeviceController!.GetDeviceTelemetryAsync()).Value!;
-			Assert.AreEqual(telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry[0].StreamId, "ue5-main");
+			Assert.AreEqual(1, telemetry.Count);
+			Assert.AreEqual(1, telemetry[0].Telemetry.Count);
+			Assert.AreEqual("ue5-main", telemetry[0].Telemetry[0].StreamId);
 			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, GetStepId(job, "Install Build").ToString());
-			Assert.AreEqual(telemetry[0].Telemetry[0].StepName, "Install Build");
-			Assert.AreEqual(telemetry[0].Telemetry[0].JobName, "Test job");
+			Assert.AreEqual("Install Build", telemetry[0].Telemetry[0].StepName);
+			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
 		}
 
 		[TestMethod]
@@ -534,7 +534,7 @@ namespace HordeServer.Tests.Devices
 				if (i == 2)
 				{
 					Assert.AreNotEqual(reservation.DeviceNames[0], installReservation.DeviceNames[0]);
-					Assert.AreEqual(reservation.DeviceModels[0], "TestDevicePlatform1_Model3");
+					Assert.AreEqual("TestDevicePlatform1_Model3", reservation.DeviceModels[0]);
 					Assert.IsTrue(reservation.InstallRequired);
 				}
 
@@ -547,7 +547,7 @@ namespace HordeServer.Tests.Devices
 					Assert.IsNotNull(reservation);
 					Assert.IsTrue(reservation.InstallRequired);
 					Assert.AreNotEqual(problemDeviceName, reservation.DeviceNames[0]);
-					Assert.AreEqual(reservation.DeviceModels[0], "Base");
+					Assert.AreEqual("Base", reservation.DeviceModels[0]);
 				}
 
 				if (i != 4)
@@ -567,16 +567,16 @@ namespace HordeServer.Tests.Devices
 			}
 
 			List<IDeviceReservation> reservations = await DeviceService.GetReservationsAsync();
-			Assert.AreEqual(reservations.Count, 0);
+			Assert.AreEqual(0, reservations.Count);
 
 			// check that telemetry was created
 			List<GetDeviceTelemetryResponse> telemetry = (await DeviceController!.GetDeviceTelemetryAsync()).Value!;
 			Assert.AreEqual(2, telemetry.Count, 5);
-			Assert.AreEqual(telemetry[0].Telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry[0].StreamId, "ue5-main");
+			Assert.AreEqual(1, telemetry[0].Telemetry.Count);
+			Assert.AreEqual("ue5-main", telemetry[0].Telemetry[0].StreamId);
 			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, GetStepId(job, "Install Build").ToString());
-			Assert.AreEqual(telemetry[0].Telemetry[0].StepName, "Install Build");
-			Assert.AreEqual(telemetry[0].Telemetry[0].JobName, "Test job");
+			Assert.AreEqual("Install Build", telemetry[0].Telemetry[0].StepName);
+			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
 		}
 
 		[TestMethod]
@@ -608,11 +608,11 @@ namespace HordeServer.Tests.Devices
 
 			// check that telemetry was created
 			List<GetDeviceTelemetryResponse> telemetry = (await DeviceController!.GetDeviceTelemetryAsync()).Value!;
-			Assert.AreEqual(telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry.Count, 1);
-			Assert.AreEqual(telemetry[0].Telemetry[0].StreamId, "ue5-main");
-			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, "abcd");
-			Assert.AreEqual(telemetry[0].Telemetry[0].JobName, "Test job");
+			Assert.AreEqual(1, telemetry.Count);
+			Assert.AreEqual(1, telemetry[0].Telemetry.Count);
+			Assert.AreEqual("ue5-main", telemetry[0].Telemetry[0].StreamId);
+			Assert.AreEqual("abcd", telemetry[0].Telemetry[0].StepId);
+			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
 		}
 
 		[TestMethod]
@@ -670,7 +670,7 @@ namespace HordeServer.Tests.Devices
 
 			// get the device in the reservation, and make sure it is the right device
 			GetLegacyDeviceResponse device = ResultToValue(await DeviceController!.GetDeviceV1Async(reservation.DeviceNames[0]));
-			Assert.AreEqual(device.Name, "testdevice1_platform1_testdevicepool1", StringComparer.OrdinalIgnoreCase);
+			Assert.AreEqual("testdevice1_platform1_testdevicepool1", device.Name, StringComparer.OrdinalIgnoreCase);
 		}
 
 		[TestMethod]
@@ -922,7 +922,7 @@ namespace HordeServer.Tests.Devices
 
 			// check that telemetry was created
 			List<GetDeviceTelemetryResponse> telemetry = (await DeviceController!.GetDeviceTelemetryAsync()).Value!;
-			Assert.AreEqual(telemetry.Count, 1);
+			Assert.AreEqual(1, telemetry.Count);
 			// check that problem was recorded
 			Assert.IsNotNull(telemetry[0].Telemetry[0].ProblemTimeUtc);
 			// make sure the reservation time was finished for the problem device
@@ -981,10 +981,10 @@ namespace HordeServer.Tests.Devices
 					Assert.AreEqual(1, t.Maintenance?.Count);
 
 					Assert.AreEqual(true, t.Reserved?.ContainsKey("ue5-main"));
-					Assert.AreEqual(t.Reserved?["ue5-main"].Count, 1);
+					Assert.AreEqual(1, t.Reserved?["ue5-main"].Count);
 					Assert.AreEqual(t.Reserved?["ue5-main"][0].DeviceId, reservedDevice.Id);
-					Assert.AreEqual(t.Reserved?["ue5-main"][0].JobName, "Test job");
-					Assert.AreEqual(t.Reserved?["ue5-main"][0].StepId, "abcd");
+					Assert.AreEqual("Test job", t.Reserved?["ue5-main"][0].JobName);
+					Assert.AreEqual("abcd", t.Reserved?["ue5-main"][0].StepId);
 				}
 				else if (t.PlatformId == "testdeviceplatform3")
 				{
@@ -1138,7 +1138,7 @@ namespace HordeServer.Tests.Devices
 			// delete the reservation, would be nice to also test reservation expiration
 			ActionResult deleted = (await DeviceController!.DeleteReservationAsync(reservation.Id));
 
-			Assert.AreEqual((deleted as OkResult)!.StatusCode, 200);
+			Assert.AreEqual(200, (deleted as OkResult)!.StatusCode);
 		}
 	}
 }
