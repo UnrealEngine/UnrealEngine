@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "Concepts/DecaysTo.h"
+
 // Include UnrealString.h.inl's includes before defining the macros, in case the macros 'poison' other headers or there are re-entrant includes.
 #include "Containers/UnrealStringIncludes.h.inl" // IWYU pragma: export
 
@@ -146,13 +148,13 @@ inline void ByteToHex(uint8 In, FString& Result)
 	return 0;
 }
 
-/** Convert numeric types to a string */
+/** Convert numeric types to a string. Excludes bool to avoid hijacking through implicit conversion. */
 template <
 	typename StringType = FString,
 	typename T
 	UE_REQUIRES(std::is_arithmetic_v<T>)
 >
-[[nodiscard]] StringType LexToString(const T& Value)
+[[nodiscard]] StringType LexToString(const T& Value) requires (!UE::CDecaysTo<T, bool>)
 {
 	// std::remove_cv_t to remove potential volatile decorations. Removing const is pointless, but harmless because it's specified in the param declaration.
 	return StringType::Printf(TFormatSpecifier<std::remove_cv_t<T>>::template GetFormatSpecifier<typename StringType::FmtCharType>(), Value);
@@ -168,8 +170,9 @@ template <
 	return StringType(Ptr);
 }
 
-template <typename StringType = FString>
-[[nodiscard]] inline StringType LexToString(bool Value)
+/** Convert bool to a string. Do not allow implicit conversion to avoid highjacking other types. */
+template <typename StringType = FString, typename BoolT>
+[[nodiscard]] inline StringType LexToString(BoolT Value) requires UE::CDecaysTo<BoolT, bool>
 {
 	using ElementType = typename StringType::ElementType;
 	return Value ? CHARTEXT(ElementType, "true") : CHARTEXT(ElementType, "false");
