@@ -32,6 +32,8 @@ UWidgetEditingProjectSettings::UWidgetEditingProjectSettings()
 	bUseUserWidgetParentClassViewerSelector = true;
 	bUseUserWidgetParentDefaultClassViewerSelector = true;
 
+	DefaultWidgetAnimationFrameRate = 20;
+
 	bUseWidgetTemplateSelector = false;
 }
 

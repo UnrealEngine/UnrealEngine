@@ -220,6 +220,10 @@ public:
 	/** Use compact link button (just display the link) or complete one (with info about the current binding in the extension part of the detail view. */
 	bool bUseCompactLinkButtonInExtension = false;
 
+	/** Set the default widget animation display frame rate's numerator. */
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Animation", meta = (ClampMin = "1", UIMin = "1"))
+	int32 DefaultWidgetAnimationFrameRate;
+
 	/**
 	 * The list of parent classes to choose from for newly constructed widget blueprints.
 	 * The classes must have empty widget hierarchies.

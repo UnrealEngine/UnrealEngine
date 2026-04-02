@@ -22,6 +22,7 @@
 #include "Blueprint/WidgetTree.h"
 
 #include "UMGEditorActions.h"
+#include "UMGEditorProjectSettings.h"
 #include "UMGStyle.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Input/DragAndDrop.h"
@@ -639,8 +640,8 @@ private:
 
 		NewAnimation->MovieScene = NewObject<UMovieScene>(NewAnimation, NewFName, RF_Transactional);
 
-		// Default to 20 fps display rate (as was the previous default in USequencerSettings)
-		NewAnimation->MovieScene->SetDisplayRate(FFrameRate(20, 1));
+		const UUMGEditorProjectSettings* UMGEditorSettings = GetDefault<UUMGEditorProjectSettings>();
+		NewAnimation->MovieScene->SetDisplayRate(FFrameRate(UMGEditorSettings->DefaultWidgetAnimationFrameRate, 1));
 
 		const FFrameTime InFrame  = InTime  * NewAnimation->MovieScene->GetTickResolution();
 		const FFrameTime OutFrame = OutTime * NewAnimation->MovieScene->GetTickResolution();
