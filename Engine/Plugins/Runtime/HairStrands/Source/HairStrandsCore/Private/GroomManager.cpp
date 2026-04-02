@@ -320,7 +320,18 @@ struct FHairGeometryCache
 	{
 		check(InLODData);
 		check(InMeshObject);
-		check(UniqueSections.Num() > 0);
+		
+		if (UniqueSections.Num() == 0)
+		{
+			// Binding data is valid but has no section indices
+			static bool bWarningIssued = false;
+			if (!bWarningIssued)
+			{
+				UE_LOG(LogHairStrands, Warning, TEXT("GetOrAllocateCachedGeometry: RootResource LOD %d has no UniqueSectionIndices. Skipping."), InLODIndex);
+				bWarningIssued = true;
+			}
+			return;
+		}
 
 		// Find existing entry
 		const bool bNeedPreviousPosition = IsHairStrandContinuousDecimationReorderingEnabled();
@@ -620,7 +631,10 @@ static void GetOrAllocateCachedGeometry(
 	}
 
 	check(RootResource);
-	check(RootResource->IsDataValid(LODIndex));
+	if (!RootResource->IsDataValid(LODIndex))
+	{
+		return;
+	}
 	const TArray<uint32>& UniqueSections = RootResource->GetLOD(LODIndex)->GetBulkData().Header.UniqueSectionIndices;
 
 	// Create deformed position buffer (output)

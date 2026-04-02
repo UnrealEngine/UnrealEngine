@@ -589,8 +589,9 @@ void AddHairStrandInitMeshSamplesPass(
 	FHairStrandsLODRestRootResource& RestLODData = *RestResources->GetLOD(LODIndex);
 
 	const uint32 TotalSectionCount = RestLODData.GetBulkData().Header.MeshSectionCount;
+	const uint32 UniqueSectionIndicesCount = RestLODData.GetBulkData().Header.UniqueSectionIndices.Num();
 	const uint32 EffectiveSectionCount = MeshData.Sections.Num();
-	if (EffectiveSectionCount == 0 || RestLODData.SampleCount == 0)
+	if (EffectiveSectionCount == 0 || RestLODData.SampleCount == 0 || UniqueSectionIndicesCount == 0)
 	{
 		return;
 	}
