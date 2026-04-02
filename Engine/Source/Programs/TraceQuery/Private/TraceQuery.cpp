@@ -152,6 +152,7 @@ static int32 TraceQueryMain(int32 ArgC, TCHAR const* const* ArgV)
 		AnalysisContext.Process(DataStream).Wait();
 	}
 
+	RequestEngineExit(TEXT("TraceQuery completed"));
 	return 0;
 }
 

@@ -227,9 +227,30 @@ void FTraceQueryCpuProfilerProvider::FThread::AppendEndEvent(double EndTime)
 		Key.ThreadId = ThreadId;
 		Key.SpecId = ResolvedTimerId;
 
+		// Resolve parent from the scope stack (after pop, top is the parent)
+		uint32 ParentSpecId = 0;
+		if (!ScopeStack.IsEmpty())
+		{
+			uint32 ParentTimerId = ScopeStack.Last().TimerId;
+			if (int32(ParentTimerId) < 0)
+			{
+				uint32 MetaIdx = ~ParentTimerId;
+				if (MetaIdx < uint32(Provider->Metadatas.Num()))
+				{
+					ParentSpecId = Provider->Metadatas[MetaIdx].TimerId;
+				}
+			}
+			else
+			{
+				ParentSpecId = ParentTimerId;
+			}
+		}
+
 		FScopeDataPoint Point;
 		Point.Time = Entry.StartTime;
 		Point.Duration = Duration;
+		Point.Depth = ScopeStack.Num();
+		Point.ParentSpecId = ParentSpecId;
 		Provider->ScopeGroups->FindOrAdd(Key).Add(Point);
 	}
 }
@@ -403,9 +424,10 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 			TimerName = FString::Printf(TEXT("Timer_%u"), Key.SpecId);
 		}
 
-		// Build data array: [[time,dur],[time,dur],...]
+		// Resolve parent names for this group's data points
+		// Build data array: [[time,dur,depth,parentName],...]
 		FString DataArray;
-		DataArray.Reserve(Points.Num() * 32);
+		DataArray.Reserve(Points.Num() * 48);
 		DataArray += TEXT("[");
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
@@ -413,7 +435,28 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 			{
 				DataArray += TEXT(",");
 			}
-			DataArray += FString::Printf(TEXT("[%.6f,%.9g]"), Points[Index].Time, Points[Index].Duration);
+
+			FString ParentName;
+			if (Points[Index].ParentSpecId != 0 && CpuProfilerProvider)
+			{
+				const FString* Name = CpuProfilerProvider->LookupTimerName(Points[Index].ParentSpecId);
+				if (Name)
+				{
+					ParentName = *Name;
+				}
+			}
+
+			if (ParentName.IsEmpty())
+			{
+				DataArray += FString::Printf(TEXT("[%.6f,%.9g,%d,null]"),
+					Points[Index].Time, Points[Index].Duration, Points[Index].Depth);
+			}
+			else
+			{
+				DataArray += FString::Printf(TEXT("[%.6f,%.9g,%d,\"%s\"]"),
+					Points[Index].Time, Points[Index].Duration, Points[Index].Depth,
+					*JsonEscape(ParentName));
+			}
 		}
 		DataArray += TEXT("]");
 
