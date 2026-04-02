@@ -16,6 +16,7 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#if PLATFORM_WINDOWS
+	typedef void *HANDLE;
 	inline HANDLE AsHANDLE(FileHandle fh) { return (HANDLE)(fh == InvalidFileHandle ? InvalidFileHandle : (fh & FileHandleFlagMask)); }
 	#else
 	inline int AsFileDescriptor(FileHandle fh) { return fh == InvalidFileHandle ? (int)fh : (int)(fh & FileHandleFlagMask); }
