@@ -8,7 +8,6 @@
 #include "EditorModeManager.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/BrushComponent.h"
-#include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Engine/DocumentationActor.h"
 #include "Particles/Emitter.h"
@@ -321,17 +320,6 @@ bool FActorElementEditorViewportInteractionCustomization::GetFocusBounds( const 
 
 				if (!bIgnore)
 				{
-					// For components with an active deformer graph the true world-space vertex positions live in a GPU buffer
-					// and are not yet reflected in PrimitiveComponent::Bounds. Their real bounds have to be computed via an async GPU readback.
-					// We still mark bHasAtLeastOnePrimitiveComponent so the root-location fallback below does not fire for actors that are all-deformer.
-#if WITH_EDITORONLY_DATA
-					const USkinnedMeshComponent* SkinnedMeshComponent =  Cast<USkinnedMeshComponent>(PrimitiveComponent);
-					if (SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
-					{
-						bHasAtLeastOnePrimitiveComponent = true;
-						continue;
-					}
-#endif
 					FBox LocalBox(ForceInit);
 					if (GLevelEditorModeTools().ComputeBoundingBoxForViewportFocus(Actor, PrimitiveComponent, LocalBox))
 					{
