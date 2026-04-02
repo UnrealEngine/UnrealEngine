@@ -616,7 +616,7 @@ void AddHairStrandInitMeshSamplesPass(
 		uint32 bIsSwapped = 0;
 	};
 	TArray<FSectionData> SectionDatas;
-	SectionDatas.Init(FSectionData(), TotalSectionCount);
+	SectionDatas.Init(FSectionData(), FMath::Max(uint32(MeshData.Sections.Num()), TotalSectionCount));
 	for (const FCachedGeometry::Section& Section : MeshData.Sections)
 	{
 		const uint32 SectionIndex = Section.SectionIndex;
