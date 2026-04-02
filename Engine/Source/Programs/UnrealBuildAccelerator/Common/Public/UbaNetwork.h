@@ -42,6 +42,7 @@ namespace uba
 		UBA_STORAGE_MESSAGE(ProxyFetchBegin) \
 		UBA_STORAGE_MESSAGE(ProxyFetchEnd) \
 		UBA_STORAGE_MESSAGE(ReportBadProxy) \
+		UBA_STORAGE_MESSAGE(ReportBadCas) \
 
 	#define UBA_SESSION_MESSAGES \
 		UBA_SESSION_MESSAGE(Connect) \

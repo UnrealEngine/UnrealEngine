@@ -1289,6 +1289,15 @@ namespace uba
 				GetProxy(writer, connectionInfo.GetId(), false);
 				return true;
 			}
+			case StorageMessageType_ReportBadCas:
+			{
+				CasKey casKey = reader.ReadCasKey();
+				TString file = reader.ReadString();
+
+				// TODO: Implement this, should drop the file
+				m_logger.Warning(TC("Client reported bad cas %s (%s). Todo: Validate cas and delete it if it is bad"), CasKeyString(casKey).str, file.c_str());
+				return true;
+			}
 		}
 		UBA_ASSERT(false);
 		return false;
