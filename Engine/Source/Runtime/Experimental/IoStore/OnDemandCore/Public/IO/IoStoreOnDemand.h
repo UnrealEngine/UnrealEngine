@@ -6,7 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
-#include "IO/OnDemandError.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "IO/OnDemandHostGroup.h"
 #include "IO/OnDemandToc.h"
 #include "IO/PackageId.h"

@@ -7,6 +7,7 @@
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/IoStoreOnDemandInternals.h"
+#include "IO/OnDemandError.h"
 #include "IO/PackageId.h"
 
 namespace UE::IoStore

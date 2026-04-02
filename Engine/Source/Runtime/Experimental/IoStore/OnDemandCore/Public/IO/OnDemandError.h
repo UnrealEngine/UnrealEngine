@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Experimental/UnifiedError/UnifiedError.h"
-#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoStatus.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Templates/ValueOrError.h"
 
 #define UE_API IOSTOREONDEMANDCORE_API
@@ -25,7 +25,7 @@ UE_DECLARE_ERROR(UE_API,			InstallCacheVerificationError,		8,	IoStoreOnDemand, N
 UE_DECLARE_ERROR(UE_API,			CasError,							9,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasError", "Cas error"));
 UE_DECLARE_ERROR(UE_API,			CasJournalError,					10,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasJournalError", "Cas journal error"));
 UE_DECLARE_ERROR(UE_API,			CasSnapshotError,					11,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasSnapshotError", "Cas snapshot error"));
-UE_DECLARE_ERROR(UE_API,			InstallerCacheFullError,			12, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallerCacheFullError", "Cache full error"));
+UE_DECLARE_ERROR_ONEPARAM(UE_API,	InstallerCacheFullError,			12, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallerCacheFullError", "{CasType} Cache full error"), UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None);
 UE_DECLARE_ERROR(UE_API,			InstallReplayLoadError,				13, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallReplayLoadError", "Failed to load install replay"));
 UE_DECLARE_ERROR(UE_API,			InstallReplaySaveError,				14, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallReplaySaveError", "Failed to save install replay"));
 UE_DECLARE_ERROR(UE_API,			DownloadRequired,					15, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "DownloadRequired", "DoNotDownload flag specified when download required"));
@@ -104,10 +104,12 @@ struct FCasErrorContext
 	FString				ErrorMessage;
 	FFileSystemError	FileSystemError;
 	uint32				SystemErrorCode = 0;
+	UE::IoStore::EOnDemandInstallCasType CasType	= UE::IoStore::EOnDemandInstallCasType::None;
 };
 
 template <typename ResultType>
 inline UE::IoStore::TResult<ResultType> MakeCasError(
+	UE::IoStore::EOnDemandInstallCasType CasType,
 	ECasErrorCode ErrorCode,
 	EIoErrorCode IoErrorCode,
 	FString&& ErrorMessage,
@@ -120,7 +122,8 @@ inline UE::IoStore::TResult<ResultType> MakeCasError(
 		.IoErrorCode		= IoErrorCode,
 		.ErrorMessage		= MoveTemp(ErrorMessage),
 		.FileSystemError	= MoveTemp(FileSystemError),
-		.SystemErrorCode	= SystemErrorCode
+		.SystemErrorCode	= SystemErrorCode,
+		.CasType			= CasType
 	}, UE::UnifiedError::EDetailFilter::All));
 }
 
@@ -193,6 +196,7 @@ struct FChunkHashMismatchErrorContext
 	FIoChunkId	ChunkId;
 	FIoHash		ExpectedHash;
 	FIoHash		ActualHash;
+	UE::IoStore::EOnDemandInstallCasType CasType = UE::IoStore::EOnDemandInstallCasType::None;
 };
 
 struct FInstallCacheErrorContext
@@ -223,13 +227,14 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 {
 	Writer.BeginObject();
 	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FCasErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorCodeText}: {ErrorMessage} [FileSystemError: {FileSystemError}])"));
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({CasType} CAS - {ErrorCodeText}: {ErrorMessage} [FileSystemError: {FileSystemError}])"));
 	Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), uint32(Ctx.ErrorCode));
 	Writer.AddString(UTF8TEXTVIEW("ErrorCodeText"), ToString(Ctx.ErrorCode));
 	Writer.AddInteger(UTF8TEXTVIEW("IoErrorCode"), uint32(Ctx.IoErrorCode));
 	Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), Ctx.SystemErrorCode);
 	Writer.AddString(UTF8TEXTVIEW("IoErrorCodeText"), GetIoErrorText(Ctx.IoErrorCode));
 	Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), Ctx.ErrorMessage);
+	Writer.AddString(UTF8TEXTVIEW("CasType"), LexToString(Ctx.CasType));
 
 	TUtf8StringBuilder<512> StringBuilder;
 	StringBuilder << Ctx.FileSystemError;
@@ -251,10 +256,11 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 {
 	Writer.BeginObject();
 	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({CasType} CAS - ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
 	Writer.AddString(UTF8TEXTVIEW("ChunkId"), LexToString(Ctx.ChunkId));
 	Writer.AddString(UTF8TEXTVIEW("ExpectedHash"), LexToString(Ctx.ExpectedHash));
 	Writer.AddString(UTF8TEXTVIEW("ActualHash"), LexToString(Ctx.ActualHash));
+	Writer.AddString(UTF8TEXTVIEW("CasType"), LexToString(Ctx.CasType));
 	Writer.EndObject();
 }
 ////////////////////////////////////////////////////////////////////////////////

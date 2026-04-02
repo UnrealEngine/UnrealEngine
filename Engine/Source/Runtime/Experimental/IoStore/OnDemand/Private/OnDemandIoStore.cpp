@@ -1093,7 +1093,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				}
 				else if (PutResult.GetValue() == false)
 				{
-					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError());
+					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(EOnDemandInstallCasType::General));
 				}
 
 				Seed++;

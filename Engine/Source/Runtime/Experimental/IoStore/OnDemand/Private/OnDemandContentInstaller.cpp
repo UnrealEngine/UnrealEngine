@@ -1430,7 +1430,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 						}
 						else if (PutResult.GetValue() == false)
 						{
-							Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError());
+							Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(CasType));
 						}
 					}
 				}

@@ -1445,19 +1445,19 @@ FResult FCas::Configure(const FOnDemandInstallCasConfig& Config)
 	if (Config.MinBlockSize > MaxSupportedBlockSize)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MinBlockSize must be less than %i"), MaxSupportedBlockSize));
+			CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MinBlockSize must be less than %i"), MaxSupportedBlockSize));
 	}
 
 	if (Config.MaxBlockSize > MaxSupportedBlockSize)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MaxBlockSize must be less than %i"), MaxSupportedBlockSize));
+			CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MaxBlockSize must be less than %i"), MaxSupportedBlockSize));
 	}
 
 	if (Config.MinBlockSize > Config.MaxBlockSize)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MinBlockSize cannot be greater than MaxBlockSize")));
+			CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MinBlockSize cannot be greater than MaxBlockSize")));
 	}
 
 	LastAccessGranularityTicks = FTimespan::FromSeconds(Config.LastAccessGranularitySeconds).GetTicks();
@@ -1487,7 +1487,7 @@ FResult FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 		if (Ifm.DeleteDirectory(*RootDirectory, bRequireExists, bTree) == false)
 		{
 			return MakeCasError<void>(
-				ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete CAS blocks directory '%s'"), *RootDirectory));
+				CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete CAS blocks directory '%s'"), *RootDirectory));
 		}
 	}
 
@@ -1497,7 +1497,7 @@ FResult FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 		if (Ifm.MakeDirectory(*RootDirectory, bTree) == false)
 		{
 			return MakeCasError<void>(
-				ECasErrorCode::InitializeFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to create CAS blocks directory '%s'"), *RootDirectory));
+				CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to create CAS blocks directory '%s'"), *RootDirectory));
 		}
 	}
 
@@ -1581,7 +1581,7 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 			if (BlockState && BlockState->HandleCount > 0)
 			{
 				return MakeCasError<void>(
-					ECasErrorCode::DeleteBlockFailed, EIoErrorCode::FileHandleOpen,
+					CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::FileHandleOpen,
 					FString::Printf(TEXT("Cannot delete CAS block %u while it has open mapped handles"), BlockId.Id));
 			}
 
@@ -1597,7 +1597,7 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 			if (FPlatformTime::ToMilliseconds(FPlatformTime::Cycles() - StartTimeCycles) > DeleteBlockMaxWaitTimeMs)
 			{
 				return MakeCasError<void>(
-					ECasErrorCode::DeleteBlockFailed, EIoErrorCode::Timeout, FString::Printf(TEXT("Timed out waiting for pending read(s) when deleting CAS block %u"), BlockId.Id));
+					CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::Timeout, FString::Printf(TEXT("Timed out waiting for pending read(s) when deleting CAS block %u"), BlockId.Id));
 			}
 
 			BlockReadsDoneEvent->Wait(WaitTimeMs);
@@ -1613,7 +1613,7 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 	if (Ipf.DeleteFile(*Filename) == false)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::DeleteBlockFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete CAS block %u"), BlockId.Id));
+			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete CAS block %u"), BlockId.Id));
 	}
 
 	if (BlockState && BlockState->PendingDefragEvent)
@@ -1657,7 +1657,7 @@ TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
 	if (CasType == EOnDemandInstallCasType::MMap)
 	{
 		return MakeCasError<FSharedFileHandle>(
-			ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
 			FString::Printf(TEXT("MMap CAS Cannot open CAS block '%s' for read"), *Filename));
 	}
 
@@ -1667,7 +1667,7 @@ TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
 	if (BlockState == nullptr)
 	{
 		return MakeCasError<FSharedFileHandle>(
-			ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *Filename));
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *Filename));
 	}
 
 	FFileOpenResult Result = Ipf.OpenRead(*Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
@@ -1688,7 +1688,7 @@ TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
 	}
 
 	return MakeCasError<FSharedFileHandle>(
-		ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed, 
+		CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed,
 		FString::Printf(TEXT("Failed to open CAS block '%s'"), *Filename),
 		Result.StealError());
 }
@@ -1700,7 +1700,7 @@ TResult<FSharedAsyncFileHandle> FCas::OpenAsyncRead(FCasBlockId BlockId)
 	if (CasType == EOnDemandInstallCasType::MMap)
 	{
 		return MakeCasError<FSharedAsyncFileHandle>(
-			ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
 			FString::Printf(TEXT("MMap CAS Cannot open CAS block '%s' for async read"), *GetBlockFilename(BlockId)));
 	}
 
@@ -1710,7 +1710,7 @@ TResult<FSharedAsyncFileHandle> FCas::OpenAsyncRead(FCasBlockId BlockId)
 	if (BlockState == nullptr)
 	{
 		return MakeCasError<FSharedAsyncFileHandle>(
-			ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *GetBlockFilename(BlockId)));
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *GetBlockFilename(BlockId)));
 	}
 
 	if (FWeakAsyncFileHandle* MaybeHandle = BlockState->WeakHandle.TryGet<FWeakAsyncFileHandle>())
@@ -1744,7 +1744,7 @@ TResult<FSharedAsyncFileHandle> FCas::OpenAsyncRead(FCasBlockId BlockId)
 	}
 
 	return MakeCasError<FSharedAsyncFileHandle>(
-		ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed,
+		CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed,
 		FString::Printf(TEXT("Failed to open async CAS block '%s'"), *Filename),
 		HandleResult.StealError());
 }
@@ -1756,7 +1756,7 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 	if (CasType != EOnDemandInstallCasType::MMap)
 	{
 		return MakeCasError<FSharedMappedFileHandle>(
-			ECasErrorCode::OpenMappedFailed, EIoErrorCode::InvalidCode,
+			CasType, ECasErrorCode::OpenMappedFailed, EIoErrorCode::InvalidCode,
 			FString::Printf(TEXT("%s CAS Cannot open CAS block '%s' for mapped read"), LexToString(CasType), *GetBlockFilename(BlockId)));
 	}
 
@@ -1766,7 +1766,7 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 	if (BlockState == nullptr)
 	{
 		return MakeCasError<FSharedMappedFileHandle>(
-			ECasErrorCode::OpenMappedFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *GetBlockFilename(BlockId)));
+			CasType, ECasErrorCode::OpenMappedFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *GetBlockFilename(BlockId)));
 	}
 
 	// We can't open a mapped block if it is being defragged
@@ -1778,7 +1778,7 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 		}
 
 		return MakeCasError<FSharedMappedFileHandle>(
-			ECasErrorCode::OpenMappedFailed, EIoErrorCode::PendingDelete,
+			CasType, ECasErrorCode::OpenMappedFailed, EIoErrorCode::PendingDelete,
 			FString::Printf(TEXT("Cannot delete CAS block %u while it is being defragged"), BlockId.Id));
 	}
 
@@ -1829,7 +1829,7 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 	}
 
 	return MakeCasError<FSharedMappedFileHandle>(
-		ECasErrorCode::OpenMappedFailed, EIoErrorCode::FileOpenFailed,
+		CasType, ECasErrorCode::OpenMappedFailed, EIoErrorCode::FileOpenFailed,
 		FString::Printf(TEXT("Failed to open mapped CAS block '%s'"), *Filename),
 		HandleResult.StealError());
 }
@@ -1910,7 +1910,7 @@ TResult<FUniqueFileHandle> FCas::OpenWrite(FCasBlockId BlockId, const bool bAppe
 	}
 
 	return MakeCasError<FUniqueFileHandle>(
-		ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileOpenFailed, 
+		CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileOpenFailed,
 		FString::Printf(TEXT("Failed to open CAS block '%s' for writing"), *Filename),
 		OpenWriteResult.StealError());
 }
@@ -2268,7 +2268,7 @@ FResult FCas::Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, 
 		}
 
 		BlockIt.RemoveCurrent();
-		Result = MakeCasError<void>(ECasErrorCode::VerifyFailed, EIoErrorCode::NotFound, MoveTemp(ErrorMessage));
+		Result = MakeCasError<void>(CasType, ECasErrorCode::VerifyFailed, EIoErrorCode::NotFound, MoveTemp(ErrorMessage));
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verified %d CAS blocks of total %.2lf MiB"),
@@ -2301,7 +2301,7 @@ FResult FCas::Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, 
 			OutRemovedChunksAddrs.Add(It->Key);
 			It.RemoveCurrent();
 
-			Result = MakeCasError<void>(ECasErrorCode::VerifyFailed, EIoErrorCode::NotFound, MoveTemp(ErrorMessage));
+			Result = MakeCasError<void>(CasType, ECasErrorCode::VerifyFailed, EIoErrorCode::NotFound, MoveTemp(ErrorMessage));
 		}
 	}
 
@@ -3437,7 +3437,7 @@ TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, F
 	{
 		using namespace UE::UnifiedError::IoStoreOnDemand;
 		return MakeCasError<bool>(
-			ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
 	if (CacheState->PendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
@@ -3472,7 +3472,7 @@ FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint
 	if (CacheState == nullptr)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
 	TUniqueLock Lock(CacheState->PurgeDefragMutex);
@@ -3519,7 +3519,6 @@ FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint
 		}
 	}
 
-	// TODO: IadMultiCAS: analytics need to track CAS type as well
 	FOnDemandInstallCacheStats::OnCacheUsage(
 		CacheState->Cas.GetType(), CacheState->MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes);
 
@@ -3579,7 +3578,7 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 	if (CacheState == nullptr)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
 	TUniqueLock Lock(CacheState->PurgeDefragMutex);
@@ -3650,7 +3649,7 @@ FResult FOnDemandInstallCache::DefragAll(EOnDemandInstallCasType CasType, const 
 	if (CacheState == nullptr)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
 	TUniqueLock Lock(CacheState->PurgeDefragMutex);
@@ -3912,13 +3911,13 @@ FResult FOnDemandInstallCache::Reset()
 	if (Ifm.DeleteDirectory(*CacheDirectory, false, bTree) == false)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete cache directory '%s'"), *CacheDirectory));
+			EOnDemandInstallCasType::None, ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete cache directory '%s'"), *CacheDirectory));
 	}
 
 	if (Ifm.MakeDirectory(*CacheDirectory, bTree) == false)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to create cache directory '%s'"), *CacheDirectory));
+			EOnDemandInstallCasType::None, ECasErrorCode::InitializeFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to create cache directory '%s'"), *CacheDirectory));
 	}
 
 	for (FCacheState& CacheState : CacheStates)
@@ -4009,7 +4008,8 @@ FResult FOnDemandInstallCache::InitialVerify()
 						ToMiB(TotalBytesToPurge), LexToString(CacheState.Cas.GetType()), ToMiB(TotalPurgedBytes));
 
 					UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMessage);
-					return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError());
+					UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState, CacheSize, TotalBytesToPurge);
+					return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallCachePurgeError::MakeError(MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
 				}
 
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully purged %.2lf MiB from CAS %s"), ToMiB(TotalPurgedBytes), LexToString(CacheState.Cas.GetType()));
@@ -4499,6 +4499,7 @@ FResult FOnDemandInstallCache::Defrag(
 					if (FileHandle->Seek(ReffedChunk.BlockOffset) == false)
 					{
 						ReadResult = MakeCasError<void>(
+							CacheState.Cas.GetType(),
 							ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to seek to offset %u in cache block %u"),
 								ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
 						continue;
@@ -4506,6 +4507,7 @@ FResult FOnDemandInstallCache::Defrag(
 					if (FileHandle->Read(Buffer.GetData(), Buffer.GetSize()) == false)
 					{
 						ReadResult = MakeCasError<void>(
+							CacheState.Cas.GetType(),
 							ECasErrorCode::ReadBlockFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read %" UINT64_FMT " bytes at offset %u in cache block %u"),
 								Buffer.GetSize(), ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
 						continue;
@@ -4550,7 +4552,8 @@ FResult FOnDemandInstallCache::Defrag(
 						{
 							.ChunkId		= ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
 							.ExpectedHash	= ReffedChunk.Hash,
-							.ActualHash		= ChunkHash
+							.ActualHash		= ChunkHash,
+							.CasType		= CacheState.Cas.GetType()
 						}));
 					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 					return Result;
@@ -4627,7 +4630,7 @@ FResult FOnDemandInstallCache::Flush(EOnDemandInstallCasType CasType)
 	if (CacheState == nullptr)
 	{
 		return MakeCasError<void>(
-			ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
 	if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
@@ -4886,6 +4889,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			if (CasFileHandle->Write(Ar.GetData(), BytesToWrite) == false)
 			{
 				FResult Result = MakeCasError<void>(
+					CacheState.Cas.GetType(),
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
@@ -4898,6 +4902,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			if (CasFileHandle->Flush() == false)
 			{
 				FResult Result = MakeCasError<void>(
+					CacheState.Cas.GetType(),
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(CacheState);
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
