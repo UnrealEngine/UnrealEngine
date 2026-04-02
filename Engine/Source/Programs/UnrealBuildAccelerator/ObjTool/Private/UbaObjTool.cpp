@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaObjectFile.h"
-#include "UbaDirectoryIterator.h"
-#include "UbaFileAccessor.h"
+#include "UbaEnvironment.h"
+#include "UbaFile.h"
 #include "UbaImportLibWriter.h"
 #include "UbaPathUtils.h"
 #include "UbaVersion.h"

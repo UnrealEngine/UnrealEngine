@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
+#include "UbaEnvironment.h"
+#include "UbaFileMappingHandle.h"
 #include "UbaLogger.h"
 
 #define UBA_USE_TRACE_CHANNEL_FILE !PLATFORM_WINDOWS

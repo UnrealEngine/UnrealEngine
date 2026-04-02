@@ -2,17 +2,17 @@
 
 #pragma once
 
-#include "UbaBinaryReaderWriter.h"
 #include "UbaFile.h"
-#include "UbaFileMapping.h"
 #include "UbaHash.h"
-#include "UbaNetworkMessage.h"
+#include "UbaSharedMemoryView.h"
 #include <oodle2.h>
 
 namespace uba
 {
 	class FileAccessor;
+	class NetworkClient;
 	class SharedMemoryAllocator;
+	class WorkManager;
 	struct BufferCache;
 	struct StorageStats;
 

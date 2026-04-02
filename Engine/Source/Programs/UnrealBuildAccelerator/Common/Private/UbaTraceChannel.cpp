@@ -2,6 +2,7 @@
 
 #include "UbaTraceChannel.h"
 #include "UbaFile.h"
+#include "UbaFileMapping.h"
 #include "UbaTrace.h"
 
 #if PLATFORM_WINDOWS

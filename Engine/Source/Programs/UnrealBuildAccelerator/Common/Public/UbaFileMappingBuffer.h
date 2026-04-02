@@ -2,10 +2,12 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
+#include "UbaHash.h"
+#include "UbaSharedMemoryView.h"
 
 namespace uba
 {
+	class Logger;
 	class SharedMemoryAllocator;
 	class Trace;
 
