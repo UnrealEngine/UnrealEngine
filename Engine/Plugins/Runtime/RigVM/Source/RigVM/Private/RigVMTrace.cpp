@@ -8,7 +8,10 @@
 
 #if RIGVM_TRACE_ENABLED
 
-UE_TRACE_CHANNEL_DEFINE(RigVMChannel)
+UE_TRACE_CHANNEL_DEFINE(RigVMChannel, "Traces RigVM (Rig Virtual Machine) execution and variable state for rewind debugging including literal \
+memory, work memory, debug memory, external memory, draw interface, instruction visit info, and profiling data for \
+debugging rig evaluation and control rig behavior.")
+
 UE_TRACE_EVENT_DEFINE(RigVM, Literals);
 UE_TRACE_EVENT_DEFINE(RigVM, Execute);
 

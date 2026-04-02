@@ -6,7 +6,9 @@
 
 #if COUNTERSTRACE_ENABLED
 
-UE_TRACE_CHANNEL_DEFINE(CountersChannel)
+UE_TRACE_CHANNEL_DEFINE(CountersChannel, "Enables the Counters Trace API, allows tracing of values (float, integer) over time. \
+Performance counters and statistics tracking. Data populates the Counters table in the Timing Insights profiler. \
+It also enables the CSV Profiler Trace.")
 
 UE_TRACE_EVENT_BEGIN(Counters, Spec, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(uint16, Id)

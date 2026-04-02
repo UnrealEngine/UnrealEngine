@@ -33,7 +33,7 @@
 
 DEFINE_LOG_CATEGORY(LogRaceDetector);
 
-UE_TRACE_CHANNEL_DEFINE(RaceDetectorChannel);
+UE_TRACE_CHANNEL_DEFINE(RaceDetectorChannel, "Race condition detection for thread safety analysis. Part of the sanitizer infrastructure for detecting data races and concurrent memory access violations.");
 
 #define WITH_RACEDETECTOR_CHECK 0
 #define WITH_RACEDETECTOR_DEBUG 0

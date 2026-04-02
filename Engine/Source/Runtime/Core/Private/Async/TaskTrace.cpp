@@ -11,7 +11,7 @@
 
 namespace TaskTrace
 {
-	UE_TRACE_CHANNEL_DEFINE(TaskChannel);
+	UE_TRACE_CHANNEL_DEFINE(TaskChannel, "Task system lifecycle, scheduling, and dependencies. Data can be viewed in the Timing Profiler (Task Graph Insights).");
 
 	UE_TRACE_EVENT_BEGIN(TaskTrace, Init)
 		UE_TRACE_EVENT_FIELD(uint32, Version)

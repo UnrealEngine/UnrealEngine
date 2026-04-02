@@ -14,7 +14,7 @@
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
-UE_TRACE_CHANNEL_DEFINE(MassChannel);
+UE_TRACE_CHANNEL_DEFINE(MassChannel, "Mass Entity system archetypes, queries, and chunk execution.");
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassPhaseBegin)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)

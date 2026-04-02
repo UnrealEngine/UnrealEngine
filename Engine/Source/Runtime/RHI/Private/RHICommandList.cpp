@@ -34,7 +34,7 @@ DECLARE_CYCLE_STAT(TEXT("All Command List Execute"), STAT_ImmedCmdListExecuteTim
 DECLARE_DWORD_COUNTER_STAT(TEXT("Immed. Command List memory"), STAT_ImmedCmdListMemory, STATGROUP_RHICMDLIST);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Immed. Command count"), STAT_ImmedCmdListCount, STATGROUP_RHICMDLIST);
 
-UE_TRACE_CHANNEL_DEFINE(RHICommandsChannel);
+UE_TRACE_CHANNEL_DEFINE(RHICommandsChannel, "RHI command list execution and translation.");
 
 #if VALIDATE_UNIFORM_BUFFER_STATIC_BINDINGS
 static thread_local bool bScopedUniformBufferStaticBindingsRecursionGuard = false;

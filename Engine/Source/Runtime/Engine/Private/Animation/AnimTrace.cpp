@@ -19,7 +19,7 @@
 #include "UObject/UObjectAnnotation.h"
 #include "Engine/PoseWatch.h"
 
-UE_TRACE_CHANNEL_DEFINE(AnimationChannel);
+UE_TRACE_CHANNEL_DEFINE(AnimationChannel, "Animation tick records, skeletal mesh poses, and animation graph evaluation.");
 
 UE_TRACE_EVENT_BEGIN(Animation, TickRecord3)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)

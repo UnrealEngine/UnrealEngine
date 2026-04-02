@@ -51,7 +51,7 @@
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY(LogSavePackage);
-UE_TRACE_CHANNEL_DEFINE(SaveTimeChannel);
+UE_TRACE_CHANNEL_DEFINE(SaveTimeChannel, "Adds extra cpu timing events that track serialization and package saving operations.");
 
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"

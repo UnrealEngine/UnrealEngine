@@ -14,7 +14,7 @@
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
-UE_TRACE_CHANNEL_DEFINE(AutoRTFMInsightsChannel)
+UE_TRACE_CHANNEL_DEFINE(AutoRTFMInsightsChannel, "AutoRTFM transaction testing and profiling.")
 
 struct AutoRTFMInsightsDeferer final
 {

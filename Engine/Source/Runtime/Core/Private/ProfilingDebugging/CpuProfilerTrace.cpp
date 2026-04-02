@@ -21,7 +21,7 @@
 	#define CPUPROFILERTRACE_FILE_AND_LINE_ENABLED 1
 #endif
 
-UE_TRACE_CHANNEL_DEFINE(CpuChannel)
+UE_TRACE_CHANNEL_DEFINE(CpuChannel, "CPU profiler scoping events and timing data. Captures hierarchical timing information for CPU-bound operations on all threads.")
 
 UE_TRACE_EVENT_BEGIN(CpuProfiler, EventSpec, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(uint32, Id)

@@ -23,7 +23,9 @@ namespace NetworkPredictionTraceInternal
 	static constexpr ENetworkPredictionTraceVersion NetworkPredictionTraceVersion = ENetworkPredictionTraceVersion::Initial;
 };
 
-UE_TRACE_CHANNEL_DEFINE(NetworkPredictionChannel)
+UE_TRACE_CHANNEL_DEFINE(NetworkPredictionChannel, "Traces network prediction system operations including simulation state, client/server reconciliation, \
+rollback injection, input commands, sync state, auxiliary state, physics state, buffered input, fixed tick offsets, \
+out-of-band state modifications, and system faults for debugging networked gameplay prediction.")
 
 UE_TRACE_EVENT_BEGIN(NetworkPrediction, SimScope)
 	UE_TRACE_EVENT_FIELD(int32, TraceID)

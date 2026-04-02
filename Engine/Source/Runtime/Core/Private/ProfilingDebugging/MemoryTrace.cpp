@@ -13,7 +13,8 @@
 #include "Trace/Trace.h"
 
 #if UE_TRACE_ENABLED
-UE_TRACE_CHANNEL_DEFINE(MemAllocChannel, "Memory allocations", true)
+UE_TRACE_CHANNEL_DEFINE(MemAllocChannel, "Traces memory allocations and displays them in the Memory Insights Profiler. Optional callstack data is associated using Module + Callstack channels. \
+Optional asset metadata is associated using Metadata + AssetMetadata channels.", true)
 #endif
 
 #if UE_MEMORY_TRACE_ENABLED

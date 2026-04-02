@@ -8,8 +8,8 @@
 #include "Misc/CString.h"
 #include "HAL/PlatformTLS.h"
 
-UE_TRACE_CHANNEL_DEFINE(LoadTimeChannel)
-UE_TRACE_CHANNEL_DEFINE(AssetLoadTimeChannel)
+UE_TRACE_CHANNEL_DEFINE(LoadTimeChannel, "Load time profiling for packages and request groups. Can be viewed in Asset Loading Insights.")
+UE_TRACE_CHANNEL_DEFINE(AssetLoadTimeChannel, "Asset-specific load time profiling and timing. This channel is only used as a toggle for CPU Profiler scoped events related to asset loading.")
 
 UE_TRACE_EVENT_BEGIN(LoadTime, BeginRequestGroup)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Format)

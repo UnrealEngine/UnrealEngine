@@ -12,7 +12,7 @@ void	CallstackTrace_CreateInternal(FMalloc*);
 void	CallstackTrace_InitializeInternal();
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_CHANNEL_DEFINE(CallstackChannel)
+UE_TRACE_CHANNEL_DEFINE(CallstackChannel, "Allows allocations to be associated with callstacks. Requires Module channel to be enabled for symbol resolution to be possible.")
 UE_TRACE_EVENT_DEFINE(Memory, CallstackSpec)
 UE_TRACE_EVENT_DEFINE(Memory, CallstackSpecXORAndRLE)
 UE_TRACE_EVENT_DEFINE(Memory, CallstackSpecDelta7bit)

@@ -21,7 +21,9 @@
 #include "Editor.h"
 #endif // WITH_EDITOR
 
-UE_TRACE_CHANNEL_DEFINE(StateTreeDebugChannel)
+UE_TRACE_CHANNEL_DEFINE(StateTreeDebugChannel, "Traces StateTree state machine execution for debugging including world timestamps, asset IDs, instance \
+events, frame events, phase transitions, log messages, state changes, task execution, evaluator execution, transition \
+conditions, condition evaluation, and active state tracking with deferred buffering support.")
 
 UE_TRACE_EVENT_BEGIN(StateTreeDebugger, WorldTimestampEvent)
 	UE_TRACE_EVENT_FIELD(double, WorldTime)

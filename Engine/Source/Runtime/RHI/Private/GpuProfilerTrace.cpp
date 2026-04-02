@@ -15,7 +15,7 @@
 
 #if UE_TRACE_GPU_PROFILER_ENABLED
 	UE_TRACE_CHANNEL_EXTERN(GpuChannel, RHI_API)
-	UE_TRACE_CHANNEL_DEFINE(GpuChannel)
+	UE_TRACE_CHANNEL_DEFINE(GpuChannel, "GPU profiler events including timing, breadcrumbs, and queue synchronization. Data can be viewed in the Timing Profiler.")
 #endif
 
 namespace UE::RHI::GPUProfiler

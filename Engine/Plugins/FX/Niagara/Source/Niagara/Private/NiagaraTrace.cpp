@@ -7,7 +7,8 @@
 
 #include "Particles/ParticlePerfStats.h"
 
-UE_TRACE_CHANNEL_DEFINE(NiagaraChannel)
+UE_TRACE_CHANNEL_DEFINE(NiagaraChannel, "Traces Niagara particle system operations including compilation, emission, system state, emitter state, \
+data channel operations, and particle data for debugging and performance analysis of VFX systems.");
 
 #if WITH_NIAGARA_INSIGHTS
 namespace NiagaraInsightsPrivate

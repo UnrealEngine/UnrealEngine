@@ -10,7 +10,7 @@
 
 #if RDG_ENABLE_TRACE
 
-UE_TRACE_CHANNEL_DEFINE(RDGChannel)
+UE_TRACE_CHANNEL_DEFINE(RDGChannel, "Render Dependency Graph passes, resources, and transient allocations.")
 
 UE_TRACE_EVENT_BEGIN(RDGTrace, GraphMessage)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)

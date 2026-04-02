@@ -40,7 +40,7 @@ public:
 		UI_COMMAND(TraceBookmark, "Bookmark", "Trace a bookmark with a predefined name.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(TraceScreenshot, "Screenshot", "Trace a screenshot with a predefined name.", EUserInterfaceActionType::Button, FInputChord());
 
-		UI_COMMAND(ToggleStatNamedEvents, "Stat Named Events", "Enables/Disables the tracing of stat named events.", EUserInterfaceActionType::ToggleButton, FInputChord());
+		UI_COMMAND(ToggleStatNamedEvents, "Stat Named Events", "Significantly increases the number of CPU profiler events by activating tracing for the named events system.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	}
 
 public:

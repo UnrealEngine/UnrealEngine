@@ -10,7 +10,9 @@
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
-UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel);
+UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel, "Traces motion matching animation state data for the PoseSearch system. Captures serialized pose data, \
+velocities, search costs, database information, and real-time animation search operations for debugging animation \
+matching decisions.");
 
 // No custom versions applied when loading.
 UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState)

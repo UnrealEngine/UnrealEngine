@@ -57,8 +57,8 @@ class FSSChannel : public UE::Trace::FChannel
 };
 #endif
 
-UE_TRACE_CHANNEL_CUSTOM_DEFINE(ContextSwitchChannel, FCSChannel, "CPU context switches", false)
-UE_TRACE_CHANNEL_CUSTOM_DEFINE(StackSamplingChannel, FSSChannel, "Stack sampling", false)
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(ContextSwitchChannel, FCSChannel, "Trace CPU context switches. On Windows, game/editor runtime should be run as administrator", false)
+UE_TRACE_CHANNEL_CUSTOM_DEFINE(StackSamplingChannel, FSSChannel, "Trace stack sampling events. On Windows, game/editor runtime should be run as administrator", false)
 
 /////////////////////////////////////////////////////////////////////
 
