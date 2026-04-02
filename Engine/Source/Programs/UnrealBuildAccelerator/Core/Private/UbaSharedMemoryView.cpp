@@ -17,6 +17,11 @@ namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	SharedMemoryView::SharedMemoryView(FileMappingBackend& backend)
+	:	m_fileMappingBackend(backend)
+	{
+	}
+
 	bool SharedMemoryView::Init(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
 	{
 		return InternalInit(handle, capacity, baseAddress, hint);
@@ -57,7 +62,7 @@ namespace uba
 			return;
 		}
 
-		FileMapping_UnmapPlaceholder(m_memory, m_capacity, m_mappedSize, m_additionalMappings.data(), m_additionalMappings.size());
+		m_fileMappingBackend.UnmapPlaceholder(m_memory, m_capacity, m_mappedSize, m_additionalMappings.data(), m_additionalMappings.size());
 		m_additionalMappings.clear();
 		m_mappedSize = 0;
 		m_memory = nullptr;
@@ -84,7 +89,7 @@ namespace uba
 		UBA_ASSERT(!m_memory);
 		m_capacity = AlignUp(capacity, PageSize);
 		TimerScope ts(KernelStats::GetCurrent().virtualAlloc2);
-		m_memory = (u8*)FileMapping_ReservePlaceholder(baseAddress, m_capacity);
+		m_memory = (u8*)m_fileMappingBackend.ReservePlaceholder(baseAddress, m_capacity);
 		return m_memory != nullptr;
 	}
 
@@ -138,7 +143,7 @@ namespace uba
 		auto& kernelStats = KernelStats::GetCurrent();
 
 		TimerScope ts(kernelStats.mapViewOfFile3);
-		void* viewA = FileMapping_MapPlaceholder(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
+		void* viewA = m_fileMappingBackend.MapPlaceholder(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
 		UBA_ASSERTF(viewA == m_memory + m_mappedSize, TC("MapViewOfFile3 failed extending memory with %llu bytes at offset %llu - %s (%s)"), size, offset, LastErrorToText().data, hint);
 		if (!viewA)
 			return false;

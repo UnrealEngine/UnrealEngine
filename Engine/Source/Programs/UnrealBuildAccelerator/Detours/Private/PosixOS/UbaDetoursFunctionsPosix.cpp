@@ -34,8 +34,6 @@
 
 namespace uba
 {
-	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
-	class Logger { public: void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
 	#include "UbaFileMapping.inl"
 
 	constexpr bool g_logToScreen = false;
@@ -2267,8 +2265,13 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		
 		rulesStr.Append("UBA_RULES=").AppendValue(reader.ReadU32());
 
-		u32 dllNameSize = reader.ReadU32();
-		reader.Skip(dllNameSize);
+		while (true)
+		{
+			u32 dllNameSize = reader.ReadU32();
+			if (!dllNameSize)
+				break;
+			reader.Skip(dllNameSize);
+		}
 
 		currentDir.Append("UBA_CWD=");
 		reader.ReadString(currentDir);

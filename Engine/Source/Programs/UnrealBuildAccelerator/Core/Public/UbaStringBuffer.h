@@ -128,6 +128,8 @@ namespace uba
 
 		TString ToString() const { return TString(data, data + count); }
 
+		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
+
 		const tchar* data;
 		u32 count;
 	};

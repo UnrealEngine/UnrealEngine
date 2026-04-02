@@ -134,6 +134,7 @@ namespace uba
 		bool allowDeferredDeletes = true;
 		bool skipCleanupOnShutdown = false;
 		bool allowUnDropOfCas = true;
+		bool sideStepWineForSharedMemory = true;
 		u64 sharedMemoryCapacity = 1024ull*1024*1024*1024; // 1TB
 		u64 sharedMemoryCommitSize = 64ull*1024*1024;
 		const tchar* sharedMemoryTempFile = TC("");

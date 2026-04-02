@@ -1473,7 +1473,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (!g_directoryTable.GetLatestOffset(dirTableOffset2, dir))
 		{
 			IoStatusBlock->Status = STATUS_OBJECT_PATH_NOT_FOUND;
-			IoStatusBlock->Information = 0;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
 			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%s) -> STATUS_OBJECT_PATH_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
 			return STATUS_OBJECT_PATH_NOT_FOUND;
 		}

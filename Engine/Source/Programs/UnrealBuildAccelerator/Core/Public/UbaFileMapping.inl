@@ -6,6 +6,15 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if 0
+#define WRITE_DEBUG(format, ...) \
+do { \
+    char str[1024]; \
+    int len = snprintf(str, sizeof(str), format "\n", ##__VA_ARGS__); \
+	ssize_t ignored_result = write(STDERR_FILENO, str, (size_t)len); \
+} while (0)
+#endif
+
 #if PLATFORM_WINDOWS
 Bottleneck& g_createFileHandleBottleneck = *new Bottleneck(8); // Allocated and leaked just to prevent shutdown asserts in debug
 
@@ -153,7 +162,7 @@ bool GarbageCollectFileMappings(Logger& logger)
 }
 #endif
 
-FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)
+FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
@@ -239,7 +248,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 #endif
 }
 
-FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 protect, u64 maxSize, const tchar* hint)
+FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 protect, u64 maxSize, const fmchar* hint)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
@@ -333,7 +342,7 @@ bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDisca
 #endif
 }
 
-bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
+bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, const fmchar* hint, bool allowDiscard)
 {
 	if (!address)
 		return true;
@@ -364,7 +373,7 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 #endif
 }
 
-bool FileMapping_Close(Logger& logger, FileMappingHandle h, const tchar* hint)
+bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 {
 	if (!h.IsValid())
 		return true;
@@ -411,9 +420,13 @@ void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity)
 #if PLATFORM_WINDOWS
 	void* memory = VirtualAlloc2(GetCurrentProcess(), baseAddress, capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
 #else
-	void* memory = mmap(NULL, capacity, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	if (baseAddress)
+		flags |= MAP_FIXED;
+	void* memory = mmap(baseAddress, capacity, PROT_NONE, flags, -1, 0);
 	if (memory == MAP_FAILED)
 		memory = nullptr;
+	//WRITE_DEBUG("RESERVE: Base: 0x%llx Capacity: %llu -> 0x%llx", u64(baseAddress), capacity, u64(memory));
 #endif
 	UBA_ASSERTF(memory, TC("VirtualAlloc2 failed (%s)"), LastErrorToText().data);
 	return memory;
@@ -443,14 +456,33 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 	//TimerScope ts(kernelStats.mapViewOfFile3);
 	void* viewA = MapViewOfFile3(AsHANDLE(handle), GetCurrentProcess(), (u8*)targetAddress+targetOffset, handleOffset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
 #else
-	UBA_ASSERT(mapType != MemoryMapType_CopyOnWrite);
+	//UBA_ASSERT(mapType != MemoryMapType_CopyOnWrite);
 	u32 protect = PROT_READ;
-	if (mapType == MemoryMapType_ReadWrite)
+	u32 mapFlags = MAP_FIXED;
+
+	if (mapType == MemoryMapType_CopyOnWrite)
+	{
+		//WRITE_DEBUG("HEEERE: %llu", size);
+		mapFlags |= MAP_PRIVATE;
 		protect |= PROT_WRITE;
+	}
+	else
+	{
+		mapFlags |= MAP_SHARED;
+		if (mapType == MemoryMapType_ReadWrite)
+			protect |= PROT_WRITE;
+	}
 	//TimerScope ts(kernelStats.mapViewOfFile3);
-	void* viewA = mmap((u8*)targetAddress+targetOffset, size, protect, MAP_SHARED | MAP_FIXED, handle.shmFd, handleOffset);
+	void* viewA = mmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
 	if (viewA == MAP_FAILED)
 		viewA = nullptr;
+	//else if (mapType == MemoryMapType_CopyOnWrite)
+	//{
+	//	struct stat st;
+	//	fstat(handle.shmFd, &st);
+	//	WRITE_DEBUG("shmFd=%i size=%llu handleOffset=%llu mapSize=%llu -> 0x%llx", handle.shmFd, (u64)st.st_size, handleOffset, size, u64(viewA));
+	//}
+	//WRITE_DEBUG("mmap: Base: %llu Protect: %i Offset: %llu Size: %llu HandleOffset: %llu: SHM: %i -> 0x%llx (%s)", u64(targetAddress), protect, targetOffset, size, handleOffset, handle.shmFd, u64(viewA), viewA ? "success" : strerror(errno));
 #endif
 	return viewA;
 }
@@ -503,7 +535,15 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	}
 	return FileMappingHandle(u64(realHandle));
 #else
-	return handle;
+	char uidName[128];
+	GetMappingHandleName(uidName, handle.internal);
+	int shmFd = shm_open(uidName, O_RDWR, S_IRUSR | S_IWUSR);
+	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s (%s)", hint, uidName, strerror(errno));
+	if (shmFd == -1)
+		return {};
+	FileMappingHandle newHandle = handle;
+	newHandle.shmFd = shmFd;
+	return newHandle;
 #endif
 }
 

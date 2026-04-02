@@ -458,16 +458,7 @@ namespace uba
 
 	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
 	{
-		#if PLATFORM_WINDOWS
-		return WideCharToMultiByte(CP_ACP, 0, data, count+1, out, int(outCapacity), nullptr, nullptr);
-		#else
-		if (outCapacity == 0)
-			return 0;
-		u32 toCopy = Min(u32(outCapacity - 1), count);
-		memcpy(out, data, toCopy);
-		out[toCopy] = 0;
-		return toCopy;
-		#endif
+		return StringView(*this).Parse(out, outCapacity);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -512,6 +503,21 @@ namespace uba
 					return StringView(data, u32(i-data));
 		return {};
 	}
+
+	u32 StringView::Parse(char* out, u64 outCapacity) const
+	{
+		#if PLATFORM_WINDOWS
+		return WideCharToMultiByte(CP_ACP, 0, data, count+1, out, int(outCapacity), nullptr, nullptr);
+		#else
+		if (outCapacity == 0)
+			return 0;
+		u32 toCopy = Min(u32(outCapacity - 1), count);
+		memcpy(out, data, toCopy);
+		out[toCopy] = 0;
+		return toCopy;
+		#endif
+	}
+
 
 	StringView ToView(const tchar* s)
 	{

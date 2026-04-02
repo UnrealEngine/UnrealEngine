@@ -2,6 +2,7 @@
 
 #include "UbaLogger.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaFileMapping.h"
 #include "UbaSharedMemoryAllocator.h"
 #include "UbaSharedMemoryView.h"
 #include "UbaTest.h"
@@ -11,17 +12,18 @@ namespace uba
 	bool TestSharedMemory(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		TrackSystemUsage tsu(logger);
+		FileMappingBackend backend;
 
 		{
-			SharedMemoryAllocator mem(logger);
+			SharedMemoryAllocator mem(logger, backend);
 			mem.Init(64ull * 1024 * 1024 * 1024);
 			SharedMemoryAllocatorHandle handle = mem;
 
 			SharedMemoryHandle viewHandle1 = mem.CreateHandle(logger, TC(""));
 			SharedMemoryHandle viewHandle2 = mem.CreateHandle(logger, TC(""));
 
-			SharedMemoryView view1;
-			SharedMemoryView view2;
+			SharedMemoryView view1(backend);
+			SharedMemoryView view2(backend);
 
 			view1.Init(handle, 1024 * 1024);
 			view2.Init(handle, 1024 * 1024);
@@ -45,7 +47,7 @@ namespace uba
 			u8* ptr = mem.MapView(viewHandle1, TC(""), SharedMemoryMapType_ReadOnly);
 			mem.UnmapView(viewHandle1, ptr);
 
-			SharedMemoryView view3;
+			SharedMemoryView view3(backend);
 			mem.MapView(view3, viewHandle1, TC(""), SharedMemoryMapType_ReadOnly);
 
 			mem.CloseHandle(logger, viewHandle2, TC(""));
@@ -53,14 +55,14 @@ namespace uba
 
 
 			SharedMemoryHandle viewHandle4 = mem.CreateHandle(logger, TC(""));
-			SharedMemoryView view4;
+			SharedMemoryView view4(backend);
 			view4.Init(handle, 1024 * 1024);
 			mem.ExtendMemory(view4, viewHandle4, PageSize, TC(""), false);
 			mem.ExtendMemory(view4, viewHandle4, PageSize, TC(""), false);
 		}
 
 		{
-			SharedMemoryAllocator mem(logger);
+			SharedMemoryAllocator mem(logger, backend);
 			mem.Init(1024 * 1024);
 			SharedMemoryHandle viewHandle1 = mem.CreateHandle(logger, TC(""));
 			SharedMemoryHandle viewHandle2 = mem.CreateHandle(logger, TC(""));

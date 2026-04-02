@@ -8,6 +8,7 @@
 namespace uba
 {
 	struct BinaryReader;
+	struct FileMappingBackend;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -29,7 +30,7 @@ namespace uba
 	class SharedMemoryView
 	{
 	public:
-		SharedMemoryView() = default;
+		SharedMemoryView(FileMappingBackend& backend);
 		SharedMemoryView(SharedMemoryView&&) = default;
 
 		bool Init(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress = nullptr, const tchar* hint = TC(""));
@@ -51,6 +52,7 @@ namespace uba
 		void ReferenceExternalMemory(u8* memory, u64 mappedSize);
 		bool ExtendMemory(SharedMemoryAllocatorHandle handle, u64 offset, u64 size, SharedMemoryMapType mapType, const tchar* hint, u8 init = 0);
 
+		FileMappingBackend& m_fileMappingBackend;
 		u8* m_memory = nullptr;
 		u64 m_mappedSize = 0;
 		u64 m_capacity = 0;

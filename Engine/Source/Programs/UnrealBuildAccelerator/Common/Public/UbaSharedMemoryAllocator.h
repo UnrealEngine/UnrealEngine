@@ -12,9 +12,10 @@
 
 namespace uba
 {
-	struct BinaryWriter;
 	class Logger;
 	class Trace;
+	struct BinaryWriter;
+	struct FileMappingBackend;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -45,6 +46,7 @@ namespace uba
 
 		u64 GetCommitted(SharedMemoryHandle handle);
 		u64 GetRefCount(SharedMemoryHandle handle);
+		FileMappingBackend& GetFileMappingBackend();
 
 		void WriteViewSlices(BinaryWriter& out, SharedMemoryHandle handle, u64 offset = 0, u64 size = ~0llu);
 		bool MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly, u64 offset = 0, u64 size = ~0llu);
@@ -56,7 +58,7 @@ namespace uba
 
 		void TraceStats(Trace& trace, u32 startRow);
 
-		SharedMemoryAllocator(Logger& logger);
+		SharedMemoryAllocator(Logger& logger, FileMappingBackend& fileMappingBackend);
 		~SharedMemoryAllocator();
 
 		// This is really ugly. But very contained for virtual file mappings
@@ -76,6 +78,7 @@ namespace uba
 		void FreeNoLock(Slice slice);
 
 		Logger& m_logger;
+		FileMappingBackend& m_fileMappingBackend;
 
 		u64 m_commitStepSize;
 		FileHandle m_tempFile = InvalidFileHandle;

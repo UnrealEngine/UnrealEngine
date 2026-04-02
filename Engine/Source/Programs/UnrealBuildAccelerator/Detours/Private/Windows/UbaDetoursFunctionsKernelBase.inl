@@ -2288,14 +2288,16 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				// This is where cl.exe "continues" its compile from the pch
 				UBA_ASSERT(dwDesiredAccess == FILE_MAP_COPY);
 
-				SharedMemoryView& view = g_specialViews.emplace_back();
+				SharedMemoryView& view = g_specialViews.emplace_back(g_sharedMemoryFileMappingBackend);
 				RPC_MESSAGE(GetSharedMemory, getSharedMemory)
 				writer.WriteU64(fi.trueFileMapHandle.ToU64());
 				writer.WriteU64(offset + fi.trueFileMapOffset);
 				writer.WriteU64(dwNumberOfBytesToMap);
 				BinaryReader reader = writer.Flush();
 				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
-				view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
+				pcs.Leave();
+				UBA_FOR_ASSERT(bool success =) view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
+				UBA_ASSERT(success);
 				SetLastError(ERROR_SUCCESS);
 				//UBA_ASSERT(!fi.trueFileMapOffset);
 				void* res = view.GetMemory();
@@ -3006,7 +3008,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	TString currentDir;
 	u32 processId = 0;
-	char dll[1024];
+	char dllBuffer[1024];
+	char* dllIt = dllBuffer;
+	u32 dllCount = 0;
+	LPCSTR dlls[2];
 	{
 		RPC_MESSAGE(CreateProcess, createProcess)
 		writer.WriteString(application);
@@ -3026,9 +3031,16 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 		reader.Skip(sizeof(u32)); // Rules index
 
-		u32 dllNameSize = reader.ReadU32();
-		reader.ReadBytes(dll, dllNameSize);
-		dll[dllNameSize] = 0;
+		while (true)
+		{
+			u32 dllNameSize = reader.ReadU32();
+			if (!dllNameSize)
+				break;
+			dlls[dllCount++] = dllIt;
+			reader.ReadBytes(dllIt, dllNameSize);
+			dllIt += dllNameSize;
+			*dllIt++ = 0;
+		}
 
 		currentDir = reader.ReadString();
 		reader.ReadString(application.Clear());
@@ -3216,12 +3228,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	++t_disallowDetour;
 
-	LPCSTR dlls[] = { dll };
-
 	while (true)
 	{
 		res = true;
-		if (DetourCreateProcessWithDllsW(application.data, finalCommandLine, NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, sizeof_array(dlls), dlls, True_CreateProcessW))
+		if (DetourCreateProcessWithDllsW(application.data, finalCommandLine, NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, dllCount, dlls, True_CreateProcessW))
 			break;
 		res = false;
 		lastError = GetLastError();

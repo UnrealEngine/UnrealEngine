@@ -1279,8 +1279,6 @@ namespace uba
 			modules.emplace_back(TC("UbaWine.dll.so"), extra.data, DefaultAttributes());
 			extra.Clear().AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaDetours.dll"));
 			modules.emplace_back(TC("UbaDetours.dll"), extra.data, DefaultAttributes());
-			extra.Clear().AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaTestApp.exe"));
-			modules.emplace_back(TC("UbaTestApp.exe"), extra.data, DefaultAttributes());
 		}
 		#endif
 

@@ -63,6 +63,7 @@ namespace uba
 	extern HANDLE g_hostProcess;
 	SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
 	u8* g_sharedMemory;
+	FileMappingBackend g_sharedMemoryFileMappingBackend;
 
 	SharedMemoryHandle g_permanentFilesHandle;
 	u8* g_permanentFilesMemory;
@@ -260,13 +261,15 @@ const wchar_t* HandleToName(const DetouredHandle& dh)
 BlockAllocator<FileObject>& g_fileObjectAllocator = *new BlockAllocator<FileObject>(g_memoryBlock);
 
 MemoryFile::MemoryFile(u8* data, bool localOnly)
-:	baseAddress(data)
+:	memoryView(g_sharedMemoryFileMappingBackend)
+,	baseAddress(data)
 ,	isLocalOnly(localOnly)
 {
 }
 
 MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, u32 commitStepSize_, const tchar* fileName)
 :	commitStepSize(commitStepSize_)
+,	memoryView(g_sharedMemoryFileMappingBackend)
 ,	isLocalOnly(localOnly)
 ,	isThrowAway(isThrowAway_)
 {
@@ -474,7 +477,7 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 	u64 alignedOffsetStart = AlignUp(offset - (PageSize - 1), PageSize);
 	u64 mapSize = (offset - alignedOffsetStart) + numberOfBytesToMap;
 
-	SharedMemoryView view;
+	SharedMemoryView view(g_sharedMemoryFileMappingBackend);
 	Rpc_GetSharedMemory(view, g_sharedMemoryAllocator, g_sharedMemory, info.trueFileMapHandle, alignedOffsetStart, mapSize, info.originalName, type);
 
 	info.fileMapMem = view.DetachMemory() + (offset - alignedOffsetStart);
@@ -1151,7 +1154,19 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	#endif
 
-	g_sharedMemoryAllocator = FileMapping_DuplicateFromHost(sharedMemoryAllocatorHandle, "SharedMem");
+	if (g_isRunningWine)
+	{
+		// TODO: This should probably check a variable sent through payload instead
+		if (HMODULE m = GetModuleHandleW(L"UbaWine.dll"))
+		{
+			Logger logger;
+			bool res = FileMapping_GetWineBackend(g_sharedMemoryFileMappingBackend, logger, m);
+			UBA_ASSERT(res);(void)res;
+		}
+	}
+
+	g_sharedMemoryAllocator = g_sharedMemoryFileMappingBackend.DuplicateFromHost(sharedMemoryAllocatorHandle, "SharedMem");
+	UBA_ASSERT(g_sharedMemoryAllocator.IsValid());
 
 	TimerScope ts1(g_stats.fileTable);
 	u8* mappedFileTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
@@ -1167,7 +1182,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	if (permanentFilesHandle.IsValid())
 	{
-		SharedMemoryView permanentFilesView;
+		SharedMemoryView permanentFilesView(g_sharedMemoryFileMappingBackend);
 		Rpc_GetSharedMemory(permanentFilesView, g_sharedMemoryAllocator, nullptr, permanentFilesHandle, 0, 0, TC("PermanentFiles"));
 		g_permanentFilesHandle = permanentFilesHandle;
 		g_permanentFilesMemory = permanentFilesView.DetachMemory();

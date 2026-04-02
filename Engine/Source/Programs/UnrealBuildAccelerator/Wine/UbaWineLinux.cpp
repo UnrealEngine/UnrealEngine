@@ -49,6 +49,7 @@ int UnixGetTcpInfo(int fd, void* buf, int* len)
 
 #define UBA_ASSERT(...)
 #define UBA_ASSERTF(...) 
+#define UBA_FM_STRING_TYPE wchar_t
 
 #include "../Core/Public/UbaFileHandle.h"
 #include "../Core/Public/UbaFileMappingHandle.h"
@@ -56,7 +57,7 @@ int UnixGetTcpInfo(int fd, void* buf, int* len)
 
 namespace uba
 {
-	struct Logger { void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
+	class Logger { public: void Logf(...) {} void Info(...) {} bool Warning(...) { return false; } bool Error(...) { return false; } };
 	template<typename Type> using Atomic = std::atomic<Type>;
 	void SetLastError(int err) {}
 	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };

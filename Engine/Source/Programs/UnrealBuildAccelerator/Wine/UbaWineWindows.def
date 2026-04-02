@@ -29,3 +29,14 @@ EXPORTS
 	SocketGetCongestionAlgorithm
 	SocketGetRecvBuf
 	SocketGetSendBuf
+	FileMapping_Create
+	FileMapping_CreateFromFile
+	FileMapping_Map
+	FileMapping_Commit
+	FileMapping_Unmap
+	FileMapping_Close
+	FileMapping_ReservePlaceholder
+	FileMapping_MapPlaceholder
+	FileMapping_UnmapPlaceholder
+	FileMapping_DuplicateFromHost
+	FileMapping_MapFromHost

@@ -329,7 +329,8 @@ namespace uba
 		u64 committed = size;
 		if (!committed)
 			committed = reader.Read7BitEncoded();
-		view.Init(allocatorHandle, allocatorMem, reader, committed, hint, type);
+		bool res = view.Init(allocatorHandle, allocatorMem, reader, committed, hint, type);
+		UBA_ASSERT(res);(void)res;
 		//UBA_ASSERTF(u64(view.GetMemory()) != 0xFFFFFFFFFFFFFFFFllu, TC("%llu %llu %llu"), offset, size, committed);
 		//view.AddRequestedMemory(allocatorHandle, reader, SharedMemoryMapType_ReadOnly);
 	}

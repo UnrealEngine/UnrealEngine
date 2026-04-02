@@ -32,4 +32,9 @@ namespace uba
 
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
+
+	#if PLATFORM_WINDOWS
+	StringView GetUbaWineModulePath();
+	HMODULE GetUbaWineModule();
+	#endif
 }

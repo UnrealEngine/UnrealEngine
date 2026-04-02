@@ -30,6 +30,7 @@ namespace uba
 		UBA_TEST(TestParseArguments) \
 		UBA_TEST(TestBinaryWriter) \
 		UBA_TEST(TestSharedMemory) \
+		UBA_TEST(TestFileMapping) \
 		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestSockets) \

@@ -225,12 +225,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if PLATFORM_WINDOWS
-	HMODULE g_wineDll;
-	#endif
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	bool InitNetwork(Logger& logger)
 	{
 #if PLATFORM_WINDOWS
@@ -240,15 +234,9 @@ namespace uba
 
 		if (IsRunningWine())
 		{
-			StringBuffer<> dllPath;
-			if (GetDirectoryOfCurrentModule(logger, dllPath))
-				dllPath.EnsureEndsWithSlash();
-			dllPath.Append(TCV("UbaWine.dll.so"));
-
-			g_wineDll = LoadLibrary(dllPath.data);
-			if (g_wineDll)
-				SocketInitWine(logger, g_wineDll);
-			else// if (FileExists(logger, TC("UbaWine.dll.so")))
+			if (HMODULE wineDll = GetUbaWineModule())
+				SocketInitWine(logger, wineDll);
+			else
 				logger.Warning(TC("Failed to load UbaWine.dll.so (%s)"), LastErrorToText().data);
 
 		}
@@ -1702,7 +1690,7 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		if (!GetTcpAutoTuning && IsRunningWine())
-			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress(g_wineDll, "GetTcpAutoTuning");
+			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress(GetUbaWineModule(), "GetTcpAutoTuning");
 		#else
 		GetTcpAutoTuning = UnixGetTcpAutoTuning;
 		#endif
@@ -2209,7 +2197,7 @@ namespace uba
 		#if 0
 		if (IsRunningWine())
 		{
-			static HMODULE wineDll = LoadLibrary(TC("UbaWine.dll.so"));
+			static HMODULE wineDll = GetUbaWineModule();
 			if (!wineDll)
 				return false;
 			using GetLinuxTcpInfoFunc = int WINAPI(Socket, void*, int*);

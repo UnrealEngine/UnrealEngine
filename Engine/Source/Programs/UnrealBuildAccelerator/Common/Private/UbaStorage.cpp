@@ -46,6 +46,7 @@ namespace uba
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
 		table.GetValueAsBool(skipCleanupOnShutdown, TC("SkipCleanupOnShutdown"));
 		table.GetValueAsBool(allowUnDropOfCas, TC("AllowUnDropOfCas"));
+		table.GetValueAsBool(sideStepWineForSharedMemory, TC("SideStepWineForSharedMemory"));
 		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 		table.GetValueAsU32(deleteCasBatchSize, TC("DeleteCasBatchSize"));
@@ -86,7 +87,7 @@ namespace uba
 			return nullptr;
 		}
 
-		MemoryMappingScope(Logger& l, SharedMemoryAllocator& a) : logger(l), allocator(a) {}
+		MemoryMappingScope(Logger& l, SharedMemoryAllocator& a) : logger(l), allocator(a), view(a.GetFileMappingBackend()) {}
 		~MemoryMappingScope()
 		{
 			if (!mappedMem)
@@ -1040,10 +1041,28 @@ namespace uba
 		return success;
 	}
 
+	FileMappingBackend& GetFileMappingBackend(const StorageCreateInfo& info, Logger& logger)
+	{
+		#if PLATFORM_WINDOWS
+		if (info.sideStepWineForSharedMemory && IsRunningWine())
+		{
+			static FileMappingBackend wineBackend;
+			if (HMODULE h = GetUbaWineModule())
+				if (FileMapping_GetWineBackend(wineBackend, logger, h))
+				{
+					logger.Debug(TC("Using wine filemapping backend"));
+					return wineBackend;
+				}
+		}
+		#endif
+		static FileMappingBackend backend;
+		return backend;
+	}
+
 	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
 	:	m_logger(info.writer, logPrefix)
 	,	m_workManager(info.workManager)
-	,	m_sharedMemory(m_logger)
+	,	m_sharedMemory(m_logger, GetFileMappingBackend(info, m_logger))
 	,	m_bufferSlots(BufferSlotSize)
 	,	m_maxParallelCopyOrLinkBottleneck(info.maxParallelCopyOrLink)
 	,	m_casDataBuffer(m_logger, m_sharedMemory)

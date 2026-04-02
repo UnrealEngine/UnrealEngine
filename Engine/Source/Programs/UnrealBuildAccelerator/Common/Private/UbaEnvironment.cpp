@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaEnvironment.h"
+#include "UbaFile.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
@@ -597,4 +598,32 @@ namespace uba
 		}
 		#endif
 	}
+
+	#if PLATFORM_WINDOWS
+	StringView GetUbaWineModulePath()
+	{
+		static StringView sv = []()
+			{
+				static StringBuffer<> dllPath;
+				LoggerWithWriter logger(g_consoleLogWriter);
+				if (GetDirectoryOfCurrentModule(logger, dllPath))
+					dllPath.EnsureEndsWithSlash();
+				dllPath.Append(TCV("UbaWine.dll.so"));
+				return StringView(dllPath);
+			}();
+		return sv;
+	}
+	HMODULE GetUbaWineModule()
+	{
+		static HMODULE ubaWineModule = []()
+			{
+				StringView sv = GetUbaWineModulePath();
+				HMODULE res = LoadLibraryW(sv.data);
+				if (!res)
+					LoggerWithWriter(g_consoleLogWriter).Info(TC("Failed to load UbaWine module from %s"), sv.data);
+				return res;
+			}();
+		return ubaWineModule;
+	}
+	#endif
 }

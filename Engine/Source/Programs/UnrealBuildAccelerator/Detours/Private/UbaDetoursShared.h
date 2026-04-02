@@ -154,4 +154,8 @@ namespace uba
 		TimerScope ts(g_stats.timerName); \
 		BinaryWriter writer(ProcessCommunication_Write); \
 		writer.WriteByte(MessageType_##messageName);
+
+	// Dummy code
+	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
+	class Logger { public: void Logf(...) {} void Info(...) {} bool Warning(...) { return false; } bool Error(...) { return false; } };
 }

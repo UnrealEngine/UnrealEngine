@@ -163,3 +163,56 @@ extern "C" int WINAPI SocketGetSendBuf(uba::Socket s, int& outSize)
 {
 	return uba::SocketGetSendBuf(s, outSize);
 }
+
+using FileMappingHandle = uba::FileMappingHandle;
+using tchar = uba::tchar;
+using u8 = uba::u8;
+using MemoryMapType = uba::MemoryMapType;
+using u32 = uba::u32;
+using u64 = uba::u64;
+using FileHandle = uba::FileHandle;
+
+extern "C" FileMappingHandle WINAPI FileMapping_Create(uba::Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)
+{
+	return uba::FileMapping_Create(logger, flProtect, maxSize, name, hint);
+}
+extern "C" FileMappingHandle WINAPI FileMapping_CreateFromFile(uba::Logger& logger, FileHandle file, u32 flProtect, u64 maxSize, const tchar* hint)
+{
+	return uba::FileMapping_CreateFromFile(logger, file, flProtect, maxSize, hint);
+}
+extern "C" u8* WINAPI FileMapping_Map(uba::Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard)
+{
+	return uba::FileMapping_Map(logger, fileMappingObject, dwDesiredAccess, offset, dwNumberOfBytesToMap, allowDiscard);
+}
+extern "C" bool WINAPI FileMapping_Commit(uba::Logger& logger, void* address, u64 size, bool allowDiscard)
+{
+	return uba::FileMapping_Commit(logger, address, size, allowDiscard);
+}
+extern "C" bool WINAPI FileMapping_Unmap(uba::Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
+{
+	return uba::FileMapping_Unmap(logger, lpBaseAddress, bytesToUnmap, hint, allowDiscard);
+}
+extern "C" bool WINAPI FileMapping_Close(uba::Logger& logger, FileMappingHandle h, const tchar* hint)
+{
+	return uba::FileMapping_Close(logger, h, hint);
+}
+extern "C" void* WINAPI FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity)
+{
+	return uba::FileMapping_ReservePlaceholder(baseAddress, capacity);
+}
+extern "C" void* WINAPI FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size)
+{
+	return uba::FileMapping_MapPlaceholder(handle, mapType, targetAddress, targetOffset, targetCapacity, handleOffset, size);
+}
+extern "C" bool WINAPI FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u64* subMappings, u64 subMappingsCount)
+{
+	return uba::FileMapping_UnmapPlaceholder(memory, capacity, mappedSize, subMappings, subMappingsCount);
+}
+extern "C" FileMappingHandle WINAPI FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint)
+{
+	return uba::FileMapping_DuplicateFromHost(handle, hint);
+}
+extern "C" u8* WINAPI FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint)
+{
+	return uba::FileMapping_MapFromHost(handle, size, offset, writable, hint);
+}

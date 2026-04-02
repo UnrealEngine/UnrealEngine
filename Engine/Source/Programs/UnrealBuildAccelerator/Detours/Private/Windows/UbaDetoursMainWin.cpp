@@ -18,8 +18,6 @@
 
 namespace uba
 {
-	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
-	class Logger { public: void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
 	struct Bottleneck { Bottleneck(...) {} };
 	struct BottleneckScope { BottleneckScope(Bottleneck&, Timer&) {} };
 }

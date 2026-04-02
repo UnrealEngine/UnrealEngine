@@ -1392,14 +1392,26 @@ namespace uba
 
 		auto& process = *(ProcessImpl*)h.m_process;
 
-		const char* detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary].c_str();
-		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsLinux][IsArmBinary].size());
+		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		u32 detoursLibLen = u32(detoursLib.size());
 		UBA_ASSERT(detoursLibLen < 1024);
 
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(info.rules->index);
+		
 		writer.WriteU32(detoursLibLen);
-		writer.WriteBytes(detoursLib, detoursLibLen);
+		writer.WriteBytes(detoursLib.data(), detoursLibLen);
+		#if PLATFORM_WINDOWS
+		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
+		{
+			StringView ubaWineModulePath = GetUbaWineModulePath();
+			char ubaWineModule[256];
+			ubaWineModulePath.Parse(ubaWineModule, 256);
+			writer.WriteU32(ubaWineModulePath.count);
+			writer.WriteBytes(ubaWineModule, ubaWineModulePath.count);
+		}
+		#endif
+		writer.WriteU32(0);
 
 		writer.WriteString(m_realWorkingDir);
 
@@ -1902,7 +1914,16 @@ namespace uba
 				commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_extractExportsStr));
 			}
 
-			LPCSTR dlls[] = { detoursLib };
+			LPCSTR dlls[2];
+			u32 dllCount = 0;
+			dlls[dllCount++] = detoursLib;
+
+			char ubaWineModule[256];
+			if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
+			{
+				GetUbaWineModulePath().Parse(ubaWineModule, 256);
+				dlls[dllCount++] = ubaWineModule;
+			}
 
 			STARTUPINFOEX siex;
 			STARTUPINFO& si = siex.StartupInfo;
@@ -1978,7 +1999,7 @@ namespace uba
 
 				if (m_detourEnabled)
 				{
-					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, environment, workingDir, &si, &processInfo, sizeof_array(dlls), dlls, NULL))
+					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, environment, workingDir, &si, &processInfo, dllCount, dlls, NULL))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
 						break;
