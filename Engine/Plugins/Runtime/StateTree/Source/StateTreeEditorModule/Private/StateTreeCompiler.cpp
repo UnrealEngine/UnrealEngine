@@ -395,26 +395,37 @@ namespace UE::StateTree::Compiler
 		int32 NumberOfBitsNeeded = 0;
 		const int32 NumberOfTasks = ValidTasks.Num();
 
-		// No task, state/frame needs at least one flag to set the state itself completes (ie. for linked state).
-		//Each state will take at least 1 bit.
-		if (NumberOfTasks == 0)
+		TBitArray<> ConsideredForCompletion;
+		bool bHasTaskConsideredForCompletion = false;
+		for (int32 Index = 0; Index < NumberOfTasks; ++Index)
 		{
-			Mask = 1;
-			NumberOfBitsNeeded = 1;
+			const int32 TaskIndex = ValidTasks[Index];
+			const bool bIsTaskConsideredForCompletion = UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(AllTasks[TaskIndex])
+				&& UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(AllTasks[TaskIndex]);
+
+			ConsideredForCompletion.Add(bIsTaskConsideredForCompletion);
+			bHasTaskConsideredForCompletion |= bIsTaskConsideredForCompletion;
 		}
-		else
+
+		NumberOfBitsNeeded = NumberOfTasks;
+
+		//Each state will take at least 1 bit.
+		//No task are marked as completed, we still need a flag to mark the state itself completes (ie. for linked state).
+		//Linked state can't have tasks but keep that logic in case it is needed later.
+		//A mask of 0, will cause issue with the GetCompletionsStatus.
+		if (!bHasTaskConsideredForCompletion)
 		{
-			for (int32 Index = NumberOfTasks-1; Index >= 0; --Index)
+			Mask |= 1;
+			++NumberOfBitsNeeded;
+		}
+
+		for (int32 Index = NumberOfTasks - 1; Index >= 0; --Index)
+		{
+			Mask <<= 1;
+			if (ConsideredForCompletion[Index])
 			{
-				const int32 TaskIndex = ValidTasks[Index];
-				Mask <<= 1;
-				if (UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(AllTasks[TaskIndex])
-					&& UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(AllTasks[TaskIndex]))
-				{
-					Mask |= 1;
-				}
+				Mask |= 1;
 			}
-			NumberOfBitsNeeded = NumberOfTasks;
 		}
 
 		constexpr int32 NumberOfBitsPerMask = sizeof(FStateTreeTasksCompletionStatus::FMaskType) * 8;
@@ -1396,7 +1407,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				StartBitIndex = GlobalTaskEndBit;
 			}
 
-			const UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(StartBitIndex, Tasks, ValidTaskNodeIndex);
+			UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(StartBitIndex, Tasks, ValidTaskNodeIndex);
 
 			const int32 CompletionTasksMaskBufferIndex = MaskResult.MaskBufferIndex;
 			if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(CompletionTasksMaskBufferIndex); Validation.DidFail())
