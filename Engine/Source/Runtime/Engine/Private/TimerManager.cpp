@@ -912,9 +912,6 @@ float FTimerManager::InternalGetTimerRemaining(FTimerData const* const TimerData
 			case ETimerStatus::Executing:
 				return 0.0f;
 
-			case ETimerStatus::ReservedForTransaction:
-				break;
-
 			default:
 				// ExpireTime is time remaining for paused timers
 				return TimerData->ExpireTime;
