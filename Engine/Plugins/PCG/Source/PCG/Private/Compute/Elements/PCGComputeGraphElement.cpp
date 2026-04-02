@@ -1010,7 +1010,12 @@ void FPCGComputeGraphElement::ComputeNodeOutputMemorySize(FPCGComputeGraphContex
 {
 	check(IsInGameThread());
 
-	const UPCGComputeGraph* ComputeGraph = InContext ? InContext->ComputeGraph : nullptr;
+	if (!InContext)
+	{
+		return;
+	}
+
+	const UPCGComputeGraph* ComputeGraph = InContext->ComputeGraph;
 	if (!ComputeGraph || !InContext->DataBinding)
 	{
 		return;
