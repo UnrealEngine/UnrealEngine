@@ -277,11 +277,12 @@ namespace uba
 		{
 #if PLATFORM_WINDOWS
 			u64 traceCapacity = 0;
-			m_memoryHandle.mh = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
+			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
 #else
 			u64 traceCapacity = 128 * 1024 * 1024;
 			int oflags = O_RDONLY | O_NOFOLLOW;
 			m_memoryHandle.shmFd = shm_open(namedTrace, oflags, S_IRUSR | S_IWUSR);
+			m_memoryHandle.internal = ~0ull;
 
 			// We don't want to unlink
 			//if (m_memoryHandle.shmFd != -1)

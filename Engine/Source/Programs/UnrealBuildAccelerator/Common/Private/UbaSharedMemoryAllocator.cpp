@@ -3,6 +3,7 @@
 #include "UbaSharedMemoryAllocator.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFile.h"
+#include "UbaFileMapping.h"
 #include "UbaHash.h"
 #include "UbaTrace.h"
 
@@ -490,41 +491,18 @@ namespace uba
 
 		auto& kernelStats = KernelStats::GetCurrent();
 
-		u8* memory;
-		{
-			TimerScope ts(kernelStats.virtualAlloc2);
-			#if PLATFORM_WINDOWS
-			memory = (u8*)VirtualAlloc2(GetCurrentProcess(), nullptr, committed, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
-			#else
-			memory = (u8*)mmap(NULL, committed, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-			#endif
-		}
-		UBA_ASSERT(memory);
+		TimerScope ts(kernelStats.virtualAlloc2);
+		u8* memory = (u8*)uba::ReserveMemory(nullptr, committed);
+		ts.Leave();
 
 		u64 pos = 0;
 		for (Slice slice : h.slices)
 		{
-			u8* targetAddress = memory + pos;
-
-			#if PLATFORM_WINDOWS
-			if (pos + slice.size < committed)
-			{
-				TimerScope ts(kernelStats.virtualFree);
-				bool res = VirtualFree(targetAddress, slice.size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
-				UBA_ASSERTF(res, TC("VirtualFree failed for pos %llu with size %llu (%s)"), pos, slice.size, LastErrorToText().data); (void)res;
-			}
-			#endif
-
 			kernelStats.mapViewOfFile3.bytes += slice.size;
-			TimerScope ts(kernelStats.mapViewOfFile3);
+			TimerScope ts2(kernelStats.mapViewOfFile3);
 
-			#if PLATFORM_WINDOWS
-			void* viewA = MapViewOfFile3(m_fileMapping.mh, GetCurrentProcess(), targetAddress, slice.offset, slice.size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
-			#else
-			void* viewA = mmap(targetAddress, slice.size, protect, MAP_SHARED | MAP_FIXED, m_fileMapping.shmFd, slice.offset);
-			#endif
-
-			UBA_ASSERTF(viewA == targetAddress, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
+			void* viewA = MapMemory(m_fileMapping, (MemoryMapType)mapType, memory, pos, committed, slice.offset, slice.size);
+			UBA_ASSERTF(viewA == memory+pos, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
 			pos += slice.size;
 		}
 

@@ -15,7 +15,7 @@ namespace uba
 		HANDLE cancelEvent = 0;
 		HANDLE writeEvent = 0;
 		HANDLE readEvent = 0;
-		HANDLE communicationHandle = 0;
+		u64 communicationHandle = 0;
 		u64 communicationOffset = 0;
 		u32 version = 0;
 		u32 rulesIndex = 0;

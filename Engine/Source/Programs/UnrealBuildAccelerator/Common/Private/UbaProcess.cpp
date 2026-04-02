@@ -186,7 +186,7 @@ namespace uba
 		if (UseSemaphoreForSharedEvents())
 		{
 			StringBuffer<256> name;
-			name.Append(TCV("uba")).AppendValue(m_comMemory.handle.uid).Append('_').AppendValue(m_comMemory.offset);
+			name.Append(TCV("uba")).AppendValue(m_comMemory.handle.internal).Append('_').AppendValue(m_comMemory.offset);
 			u64 len = name.count;
 			name.Append("_cancel");
 			m_cancelEvent.Create(name, true);
@@ -1410,7 +1410,7 @@ namespace uba
 		#endif
 
 		#if !PLATFORM_WINDOWS
-		writer.WriteU64(process.m_comMemory.handle.uid);
+		writer.WriteU64(process.m_comMemory.handle.ToU64());
 		writer.WriteU32(process.m_comMemory.offset);
 		writer.WriteString(info.logFile);
 		#endif
@@ -2139,7 +2139,7 @@ namespace uba
 			payload.cancelEvent = m_cancelEvent.GetHandle();
 			payload.writeEvent = m_writeEvent.GetHandle();
 			payload.readEvent = m_readEvent.GetHandle();
-			payload.communicationHandle = communicationHandle.mh;
+			payload.communicationHandle = communicationHandle.ToU64();
 			payload.communicationOffset = communicationOffset;
 			payload.rulesIndex = m_startInfo.rules->index;
 			payload.version = ProcessMessageVersion;
@@ -2347,7 +2347,7 @@ namespace uba
 				processVar.Append("UBA_SESSION_PROCESS=").AppendValue(getpid());
 
 
-				comIdVar.Append("UBA_COMID=").AppendValue(communicationHandle.uid).Append('+').AppendValue(communicationOffset);
+				comIdVar.Append("UBA_COMID=").AppendValue(communicationHandle.internal).Append('+').AppendValue(communicationOffset);
 
 				#if UBA_USE_NATIVE_MAC_SEMAPHORES
 				sessionId.Append("UBA_SESSION_ID=").AppendValue(m_session.GetSessionId());

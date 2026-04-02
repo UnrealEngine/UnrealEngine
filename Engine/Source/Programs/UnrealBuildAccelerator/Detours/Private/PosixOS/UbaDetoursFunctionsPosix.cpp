@@ -6,6 +6,7 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
 #include "UbaDirectoryTable.h"
+#include "UbaFileMapping.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
 #include "UbaProcessUtils.h"
@@ -16,6 +17,7 @@
 #include <dirent.h> 
 #include <glob.h>
 #include <dlfcn.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 // undefs for mimalloc
@@ -32,6 +34,10 @@
 
 namespace uba
 {
+	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
+	class Logger { public: void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
+	#include "UbaFileMapping.inl"
+
 	constexpr bool g_logToScreen = false;
 
 	bool g_isDetouring;
@@ -2890,13 +2896,13 @@ namespace uba
 		g_isInitialized = true;
 
 		bool trackInputs = false;
-		u64 directoryTableHandle;
+		FileMappingHandle directoryTableHandle;
 		DirTableSize directoryTableSize;
 		u32 directoryTableCount;
-		u64 mappedFileTableHandle;
+		FileMappingHandle mappedFileTableHandle;
 		u32 mappedFileTableSize;
 		u32 mappedFileTableCount;
-		u64 overlayTableHandle;
+		FileMappingHandle overlayTableHandle;
 
 		{
 			RPC_MESSAGE(Init, init);
@@ -2911,13 +2917,13 @@ namespace uba
 
 			g_sharedMemoryAllocator = SharedMemoryAllocatorHandle::FromU64(reader.ReadU64());
 			reader.ReadU64(); // permanent files memory handle
-			directoryTableHandle = reader.ReadU64();
+			directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			directoryTableSize = FromU64(reader.ReadU64());
 			directoryTableCount = reader.ReadU32();
-			mappedFileTableHandle = reader.ReadU64();
+			mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
-			overlayTableHandle = reader.ReadU64();
+			overlayTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 			if (u16 vfsSize = reader.ReadU16())
 			{
@@ -2943,29 +2949,17 @@ namespace uba
 
 		LogHeader();
 
-		StringBuffer<128> mappedFileTableUidName;
-		GetMappingHandleName(mappedFileTableUidName, mappedFileTableHandle);
-		int mappedFileTableFd = shm_open(mappedFileTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
-		UBA_ASSERTF(mappedFileTableFd != -1, "Failed to open mapped file table memory mapping %s (%s)", mappedFileTableFd, mappedFileTableUidName.data, strerror(errno));
-		u8* mappedFileTableMem = (u8*)mmap(NULL, FileMappingTableMemSize, PROT_READ, MAP_SHARED, mappedFileTableFd, 0);
-		UBA_ASSERTF(mappedFileTableMem != MAP_FAILED, "mmap failed (%s)", strerror(errno));
+		TimerScope ts1(g_stats.fileTable);
+		u8* mappedFileTableMem = GetMemoryFromMapping(mappedFileTableHandle, FileMappingTableMaxSize,0, false, "FileTable");
 		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
+		ts1.Leave();
 
-		StringBuffer<128> dirTableUidName;
-		GetMappingHandleName(dirTableUidName, directoryTableHandle);
-		int dirTableFd = shm_open(dirTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
-		UBA_ASSERTF(dirTableFd != -1, "shm_open failed (%s)", strerror(errno));
-		u8* dirTableMem = (u8*)mmap(NULL, DirTableMaxSize, PROT_READ, MAP_SHARED, dirTableFd, 0);
-		UBA_ASSERTF(dirTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
+		TimerScope ts2(g_stats.dirTable);
+		u8* dirTableMem = GetMemoryFromMapping(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
+		u8* overlayTableMem = GetMemoryFromMapping(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
-
-		StringBuffer<128> overlayTableUidName;
-		GetMappingHandleName(overlayTableUidName, overlayTableHandle);
-		int overlayTableFd = shm_open(overlayTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
-		UBA_ASSERTF(overlayTableFd != -1, "shm_open failed (%s)", strerror(errno));
-		u8* overlayTableMem = (u8*)mmap(NULL, OverlayTableMaxSize, PROT_READ, MAP_SHARED, overlayTableFd, 0);
-		UBA_ASSERTF(overlayTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
 		g_directoryTable.InitOverlay(overlayTableMem , directoryTableSize.overlay);
+		ts2.Leave();
 
 		if (trackInputs)
 			InitTrackInput();

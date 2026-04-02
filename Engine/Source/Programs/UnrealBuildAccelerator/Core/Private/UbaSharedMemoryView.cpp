@@ -2,6 +2,7 @@
 
 #include "UbaSharedMemoryView.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaFileMapping.h"
 #include "UbaHash.h"
 #include "UbaMemory.h"
 #include "UbaProcessStats.h"
@@ -114,20 +115,9 @@ namespace uba
 	bool SharedMemoryView::InternalInit(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
 	{
 		UBA_ASSERT(!m_memory);
-
 		m_capacity = AlignUp(capacity, PageSize);
-
 		TimerScope ts(KernelStats::GetCurrent().virtualAlloc2);
-
-		#if PLATFORM_WINDOWS
-		m_memory = (u8*)VirtualAlloc2(GetCurrentProcess(), baseAddress, m_capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
-		#else
-		m_memory = (u8*)mmap(NULL, m_capacity, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (m_memory == MAP_FAILED)
-			m_memory = nullptr;
-		#endif
-
-		UBA_ASSERTF(m_memory, TC("VirtualAlloc2 failed (%s)"), LastErrorToText().data);
+		m_memory = (u8*)ReserveMemory(baseAddress, m_capacity);
 		return m_memory != nullptr;
 	}
 
@@ -173,8 +163,6 @@ namespace uba
 		UBA_ASSERTF(m_capacity != ~0ull, TC("Can't extend memory on a view directly mapped on to allocator mapping (%s)"), hint);
 		UBA_ASSERTF(AlignUp(offset, PageSize) == offset, TC("ExtendMemory got offset %llu parameter which is not aligned (%s)"), offset, hint);
 
-		u8* targetAddress = m_memory + m_mappedSize;
-
 		u64 left = m_capacity - m_mappedSize;
 		UBA_ASSERTF(left >= size, TC("Want to extend memory more than capacity (Capacity: %llu, Committed: %llu, Requested: %llu)"), m_capacity, m_mappedSize, size);
 		if (left < size)
@@ -182,39 +170,9 @@ namespace uba
 
 		auto& kernelStats = KernelStats::GetCurrent();
 
-		#if PLATFORM_WINDOWS
-		u32 protect = PAGE_READWRITE;
-		if (mapType == SharedMemoryMapType_ReadOnly)
-			protect = PAGE_READONLY;
-		else if (mapType == SharedMemoryMapType_CopyOnWrite)
-			protect = PAGE_WRITECOPY;
-
-		size = AlignUp(size, 4*1024); // This is needed for VirtualFree to align properly
-
-		if (u64 toRelease = m_capacity - m_mappedSize - size)
-		{
-			TimerScope ts(kernelStats.virtualFree);
-			bool res = VirtualFree(targetAddress + size, toRelease, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
-			UBA_ASSERTF(res, TC("VirtualFree for placeholder failed releasing %llu at %llu (Capacity: %llu MappedSize: %llu) - %s (%s)"), toRelease, size, m_capacity, m_mappedSize, LastErrorToText().data, hint);
-			if (!res)
-				return false;
-		}
-
-		kernelStats.mapViewOfFile3.bytes += size;
 		TimerScope ts(kernelStats.mapViewOfFile3);
-		void* viewA = MapViewOfFile3(handle.mh, GetCurrentProcess(), targetAddress, offset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
-		#else
-		UBA_ASSERT(mapType != SharedMemoryMapType_CopyOnWrite);
-		u32 protect = PROT_READ;
-		if (mapType == SharedMemoryMapType_ReadWrite)
-			protect |= PROT_WRITE;
-		TimerScope ts(kernelStats.mapViewOfFile3);
-		void* viewA = mmap(targetAddress, size, protect, MAP_SHARED | MAP_FIXED, handle.shmFd, offset);
-		if (viewA == MAP_FAILED)
-			viewA = nullptr;
-		#endif
-
-		UBA_ASSERTF(viewA == targetAddress, TC("MapViewOfFile3 failed extending memory with %llu bytes at offset %llu - %s (%s)"), size, offset, LastErrorToText().data, hint);
+		void* viewA = MapMemory(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
+		UBA_ASSERTF(viewA == m_memory + m_mappedSize, TC("MapViewOfFile3 failed extending memory with %llu bytes at offset %llu - %s (%s)"), size, offset, LastErrorToText().data, hint);
 		if (!viewA)
 			return false;
 

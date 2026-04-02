@@ -561,4 +561,40 @@ namespace uba
 #endif
 		return true;
 	}
+
+	bool g_memoryLockEnabled;
+
+	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet)
+	{
+		if (!SetMemoryWorkingSet(minWorkingSet))
+		{
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("Failed to set memory working set (%s)"), LastErrorToText().data);
+			return;
+		}
+
+		logger.Detail(TC("MemoryWorkingSet min set to %s"), BytesToText(minWorkingSet).str);
+		g_memoryLockEnabled = true;
+	}
+
+	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint)
+	{
+		if (!g_memoryLockEnabled)
+			return;
+
+		#if PLATFORM_WINDOWS
+		if (!VirtualLock(dest, size))
+		{
+			g_memoryLockEnabled = false;
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("LockMemory of %s failed for %s (%s)"), BytesToText(size).str, hint, LastErrorToText().data);
+		}
+		#endif
+	}
 }

@@ -4,7 +4,7 @@
 
 #include "UbaBottleneck.h"
 #include "UbaDependencyCrawler.h"
-#include "UbaFile.h"
+#include "UbaFixedSizeFileMappingAllocator.h"
 #include "UbaDefinitions.h"
 #include "UbaDirectoryTableHolder.h"
 #include "UbaFileMappingBuffer.h"
@@ -20,6 +20,7 @@
 
 namespace uba
 {
+	class FileAccessor;
 	class Process;
 	class ProcessHandle;
 	class ProcessImpl;

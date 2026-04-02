@@ -144,7 +144,7 @@ namespace uba
 		{
 			#if !PLATFORM_WINDOWS
 			StringBuffer<64> uidName;
-			GetMappingHandleName(uidName, m_memoryHandle.uid);
+			GetMappingHandleName(uidName, m_memoryHandle.internal);
 			namedTrace = uidName.data;
 			#endif
 

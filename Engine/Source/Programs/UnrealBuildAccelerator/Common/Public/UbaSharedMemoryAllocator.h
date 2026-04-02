@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaDefinitions.h"
+#include "UbaFileHandle.h"
 #include "UbaHash.h"
 #include "UbaSharedMemoryView.h"
 

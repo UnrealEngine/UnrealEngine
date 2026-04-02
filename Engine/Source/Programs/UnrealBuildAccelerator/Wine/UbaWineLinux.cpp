@@ -3,9 +3,17 @@
 
 #include <netinet/tcp.h>
 #include <netinet/in.h>
+#include <dirent.h>
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <atomic>
+
 //#include "../Common/Public/UbaLinuxNetworkWrappers.h"
 
 int UnixGetsockopt(int fd, int level, int optname, char* optval, int* optlen)
@@ -39,8 +47,22 @@ int UnixGetTcpInfo(int fd, void* buf, int* len)
 #include "../Core/Public/UbaBase.h"
 #include "../Common/Public/UbaSocket.h"
 
+#define UBA_ASSERT(...)
+#define UBA_ASSERTF(...) 
+
+#include "../Core/Public/UbaFileHandle.h"
+#include "../Core/Public/UbaFileMappingHandle.h"
+#include "../Core/Public/UbaFileMapping.h"
+
 namespace uba
 {
+	struct Logger { void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
+	template<typename Type> using Atomic = std::atomic<Type>;
+	void SetLastError(int err) {}
+	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
+
+	#include "../Core/Public/UbaFileMapping.inl"
+
 	static constexpr u32 KeepAliveProbeCount = 10;
 	#include "../Common/Public/UbaSocket.inl"
 }

@@ -55,7 +55,7 @@ namespace uba
 
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 
-	inline constexpr u32 FileMappingTableMemSize = 16 * 1024 * 1024;
+	inline constexpr u32 FileMappingTableMaxSize = 16 * 1024 * 1024;
 	inline constexpr u32 DirTableMaxSize = 128 * 1024 * 1024;
 	inline constexpr u32 OverlayTableMaxSize = 16 * 1024 * 1024; // Seen ~600kb max size for ltcg/thinlto linking of our biggest binaries (one temp file per .o file)
 

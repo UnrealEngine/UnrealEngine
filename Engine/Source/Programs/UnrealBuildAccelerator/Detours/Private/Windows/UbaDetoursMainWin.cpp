@@ -12,12 +12,21 @@
 #include "UbaDetoursPayload.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFunctionsWin.h"
+#include "UbaFileMapping.h"
 #include <detours/detours.h>
 #include <stdio.h>
 
 namespace uba
 {
-	HANDLE g_hostProcess;
+	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
+	class Logger { public: void Logf(...) {} void Info(...) {} void Warning(...) {} void Error(...) {} };
+	struct Bottleneck { Bottleneck(...) {} };
+	struct BottleneckScope { BottleneckScope(Bottleneck&, Timer&) {} };
+}
+#include "UbaFileMappingWin.inl"
+
+namespace uba
+{
 	HANDLE g_writeEvent;
 	HANDLE g_readEvent;
 	HANDLE g_cancelEvent;
@@ -48,13 +57,8 @@ namespace uba
 		if (!DuplicateHandle(g_hostProcess, payload.writeEvent, GetCurrentProcess(), &g_readEvent, SYNCHRONIZE, false, 0))
 			return -3;
 
-		if (!DuplicateHandle(g_hostProcess, payload.communicationHandle, GetCurrentProcess(), &g_messageMappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, false, 0))
-		{
-			UBA_ASSERT(!WasCancelled());
-			return -4;
-		}
-
-		u8* mem = (u8*)::MapViewOfFile(g_messageMappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, ToHigh(payload.communicationOffset), ToLow(payload.communicationOffset), CommunicationMemSize);
+		FileMappingHandle communicationHandle = DuplicateMappingFromHost(FileMappingHandle::FromU64(payload.communicationHandle), "Communication");
+		u8* mem = GetMemoryFromMapping(communicationHandle, CommunicationMemSize, payload.communicationOffset, true, "Communication");
 		if (!mem)
 		{
 			return -5;
@@ -72,13 +76,13 @@ namespace uba
 
 	int Disconnect()
 	{
-		UnmapViewOfFile(g_writeMessageMappingMem);
-		CloseHandle(g_messageMappingHandle);
-		CloseHandle(g_cancelEvent);
-		CloseHandle(g_readEvent);
-		CloseHandle(g_writeEvent);
+		::UnmapViewOfFile(g_writeMessageMappingMem);
+		::CloseHandle(g_messageMappingHandle);
+		::CloseHandle(g_cancelEvent);
+		::CloseHandle(g_readEvent);
+		::CloseHandle(g_writeEvent);
 
-		CloseHandle(g_hostProcess);
+		::CloseHandle(g_hostProcess);
 		return 0;
 	}
 

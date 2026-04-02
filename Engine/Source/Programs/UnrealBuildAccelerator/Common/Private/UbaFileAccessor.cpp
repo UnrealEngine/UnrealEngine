@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaFileAccessor.h"
+#include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaLogger.h"
 #include "UbaStats.h"
@@ -450,7 +451,8 @@ namespace uba
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("Failed to create mapping handle for %s with size %llu (%s)"), m_fileName, m_size, LastErrorToText().data);
 #else
-		m_mappingHandle = { asFileDescriptor(m_fileHandle) };
+		m_mappingHandle.internal = ~0ull;
+		m_mappingHandle.shmFd = asFileDescriptor(m_fileHandle);
 		if (offset == m_size)
 			return true;
 #endif

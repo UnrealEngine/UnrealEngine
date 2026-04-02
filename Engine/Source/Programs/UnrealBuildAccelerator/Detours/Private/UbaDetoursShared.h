@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaApplicationRules.h"
+#include "UbaFileHandle.h"
 #include "UbaStringBuffer.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"

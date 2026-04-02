@@ -52,6 +52,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursUtilsWin.h"
+#include "UbaFileMapping.h"
 
 #include "Shlwapi.h"
 #include <detours/detours.h>
@@ -1082,15 +1083,15 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	StringBuffer<512> workingDirBuffer;
 
 	bool trackInputs = false;
-	HANDLE sharedMemoryAllocatorHandle;
+	SharedMemoryAllocatorHandle sharedMemoryAllocatorHandle;
 	SharedMemoryHandle permanentFilesHandle;
-	HANDLE directoryTableHandle;
+	FileMappingHandle directoryTableHandle;
 	DirTableSize directoryTableSize;
 	u32 directoryTableCount;
-	HANDLE mappedFileTableHandle;
+	FileMappingHandle mappedFileTableHandle;
 	u32 mappedFileTableSize;
 	u32 mappedFileTableCount;
-	HANDLE overlayFilesHandle;
+	FileMappingHandle overlayFilesHandle;
 
 	{
 		RPC_MESSAGE(Init, init)
@@ -1103,15 +1104,15 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		reader.ReadString(applicationBuffer);
 		reader.ReadString(workingDirBuffer);
 
-		sharedMemoryAllocatorHandle = (HANDLE)reader.ReadU64();
+		sharedMemoryAllocatorHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		permanentFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
-		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
+		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		directoryTableSize = FromU64(reader.ReadU64());
 		directoryTableCount = reader.ReadU32();
-		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
+		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
-		overlayFilesHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
+		overlayFilesHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
 		if (u16 vfsSize = reader.ReadU16())
 		{
@@ -1150,45 +1151,19 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	#endif
 
-	if (!True_DuplicateHandle(g_hostProcess, sharedMemoryAllocatorHandle, GetCurrentProcess(), &g_sharedMemoryAllocator.mh, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate shared memory handle (%u)", GetLastError());
+	g_sharedMemoryAllocator = DuplicateMappingFromHost(sharedMemoryAllocatorHandle, "SharedMem");
 
-	if (!True_DuplicateHandle(g_hostProcess, mappedFileTableHandle, GetCurrentProcess(), &mappedFileTableHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate filetable handle (%u)", GetLastError());
+	TimerScope ts1(g_stats.fileTable);
+	u8* mappedFileTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
+	g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
+	ts1.Leave();
 
-	u8* mappedFileTableMem;
-	{
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		mappedFileTableMem = (u8*)True_MapViewOfFile(mappedFileTableHandle, FILE_MAP_READ, 0, 0, 0);
-		UBA_ASSERT(mappedFileTableMem);
-	}
-	{
-		TimerScope ts2(g_stats.fileTable);
-		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
-	}
-
-	if (!True_DuplicateHandle(g_hostProcess, directoryTableHandle, GetCurrentProcess(), &directoryTableHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate directorytable handle (%u)", GetLastError());
-	if (!True_DuplicateHandle(g_hostProcess, overlayFilesHandle, GetCurrentProcess(), &overlayFilesHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		UBA_ASSERTF(false, L"Failed to duplicate directorytable handle (%u)", GetLastError());
-
-	u8* directoryTableMem;
-	{
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		directoryTableMem = (u8*)True_MapViewOfFile(directoryTableHandle, FILE_MAP_READ, 0, 0, 0);
-		UBA_ASSERT(directoryTableMem);
-	}
-	u8* overlayTableMem;
-	{
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		overlayTableMem = (u8*)True_MapViewOfFile(overlayFilesHandle, FILE_MAP_READ, 0, 0, 0);
-		UBA_ASSERT(overlayTableMem);
-	}
-	{
-		TimerScope ts2(g_stats.dirTable);
-		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
-		g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
-	}
+	TimerScope ts2(g_stats.dirTable);
+	u8* directoryTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
+	u8* overlayTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
+	g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+	g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
+	ts2.Leave();
 
 	if (permanentFilesHandle.IsValid())
 	{

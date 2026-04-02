@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define PLATFORM_WINDOWS 0
+#define PLATFORM_WINDOWS 1
 #define PLATFORM_MAC 0
-#define PLATFORM_LINUX 1
+#define PLATFORM_LINUX 0
 
 #include <winsock2.h>
 #include <stdint.h>
@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include "../Core/Public/UbaBase.h"
 #include "../Common/Public/UbaSocket.h"
+#include "../Core/Public/UbaFileMapping.h"
 
 // NOTE, README
 // Must use "WINAPI" on function and add Windows.def

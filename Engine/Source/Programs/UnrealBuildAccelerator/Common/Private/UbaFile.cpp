@@ -108,12 +108,6 @@ namespace uba
 	#define MAKE_LONG_FILENAME(fileName) PREFIX_FILENAME(fileName, TCV("\\\\?\\"))
 	#define MAKE_NT_FILENAME(fileName)  PREFIX_FILENAME(fileName, TCV("\\??\\"))
 #else
-	int asFileDescriptor(FileHandle fh)
-	{
-		if (fh == InvalidFileHandle)
-			return (int)fh;
-		return (int)(fh & FileHandleFlagMask);
-	}
 	#define ENSURE_TERMINATED(fileName) \
 		StringBuffer<MaxPath> STRING_JOIN(temp, __LINE__); \
 		if (fileName.data[fileName.count] != 0) \
@@ -677,7 +671,7 @@ namespace uba
 #else
 		if (close(asFileDescriptor(h)) == 0)
 			return true;
-		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s (%s)"), fileName, strerror(errno));
+		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s with handle %i (%s)"), fileName, asFileDescriptor(h), strerror(errno));
 		return false;
 #endif
 	}

@@ -29,4 +29,7 @@ namespace uba
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize = nullptr);
 	void GetSystemInfo(Logger& logger, StringBufferBase& out);
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
+
+	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
+	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
 }

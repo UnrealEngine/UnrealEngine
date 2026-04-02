@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaFileHandle.h"
 #include "UbaLogger.h"
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
@@ -37,8 +38,6 @@ namespace uba
 	inline constexpr u32 OPEN_EXISTING = 3;
 	#endif
 	inline constexpr u32 FILE_SHARE_ALL = 0x00000007;
-
-	inline constexpr u64 FileHandleFlagMask = 0x0000'0000'ffff'ffff;
 
 	#if PLATFORM_WINDOWS
 	inline constexpr u64 OverlappedIoFlag = 0x0000'0001'0000'0000; // Only used by windows
