@@ -12,6 +12,7 @@
 #include "Trace/Analysis.h"
 #include "Trace/Analyzer.h"
 #include "Trace/DataStream.h"
+#include "TraceAnalysisDebug.h"
 
 // TraceAnalyzer
 #include "Command.h"
@@ -1976,6 +1977,7 @@ static void PrintConvertToTextUsage()
 	puts("    -no_event_log      : no 'event' logging");
 	puts("    -no_analysis_stats : no analysis stats");
 	puts("    -no_event_stats    : no event stats");
+	puts("    -analysis_log_level=<level> : 1=minimum, 2=normal (default), 3=verbose, 4=verbose+");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1997,6 +1999,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 	bool bNoEventLog = false;
 	bool bNoAnalysisStats = false;
 	bool bNoEventStats = false;
+	uint32 AnalysisLogLevel = 2;
 
 	Input = OpenFile(TraceFileName, false);
 	if (Input < 0)
@@ -2034,11 +2037,19 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 		{
 			bNoEventStats = true;
 		}
+		else if (FCString::Strnicmp(TEXT("-analysis_log_level="), ArgV[ArgIndex], 20) == 0)
+		{
+			AnalysisLogLevel = FCString::Atoi(ArgV[ArgIndex] + 20);
+		}
 		else
 		{
 			LogTraceAnalyzerWarning("Unknown cmd line argument '%s'!", ArgV[ArgIndex]);
 		}
 	}
+
+#if UE_TRACE_ANALYSIS_DEBUG
+	UE::Trace::Analysis::GDebugLevel = AnalysisLogLevel;
+#endif
 
 	struct FDataStream : public UE::Trace::IInDataStream
 	{

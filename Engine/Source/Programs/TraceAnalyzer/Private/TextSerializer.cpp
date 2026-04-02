@@ -6,6 +6,9 @@
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
 
+// TraceAnalysis
+#include "TraceAnalysisDebug.h"
+
 #include <limits>
 #include <cmath>
 
@@ -198,8 +201,11 @@ void FTextSerializer::WriteValueBinary(const void* Data, uint32 Size)
 
 FStdoutTextSerializer::FStdoutTextSerializer()
 {
-#if UE_TRACE_ANALYSIS_DEBUG && (UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL <= 2) && (UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2)
-	bWriteEventHeader = false;
+#if UE_TRACE_ANALYSIS_DEBUG && (UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL <= 2)
+	if (UE::Trace::Analysis::GDebugLevel >= 2)
+	{
+		bWriteEventHeader = false;
+	}
 #endif
 }
 
