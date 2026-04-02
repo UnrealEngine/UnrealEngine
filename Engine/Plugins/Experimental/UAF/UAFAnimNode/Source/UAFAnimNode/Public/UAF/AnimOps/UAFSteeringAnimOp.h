@@ -39,10 +39,10 @@ struct FUAFSteeringAnimOp : public FUAFAnimOp
 	FVector AngularVelocity = FVector::ZeroVector;
 
 	UPROPERTY()
-	FQuat TargetOrientation;
+	FQuat TargetOrientation = FQuat::Identity;
 
 	UPROPERTY()
-	FTransform RootBoneTransform;
+	FTransform RootBoneTransform = FTransform::Identity;
 
 	UPROPERTY()
 	float ProceduralTargetTime = 0.2f;
