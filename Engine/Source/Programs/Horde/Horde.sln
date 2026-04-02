@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 18
-VisualStudioVersion = 18.3.11520.95 d18.3
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37027.9 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeServer", "HordeServer\HordeServer.csproj", "{199841BA-0C0D-4019-9795-08618F7CD0D3}"
 EndProject
@@ -242,7 +242,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ClickHouseTelemetry", "Clic
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "StructuredAnalytics", "StructuredAnalytics", "{FAA3160C-CA43-4EE4-ACB8-0B99DD87E370}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.StructuredAnalytics", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\StructuredAnalytics\HordeServer.Epic.StructuredAnalytics\HordeServer.Epic.StructuredAnalytics.csproj", "{67B828C8-FFBA-882C-225F-DA37F3A88CC8}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.StructuredAnalytics", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\StructuredAnalytics\HordeServer.StructuredAnalytics\HordeServer.StructuredAnalytics.csproj", "{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -1202,18 +1202,18 @@ Global
 		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.Release|Any CPU.Build.0 = Release|Any CPU
 		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
 		{F55CDDF0-0A23-D357-80DC-37BE4995135C}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Development|Any CPU.ActiveCfg = Development|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Development|Any CPU.Build.0 = Development|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.Release|Any CPU.Build.0 = Release|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Development|Any CPU.Build.0 = Development|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1307,7 +1307,7 @@ Global
 		{F55CDDF0-0A23-D357-80DC-37BE4995135C} = {CA23025C-F9C7-4D18-9D92-8793FCD4DBDD}
 		{CA23025C-F9C7-4D18-9D92-8793FCD4DBDD} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
 		{FAA3160C-CA43-4EE4-ACB8-0B99DD87E370} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
-		{67B828C8-FFBA-882C-225F-DA37F3A88CC8} = {FAA3160C-CA43-4EE4-ACB8-0B99DD87E370}
+		{9F3972E1-9EA3-88CD-ED79-528ABD7139B0} = {FAA3160C-CA43-4EE4-ACB8-0B99DD87E370}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {F06D2583-1509-4254-BEE6-5921340022BF}
