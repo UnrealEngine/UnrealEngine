@@ -40,6 +40,7 @@ namespace uba
 		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
 		bool writeTrackedInputs = false; // Set to true to write out log files with tracked inputs
 		bool deferRemoteCapableProcesses = false; // Set to true to have local session first pick local-only processes
+		bool traceSchedulerQueues = false; // Show in visualizer how many processes that are queued up for state change
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
@@ -226,6 +227,7 @@ namespace uba
 		bool m_allowDisableRemoteExecution = false;
 		bool m_writeTrackedInputs = false;
 		bool m_deferRemoteCapableProcesses = false;
+		bool m_traceSchedulerQueues = false;
 		bool m_cancelled = false;
 		bool m_hadRemoteRequest = false;
 		bool m_hadCrossSystemRequest = false;
