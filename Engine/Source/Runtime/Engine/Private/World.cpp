@@ -4919,6 +4919,7 @@ void UWorld::SpawnAndSetNoPawnPlayerController(UNetConnection* Connection, uint8
 	Connection->PlayerController->NetConnection = Connection;
 	Connection->PlayerController->FinishSpawning(FTransform());
 
+	Connection->PlayerController->SetPlayer(Connection);
 	Connection->PlayerController->SetRole(ROLE_Authority);
 	Connection->PlayerController->SetReplicates(true);
 	Connection->PlayerController->SetAutonomousProxy(true);

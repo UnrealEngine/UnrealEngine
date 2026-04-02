@@ -23,5 +23,7 @@ public class MultiServerReplication : ModuleRules
 				"OnlineSubsystemUtils"
 			}
 		);
+
+        bAllowUETypesInNamespaces = true;
     }
 }
