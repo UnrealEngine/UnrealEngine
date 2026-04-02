@@ -11,7 +11,7 @@
 /** 
  * Indicates the underlying track type for which this track is a placeholder
  */
-UENUM()
+UENUM(BlueprintType)
 enum class ESubAssemblyTrackType : uint8
 {
 	SubsequenceTrack,  /** This track is a placeholder for a UMovieSceneSubTrack */
@@ -40,23 +40,19 @@ public:
 #endif // WITH_EDITOR
 	//~ End UMovieSceneNameableTrack interface
 
-	/** Returns true is this track represents a UMovieSceneSubTrack */
+	/** Returns true if this track represents a UMovieSceneSubTrack */
 	UE_API bool IsSubsequenceTrack() const;
 
-	/** Returns true is this track represents a UMovieSceneCinematicShotTrack */
+	/** Returns true if this track represents a UMovieSceneCinematicShotTrack */
 	UE_API bool IsCinematicShotTrack() const;
-
-	/** Sets the underlying track type that this track is meant to represent */
-	UE_API void SetTrackType(ESubAssemblyTrackType InTrackType);
 
 #if WITH_EDITOR
 	/** Get the icon brush for this track, determined by the track type */
 	UE_API FName GetTrackIconBrush() const;
 #endif // WITH_EDITOR
 
-private:
 	/** Indicates the underlying track type for which this track is a placeholder */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
 	ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::CinematicShotTrack;
 };
 

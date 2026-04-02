@@ -194,7 +194,7 @@ UMovieSceneSubAssemblyTrack* FSubAssemblyTrackEditor::AddSubAssemblyTrack(ESubAs
 
 	// Regardless of the track type, a new MovieSceneSubAssemblyTrack is added to the Schema's template sequence
 	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FocusedMovieScene->AddTrack(UMovieSceneSubAssemblyTrack::StaticClass()));
-	NewTrack->SetTrackType(TrackType);
+	NewTrack->TrackType = TrackType;
 
 	if (GetSequencer().IsValid())
 	{

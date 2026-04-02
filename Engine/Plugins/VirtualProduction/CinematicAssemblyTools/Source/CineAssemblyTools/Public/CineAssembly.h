@@ -62,6 +62,7 @@ public:
 	CINEASSEMBLYTOOLS_API FGuid GetAssemblyGuid() const;
 
 	/** Get the base schema for this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API const UCineAssemblySchema* GetSchema() const;
 
 	/** Set the base schema for this assembly, only if one is not already set */

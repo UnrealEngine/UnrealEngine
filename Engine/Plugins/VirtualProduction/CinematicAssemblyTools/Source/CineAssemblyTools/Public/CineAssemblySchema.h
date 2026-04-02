@@ -76,6 +76,29 @@ public:
 	/** Get the default name for a new Assembly made from this schema */
 	CINEASSEMBLYTOOLS_API FString GetDefaultAssemblyName() const;
 
+	/** Get the default path (relative to the content root) for assemblies created from this schema */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetDefaultAssemblyPath() const;
+
+	/** Set the default path (relative to the content root) for assemblies created from this schema */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetDefaultAssemblyPath(const FString& InPath);
+
+	/** Get the list of default folder paths that will be created for assemblies made from this schema */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<FString> GetDefaultFolders() const;
+
+	/**
+	 * Add a default folder path that will be created for assemblies made from this schema.
+	 * Also adds all intermediate parent paths (e.g. adding "A/B/C" will add "A", "A/B", and "A/B/C").
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void AddDefaultFolder(const FString& FolderPath);
+
+	/** Remove a default folder path and all of its descendant folder paths. Returns true if any folders were found and removed. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API bool RemoveDefaultFolder(const FString& FolderPath);
+
 	/** Whether or not this schema can be renamed */
 	CINEASSEMBLYTOOLS_API bool SupportsRename() const;
 
@@ -86,23 +109,23 @@ public:
 
 public:
 	/** The schema name, which will be used by assemblies made from this schema as their "assembly type" */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	FString SchemaName;
 
 	/** A user-facing text description of this schema */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	FString Description;
 
 	/** The default name to be use when creating assemblies from this schema */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	FString DefaultAssemblyName;
 
 	/** Restricts assemblies made from this schema to using this Schema when picking a Parent Assembly */
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/CineAssemblyTools.CineAssemblySchema"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default", meta = (AllowedClasses = "/Script/CineAssemblyTools.CineAssemblySchema"))
 	FSoftObjectPath ParentSchema;
 
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
 
 	/** List of metadata fields that should be automatically added to assemblies made from this schema */
@@ -110,7 +133,7 @@ public:
 	TArray<FAssemblyMetadataDesc> AssemblyMetadata;
 
 	/** Template sequence, owned and managed by the schema, to use when creating the assembly as a starting point.  */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Default")
 	TObjectPtr<UCineAssembly> TemplateSequence;
 
 	/** Mark this Schema as Data-Only. Assemblies made from this Schema will have their Data-Only defaulted to this value. */

@@ -26,11 +26,6 @@ bool UMovieSceneSubAssemblyTrack::IsCinematicShotTrack() const
 	return TrackType == ESubAssemblyTrackType::CinematicShotTrack;
 }
 
-void UMovieSceneSubAssemblyTrack::SetTrackType(ESubAssemblyTrackType InTrackType)
-{
-	TrackType = InTrackType;
-}
-
 #if WITH_EDITOR
 FText UMovieSceneSubAssemblyTrack::GetDefaultDisplayName() const
 {

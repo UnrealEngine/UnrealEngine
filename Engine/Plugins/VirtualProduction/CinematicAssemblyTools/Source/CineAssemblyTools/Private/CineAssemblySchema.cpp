@@ -2,6 +2,7 @@
 
 #include "CineAssemblySchema.h"
 
+#include "Algo/Contains.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssembly.h"
@@ -92,7 +93,7 @@ void UCineAssemblySchema::PostLoad()
 		{
 			// Add a new SubAssembly Track to the TemplateSequence
 			UMovieSceneSubAssemblyTrack* SubAssemblyTrack = Cast<UMovieSceneSubAssemblyTrack>(TemplateSequenceMovieScene->AddTrack(UMovieSceneSubAssemblyTrack::StaticClass()));
-			SubAssemblyTrack->SetTrackType(ESubAssemblyTrackType::SubsequenceTrack);
+			SubAssemblyTrack->TrackType = ESubAssemblyTrackType::SubsequenceTrack;
 
 			SubAssemblyTrack->SetLocalEvalDisabled(true);
 
@@ -156,6 +157,80 @@ FString UCineAssemblySchema::GetDefaultAssemblyName() const
 		return TEXT("New") + SchemaName;
 	}
 	return DefaultAssemblyName;
+}
+
+FString UCineAssemblySchema::GetDefaultAssemblyPath() const
+{
+	return TemplateSequence ? TemplateSequence->PathRelativeToRoot.Template : FString();
+}
+
+void UCineAssemblySchema::SetDefaultAssemblyPath(const FString& InPath)
+{
+	if (TemplateSequence)
+	{
+		TemplateSequence->Modify();
+		TemplateSequence->PathRelativeToRoot.Template = InPath;
+	}
+}
+
+TArray<FString> UCineAssemblySchema::GetDefaultFolders() const
+{
+	TArray<FString> FolderPaths;
+	if (TemplateSequence)
+	{
+		FolderPaths.Reserve(TemplateSequence->DefaultFolderNames.Num());
+		Algo::Transform(TemplateSequence->DefaultFolderNames, FolderPaths, [](const FTemplateString& FolderName) { return FolderName.Template; });
+	}
+	return FolderPaths;
+}
+
+void UCineAssemblySchema::AddDefaultFolder(const FString& FolderPath)
+{
+	if (!TemplateSequence)
+	{
+		return;
+	}
+
+	TemplateSequence->Modify();
+
+	FString NormalizedPath = FolderPath;
+	NormalizedPath.RemoveFromEnd(TEXT("/"));
+
+	// Split the path into segments and add each intermediate path (e.g. "A/B/C" adds "A", "A/B", "A/B/C")
+	TArray<FString> Segments;
+	NormalizedPath.ParseIntoArray(Segments, TEXT("/"));
+
+	FString AccumulatedPath;
+	for (const FString& Segment : Segments)
+	{
+		AccumulatedPath = AccumulatedPath.IsEmpty() ? Segment : AccumulatedPath / Segment;
+
+		if (!Algo::ContainsBy(TemplateSequence->DefaultFolderNames, AccumulatedPath, &FTemplateString::Template))
+		{
+			TemplateSequence->DefaultFolderNames.Add(FTemplateString(AccumulatedPath, FText::GetEmpty()));
+		}
+	}
+}
+
+bool UCineAssemblySchema::RemoveDefaultFolder(const FString& FolderPath)
+{
+	if (!TemplateSequence)
+	{
+		return false;
+	}
+
+	TemplateSequence->Modify();
+
+	FString NormalizedPath = FolderPath;
+	NormalizedPath.RemoveFromEnd(TEXT("/"));
+
+	// Remove the folder and all descendant folders
+	const int32 NumRemoved = TemplateSequence->DefaultFolderNames.RemoveAll([&NormalizedPath](const FTemplateString& FolderName)
+		{
+			return FolderName.Template.Equals(NormalizedPath) || FolderName.Template.StartsWith(NormalizedPath + TEXT("/"));
+		});
+
+	return NumRemoved > 0;
 }
 
 bool UCineAssemblySchema::SupportsRename() const

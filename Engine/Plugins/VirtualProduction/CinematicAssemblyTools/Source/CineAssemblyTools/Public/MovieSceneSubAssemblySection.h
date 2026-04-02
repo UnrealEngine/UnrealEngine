@@ -9,7 +9,7 @@
 #define UE_API CINEASSEMBLYTOOLS_API
 
 /** Indicates how a SubAssemblySection will be used */
-UENUM()
+UENUM(BlueprintType)
 enum class ESubAssemblySectionType : uint8
 {
 	Reference, /** Section contains a reference to an existing sequence */
@@ -47,10 +47,12 @@ public:
 	UE_API bool IsCinematicShotSection() const;
 
 	/** Returns the Assembly Template object */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	UE_API UObject* GetAssemblyTemplate() const;
 
 	/** Sets the Assembly Template and updates the SequenceName to match the new template */
-	UE_API void SetAssemblyTemplate(UObject* TemplateObject);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	UE_API void SetAssemblyTemplate(UPARAM(meta = (AllowedClasses = "/Script/LevelSequence.LevelSequence, /Script/CineAssemblyTools.CineAssembly, /Script/CineAssemblyTools.CineAssemblySchema")) UObject* TemplateObject);
 
 	/** Get the name to use when creating a new SubAssembly for this section */
 	UE_API FText GetSequenceName() const;
@@ -66,15 +68,15 @@ public:
 
 public:
 	/** Indicates whether this section will be used as a reference to an existing sequence or as a template to create a new sequence */
-	UPROPERTY(EditAnywhere, Category = "Sequence")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sequence")
 	ESubAssemblySectionType SectionType = ESubAssemblySectionType::Reference;
 
 	/** The name that will be used when creating a new sequence for this section. Only applicable to Template sections */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
 	FText NewSequenceName;
 
 	/** The path (relative to the root assembly's path) where the new sequence asset for this sections should be created */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
 	FString NewSequencePath;
 
 	/** Name of the protected AssemblyTemplate property */
