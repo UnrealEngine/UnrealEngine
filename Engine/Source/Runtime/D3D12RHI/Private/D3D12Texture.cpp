@@ -2899,7 +2899,7 @@ FD3D12Texture* FD3D12DynamicRHI::CreateTextureFromResource(bool bTextureArray, b
 	FRHITextureCreateDesc CreateDesc =
 		FRHITextureCreateDesc::Create(TEXT("TextureFromResource"), Dimension)
 		.SetExtent(SizeX, SizeY)
-		.SetArraySize(SizeZ)
+		.SetArraySize(bCubeTexture ? SizeZ / 6 : SizeZ)
 		.SetFormat(Format)
 		.SetClearValue(ClearValueBinding)
 		.SetFlags(TexCreateFlags)
