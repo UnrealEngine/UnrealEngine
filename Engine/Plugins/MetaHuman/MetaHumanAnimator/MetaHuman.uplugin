@@ -171,10 +171,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "NNERuntimeCoreML",
-			"Enabled": true
-		},
-		{
 			"Name": "MeshModelingToolset",
 			"Enabled": true
 		},
