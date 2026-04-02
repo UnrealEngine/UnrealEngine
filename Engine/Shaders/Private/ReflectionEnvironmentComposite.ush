@@ -35,7 +35,6 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	OutDiffuseIBL = half4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
 
-#if ALLOW_STATIC_LIGHTING || DIFFUSE_FROM_CAPTURE
 #if REFLECTION_COMPOSITE_USE_BLENDED_REFLECTION_CAPTURES
 	// Accumulate reflections from captures affecting this tile, applying largest captures first so that the smallest ones display on top
 	LOOP
@@ -194,8 +193,6 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	// Apply indirect lighting scale while we have only accumulated reflection captures
 	ImageBasedReflections.rgb *= View.PrecomputedIndirectSpecularColorScale;
 	CompositedAverageBrightness.x *= Luminance( View.PrecomputedIndirectSpecularColorScale );
-
-#endif	// ALLOW_STATIC_LIGHTING || DIFFUSE_FROM_CAPTURE
 
 #if ENABLE_SKY_LIGHT
 #if DIFFUSE_FROM_CAPTURE
