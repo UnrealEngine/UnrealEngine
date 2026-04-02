@@ -21,6 +21,9 @@ enum class EGetObjectsFlags
 
 	/** If specified, then objects whose outers directly or indirectly have Outer as an outer are included, these are the nested objects */
 	IncludeNestedObjects = 1 << 0,
+
+	/** Whether to include Unreachable objects (unsafe, only allowed inside of the garbage collector) */
+	EvenIfUnreachable = 1 << 1
 };
 ENUM_CLASS_FLAGS(EGetObjectsFlags)
 

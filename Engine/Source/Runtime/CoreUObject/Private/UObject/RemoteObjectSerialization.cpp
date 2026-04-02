@@ -31,12 +31,6 @@ static FAutoConsoleVariableRef CVarRemoteObjectsMigrateFullHierarchy(
 	GRemoteObjectsMigrateFullHierarchy,
 	TEXT("Whether remote objects that are default subobjects should be always migrated with their parent objects"));
 
-int32 GRemoteObjectsMigrateAllSubobjects = 1;
-static FAutoConsoleVariableRef CVarRemoteObjectsMigrateAllSubobjects(
-	TEXT("ro.MigrateAllSubobjects"),
-	GRemoteObjectsMigrateAllSubobjects,
-	TEXT("Whether to collect all objects with the canonical root as outer for serialization (and not only the subobjects that are actually referenced by their root)"));
-
 int32 GResetBorrowedObjects = 1;
 static FAutoConsoleVariableRef CVarResetBorrowedObjects(
 	TEXT("ro.ResetBorrowedObjects"),
@@ -675,9 +669,7 @@ protected:
 
 			if (Info.Type == ERemoteReferenceType::IdOnly && Info.bIsSubobject && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
 			{
-				// Add subobjects of the root object to the list of objects to serialize
-				ensureMsgf(Object->IsIn(RootObject), TEXT("We're about to serialize a subobject %s which is not a subobject of a root object %s"), *Object->GetPathName(), *RootObject->GetPathName());
-				ObjectsToSerialize.Add(Object);
+				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
 		}
 	}
@@ -1399,10 +1391,16 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	{
 		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext, nullptr, &OutReferencedObjects);
 		Ar.SetMigratingRemoteObjects(true);
-		if (GRemoteObjectsMigrateAllSubobjects)
+
+		EGetObjectsFlags GetObjectsFlags = EGetObjectsFlags::IncludeNestedObjects;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (MigrationContext && MigrationContext->RemoteServerId.IsDatabase())
 		{
-			GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize());
+			GetObjectsFlags |= EGetObjectsFlags::EvenIfUnreachable;
 		}
+#endif
+		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags);
+
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());

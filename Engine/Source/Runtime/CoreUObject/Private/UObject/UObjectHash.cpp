@@ -1564,6 +1564,23 @@ static FAutoConsoleCommand ShrinkUObjectHashTablesCmd(
 	FConsoleCommandWithArgsDelegate::CreateStatic(&ShrinkUObjectHashTablesDel)
 );
 
+bool GAllowGetObjectsReturnUnreachableObjects = false;
+
+static inline void AddMandatoryInternalExclusionFlags(EInternalObjectFlags& InOutExclusionFlags)
+{
+	InOutExclusionFlags |= GetMandatoryInternalExclusionFlags();
+}
+static inline void ConditionallyRemoveUnreachableFlag(EInternalObjectFlags& InOutExclusionFlags, EGetObjectsFlags Flags)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (EnumHasAnyFlags(Flags, EGetObjectsFlags::EvenIfUnreachable))
+	{
+		checkf(GAllowGetObjectsReturnUnreachableObjects, TEXT("EGetObjectsFlags::EvenIfUnreachable specified but it's not allowed in the current context"));
+		InOutExclusionFlags &= ~(EInternalObjectFlags::Unreachable);
+	}
+#endif
+}
+
 void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Results, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
@@ -1580,7 +1597,8 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 #endif
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= GetMandatoryInternalExclusionFlags();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
 	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	int32 StartNum = Results.Num();
@@ -1647,7 +1665,8 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 #endif
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= GetMandatoryInternalExclusionFlags();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
 	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
@@ -1745,7 +1764,8 @@ void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(U
 	check(Package != nullptr);
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= GetMandatoryInternalExclusionFlags();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
 	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
