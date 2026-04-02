@@ -241,7 +241,12 @@ void PackSubstrateOut(
 						const bool bSSSMask = BSDF.bIsBottom;	// SSS and Thin can only be on the bottom layer, so ignoring bIsSimpleVolume here.
 						SubstratePixelHeader.SetHasSubsurface(bSSSMask && bHasSSS && !bIsSimpleVolume);
 
-						SubstratePixelHeader.SetComplexPathMode(bForceComplexSpecialPath ? COMPLEXPATH_MODE_SLABSPECIAL : COMPLEXPATH_MODE_SLAB);
+						// Ensure the complex path mode is not overriden with a "Slab" if a previous BSDF set it to "SlabSpecial"
+						#if SUBSTRATE_COMPLEXSPECIALPATH
+						SubstratePixelHeader.SetComplexPathMode(bForceComplexSpecialPath ? COMPLEXPATH_MODE_SLABSPECIAL : SubstratePixelHeader.GetComplexPathMode());
+						#else
+						SubstratePixelHeader.SetComplexPathMode(COMPLEXPATH_MODE_SLAB);
+						#endif
 						break;
 					}
 
