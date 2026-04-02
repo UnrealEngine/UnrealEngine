@@ -5734,8 +5734,6 @@ void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHI
 		bUpdateFeatureLevel[Material->GetFeatureLevel()] = true;
 	}
 
-	bool bFoundAnyInitializedMaterials = false;
-
 	// Iterate through all loaded material render proxies and recache their uniform expressions if needed
 	// This search does not scale well, but is only used when uploading async shader compile results
 	for (int32 FeatureLevelIndex = 0; FeatureLevelIndex < UE_ARRAY_COUNT(bUpdateFeatureLevel); ++FeatureLevelIndex)
@@ -5745,22 +5743,22 @@ void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHI
 			const ERHIFeatureLevel::Type MaterialFeatureLevel = (ERHIFeatureLevel::Type) FeatureLevelIndex;
 
 			FScopeLock Locker(&FMaterialRenderProxy::GetMaterialRenderProxyMapLock());
-			for (TSet<FMaterialRenderProxy*>::TConstIterator It(FMaterialRenderProxy::GetMaterialRenderProxyMap()); It; ++It)
+			for (FMaterialRenderProxy* MaterialProxy : FMaterialRenderProxy::GetMaterialRenderProxyMap())
 			{
-				FMaterialRenderProxy* MaterialProxy = *It;
 				const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(MaterialFeatureLevel);
 
 				// Using ContainsByHash so we can pass a raw-ptr to TMap method that wants a TRefCountPtr
 				if (Material && Material->GetRenderingThreadShaderMap() && MaterialsToUpdate.ContainsByHash(GetTypeHash(Material), Material))
 				{
 					MaterialProxy->CacheUniformExpressions(RHICmdList, true);
-					bFoundAnyInitializedMaterials = true;
 				}
 			}
 		}
 	}
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
 
 void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate)
 {
@@ -5785,7 +5783,27 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 	{
 		SetShaderMapsOnMaterialResources_RenderThread(RHICmdList, InMaterialsToUpdate);
 	});
+
+	// The parent material of some material in GetMaterialRenderProxyMap may be destroyed before SetShaderMapsOnMaterialResources_RenderThread
+	// executes. Iterate over all materials in the proxy map and bump their parent fences so that their IsReadyForFinishDestroy() will return false
+	// until the fence executes, which is after the RT task above completes.
+	// This guarantees that the parents of all materials in GetMaterialRenderProxyMap are safe from deletion while the RT task executes.
+	FScopeLock Locker(&FMaterialRenderProxy::GetMaterialRenderProxyMapLock());
+	for (FMaterialRenderProxy* Proxy : FMaterialRenderProxy::GetMaterialRenderProxyMap())
+	{
+		UMaterialInstance* MI = Cast<UMaterialInstance>(Proxy->GetMaterialInterface());
+		while (MI)
+		{
+			if (MI->Parent)
+			{
+				MI->Parent->ParentRefFence.BeginFence();
+			}
+			MI = Cast<UMaterialInstance>(MI->Parent);
+		}
+	}
 }
+
+#endif // WITH_EDITOR
 
 FMaterialParameterValue::FMaterialParameterValue(EMaterialParameterType InType, const UE::Shader::FValue& InValue)
 {
