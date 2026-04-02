@@ -68,10 +68,9 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	
 	BranchFacade.RecomputeBranchChildren();
 	
-	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
-	
 	AddPointsToSkeleton(OutGeometryCollection);
 	
+	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointPlantGradient(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointGroundGradient(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointScaleGradient(OutGeometryCollection);

@@ -63,29 +63,26 @@ void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes&
 
 void PV::AttributesHelper::ComputeNjordPixelIndex(const FComputeNjordPixelIndexAttributes& InAttributes)
 {
-	using namespace PV::PlantTraversalHelper;
+	if (!InAttributes.IsValid())
+	{
+		return;
+	}
 
-	RecursiveWalkBranches<int32>(
-		InAttributes.BranchParentNumber,
-		InAttributes.BranchChildren,
-		InAttributes.BranchNumber,
-		1, 
-		[&](int32 BranchIndex, int32& NjordPixelIndex)->EForEachResult
+	TMap<int32, TArray<int32>> BudNumberPointIndicesMap;
+	for (int32 PointIndex = 0; PointIndex < InAttributes.PointBudNumber.Num(); ++PointIndex)
+	{
+		const int32 BudNumber = InAttributes.PointBudNumber[PointIndex];
+		BudNumberPointIndicesMap.FindOrAdd(BudNumber).Add(PointIndex);
+	}
+
+	for (const auto& [BudNumber, PointIndices] : BudNumberPointIndicesMap)
+	{
+		const int32 Count = PointIndices.Num();
+		for (int32 i = 0; i < Count; ++i)
 		{
-			const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
-			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
-			for (int32 i = 0; i < BranchPoints.Num(); ++i)
-			{
-				if (bIsTrunk || i != 0)
-				{
-					InAttributes.PointNjordPixelIndex[BranchPoints[i]] = NjordPixelIndex;
-					NjordPixelIndex += 1;
-				}
-			}
-
-			return EForEachResult::Continue;
+			InAttributes.PointNjordPixelIndex[PointIndices[i]] = BudNumber + static_cast<float>(i) / Count;
 		}
-	);
+	}
 }
 
 void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAttributes& InAttributes)
@@ -948,11 +945,8 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 	});
 
 	ComputeNjordPixelIndex({
-		InAttributes.PointNjordPixelIndex,
-		InAttributes.BranchPoints,
-		InAttributes.BranchParentNumber,
-		InAttributes.BranchNumber,
-		InAttributes.BranchChildren
+		InAttributes.PointBudNumber,
+		InAttributes.PointNjordPixelIndex
 	});
 
 	ComputeLengthFromRoot({

@@ -45,37 +45,25 @@ namespace PV::AttributesHelper
 	struct FComputeNjordPixelIndexAttributes
 	{
 		PV::FPointNjordPixelIndexAttributeView PointNjordPixelIndex;
-		PV::FBranchPointsAttributeConstView BranchPoints;
-		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
-		PV::FBranchNumberAttributeConstView BranchNumber;
-		PV::FBranchChildrenAttributeConstView BranchChildren;
+		FPointBudNumberAttributeView PointBudNumber;
 
 		FComputeNjordPixelIndexAttributes(
-			PV::FPointNjordPixelIndexAttributeView InPointNjordPixelIndex,
-			PV::FBranchPointsAttributeConstView InBranchPoints,
-			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
-			PV::FBranchNumberAttributeConstView InBranchNumber,
-			PV::FBranchChildrenAttributeConstView InBranchChildren)
+			FPointBudNumberAttributeView InPointBudNumber,
+			PV::FPointNjordPixelIndexAttributeView InPointNjordPixelIndex)
 			: PointNjordPixelIndex(InPointNjordPixelIndex)
-			, BranchPoints(InBranchPoints)
-			, BranchParentNumber(InBranchParentNumber)
-			, BranchNumber(InBranchNumber)
-			, BranchChildren(InBranchChildren)
+			, PointBudNumber(InPointBudNumber)
 		{
 		}
 
 		FComputeNjordPixelIndexAttributes(FManagedArrayCollection& InCollection)
 			: PointNjordPixelIndex(PV::FPointNjordPixelIndexAttribute::FindAttribute(InCollection))
-			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
-			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
-			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
-			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
+			, PointBudNumber(FPointBudNumberAttribute::FindAttribute(InCollection))
 		{
 		}
 
 		bool IsValid() const
 		{
-			return ValidateAttributeCollection(PointNjordPixelIndex, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
+			return ValidateAttributeCollection(PointNjordPixelIndex, PointBudNumber);
 		}
 	};
 
