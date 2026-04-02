@@ -37,13 +37,14 @@ void FDataflowTemplateRegistry::RegisterTemplateFolder(
 }
 
 TArray<FDataflowTemplateOption> FDataflowTemplateRegistry::GetTemplateOptions(
-	const UClass* AssetClass) const
+	const UClass* AssetClass, bool bAddDefaultBlankOption) const
 {
 	TArray<FDataflowTemplateOption> Result;
 
 	const FSlateIcon DataflowDefaultIcon(FName("DataflowEditorStyle"), "ClassIcon.Dataflow");
 
 	// "Blank" is always the first option.
+	if (bAddDefaultBlankOption)
 	{
 		FDataflowTemplateOption& Blank = Result.AddDefaulted_GetRef();
 		Blank.DisplayName = LOCTEXT("Blank_Name",    "Blank");

@@ -225,10 +225,10 @@ namespace UE::DataflowAssetDefinitionHelpers
 	 * Asset must implement IDataflowInstanceInterface for the Template/ExistingAsset paths to take effect.
 	 * Always returns true — the picker is a single non-repeating step with no sub-dialogs.
 	 */
-	bool SetDataflowFromTemplatePicker(UObject* Asset)
+	bool SetDataflowFromTemplatePicker(UObject* Asset, bool bShowDefaultBlankOption)
 	{
 		const TArray<FDataflowTemplateOption> Templates =
-			FDataflowTemplateRegistry::Get().GetTemplateOptions(Asset->GetClass());
+			FDataflowTemplateRegistry::Get().GetTemplateOptions(Asset->GetClass(), bShowDefaultBlankOption);
 
 		const FDataflowPickerResult PickerResult = SDataflowTemplatePicker::ShowModal(
 			Templates,

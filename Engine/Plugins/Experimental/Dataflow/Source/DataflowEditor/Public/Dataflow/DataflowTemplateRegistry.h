@@ -102,7 +102,7 @@ public:
 	 * A "Blank" option is always prepended.
 	 * Queries the asset registry synchronously — call from the game thread only.
 	 */
-	TArray<FDataflowTemplateOption> GetTemplateOptions(const UClass* AssetClass) const;
+	TArray<FDataflowTemplateOption> GetTemplateOptions(const UClass* AssetClass, bool bAddDefaultBlankOption = true) const;
 
 private:
 	// Keyed by class path so we don't hold raw UClass* pointers across module reloads.

@@ -69,7 +69,7 @@ void SDataflowTemplatePicker::Construct(const FArguments& InArgs)
 			.Padding(16.f, 14.f, 16.f, 10.f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("HeaderLabel", "Choose Dataflow Setup"))
+				.Text(LOCTEXT("HeaderLabel", "Choose a Dataflow Graph template"))
 				.TextStyle(FAppStyle::Get(), "LargeText")
 			]
 
@@ -98,7 +98,7 @@ void SDataflowTemplatePicker::Construct(const FArguments& InArgs)
 			.Padding(16.f, 14.f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("OrExisting", "or pick an existing asset"))
+				.Text(LOCTEXT("OrExisting", "Or pick an existing Dataflow Graph"))
 				.TextStyle(FAppStyle::Get(), "LargeText")
 			]
 
