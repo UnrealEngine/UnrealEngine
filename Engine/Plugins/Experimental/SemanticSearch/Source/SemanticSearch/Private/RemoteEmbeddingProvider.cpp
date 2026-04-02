@@ -28,6 +28,11 @@ public:
 		RequestCompleteDelegate = MoveTemp(HttpRequest->OnProcessRequestComplete());
 		HttpRequest->OnProcessRequestComplete().BindRaw(this, &FSemanticHttpRequest::OnRequestComplete);
 		RequestOwner->Begin(this);
+	}
+
+	/** Start the HTTP request. Separated from construction so Begin() can run in the caller's DDC context. */
+	void Start()
+	{
 		HttpRequest->ProcessRequest();
 	}
 
@@ -98,6 +103,37 @@ private:
 };
 
 
+void FThrottledRequestQueue::Enqueue(TFunction<void()>&& DispatchFn)
+{
+	FScopeLock ScopeLock(&Lock);
+	if (InFlightCount < MaxConcurrent)
+	{
+		++InFlightCount;
+		DispatchFn();
+	}
+	else
+	{
+		PendingRequests.Enqueue(MoveTemp(DispatchFn));
+	}
+}
+
+void FThrottledRequestQueue::OnRequestComplete()
+{
+	TFunction<void()> Next;
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (!PendingRequests.Dequeue(Next))
+		{
+			--InFlightCount;
+		}
+		// else: InFlightCount stays the same — one finished, one starting
+	}
+	if (Next)
+	{
+		Next();
+	}
+}
+
 struct FServiceURLs
 {
 	FString EmbedURL;
@@ -136,11 +172,30 @@ static FServiceURLs ReadURLsFromConfig()
 
 FRemoteEmbeddingProvider::FRemoteEmbeddingProvider()
 	: EmbeddingDimension(0)
+	, RetryManager(MakeShared<FHttpRetrySystem::FManager>(
+		FHttpRetrySystem::RetryLimitCount(MaxRetries),
+		FHttpRetrySystem::RetryTimeoutRelativeSeconds(RetryTimeoutSeconds)))
 {
+	CaptionQueue.MaxConcurrent = MaxConcurrentCaptionRequests;
+	EmbedQueue.MaxConcurrent = MaxConcurrentEmbedRequests;
+
 	FServiceURLs URLs = ReadURLsFromConfig();
 	EmbedURL = MoveTemp(URLs.EmbedURL);
 	CaptionURL = MoveTemp(URLs.CaptionURL);
 	UE_LOG(LogSemanticSearch, Log, TEXT("RemoteEmbeddingProvider created (Embed: %s, Caption: %s)"), *EmbedURL, *CaptionURL);
+}
+
+TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FRemoteEmbeddingProvider::CreateRetryRequest() const
+{
+	FHttpRetrySystem::FRetryResponseCodes RetryResponseCodes({429, 500, 502, 503, 504});
+	FHttpRetrySystem::FRetryVerbs RetryVerbs;
+	RetryVerbs.Add(FName(TEXT("POST")));
+
+	return RetryManager->CreateRequest(
+		FHttpRetrySystem::FRetryLimitCountSetting(),
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
+		RetryResponseCodes,
+		RetryVerbs);
 }
 
 int32 FRemoteEmbeddingProvider::GetEmbeddingDimension() const
@@ -156,7 +211,7 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 	FString Boundary;
 	TArray<uint8> Body = BuildMultipartBody(Request, Boundary);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = FHttpModule::Get().CreateRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = CreateRetryRequest();
 	Http->SetURL(CaptionURL);
 	Http->SetVerb(TEXT("POST"));
 	Http->SetHeader(TEXT("Content-Type"),
@@ -168,6 +223,8 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 	Http->OnProcessRequestComplete().BindLambda(
 		[this, OnComplete = MakeShared<FOnCaptionComplete>(MoveTemp(InOnComplete))](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
 		{
+			CaptionQueue.OnRequestComplete();
+
 			FCaptionResponse Response;
 
 			if (!bConnected || !Resp.IsValid())
@@ -225,15 +282,15 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 			OnComplete->operator()(MoveTemp(Response));
 		});
 
-
 	if (RequestOwner)
 	{
-		//  use ref counting to delete itself
-		new FSemanticHttpRequest(Http, *RequestOwner);
+		// Create DDC request wrapper immediately so Begin() runs in the caller's barrier context
+		auto* DdcRequest = new FSemanticHttpRequest(Http, *RequestOwner);
+		CaptionQueue.Enqueue([DdcRequest]() { DdcRequest->Start(); });
 	}
 	else
 	{
-		Http->ProcessRequest();
+		CaptionQueue.Enqueue([Http]() { Http->ProcessRequest(); });
 	}
 }
 
@@ -249,7 +306,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&PayloadStr);
 	FJsonSerializer::Serialize(Payload, Writer);
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = FHttpModule::Get().CreateRequest();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = CreateRetryRequest();
 	Http->SetURL(EmbedURL);
 	Http->SetVerb(TEXT("POST"));
 	Http->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
@@ -260,6 +317,8 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 	Http->OnProcessRequestComplete().BindLambda(
 		[this, OnComplete = MakeShared<FOnEmbeddingComplete>(MoveTemp(InOnComplete))](FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
 		{
+			EmbedQueue.OnRequestComplete();
+
 			FEmbeddingResponse Response;
 
 			if (!bConnected || !Resp.IsValid())
@@ -337,12 +396,12 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 
 	if (RequestOwner)
 	{
-		//  use ref counting to delete itself
-		new FSemanticHttpRequest(Http, *RequestOwner);
+		auto* DdcRequest = new FSemanticHttpRequest(Http, *RequestOwner);
+		EmbedQueue.Enqueue([DdcRequest]() { DdcRequest->Start(); });
 	}
 	else
 	{
-		Http->ProcessRequest();
+		EmbedQueue.Enqueue([Http]() { Http->ProcessRequest(); });
 	}
 }
 

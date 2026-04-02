@@ -4,11 +4,32 @@
 
 #include "Interfaces/IEmbeddingProvider.h"
 #include "HttpModule.h"
+#include "HttpRetrySystem.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
+#include "Containers/Queue.h"
 
 namespace UE::SemanticSearch::Private
 {
+
+/**
+ * Async-friendly concurrency limiter for HTTP requests.
+ * Limits the number of in-flight requests and queues excess for later dispatch.
+ */
+struct FThrottledRequestQueue
+{
+	FCriticalSection Lock;
+	TQueue<TFunction<void()>> PendingRequests;
+	int32 InFlightCount = 0;
+	int32 MaxConcurrent = 8;
+
+	/** Try to dispatch a request. If at capacity, queues it for later. */
+	void Enqueue(TFunction<void()>&& DispatchFn);
+
+	/** Called when a request completes. Dispatches next queued request if any. */
+	void OnRequestComplete();
+};
+
 /**
  *  Remote embedding provider that communicates with MLS backend services.
  *
@@ -28,10 +49,23 @@ private:
 	/** Build multipart/form-data body.*/
 	TArray<uint8> BuildMultipartBody(const FCaptionRequest& Request, FString& OutBoundary) const;
 
+	/** Create an HTTP request with retry configuration. */
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRetryRequest() const;
+
 	static constexpr const TCHAR* TaskPreset = TEXT("UE_ASSET_TAG_AND_CAPTION_V1");
 
 	FString EmbedURL;
 	FString CaptionURL;
 	TAtomic<int32> EmbeddingDimension;
+
+	/** HTTP retry configuration */
+	int32 MaxRetries = 3;
+	double RetryTimeoutSeconds = 120.0;
+	int32 MaxConcurrentCaptionRequests = 1500;
+	int32 MaxConcurrentEmbedRequests = 400;
+
+	TSharedRef<FHttpRetrySystem::FManager> RetryManager;
+	FThrottledRequestQueue CaptionQueue;
+	FThrottledRequestQueue EmbedQueue;
 };
 }
