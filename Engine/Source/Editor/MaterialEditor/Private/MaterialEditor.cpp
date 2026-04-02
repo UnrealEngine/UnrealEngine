@@ -33,7 +33,6 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialEditor/PreviewMaterial.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -355,6 +354,16 @@ int32 FMatExpressionPreview::CompilePropertyAndSetMaterialProperty(EMaterialProp
 		const int32 OutputIndex = 0;
 		int32 PreviewCodeChunk = INDEX_NONE;
 		PreviewCodeChunk = Expression->CompilePreview(Compiler, OutputIndex);
+
+		if (PreviewCodeChunk != INDEX_NONE)
+		{
+			const EMaterialValueType CompiledType = Compiler->GetType(PreviewCodeChunk);
+			CompiledPreviewNumChannels = static_cast<int32>(GetNumComponents(MakeNonLWCType(CompiledType)));
+		}
+		else
+		{
+			CompiledPreviewNumChannels = 0;
+		}
 
 		// Get back into gamma corrected space, as DrawTile does not do this adjustment.
 		Ret = Compiler->Power(Compiler->Max(PreviewCodeChunk, Compiler->Constant(0)), Compiler->Constant(1.f / 2.2f));

@@ -176,9 +176,12 @@ public:
 
 	float UnrelatedNodesOpacity;
 
+	int32 GetCompiledPreviewNumChannels() const { return CompiledPreviewNumChannels; }
+
 private:
 	TWeakObjectPtr<UMaterialExpression> Expression;
 	FGuid Id;
+	mutable int32 CompiledPreviewNumChannels = 0;
 };
 
 /** Wrapper for each material expression, including a trimmed name */

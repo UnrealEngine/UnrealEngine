@@ -41,11 +41,16 @@ public:
 	virtual FIntPoint GetSize() const override;
 	virtual class FSlateShaderResource* GetViewportRenderTargetTexture() const override {return NULL;}
 	virtual bool RequiresVsync() const override {return false;}
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	/** Material node to get expression preview from */
 	UMaterialGraphNode* MaterialNode;
 	/** Custom Slate Element to display the preview */
 	FThreadSafePreviewPtr PreviewElement;
+	/** The current UV we are hovered over, if any. */
+	TOptional<FVector2D> HoveredUV;
 private:
 	/**
 	 * Updates the expression preview render proxy from a graph node
@@ -57,7 +62,7 @@ class FPreviewElement : public ICustomSlateElement
 {
 public:
 	FPreviewElement();
-	~FPreviewElement();
+	virtual ~FPreviewElement() = default;
 
 	/**
 	 * Sets up the canvas for rendering
@@ -66,28 +71,56 @@ public:
 	 * @param	InClippingRect			How to clip the canvas tile
 	 * @param	InGraphNode				The graph node for the material preview
 	 * @param	bInIsRealtime			Whether preview is using realtime values
+	 * @param	bInShouldReadback		Whether we should readback the render target data or not
 	 *
 	 * @return	Whether there is anything to render
 	 */
-	bool BeginRenderingCanvas( const FIntRect& InCanvasRect, const FIntRect& InClippingRect, UMaterialGraphNode* InGraphNode, bool bInIsRealtime );
+	bool BeginRenderingCanvas(const FIntRect& InCanvasRect, const FIntRect& InClippingRect, UMaterialGraphNode* InGraphNode, bool bInIsRealtime, bool bInShouldReadback);
 
 	/**
 	 * Updates the expression preview render proxy from a graph node on the render thread
 	 */
 	void UpdateExpressionPreview(UMaterialGraphNode* PreviewNode);
+
+	/**
+	 * Returns the readback value at the provided coordinated, unset if no readback data existss.
+	 */
+	 TOptional<FLinearColor> GetReadbackValue(const FVector2D& UV) const;
+
+	 /**
+	  * Clear any pending readbacks that may be in flight to ensure we don't read stale data later.
+	  */
+	 void ClearReadback();
+
 private:
 	/**
 	 * ICustomSlateElement interface 
 	 */
 	virtual void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPassInputs& Inputs) override;
 
+	void Readback_RenderThread(FRDGBuilder& GraphBuilder);
+
 private:
 	/** Render target that the canvas renders to */
-	class FSlateMaterialPreviewRenderTarget* RenderTarget;
+	TUniquePtr<class FSlateMaterialPreviewRenderTarget> RenderTarget;
 	/** Render proxy for the expression preview */
-	FMaterialRenderProxy* ExpressionPreview;
+	FMaterialRenderProxy* ExpressionPreview = nullptr;
 	/** Whether preview is using realtime values */
-	bool bIsRealtime;
+	bool bIsRealtime = false;
+
+	/** Used on the render thread to determine if we should readback the data or not. */
+	bool bShouldReadback = false;
+	/** Used on the render thread to determine if we have a readback in flight or not. */
+	bool bReadbackPending = false;
+	/** Readback render target, different from the regular render target as we need float range */
+	TUniquePtr<class FSlateMaterialPreviewRenderTarget> ReadbackRenderTarget;
+	/** Readback primitive */
+	TUniquePtr<class FRHIGPUTextureReadback> GPUTextureReadback;
+
+	static constexpr int32 ReadbackDimension = 128;
+
+	mutable UE::FMutex ReadbackDataGuard;
+	TArray<FFloat16Color> ReadbackData;
 };
 
 template<>
@@ -135,6 +168,9 @@ protected:
 
 	/** Returns text to over lay over the expression preview viewport */
 	UE_API FText ExpressionPreviewOverlayText() const;
+
+	/** Returns text to over lay as the tooltip value text */
+	UE_API FText ExpressionPreviewValueText() const;
 
 	/** Called when we click to preview node button */
 	UE_API FReply OnTogglePreviewClicked();
