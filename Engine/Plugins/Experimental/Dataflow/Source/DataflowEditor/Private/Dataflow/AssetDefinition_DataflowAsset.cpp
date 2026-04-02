@@ -380,6 +380,58 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	static void ExecuteSetDataflow(const FToolMenuContext& InContext)
+	{
+		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
+			if (!SelectedAssets.IsEmpty())
+			{
+				for (UObject* SelectedAsset : SelectedAssets)
+				{
+					if (SelectedAsset)
+					{
+						UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(SelectedAsset);
+					}
+				}
+			}
+		}
+	}
+
+	static bool CanExecuteSetDataflow(const FToolMenuContext& InContext)
+	{
+		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
+			// only enable when one asset is selected because this will open a dialog box for each of them 
+			return (SelectedAssets.Num() == 1);
+		}
+		return false;
+	}
+
+	void RegisterSetDataflowAssetMenu(UClass* AssetClass)
+	{
+		UToolMenus::RegisterStartupCallback(
+			FSimpleMulticastDelegate::FDelegate::CreateLambda([AssetClass]()
+				{
+					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(AssetClass);
+					FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+					{
+						const TAttribute<FText> Label = LOCTEXT("SetDataflow_Label", "Set Dataflow...");
+						const TAttribute<FText> ToolTip = LOCTEXT("SetDataflow_Tooltip", "Select and set a dataflow graph for this asset. This will open the dataflow template selection dialog.");
+						const TAttribute<FSlateIcon> Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+
+						FToolUIAction UIAction;
+						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteSetDataflow);
+						UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteSetDataflow);
+						Section.AddMenuEntry("Dataflow_SetDataflow", Label, ToolTip, Icon, UIAction);
+					}
+				}));
+	}
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	static void ExecuteReEvaluateDataflow(const FToolMenuContext& InContext)
 	{
 		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))

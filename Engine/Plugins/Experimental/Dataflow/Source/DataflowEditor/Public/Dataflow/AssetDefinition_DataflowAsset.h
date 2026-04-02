@@ -45,6 +45,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 	// Register a entry on the asset menu that will embed an external dataflow in the selected asset
 	DATAFLOWEDITOR_API void RegisterEmbedDataflowAssetMenu(UClass* AssetClass);
 
+	// Register a entry on the asset menu that will set a dataflow asset for the selected asset
+	DATAFLOWEDITOR_API void RegisterSetDataflowAssetMenu(UClass* AssetClass);
+
 	// Register a entry on the asset menu that will Re-Evaluate the assoiated dataflow for the selected asset
 	DATAFLOWEDITOR_API void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass);
 
@@ -66,6 +69,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 	{ \
 		static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []() \
 		{ \
+			UE::DataflowAssetDefinitionHelpers::RegisterSetDataflowAssetMenu(AssetClassType::StaticClass()); \
 			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(AssetClassType::StaticClass()); \
 			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(AssetClassType::StaticClass()); \
 		}); \
