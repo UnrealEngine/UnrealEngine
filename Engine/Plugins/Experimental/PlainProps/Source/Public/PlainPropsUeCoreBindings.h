@@ -643,7 +643,7 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 //////////////////////////////////////////////////////////////////////////
 
 template <Enumeration E>
-struct TEnumAsByteBinding : ICustomBinding
+struct TAuxEnumAsByteBinding : ICustomBinding
 {
 	using Type = TEnumAsByte<E>;
 
@@ -651,29 +651,25 @@ struct TEnumAsByteBinding : ICustomBinding
 	const FEnumId				EnumId;
 
 	template<class Ids>
-	TEnumAsByteBinding(TCustomSpecifier<Ids, 1>& Spec)
+	TAuxEnumAsByteBinding(TCustomSpecifier<Ids, 1>& Spec)
 	: MemberIds{Ids::IndexMember("Value")}
 	, EnumId(GetEnumId<Ids, E>())
 	{
 		Spec.Members[0] = Specify<E>(EnumId);
 	}
 
-	inline void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
+	void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
 	{
 		Dst.AddEnum(MemberIds[0], EnumId, Src.GetValue());
 	}
 		
-	inline void Load(TEnumAsByte<E>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	void Load(TEnumAsByte<E>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 	{
 		FMemberLoader Members(Src);
 		Dst = Members.GrabLeaf().As<E>();
 	}
 
-	template<typename ContextType>
-	bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, ContextType& Ctx) const
-	{
-		return A != B;
-	}
+	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext& Ctx) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1356,9 +1352,10 @@ struct TCustomBind<TPair<K, V>>
 template<Enumeration E>
 struct TOccupancyOf<TEnumAsByte<E>> : FRequireAll {};
 
-template<Enumeration E> struct TCustomBind<TEnumAsByte<E>>
+template<Enumeration E> requires (requires { CttiOfPtr((E*)nullptr); })
+struct TCustomBind<TEnumAsByte<E>>
 {
-	using Type = UE::TEnumAsByteBinding<E>;
+	using Type = UE::TAuxEnumAsByteBinding<E>;
 };
 
 template<typename... Ts>

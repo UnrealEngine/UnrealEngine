@@ -234,6 +234,32 @@ using TScopedDefaultUClassBinding = TScopedUClassBinding<T, FDefaultRuntime, Cus
 
 //////////////////////////////////////////////////////////////////////////
 
+template <Enumeration E>
+struct TUEnumAsByteBinding : ICustomBinding
+{
+	using Type = TEnumAsByte<E>;
+
+	const FMemberId				MemberIds[1];
+	const FEnumId				EnumId;
+
+	template<class Ids>
+	TUEnumAsByteBinding(TPropertySpecifier<1>& Spec)
+	: MemberIds{GUE.Members.Value}
+	, EnumId(GetEnumId<Ids, E>())
+	{
+		static_assert(sizeof(Type) == 1);
+		Spec.Members[0] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, EnumId);
+	}
+
+	void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
+	{
+		Dst.AddEnum(MemberIds[0], EnumId, Src.GetIntValue());
+	}
+	static void Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext&) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
 struct FFieldPathBinding : ICustomBinding
 {
 	using Type = FFieldPath;
@@ -312,6 +338,9 @@ struct FReferencePropertyBinding : ICustomBinding
 
 namespace PlainProps
 {
+template<Enumeration E> requires (requires { StaticEnum<E>(); })
+struct TCustomBind<TEnumAsByte<E>> { using Type = UE::TUEnumAsByteBinding<E>; };
+
 template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };
