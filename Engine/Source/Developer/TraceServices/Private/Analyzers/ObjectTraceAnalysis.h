@@ -23,6 +23,7 @@ private:
 		RouteId_ObjectSpec,
 		RouteId_VerseExtraSpec,
 		RouteId_ResourceSizeExtraSpec,
+		RouteId_TotalResourceSizeExtraSpec,
 		RouteId_FieldExtraSpec,
 		RouteId_StructExtraSpec,
 		RouteId_ClassExtraSpec,

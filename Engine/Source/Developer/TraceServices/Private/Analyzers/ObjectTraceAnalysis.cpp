@@ -37,6 +37,7 @@ void FObjectAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(ObjectSpec);
 	ROUTE_EVENT(VerseExtraSpec);
 	ROUTE_EVENT(ResourceSizeExtraSpec);
+	ROUTE_EVENT(TotalResourceSizeExtraSpec);
 	ROUTE_EVENT(FieldExtraSpec);
 	ROUTE_EVENT(StructExtraSpec);
 	ROUTE_EVENT(ClassExtraSpec);
@@ -332,11 +333,8 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		uint32 Id = EventData.GetValue<uint32>("Id");
 		uint64 SystemMemoryBytes = EventData.GetValue<uint64>("SystemMemoryBytes");
 		uint64 VideoMemoryBytes = EventData.GetValue<uint64>("VideoMemoryBytes");
-		uint64 TotalSystemMemoryBytes = EventData.GetValue<uint64>("TotalSystemMemoryBytes");
-		uint64 TotalVideoMemoryBytes = EventData.GetValue<uint64>("TotalVideoMemoryBytes");
 
-		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SystemMemoryBytes=%llu (Total=%llu), VideoMemoryBytes=%llu (Total=%llu)",
-			Id, SystemMemoryBytes, TotalSystemMemoryBytes, VideoMemoryBytes, TotalVideoMemoryBytes);
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SystemMemoryBytes=%llu, VideoMemoryBytes=%llu", Id, SystemMemoryBytes, VideoMemoryBytes);
 
 		FProviderEditScopeLock _(EditableProvider);
 		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
@@ -344,8 +342,34 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		{
 			Object->SystemMemoryBytes = SystemMemoryBytes;
 			Object->VideoMemoryBytes = VideoMemoryBytes;
-			Object->TotalSystemMemoryBytes = TotalSystemMemoryBytes;
-			Object->TotalVideoMemoryBytes = TotalVideoMemoryBytes;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_TotalResourceSizeExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("TotalResourceSizeExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+		uint64 SystemMemoryBytes = EventData.GetValue<uint64>("SystemMemoryBytes");
+		uint64 VideoMemoryBytes = EventData.GetValue<uint64>("VideoMemoryBytes");
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SystemMemoryBytes=%llu, VideoMemoryBytes=%llu", Id, SystemMemoryBytes, VideoMemoryBytes);
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->TotalSystemMemoryBytes = SystemMemoryBytes;
+			Object->TotalVideoMemoryBytes = VideoMemoryBytes;
 		}
 		else
 		{

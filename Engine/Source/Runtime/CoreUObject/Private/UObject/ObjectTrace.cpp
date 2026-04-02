@@ -62,8 +62,12 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, ResourceSizeExtraSpec, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SystemMemoryBytes) // exclusive estimated system memory
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, VideoMemoryBytes) // exclusive estimated video memory
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, TotalSystemMemoryBytes) // inclusive estimated system memory
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, TotalVideoMemoryBytes) // inclusive estimated video memory
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, TotalResourceSizeExtraSpec, NoSync)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SystemMemoryBytes) // inclusive estimated system memory
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, VideoMemoryBytes) // inclusive estimated video memory
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, FieldExtraSpec, NoSync)
@@ -247,7 +251,6 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object)
 	}
 
 	constexpr bool bTraceResourceSize = true;
-	constexpr bool bTraceTotalResourceSize = false; // very slow (~20s / 1M objects) !!!
 	if (bTraceResourceSize)
 	{
 		// Exclusive Estimated (System/Video) Memory Size
@@ -256,25 +259,30 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object)
 		SIZE_T SystemMemoryBytes = ResourceSize.GetDedicatedSystemMemoryBytes();
 		SIZE_T VideoMemoryBytes = ResourceSize.GetDedicatedVideoMemoryBytes();
 
-		if (SystemMemoryBytes || VideoMemoryBytes)
+		if (SystemMemoryBytes != 0 || VideoMemoryBytes != 0)
 		{
-			// Inclusive Estimated (System/Video) Memory Size
-			SIZE_T TotalSystemMemoryBytes = 0;
-			SIZE_T TotalVideoMemoryBytes = 0;
-			if (bTraceTotalResourceSize)
-			{
-				FResourceSizeEx TotalResourceSize(EResourceSizeMode::EstimatedTotal);
-				Obj->GetResourceSizeEx(TotalResourceSize);
-				TotalSystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes();
-				TotalVideoMemoryBytes = TotalResourceSize.GetDedicatedVideoMemoryBytes();
-			}
-
 			UE_TRACE_MINIMAL_LOG(CoreUObject, ResourceSizeExtraSpec, CoreUObjectChannel)
 				<< ResourceSizeExtraSpec.Id(Id)
 				<< ResourceSizeExtraSpec.SystemMemoryBytes(SystemMemoryBytes)
-				<< ResourceSizeExtraSpec.VideoMemoryBytes(VideoMemoryBytes)
-				<< ResourceSizeExtraSpec.TotalSystemMemoryBytes(TotalSystemMemoryBytes)
-				<< ResourceSizeExtraSpec.TotalVideoMemoryBytes(TotalVideoMemoryBytes);
+				<< ResourceSizeExtraSpec.VideoMemoryBytes(VideoMemoryBytes);
+		}
+	}
+
+	constexpr bool bTraceTotalResourceSize = false; // very slow (~20s / 1M objects) !!!
+	if (bTraceTotalResourceSize)
+	{
+		// Inclusive Estimated (System/Video) Memory Size
+		FResourceSizeEx TotalResourceSize(EResourceSizeMode::EstimatedTotal);
+		Obj->GetResourceSizeEx(TotalResourceSize);
+		SIZE_T SystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes();
+		SIZE_T VideoMemoryBytes = TotalResourceSize.GetDedicatedVideoMemoryBytes();
+
+		if (SystemMemoryBytes != 0 || VideoMemoryBytes != 0)
+		{
+			UE_TRACE_MINIMAL_LOG(CoreUObject, TotalResourceSizeExtraSpec, CoreUObjectChannel)
+				<< TotalResourceSizeExtraSpec.Id(Id)
+				<< TotalResourceSizeExtraSpec.SystemMemoryBytes(SystemMemoryBytes)
+				<< TotalResourceSizeExtraSpec.VideoMemoryBytes(VideoMemoryBytes);
 		}
 	}
 
