@@ -493,14 +493,15 @@ bool FJsonStringifyImpl::TryWriteInstanceDataObjectProperties(const UObject* For
 void FJsonStringifyImpl::WriteIndirectlyReferencedContainedObjects(const UObject* ForObject)
 {
 	TArray<const UObject*> UnwrittenInners;
-	// @todo: naive implementation - is looping over every object here too slow?
-	for (const UObject* ObjectToExport : ObjectsToExport)
-	{
-		if (ObjectToExport->GetOuter() == ForObject && !ObjectsExported.Contains(ObjectToExport))
-		{
-			UnwrittenInners.Add(ObjectToExport);
-		}
-	}
+	ForEachObjectWithOuter(ForObject, 
+		[this, &UnwrittenInners](UObject* ObjectToExport)
+		{	
+			if(ObjectsToExport.Contains(ObjectToExport) && !ObjectsExported.Contains(ObjectToExport))
+			{
+				UnwrittenInners.Add(ObjectToExport);
+			}
+		},
+		EGetObjectsFlags::None, RF_Transient);
 
 	if (UnwrittenInners.Num() == 0)
 	{
