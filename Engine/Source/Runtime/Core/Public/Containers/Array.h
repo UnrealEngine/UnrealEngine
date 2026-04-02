@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -765,7 +764,7 @@ namespace UE::Core::Private
  *
  **/
 template<typename InElementType, typename InAllocatorType>
-class AUTORTFM_INFER TArray
+class TArray
 {
 	template <typename OtherInElementType, typename OtherAllocator>
 	friend class TArray;

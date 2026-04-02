@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
@@ -521,7 +520,7 @@ class TScriptSparseArray;
  *
  **/
 template<typename InElementType, typename Allocator /*= FDefaultSparseArrayAllocator */>
-class AUTORTFM_INFER TSparseArray : public TSparseArrayBase<sizeof(InElementType), alignof(InElementType), Allocator>
+class TSparseArray : public TSparseArrayBase<sizeof(InElementType), alignof(InElementType), Allocator>
 {
 	using SuperType = TSparseArrayBase<sizeof(InElementType), alignof(InElementType), Allocator>;
 	using ElementType = InElementType;

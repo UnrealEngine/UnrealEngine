@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Serialization/MemoryLayout.h"
 #include "Templates/MemoryOps.h"
@@ -38,7 +37,7 @@ struct BaseKeyFuncs
  * A default implementation of the KeyFuncs used by TSet which uses the element as a key.
  */
 template<typename ElementType,bool bInAllowDuplicateKeys /*= false*/>
-struct AUTORTFM_INFER DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateKeys>
+struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateKeys>
 {
 	typedef typename TTypeTraits<ElementType>::ConstPointerType KeyInitType;
 	typedef typename TCallTraits<ElementType>::ParamType ElementInitType;
@@ -85,7 +84,7 @@ struct AUTORTFM_INFER DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bIn
 /** This is used to provide type specific behavior for a move which will destroy B. */
 /** Should be in UnrealTemplate but isn't for Clang build reasons - will move later */
 template<typename T>
-AUTORTFM_INFER inline void MoveByRelocate(T& A, T& B)
+inline void MoveByRelocate(T& A, T& B)
 {
 	// Destruct the previous value of A.
 	A.~T();

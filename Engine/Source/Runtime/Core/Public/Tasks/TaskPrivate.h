@@ -863,7 +863,7 @@ protected:
 
 		// a specialization for tasks that don't return results
 		template<typename TaskBodyType>
-		class AUTORTFM_INFER TExecutableTaskBase<TaskBodyType, typename TEnableIf<std::is_same_v<TInvokeResult_T<TaskBodyType>, void>>::Type> : public FTaskBase
+		class TExecutableTaskBase<TaskBodyType, typename TEnableIf<std::is_same_v<TInvokeResult_T<TaskBodyType>, void>>::Type> : public FTaskBase
 		{
 			UE_NONCOPYABLE(TExecutableTaskBase);
 

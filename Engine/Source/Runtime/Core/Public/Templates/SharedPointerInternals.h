@@ -340,7 +340,7 @@ namespace SharedPointerInternals
 	// it stores the custom deleter as a member to allow a function pointer to be used as a custom deleter (a function pointer can't 
 	// be a base class)
 	template <typename DeleterType, bool bIsZeroSize = std::is_empty_v<DeleterType>>
-	struct AUTORTFM_INFER TDeleterHolder : private DeleterType
+	struct TDeleterHolder : private DeleterType
 	{
 		explicit TDeleterHolder(DeleterType&& Arg)
 			: DeleterType(MoveTemp(Arg))
@@ -355,7 +355,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename DeleterType>
-	struct AUTORTFM_INFER TDeleterHolder<DeleterType, false>
+	struct TDeleterHolder<DeleterType, false>
 	{
 		explicit TDeleterHolder(DeleterType&& Arg)
 			: Deleter(MoveTemp(Arg))
@@ -373,7 +373,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename ObjectType, typename DeleterType, ESPMode Mode>
-	class AUTORTFM_INFER TReferenceControllerWithDeleter : private TDeleterHolder<DeleterType>, public TReferenceControllerBase<Mode>
+	class TReferenceControllerWithDeleter : private TDeleterHolder<DeleterType>, public TReferenceControllerBase<Mode>
 	{
 	public:
 		explicit TReferenceControllerWithDeleter(ObjectType* InObject, DeleterType&& Deleter)
@@ -397,7 +397,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename ObjectType, ESPMode Mode>
-	class AUTORTFM_INFER TIntrusiveReferenceController : public TReferenceControllerBase<Mode>
+	class TIntrusiveReferenceController : public TReferenceControllerBase<Mode>
 	{
 	public:
 		template <typename... ArgTypes>
@@ -448,7 +448,7 @@ namespace SharedPointerInternals
 
 	/** Deletes an object via the standard delete operator */
 	template <typename Type>
-	struct AUTORTFM_INFER DefaultDeleter
+	struct DefaultDeleter
 	{
 		UE_FORCEINLINE_HINT void operator()(Type* Object) const
 		{
@@ -458,21 +458,21 @@ namespace SharedPointerInternals
 
 	/** Creates a reference controller which just calls delete */
 	template <ESPMode Mode, typename ObjectType>
-	AUTORTFM_INFER inline TReferenceControllerBase<Mode>* NewDefaultReferenceController(ObjectType* Object)
+	inline TReferenceControllerBase<Mode>* NewDefaultReferenceController(ObjectType* Object)
 	{
 		return new TReferenceControllerWithDeleter<ObjectType, DefaultDeleter<ObjectType>, Mode>(Object, DefaultDeleter<ObjectType>());
 	}
 
 	/** Creates a custom reference controller with a specified deleter */
 	template <ESPMode Mode, typename ObjectType, typename DeleterType>
-	AUTORTFM_INFER inline TReferenceControllerBase<Mode>* NewCustomReferenceController(ObjectType* Object, DeleterType&& Deleter)
+	inline TReferenceControllerBase<Mode>* NewCustomReferenceController(ObjectType* Object, DeleterType&& Deleter)
 	{
 		return new TReferenceControllerWithDeleter<ObjectType, typename TRemoveReference<DeleterType>::Type, Mode>(Object, Forward<DeleterType>(Deleter));
 	}
 
 	/** Creates an intrusive reference controller */
 	template <ESPMode Mode, typename ObjectType, typename... ArgTypes>
-	AUTORTFM_INFER inline TIntrusiveReferenceController<ObjectType, Mode>* NewIntrusiveReferenceController(ArgTypes&&... Args)
+	inline TIntrusiveReferenceController<ObjectType, Mode>* NewIntrusiveReferenceController(ArgTypes&&... Args)
 	{
 		return new TIntrusiveReferenceController<ObjectType, Mode>(Forward<ArgTypes>(Args)...);
 	}

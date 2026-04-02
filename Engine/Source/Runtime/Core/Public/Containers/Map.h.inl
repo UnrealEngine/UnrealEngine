@@ -25,7 +25,7 @@
  *    the cache misses of reading key data and doing the hashing *before* acquiring the lock.
  **/
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-class AUTORTFM_INFER TMAPBASE
+class TMAPBASE
 {
 	template <typename OtherKeyType, typename OtherValueType, typename OtherSetAllocator, typename OtherKeyFuncs>
 	friend class TMAPBASE;
@@ -1019,7 +1019,7 @@ public:
 
 /** The base type of sortable maps. */
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-class AUTORTFM_INFER TSORTABLEMAPBASE : public TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>
+class TSORTABLEMAPBASE : public TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>
 {
 protected:
 	typedef TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
@@ -1176,7 +1176,7 @@ private:
 
 /** A TMAPBASE specialization that only allows a single value associated with each key.*/
 template<typename InKeyType, typename InValueType, typename SetAllocator /*= FDefaultSetAllocator*/, typename KeyFuncs /*= TDefaultMapHashableKeyFuncs<KeyType,ValueType,false>*/>
-class AUTORTFM_INFER TMAP : public TSORTABLEMAPBASE<InKeyType, InValueType, SetAllocator, KeyFuncs>
+class TMAP : public TSORTABLEMAPBASE<InKeyType, InValueType, SetAllocator, KeyFuncs>
 {
 	template <typename, typename>
 	friend class TScriptMap;

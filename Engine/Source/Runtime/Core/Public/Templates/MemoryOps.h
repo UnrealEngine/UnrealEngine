@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -54,7 +53,7 @@ FORCENOINLINE void DefaultConstructItems(void* Address, SizeType Count)
  * @note: This function is optimized for values of T, and so will not dynamically dispatch destructor calls if T's destructor is virtual.
  */
 template <typename ElementType>
-AUTORTFM_INFER FORCEINLINE constexpr void DestructItem(ElementType* Element)
+FORCEINLINE constexpr void DestructItem(ElementType* Element)
 {
 	if constexpr (sizeof(ElementType) == 0)
 	{
@@ -79,12 +78,12 @@ AUTORTFM_INFER FORCEINLINE constexpr void DestructItem(ElementType* Element)
  */
 template <typename ElementType, typename SizeType>
 	requires (sizeof(ElementType) > 0 && std::is_trivially_destructible_v<ElementType>) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
-AUTORTFM_INFER FORCEINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
+FORCEINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
 {
 }
 template <typename ElementType, typename SizeType>
 	requires (sizeof(ElementType) > 0 && !std::is_trivially_destructible_v<ElementType>) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
-AUTORTFM_INFER FORCENOINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
+FORCENOINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
 {
 	while (Count)
 	{
@@ -115,7 +114,7 @@ FORCEINLINE void ConstructItems(void* Dest, const SourceElementType* Source, Siz
 }
 template <typename DestinationElementType, typename SourceElementType, typename SizeType>
 	requires (sizeof(DestinationElementType) > 0 && sizeof(SourceElementType) > 0 && !::TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
-AUTORTFM_INFER FORCENOINLINE void ConstructItems(void* Dest, const SourceElementType* Source, SizeType Count)
+FORCENOINLINE void ConstructItems(void* Dest, const SourceElementType* Source, SizeType Count)
 {
 	while (Count)
 	{
@@ -141,7 +140,7 @@ FORCEINLINE void CopyAssignItems(ElementType* Dest, const ElementType* Source, S
 }
 template <typename ElementType, typename SizeType>
 	requires (sizeof(ElementType) > 0 && !std::is_trivially_copy_assignable_v<ElementType>) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
-AUTORTFM_INFER FORCENOINLINE void CopyAssignItems(ElementType* Dest, const ElementType* Source, SizeType Count)
+FORCENOINLINE void CopyAssignItems(ElementType* Dest, const ElementType* Source, SizeType Count)
 {
 	while (Count)
 	{
@@ -160,7 +159,7 @@ AUTORTFM_INFER FORCENOINLINE void CopyAssignItems(ElementType* Dest, const Eleme
  * @param	Source		A pointer to the first item to relocate.
  */
 template <typename DestinationElementType, typename SourceElementType, typename SizeType>
-AUTORTFM_INFER FORCEINLINE void RelocateConstructItem(void* Dest, const SourceElementType* Source)
+FORCEINLINE void RelocateConstructItem(void* Dest, const SourceElementType* Source)
 {
 	if constexpr (sizeof(DestinationElementType) == 0 || sizeof(SourceElementType) == 0)
 	{

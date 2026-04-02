@@ -4,7 +4,6 @@
 #error "SparseSet.h.inl should only be included after defining UE_TSPARSE_SET"
 #endif
 
-#include "AutoRTFM/Defines.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/SetUtilities.h"
@@ -56,7 +55,7 @@ template<
 	typename KeyFuncs /*= DefaultKeyFuncs<ElementType>*/,
 	typename Allocator /*= FDefaultSparseSetAllocator*/
 	>
-class AUTORTFM_INFER UE_TSPARSE_SET
+class UE_TSPARSE_SET
 {
 public:
 	typedef InElementType ElementType;

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -45,7 +44,7 @@ namespace UE::Core::Private
  * Otherwise GetValue() is not meaningful.
  */
 template<typename OptionalType>
-struct AUTORTFM_INFER TOptional
+struct TOptional
 {
 private:
 	using FOptional = UE::Core::Private::FOptional;

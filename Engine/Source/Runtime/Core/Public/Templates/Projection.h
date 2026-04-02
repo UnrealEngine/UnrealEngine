@@ -2,16 +2,15 @@
 
 #pragma once
 
-#include "AutoRTFM.h"
 #include <type_traits>
 
 namespace UE::Core::Private
 {
 	template <typename InvocableType>
-	struct AUTORTFM_INFER TProjectionMemberFunction;
+	struct TProjectionMemberFunction;
 
 	template <typename ClassType, typename FunctionType>
-	struct AUTORTFM_INFER TProjectionMemberFunction<FunctionType ClassType::*>
+	struct TProjectionMemberFunction<FunctionType ClassType::*>
 	{
 		FunctionType ClassType::* MemberFunctionPtr;
 
@@ -105,7 +104,7 @@ namespace UE::Core::Private
  * Algo::SortBy(ArrayOfOuters, Projection(&FOuter::Inner, &FInner::Name));
  */
 template <typename Invocable0Type, typename... InvocableTypes>
-AUTORTFM_INFER [[nodiscard]] constexpr auto Projection(Invocable0Type&& Invocable0, InvocableTypes&&... Invocables)
+[[nodiscard]] constexpr auto Projection(Invocable0Type&& Invocable0, InvocableTypes&&... Invocables)
 {
 	if constexpr (sizeof...(InvocableTypes) == 0)
 	{

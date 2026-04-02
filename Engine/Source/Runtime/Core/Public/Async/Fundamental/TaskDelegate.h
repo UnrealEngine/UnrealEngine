@@ -131,7 +131,7 @@ namespace LowLevelTasks
 		struct TTaskDelegateImpl;
 
 		template<typename TCallableType>
-		struct AUTORTFM_INFER TTaskDelegateImpl<TCallableType, false> final : TTaskDelegateBase
+		struct TTaskDelegateImpl<TCallableType, false> final : TTaskDelegateBase
 		{
 			template<typename CallableT>
 			inline TTaskDelegateImpl(CallableT&& Callable, void* InlineData)
@@ -194,7 +194,7 @@ namespace LowLevelTasks
 		};
 
 		template<typename TCallableType>
-		struct AUTORTFM_INFER TTaskDelegateImpl<TCallableType, true> final : TTaskDelegateBase
+		struct TTaskDelegateImpl<TCallableType, true> final : TTaskDelegateBase
 		{
 		private:
 			inline TTaskDelegateImpl(void* DstData, void* SrcData)

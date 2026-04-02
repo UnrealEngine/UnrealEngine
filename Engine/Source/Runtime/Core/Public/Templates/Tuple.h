@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Concepts/NotCVRefTo.h"
 #include "Templates/UnrealTemplate.h"
@@ -57,7 +56,7 @@ namespace UE::Core::Private::Tuple
 	constexpr uint32 TTypeCountInParameterPack_V<T, U, Types...> = TTypeCountInParameterPack_V<T, Types...> + (std::is_same_v<T, U> ? 1 : 0);
 
 	template <typename T, uint32 Index, uint32 TupleSize>
-	struct AUTORTFM_INFER TTupleBaseElement
+	struct TTupleBaseElement
 	{
 		template <typename ArgType>
 		constexpr explicit TTupleBaseElement(EForwardingConstructor, ArgType&& Arg)
@@ -223,7 +222,7 @@ namespace UE::Core::Private::Tuple
 	struct TTupleBase;
 
 	template <uint32... Indices, typename... Types>
-	struct AUTORTFM_INFER TTupleBase<TIntegerSequence<uint32, Indices...>, Types...> : TTupleBaseElement<Types, Indices, sizeof...(Types)>...
+	struct TTupleBase<TIntegerSequence<uint32, Indices...>, Types...> : TTupleBaseElement<Types, Indices, sizeof...(Types)>...
 	{
 		template <typename... ArgTypes>
 		constexpr explicit TTupleBase(EForwardingConstructor, ArgTypes&&... Args)
@@ -529,7 +528,7 @@ namespace UE::Core::Private::Tuple
 }
 
 template <typename... Types>
-struct AUTORTFM_INFER TTuple : UE::Core::Private::Tuple::TTupleBase<TMakeIntegerSequence<uint32, sizeof...(Types)>, Types...>
+struct TTuple : UE::Core::Private::Tuple::TTupleBase<TMakeIntegerSequence<uint32, sizeof...(Types)>, Types...>
 {
 private:
 	typedef UE::Core::Private::Tuple::TTupleBase<TMakeIntegerSequence<uint32, sizeof...(Types)>, Types...> Super;

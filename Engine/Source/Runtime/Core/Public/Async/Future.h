@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
@@ -339,7 +338,7 @@ protected:
 	 * @return nothing at the moment but could return another future to allow future chaining
 	 */
 	template<typename Func>
-	AUTORTFM_INFER auto Then(Func Continuation);
+	auto Then(Func Continuation);
 
 	/**
 	 * Convenience wrapper for Then that
@@ -349,7 +348,7 @@ protected:
 	 * @return nothing at the moment but could return another future to allow future chaining
 	 */
 	template<typename Func>
-	AUTORTFM_INFER auto Next(Func Continuation);
+	auto Next(Func Continuation);
 
 	/**
 	 * Reset the future.
