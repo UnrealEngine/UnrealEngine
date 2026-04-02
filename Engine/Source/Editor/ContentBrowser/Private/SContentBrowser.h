@@ -340,9 +340,6 @@ private:
 	/** Called when the editable text needs to be set or cleared */
 	void SetSearchBoxText(const FText& InSearchText);
 
-	/** Clears the search box text and resets the filter pipeline; used when an asset search override is toggled. */
-	void ClearSearchText();
-
 	/** Forwards the user-searching state to the asset view */
 	void SetAssetViewUserSearching(bool bIsSearching);
 
@@ -705,6 +702,8 @@ private:
 	/** Create the content browser widgets (SPathView, SAssetView, search and filter bars etc) */
 	TSharedRef<SWidget> CreateLegacyAssetViewWidgets();
 	
+	void OnSearchOverrideToggled();
+
 private:
 
 	/**

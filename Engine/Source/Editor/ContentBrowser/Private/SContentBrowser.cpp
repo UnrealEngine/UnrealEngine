@@ -1031,10 +1031,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 	if (UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* ActiveOverride = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").GetActiveAssetSearchOverride())
 	{
 		LegacyContentSourceWidgets->AssetSearchOverrideInstance = ActiveOverride->MakePerViewOverride();
-
-		// When the override is toggled, clear the search text and reset the filter pipeline.
-		LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SContentBrowser::ClearSearchText);
-
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SContentBrowser::OnSearchOverrideToggled);
 		// Pass the instance to the asset view so it can take over the last step of the filtering and the sort.
 		LegacyContentSourceWidgets->AssetViewPtr->SetAssetSearchOverride(LegacyContentSourceWidgets->AssetSearchOverrideInstance);
 	}
@@ -2421,15 +2418,6 @@ void SContentBrowser::SetSearchText(const FText& InSearchText)
 	if (LegacyContentSourceWidgets && LegacyContentSourceWidgets->SearchBoxPtr.IsValid())
 	{
 		LegacyContentSourceWidgets->SearchBoxPtr->SetText(InSearchText);
-	}
-}
-
-void SContentBrowser::ClearSearchText()
-{
-	SetSearchBoxText(FText::GetEmpty());
-	if (LegacyContentSourceWidgets->SearchBoxPtr)
-	{
-		LegacyContentSourceWidgets->SearchBoxPtr->SetText(FText::GetEmpty());
 	}
 }
 
@@ -4006,6 +3994,22 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 	HandleAssetViewSearchOptionsChanged();
 	
 	return FinalWidget;
+}
+
+void SContentBrowser::OnSearchOverrideToggled()
+{
+	if (LegacyContentSourceWidgets->AssetSearchOverrideInstance && LegacyContentSourceWidgets->AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		// Use enter since this was based on a user action
+		LegacyContentSourceWidgets->AssetSearchOverrideInstance->OnSearchTextCommitted(LegacyContentSourceWidgets->SearchBoxPtr->GetText(), ETextCommit::OnEnter);
+		SetSearchBoxText(FText::GetEmpty());
+	}
+	else
+	{
+		SetSearchBoxText(LegacyContentSourceWidgets->SearchBoxPtr->GetText());
+	}
+	
+	LegacyContentSourceWidgets->AssetViewPtr->RequestQuickFrontendListRefresh();
 }
 
 FReply SContentBrowser::BackClicked()

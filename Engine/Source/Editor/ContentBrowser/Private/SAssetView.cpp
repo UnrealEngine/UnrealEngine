@@ -2404,6 +2404,11 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 
 	if (HasItemsPendingFilter() || bForceViewUpdate)
 	{
+		if (bForceViewUpdate)
+		{
+			RefreshList();
+		}
+
 		bForceViewUpdate = false;
 
 		const double TickStartTime = FPlatformTime::Seconds();
@@ -4423,17 +4428,18 @@ void SAssetView::SortList(bool bSyncToSelection)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SAssetView::SortList);
 
-	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
-	{
-		bPendingSortFilteredItems = false;
-		return;
-	}
-	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
 	if ( !IsRenamingAsset() )
 	{
-		SortManager->SortList(FilteredAssetItems, MajorityAssetType, CustomColumns);
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+		{
+			// Do nothing a the moment
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		else
+		{
+			SortManager->SortList(FilteredAssetItems, MajorityAssetType, CustomColumns);
+		}
 
 		// Update the thumbnails we were using since the order has changed
 		bPendingUpdateThumbnails = true;
@@ -6925,15 +6931,9 @@ void SAssetView::SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::E
 	AssetSearchOverride = MoveTemp(InOverride);
 	if (AssetSearchOverride.IsValid())
 	{
-		AssetSearchOverride->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SAssetView::OnSearchOverrideToggled);
 		AssetSearchOverride->GetInternalApi().OnRequestSetUserSearching.BindSP(this, &SAssetView::SetUserSearching);
 		AssetSearchOverride->GetInternalApi().OnRequestQuickFrontendListRefresh.BindSP(this, &SAssetView::RequestQuickFrontendListRefresh);
 	}
-	RequestQuickFrontendListRefresh();
-}
-
-void SAssetView::OnSearchOverrideToggled()
-{
 	RequestQuickFrontendListRefresh();
 }
 

@@ -1141,9 +1141,6 @@ private:
 	TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverride;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	/** Called when the override is toggled; triggers a fresh frontend filter pass. */
-	void OnSearchOverrideToggled();
-
 	/** Called when the asset view is asked to start to create a temporary item */
 	FOnAssetViewNewItemRequested OnNewItemRequested;
 
