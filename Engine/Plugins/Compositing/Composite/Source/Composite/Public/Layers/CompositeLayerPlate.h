@@ -181,6 +181,20 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetControlMeshVisibility, BlueprintSetter = SetControlMeshVisibility, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true))
 	bool bControlMeshVisibility;
 
+public:
+	/**
+	 * When enabled, blending with the background is performed in sRGB display color space rather than linear.
+	 * Use for Ultimatte Key & Fill workflows where the content is in display space.
+	 * 
+	 * Addition Ultimatte requirements:
+	 * - "Encoding Override" should be set to "Linear" on the (alpha) key media source to avoid color decoding.
+	 * - The masking pass receiving the (alpha) key will have:
+	 *      - Unpremult: false
+	 *      - Invert: true
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bBlendInDisplaySpace = false;
+
 private:
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
 	void TryRegisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;

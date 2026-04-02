@@ -57,7 +57,7 @@ namespace UE
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			/** Constructor */
-			UE_API FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion = ELensDistortionHandling::Enabled);
+			UE_API FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion = ELensDistortionHandling::Enabled, bool bInBlendInDisplaySpace = false);
 
 			UE_API FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
@@ -70,6 +70,9 @@ namespace UE
 
 			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
 			ELensDistortionHandling bUseLensDistortion = ELensDistortionHandling::Enabled;
+
+			/** When enabled, both inputs are encoded to sRGB before blending and decoded back to linear after. */
+			bool bBlendInDisplaySpace = false;
 		};
 
 		const FName& GetMergePassPassName();

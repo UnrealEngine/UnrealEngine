@@ -58,6 +58,7 @@ class FCompositeCoreMergeShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, MergeOp)
 		SHADER_PARAMETER(uint32, OutputEncoding)
 		SHADER_PARAMETER(uint32, bFlags)
+		SHADER_PARAMETER(uint32, bBlendInDisplaySpace)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -117,11 +118,12 @@ namespace UE
 			return Parameters;
 		}
 
-		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion)
+		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion, bool bInBlendInDisplaySpace)
 			: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 			, MergeOp(InMergeOp)
 			, ParentName(InParentName)
 			, bUseLensDistortion(bInUseLensDistortion)
+			, bBlendInDisplaySpace(bInBlendInDisplaySpace)
 		{
 		}
 
@@ -212,6 +214,7 @@ namespace UE
 			PassParameters->MergeOp = static_cast<uint32>(MergeOp);
 			PassParameters->OutputEncoding = static_cast<uint32>(OutMetadata.Encoding);
 			PassParameters->bFlags = static_cast<uint32>(PassContext.bOutputSceneColor);
+			PassParameters->bBlendInDisplaySpace = static_cast<uint32>(bBlendInDisplaySpace);
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 			FCompositeCoreMergeShader::FPermutationDomain PermutationVector;

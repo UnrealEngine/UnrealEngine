@@ -65,6 +65,7 @@ float2 DisplayGamma; // DisplayGamma, 1/DisplayGamma
 uint MergeOp;
 uint OutputEncoding;
 uint bFlags; // 0: bInvertedAlphaOutput
+uint bBlendInDisplaySpace;
 
 float3 Decode(float3 InColor, uint InEncoding)
 {
@@ -165,6 +166,14 @@ void MainPS(
     Color0.rgb *= Tex0_Exposure;
     Color1.rgb *= Tex1_Exposure;
     
+    // Optionally encode both inputs to sRGB for display-space blending (e.g. Ultimatte Key & Fill)
+    BRANCH
+    if(bBlendInDisplaySpace)
+    {
+        Color0.rgb = LinearToSrgb(Color0.rgb);
+        Color1.rgb = LinearToSrgb(Color1.rgb);
+    }
+
     BRANCH
     if(MergeOp == ECompositeCoreMergeOp_Over)
     {
@@ -251,6 +260,13 @@ void MainPS(
     else
     {
         OutColor = Color0;
+    }
+
+    // Decode back from sRGB to linear after display-space blending
+    BRANCH
+    if(bBlendInDisplaySpace)
+    {
+        OutColor.rgb = sRGBToLinear(OutColor.rgb);
     }
 
     // Re-encode color
