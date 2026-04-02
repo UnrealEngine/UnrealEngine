@@ -408,17 +408,6 @@ namespace MedialAxis
 		{
 			return ToHierarchy<FDynamicMesh3>(InMedialSkeleton, nullptr, OutParent, OutTransform, Options, RootIndex, OutBoneIndexToMedialIndex, OutMedialIndexToBoneIndex);
 		}
-
-		/**
-		 * Transfer a medial skeleton to a dynamic mesh as a hierarchical skeleton, so it can be converted to a USkeletalMesh
-		 * 
-		 * @param InMedialSkeleton Input medial skeleton
-		 * @param TargetMesh Mesh to add skeleton a skin weights to
-		 * @param WeightProfile Name of skin weight profile to use. Note: Other profiles will be cleared, since they would likely not be compatible with the new skeleton.
-		 * @param Options Additional options to control the skeleton conversion
-		 * @param RootIndex Specify the medial skeleton cluster to prefer as the root bone. If INDEX_NONE, a default root will be selected automatically.
-		 */
-		GEOMETRYALGORITHMS_API static void ToDynamicMeshSkeleton(const FMedialSkeleton& InMedialSkeleton, FDynamicMesh3& TargetMesh, FName WeightProfile, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE);
 	};
 
 	struct FSkeletonSimplifier
