@@ -289,6 +289,13 @@ public:
 	}
 };
 
+struct FMeshPointUVData
+{
+	float TextureCoordV;
+	float TextureCoordUOffset;
+	FVector2f URange;
+};
+
 struct FPVMeshBuilder
 {
 	static void GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
@@ -332,6 +339,10 @@ private:
 	static float GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U);
 
 	static TMap<int32, TArray<int32>> GetPointsIndicesToFoliageIndicesMap(const FManagedArrayCollection& Collection);
+
+	static FMeshPointUVData ComputePointUVData(int32 PointIndex, int32 BranchPointIndex, bool bPrimitiveIsTrunk,
+	                                       const TArray<int32>& PrimitivePoints, const PV::Facades::FPointFacade& PointFacade,
+	                                       const TManagedArray<FVector3f>& PointPositions, float PointScale);
 
 	static void GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const TArray<int32>& PrimitivePoints,
 	                                   const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,

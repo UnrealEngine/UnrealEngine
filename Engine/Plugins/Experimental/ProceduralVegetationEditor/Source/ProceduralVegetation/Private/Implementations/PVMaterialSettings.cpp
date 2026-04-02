@@ -5,6 +5,7 @@
 #include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
 
@@ -324,6 +325,7 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 {
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
+	PV::Facades::FPlantFacade PlantFacade = PV::Facades::FPlantFacade(Collection);
 	
 	for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++ )
 	{
@@ -349,8 +351,11 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 		UVXTextureOffset = BranchUVData[BranchIndex].XOffset;
 		
 		auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-	
-		for (int j=0; j < BranchPoints.Num(); j++)
+
+		const bool IsTrunk = PlantFacade.IsTrunkIndex(BranchIndex);
+		const int StartingIndex = IsTrunk ? 0 : 1;
+		
+		for (int j= StartingIndex; j < BranchPoints.Num(); j++)
 		{
 			FVector2f& UV = PointUVData[BranchPoints[j]].BaseUVs;
 			UV.Y *= -1;
