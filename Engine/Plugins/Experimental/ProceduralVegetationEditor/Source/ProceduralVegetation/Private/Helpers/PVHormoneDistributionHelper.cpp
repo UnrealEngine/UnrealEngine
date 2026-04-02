@@ -47,6 +47,14 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 
 		if (BranchPoints.Num() < 2) continue;
 
+#if DO_ENSURE
+		for (int32 i = 0; i < BranchPoints.Num() - 1; ++i)
+		{
+			ensureMsgf(PointLengthFromRootAttribute[BranchPoints[i]] <= PointLengthFromRootAttribute[BranchPoints[i + 1]],
+				TEXT("BranchPoints are not ordered root-to-tip at index %d for BranchIndex %d"), i, BranchIndex);
+		}
+#endif
+
 		const float FirstPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints[0]];
 		const float LastPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
 		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;

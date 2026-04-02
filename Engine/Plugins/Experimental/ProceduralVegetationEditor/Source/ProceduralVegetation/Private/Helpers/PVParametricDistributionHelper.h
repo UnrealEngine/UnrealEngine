@@ -96,19 +96,19 @@ namespace PV::ParametricDistributionHelper
 
 	FVector3f SampleVectorByFloat(
 		const float SampleValue,
-		const TArray<int32>& SortedPointIndices,
+		const TArray<int32>& BranchPoints,
 		FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
 		FPointPositionAttributeConstView PointPositionAttribute);
 
 	float SampleFloatByFloat(
 		const float SampleValue,
-		const TArray<int32>& SortedPointIndices,
+		const TArray<int32>& BranchPoints,
 		FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
 		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute);
 
 	bool FindPointByNormalizedLengthFromRoot(
 		float SampleValue,
-		const TArray<int32>& SortedPointIndices,
+		const TArray<int32>& BranchPoints,
 		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		const float LFRofRoot,
 		const float LFRofTip,
