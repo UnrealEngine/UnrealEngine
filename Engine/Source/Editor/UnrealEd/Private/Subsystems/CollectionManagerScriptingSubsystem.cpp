@@ -22,7 +22,7 @@ namespace CollectionManagerScriptingSubsystemUtil
 
 void LogLastCollectionManagerWarning(const FText& Warning)
 {
-	UE_LOGF(LogCollectionManagerScripting, Warning, "%ls", *Warning.ToString());
+	UE_LOG(LogCollectionManagerScripting, Warning, TEXT("%s"), *Warning.ToString());
 }
 
 FString ECollectionScriptingShareType_To_String(const ECollectionScriptingShareType ShareType)

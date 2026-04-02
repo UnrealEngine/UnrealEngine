@@ -271,7 +271,7 @@ FAutoConsoleCommand FlushFilterStateCommand(TEXT("TraceFilter.FlushState"), TEXT
 				OutputString += TEXT(" [Object]\n");
 			}
 
-			UE_LOGF(TraceFiltering, Display, "%ls", *OutputString);
+			UE_LOG(TraceFiltering, Display, TEXT("%s"), *OutputString);
 		})
 	);
 

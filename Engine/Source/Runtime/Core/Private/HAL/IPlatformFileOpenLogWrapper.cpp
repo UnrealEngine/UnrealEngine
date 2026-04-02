@@ -72,7 +72,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 			{
 				LogOutput.Add(FileHandle);
 			}
-			UE_LOGF(LogFileOpenOrder, Log, "Initialized file open order log : %ls", *LogFilePath);
+			UE_LOG(LogFileOpenOrder, Log, TEXT("Initialized file open order log : %s"), *LogFilePath);
 		}
 	}
 	else
@@ -96,7 +96,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 		{
 			LogOutput.Add(FileHandle);
 		}
-		UE_LOGF(LogFileOpenOrder, Log, "Initialized file open order log : %ls", *LogFilePath);
+		UE_LOG(LogFileOpenOrder, Log, TEXT("Initialized file open order log : %s"), *LogFilePath);
 	}
 
 	// Log duplicates if requested. This can be used for debugging/analysis purposes to log file access order but shouldn't be used to generate a pak/iostore ordering
@@ -125,7 +125,7 @@ void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)
 		Buffer[255] = '\0';
 		GPlatformFileOpenLog->AddLabelToOpenLog(Buffer);
 
-		UE_LOGF(LogFileOpenOrder, Log, "Label: %ls", Buffer);
+		UE_LOG(LogFileOpenOrder, Log, TEXT("Label: %s"), Buffer);
 	}
 }
 

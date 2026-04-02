@@ -457,7 +457,7 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 		if (SaveNum == MIN_int32)
 		{
 			Ar.SetCriticalError();
-			UE_LOGF(LogCore, Error, "Archive is corrupted");
+			UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
 			return;
 		}
 

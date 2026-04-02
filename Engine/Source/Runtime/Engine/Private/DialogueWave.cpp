@@ -539,7 +539,7 @@ void UDialogueWave::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOGF(LogAudio, Fatal, "This platform requires cooked packages, and audio data was not cooked into %ls.", *GetFullName());
+		UE_LOG(LogAudio, Fatal, TEXT("This platform requires cooked packages, and audio data was not cooked into %s."), *GetFullName());
 	}
 }
 
@@ -625,7 +625,7 @@ USoundBase* UDialogueWave::GetWaveFromContext(const FDialogueContext& Context) c
 {
 	if (Context.Speaker == nullptr)
 	{
-		UE_LOGF(LogAudio, Warning, "UDialogueWave::GetWaveFromContext requires a Context.Speaker (%ls).", *GetPathName());
+		UE_LOG(LogAudio, Warning, TEXT("UDialogueWave::GetWaveFromContext requires a Context.Speaker (%s)."), *GetPathName());
 		return nullptr;
 	}
 
@@ -646,7 +646,7 @@ USoundBase* UDialogueWave::GetWaveFromContext(const FDialogueContextMapping& Con
 {
 	if (ContextMapping.Context.Speaker == nullptr)
 	{
-		UE_LOGF(LogAudio, Warning, "UDialogueWave::GetWaveFromContext requires a Context.Speaker (%ls).", *GetPathName());
+		UE_LOG(LogAudio, Warning, TEXT("UDialogueWave::GetWaveFromContext requires a Context.Speaker (%s)."), *GetPathName());
 		return nullptr;
 	}
 

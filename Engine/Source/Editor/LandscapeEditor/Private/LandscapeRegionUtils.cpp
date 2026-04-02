@@ -57,7 +57,7 @@ void ForEachComponentByRegion(int32 RegionSize, const TArray<FIntPoint>& Compone
 {
 	if (RegionSize <= 0)
 	{
-		UE_LOGF(LogLandscapeTools, Error, "RegionSize must be greater than zero");
+		UE_LOG(LogLandscapeTools, Error, TEXT("RegionSize must be greater than zero"));
 		return;
 	}
 

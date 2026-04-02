@@ -39,7 +39,7 @@ struct FProcessPipes
 
 			for (const FString& Line : Lines)
 			{
-				UE_LOGF(LogVirtualizationTool, Display, "Child Process-> %ls", *Line);
+				UE_LOG(LogVirtualizationTool, Display, TEXT("Child Process-> %s"), *Line);
 			}
 
 			Output = FPlatformProcess::ReadPipe(GetStdOutForReading());

@@ -312,10 +312,10 @@ bool FWindowsTextInputMethodSystem::Initialize()
 				}
 			}
 
-			UE_LOGF(LogWindowsTextInputMethodSystem, Log, "Available input methods:");
+			UE_LOG(LogWindowsTextInputMethodSystem, Log, TEXT("Available input methods:"));
 			for (const FString& AvailableInputMethod : AvailableInputMethods)
 			{
-				UE_LOGF(LogWindowsTextInputMethodSystem, Log, "  - %ls.", *AvailableInputMethod);
+				UE_LOG(LogWindowsTextInputMethodSystem, Log, TEXT("  - %s."), *AvailableInputMethod);
 			}
 		}
 
@@ -359,23 +359,23 @@ void FWindowsTextInputMethodSystem::LogActiveInputMethod()
 		InputMethodDescription = GetHKLDescriptionAsFString(::GetKeyboardLayout(0));
 	}
 
-	UE_LOGF(LogWindowsTextInputMethodSystem, Log, "Activated input method: %ls.", InputMethodDescription.IsEmpty() ? TEXT("Unknown") : *InputMethodDescription);
+	UE_LOG(LogWindowsTextInputMethodSystem, Log, TEXT("Activated input method: %s."), InputMethodDescription.IsEmpty() ? TEXT("Unknown") : *InputMethodDescription);
 }
 
 bool FWindowsTextInputMethodSystem::InitializeIMM()
 {
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Initializing IMM...");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Initializing IMM..."));
 
 	IMMContextId = ::ImmCreateContext();
 	UpdateIMMProperty(::GetKeyboardLayout(0));
 
 	if (!IMMContextId)
 	{
-		UE_CLOGF(!GIsBuildMachine, LogWindowsTextInputMethodSystem, Warning, "Initialization failed while creating the IMM context.");
+		UE_CLOG(!GIsBuildMachine, LogWindowsTextInputMethodSystem, Warning, TEXT("Initialization failed while creating the IMM context."));
 		return false;
 	}
 
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Initialized IMM!");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Initialized IMM!"));
 
 	return true;
 }
@@ -470,7 +470,7 @@ void FWindowsTextInputMethodSystem::CancelIMMComposition()
 {
 	check(ActiveContext.IsValid());
 
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "WM_IME_COMPOSITION Composition Canceled");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("WM_IME_COMPOSITION Composition Canceled"));
 
 	FInternalContext& InternalContext = ContextToInternalContextMap[ActiveContext];
 
@@ -488,7 +488,7 @@ void FWindowsTextInputMethodSystem::CancelIMMComposition()
 
 bool FWindowsTextInputMethodSystem::InitializeTSF()
 {
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Initializing TSF...");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Initializing TSF..."));
 
 	HRESULT Result = S_OK;
 
@@ -501,7 +501,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while creating the TSF input processor profiles. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while creating the TSF input processor profiles. %s (0x%08x)"), ErrorMsg, Result);
 			return false;
 		}
 		TSFInputProcessorProfiles.Attach(RawPointerTSFInputProcessorProfiles);
@@ -512,7 +512,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while acquiring the TSF input processor profile manager. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while acquiring the TSF input processor profile manager. %s (0x%08x)"), ErrorMsg, Result);
 			TSFInputProcessorProfiles.Reset();
 			return false;
 		}
@@ -529,7 +529,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 			{
 				TCHAR ErrorMsg[1024];
 				FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-				UE_LOGF(LogWindowsTextInputMethodSystem, Warning, "Initialization failed while creating the TSF thread manager. %ls (0x%08x)", ErrorMsg, Result);
+				UE_LOG(LogWindowsTextInputMethodSystem, Warning, TEXT("Initialization failed while creating the TSF thread manager. %s (0x%08x)"), ErrorMsg, Result);
 			}
 			TSFInputProcessorProfiles.Reset();
 			TSFInputProcessorProfileManager.Reset();
@@ -543,7 +543,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while activating the TSF thread manager. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while activating the TSF thread manager. %s (0x%08x)"), ErrorMsg, Result);
 			TSFInputProcessorProfiles.Reset();
 			TSFInputProcessorProfileManager.Reset();
 			TSFThreadManager.Reset();
@@ -557,7 +557,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while acquiring the TSF source from TSF thread manager. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while acquiring the TSF source from TSF thread manager. %s (0x%08x)"), ErrorMsg, Result);
 			TSFInputProcessorProfiles.Reset();
 			TSFInputProcessorProfileManager.Reset();
 			TSFThreadManager.Reset();
@@ -586,7 +586,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while advising the profile notification sink to the TSF source. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while advising the profile notification sink to the TSF source. %s (0x%08x)"), ErrorMsg, Result);
 			TSFInputProcessorProfiles.Reset();
 			TSFInputProcessorProfileManager.Reset();
 			TSFThreadManager.Reset();
@@ -601,7 +601,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Warning, "Initialization failed while creating the TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Warning, TEXT("Initialization failed while creating the TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		TSFInputProcessorProfiles.Reset();
 		TSFInputProcessorProfileManager.Reset();
 		TSFThreadManager.Reset();
@@ -615,7 +615,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Initialization failed while activating the TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Initialization failed while activating the TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		TSFInputProcessorProfiles.Reset();
 		TSFInputProcessorProfileManager.Reset();
 		TSFThreadManager.Reset();
@@ -623,7 +623,7 @@ bool FWindowsTextInputMethodSystem::InitializeTSF()
 		return false;
 	}
 
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Initialized TSF!");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Initialized TSF!"));
 
 	return true;
 }
@@ -641,7 +641,7 @@ void FWindowsTextInputMethodSystem::Terminate()
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Terminating failed while acquiring the TSF source from the TSF thread manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Terminating failed while acquiring the TSF source from the TSF thread manager. %s (0x%08x)"), ErrorMsg, Result);
 	}
 
 	if(TSFSource && TSFActivationProxy)
@@ -654,7 +654,7 @@ void FWindowsTextInputMethodSystem::Terminate()
 			{
 				TCHAR ErrorMsg[1024];
 				FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-				UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Terminating failed while unadvising the language notification sink from the TSF source. %ls (0x%08x)", ErrorMsg, Result);
+				UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Terminating failed while unadvising the language notification sink from the TSF source. %s (0x%08x)"), ErrorMsg, Result);
 			}
 		}
 
@@ -666,7 +666,7 @@ void FWindowsTextInputMethodSystem::Terminate()
 			{
 				TCHAR ErrorMsg[1024];
 				FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-				UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Terminating failed while unadvising the profile notification sink from the TSF source. %ls (0x%08x)", ErrorMsg, Result);
+				UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Terminating failed while unadvising the profile notification sink from the TSF source. %s (0x%08x)"), ErrorMsg, Result);
 			}
 		}
 	}
@@ -677,7 +677,7 @@ void FWindowsTextInputMethodSystem::Terminate()
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Terminating failed while deactivating the TSF thread manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Terminating failed while deactivating the TSF thread manager. %s (0x%08x)"), ErrorMsg, Result);
 	}
 
 	TSFThreadManager.Reset();
@@ -701,7 +701,7 @@ void FWindowsTextInputMethodSystem::ClearStaleWindowHandles()
 
 void FWindowsTextInputMethodSystem::ApplyDefaults(const TSharedRef<FGenericWindow>& InWindow)
 {
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Apply Defaults...");
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Apply Defaults..."));
 
 	SCOPE_CYCLE_COUNTER(STAT_IMEWindowsApplyDefaults);
 	ClearStaleWindowHandles();
@@ -725,7 +725,7 @@ void FWindowsTextInputMethodSystem::ApplyDefaults(const TSharedRef<FGenericWindo
 
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Getting the active TSF document manager failed, so will fallback to using the disabled document manager. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Getting the active TSF document manager failed, so will fallback to using the disabled document manager. %s (0x%08x)"), ErrorMsg, Result);
 		}
 
 		IMMContextToSet = IMMContextId;
@@ -738,7 +738,7 @@ void FWindowsTextInputMethodSystem::ApplyDefaults(const TSharedRef<FGenericWindo
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Couldn't associate focus between window and TSF document manager, %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Couldn't associate focus between window and TSF document manager, %s (0x%08x)"), ErrorMsg, Result);
 	}
 
 	// IMM Implementation
@@ -748,7 +748,7 @@ void FWindowsTextInputMethodSystem::ApplyDefaults(const TSharedRef<FGenericWindo
 TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::RegisterContext(const TSharedRef<ITextInputMethodContext>& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_IMEWindowsRegisterContext);
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Registering context %p...", &(Context.Get()));
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Registering context %p..."), &(Context.Get()));
 
 	HRESULT Result;
 
@@ -763,7 +763,7 @@ TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::Regist
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Registering a context failed while creating the TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Registering a context failed while creating the TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		TextStore.Reset();
 		return nullptr;
 	}
@@ -773,7 +773,7 @@ TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::Regist
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Registering a context failed while creating the TSF context. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Registering a context failed while creating the TSF context. %s (0x%08x)"), ErrorMsg, Result);
 		TextStore.Reset();
 		return nullptr;
 	}
@@ -783,7 +783,7 @@ TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::Regist
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Registering a context failed while pushing a TSF context onto the TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Registering a context failed while pushing a TSF context onto the TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		TextStore.Reset();
 		return nullptr;
 	}
@@ -793,18 +793,18 @@ TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::Regist
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Registering a context failed while getting the TSF context owner composition services. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Registering a context failed while getting the TSF context owner composition services. %s (0x%08x)"), ErrorMsg, Result);
 		Result = TextStore->TSFDocumentManager->Pop(TF_POPF_ALL);
 		if(FAILED(Result))
 		{
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Failed to pop a TSF context off from TSF document manager while recovering from failing. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Failed to pop a TSF context off from TSF document manager while recovering from failing. %s (0x%08x)"), ErrorMsg, Result);
 		}
 		TextStore.Reset();
 		return nullptr;
 	}
 
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Registered context %p!", &(Context.Get()));
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Registered context %p!"), &(Context.Get()));
 
 	return MakeShareable( new FTextInputMethodChangeNotifier(TextStore) );
 }
@@ -812,7 +812,7 @@ TSharedPtr<ITextInputMethodChangeNotifier> FWindowsTextInputMethodSystem::Regist
 void FWindowsTextInputMethodSystem::UnregisterContext(const TSharedRef<ITextInputMethodContext>& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_IMEWindowsUnregisterContext);
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Unregistering context %p...", &(Context.Get()));
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Unregistering context %p..."), &(Context.Get()));
 
 	HRESULT Result;
 
@@ -829,17 +829,17 @@ void FWindowsTextInputMethodSystem::UnregisterContext(const TSharedRef<ITextInpu
 	{
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-		UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Unregistering a context failed while popping a TSF context off from the TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+		UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Unregistering a context failed while popping a TSF context off from the TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 	}
 
 	ContextToInternalContextMap.Remove(Context);
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Unregistered context %p!", &(Context.Get()));
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Unregistered context %p!"), &(Context.Get()));
 }
 
 void FWindowsTextInputMethodSystem::ActivateContext(const TSharedRef<ITextInputMethodContext>& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_IMEWindowsActivateContext);
-	UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Activating context %p...", &(Context.Get()));
+	UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Activating context %p..."), &(Context.Get()));
 	HRESULT Result;
 
 	// General Implementation
@@ -860,16 +860,22 @@ void FWindowsTextInputMethodSystem::ActivateContext(const TSharedRef<ITextInputM
 
 		// TSF Implementation
 		TComPtr<FTextStoreACP>& TextStore = InternalContext.TSFContext;
+		Result = TSFThreadManager->SetFocus(TextStore->TSFDocumentManager);
+		if (FAILED(Result))
+		{
+			TCHAR ErrorMsg[1024];
+			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Activating a context failed while setting focus on a TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
+		}
 		ITfDocumentMgr* Unused;
 		Result = TSFThreadManager->AssociateFocus(InternalContext.WindowHandle, TextStore->TSFDocumentManager, &Unused);
 		if (FAILED(Result))
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
-			UE_LOGF(LogWindowsTextInputMethodSystem, Error, "Activating a context failed while setting focus on a TSF document manager. %ls (0x%08x)", ErrorMsg, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Activating a context failed while associating focus on a TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		}
-
-		UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Activated context %p!", &(Context.Get()));
+		UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Activated context %p!"), &(Context.Get()));
 	}
 }
 
@@ -880,7 +886,7 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 
 	if (InternalContext.WindowHandle)
 	{
-		UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Deactivating context %p...", &(Context.Get()));
+		UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Deactivating context %p..."), &(Context.Get()));
 
 		// IMM Implementation
 		HIMC IMMContext = ::ImmGetContext(InternalContext.WindowHandle);
@@ -888,6 +894,15 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 		// Request the composition is completed to ensure that the composition input UI is closed, and that a WM_IME_ENDCOMPOSITION message is sent
 		::ImmNotifyIME(IMMContext, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
 		::ImmReleaseContext(InternalContext.WindowHandle, IMMContext);
+
+		// TSF Implementation
+		HRESULT Result = TSFThreadManager->SetFocus(TSFDisabledDocumentManager);
+		if (FAILED(Result))
+		{
+			TCHAR ErrorMsg[1024];
+			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Deactivating a context failed while setting focus on the disabled TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
+		}
 
 		// Ensure all known windows are associated with a disabled IME
 		ClearStaleWindowHandles();
@@ -899,17 +914,16 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 				const HWND Hwnd = reinterpret_cast<HWND>(WindowPtr->GetOSWindowHandle());
 				if (Hwnd)
 				{
-					//  TSF Implementation
+					// TSF Implementation
 					ITfDocumentMgr* Unused;
 					TSFThreadManager->AssociateFocus(Hwnd, TSFDisabledDocumentManager, &Unused);
 
 					// IMM Implementation
-					::ImmAssociateContext(InternalContext.WindowHandle, nullptr);
+					::ImmAssociateContext(Hwnd, nullptr);
 				}
 			}
-
-			UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Deactivated context %p!", &(Context.Get()));
 		}
+		UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Deactivated context %p!"), &(Context.Get()));
 	}
 
 	// General Implementation
@@ -987,7 +1001,7 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 					lParam &= ~ISC_SHOWUICOMPOSITIONWINDOW;
 				}
 
-				UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Setting IMM context.");
+				UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Setting IMM context."));
 			}
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
@@ -1009,7 +1023,7 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 			{
 				BeginIMMComposition();
 				
-				UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Beginning IMM composition.");
+				UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Beginning IMM composition."));
 			}
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
@@ -1054,7 +1068,7 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 					ActiveContext->GetSelectionRange(SelectionBeginIndex, SelectionLength, SelectionCaretPosition);
 
 					const FString ResultString = GetIMMStringAsFString(IMMContext, GCS_RESULTSTR);
-					UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "WM_IME_COMPOSITION Result String: %ls", *ResultString);
+					UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("WM_IME_COMPOSITION Result String: %s"), *ResultString);
 
 					// Update Result
 					ActiveContext->SetTextInRange(InternalContext.IMMContext.CompositionBeginIndex, InternalContext.IMMContext.CompositionLength, ResultString);
@@ -1077,7 +1091,7 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 				if(bHasCompositionStringFlag)
 				{
 					const FString CompositionString = GetIMMStringAsFString(IMMContext, GCS_COMPSTR);
-					UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "WM_IME_COMPOSITION Composition String: %ls", *CompositionString);
+					UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("WM_IME_COMPOSITION Composition String: %s"), *CompositionString);
 
 					// Not all IMEs send a cancel request when you press escape, but instead just set the string to empty
 					// We need to cancel out the composition string here to avoid weirdness when you start typing again
@@ -1122,13 +1136,13 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 					const int16 CursorPosition = CursorPositionResult & 0xFFFF;
 
 					// Update Cursor
-					UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "WM_IME_COMPOSITION Cursor Position: %d", CursorPosition);
+					UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("WM_IME_COMPOSITION Cursor Position: %d"), CursorPosition);
 					ActiveContext->SetSelectionRange(InternalContext.IMMContext.CompositionBeginIndex + CursorPosition, 0, ITextInputMethodContext::ECaretPosition::Ending);
 				}
 
 				::ImmReleaseContext(hwnd, IMMContext);
 
-				UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Updating IMM composition.");
+				UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Updating IMM composition."));
 			}
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
@@ -1141,7 +1155,7 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 			{
 				EndIMMComposition();
 				
-				UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Ending IMM composition.");
+				UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Ending IMM composition."));
 			}
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
@@ -1150,13 +1164,13 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 	case WM_IME_CHAR:
 		{
 			// Suppress sending a WM_CHAR for this WM_IME_CHAR - the composition windows messages will have handled this.
-			UE_LOGF(LogWindowsTextInputMethodSystem, Verbose, "Ignoring WM_IME_CHAR message.");
+			UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Ignoring WM_IME_CHAR message."));
 			return 0;
 		}
 		break;
 	default:
 		{
-			UE_LOGF(LogWindowsTextInputMethodSystem, Warning, "Unexpected windows message received for processing.");
+			UE_LOG(LogWindowsTextInputMethodSystem, Warning, TEXT("Unexpected windows message received for processing."));
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}

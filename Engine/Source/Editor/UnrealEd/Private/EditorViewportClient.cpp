@@ -677,7 +677,7 @@ FEditorViewportClient::~FEditorViewportClient()
 
 	if(Viewport)
 	{
-		UE_LOGF(LogEditorViewport, Fatal, "Viewport != nullptr in FEditorViewportClient destructor.");
+		UE_LOG(LogEditorViewport, Fatal, TEXT("Viewport != nullptr in FEditorViewportClient destructor."));
 	}
 
 	if(GEditor)
@@ -6789,7 +6789,7 @@ void FEditorViewportClient::TakeScreenshot(FViewport* InViewport, bool bInValida
 	if ( !IFileManager::Get().MakeDirectory(*Directory, true ) )
 	{
 		// Failed to make save directory
-		UE_LOGF(LogEditorViewport, Warning, "Failed to create directory %ls", *FPaths::ConvertRelativePathToFull(Directory));
+		UE_LOG(LogEditorViewport, Warning, TEXT("Failed to create directory %s"), *FPaths::ConvertRelativePathToFull(Directory));
 		SaveMessagePtr->SetText(NSLOCTEXT( "UnrealEd", "ScreenshotFailedFolder", "Screenshot capture failed, unable to create save directory (see log)" ));
 		return;
 	}

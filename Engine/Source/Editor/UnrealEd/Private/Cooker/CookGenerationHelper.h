@@ -677,8 +677,8 @@ inline FCookGenerationInfo::FPlatformData& FCookGenerationInfo::FindCheckedPlatf
 	FPlatformData* PlatformData = PlatformDatas.Find(TargetPlatform);
 	if (!PlatformData)
 	{
-		UE_LOGF(LogCook, Error,
-			"FCookGenerationInfo::FindCheckedPlatformData called for %ls on %ls, but doesn't already have it. This is a cook programming error.",
+		UE_LOG(LogCook, Error,
+			TEXT("FCookGenerationInfo::FindCheckedPlatformData called for %s on %s, but doesn't already have it. This is a cook programming error."),
 			*TargetPlatform->PlatformName(), *GetPackageName());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		PlatformData = &PlatformDatas.FindOrAdd(TargetPlatform);
@@ -816,8 +816,8 @@ inline FGenerationHelper::FPlatformData& FGenerationHelper::FindCheckedPlatformD
 	FPlatformData* PlatformData = PlatformDatas.Find(TargetPlatform);
 	if (!PlatformData)
 	{
-		UE_LOGF(LogCook, Error,
-			"FGenerationHelper::FindCheckedPlatformData called for %ls on %ls, but doesn't already have it. This is a cook programming error.",
+		UE_LOG(LogCook, Error,
+			TEXT("FGenerationHelper::FindCheckedPlatformData called for %s on %s, but doesn't already have it. This is a cook programming error."),
 			*TargetPlatform->PlatformName(), *GetOwner().GetPackageName().ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		PlatformData = &PlatformDatas.FindOrAdd(TargetPlatform);
@@ -950,7 +950,7 @@ inline void FGenerationHelper::FPlatformData::SetKeepForIncremental(FGenerationH
 {
 	if (!ReferenceFromKeepForIncremental)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForIncremental for platform %ls.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForIncremental for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForIncremental = &GenerationHelper;
 	}
@@ -974,7 +974,7 @@ inline void FGenerationHelper::FPlatformData::ClearKeepForIncremental(FGeneratio
 {
 	if (ReferenceFromKeepForIncremental)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForIncremental for platform %ls.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForIncremental for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForIncremental.SafeRelease();
 	}
@@ -997,7 +997,7 @@ inline void FGenerationHelper::SetKeepForQueueResults()
 {
 	if (!ReferenceFromKeepForQueueResults)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForQueueResults.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForQueueResults."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForQueueResults = this;
@@ -1008,7 +1008,7 @@ inline void FGenerationHelper::ClearKeepForQueueResults()
 {
 	if (ReferenceFromKeepForQueueResults)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForQueueResults.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForQueueResults."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForQueueResults.SafeRelease();
@@ -1025,7 +1025,7 @@ inline void FGenerationHelper::FPlatformData::SetKeepForGeneratorSave(FGeneratio
 {
 	if (!ReferenceFromKeepForGeneratorSave)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForGeneratorSave for platform %ls.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForGeneratorSave for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForGeneratorSave = &GenerationHelper;
 	}
@@ -1049,7 +1049,7 @@ inline void FGenerationHelper::FPlatformData::ClearKeepForGeneratorSave(FGenerat
 {
 	if (ReferenceFromKeepForGeneratorSave)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForGeneratorSave for platform %ls.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForGeneratorSave for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForGeneratorSave.SafeRelease();
 	}
@@ -1072,7 +1072,7 @@ inline void FGenerationHelper::SetKeepForAllSavedOrGC()
 {
 	if (!bKeepForAllSavedOrGC)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForAllSavedOrGC.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForAllSavedOrGC."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForAllSavedOrGC = this;
@@ -1089,7 +1089,7 @@ inline void FGenerationHelper::ClearKeepForAllSavedOrGC()
 {
 	if (bKeepForAllSavedOrGC)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForAllSavedOrGC.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForAllSavedOrGC."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		bKeepForAllSavedOrGC = false;
@@ -1109,7 +1109,7 @@ inline void FGenerationHelper::SetKeepForCompletedAllSavesMessage()
 {
 	if (!bKeepForCompletedAllSavesMessage)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForCompletedAllSavesMessage.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForCompletedAllSavesMessage."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForAllSavedOrGC = this;
@@ -1126,7 +1126,7 @@ inline void FGenerationHelper::ClearKeepForCompletedAllSavesMessage()
 {
 	if (bKeepForCompletedAllSavesMessage)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForCompletedAllSavesMessage.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForCompletedAllSavesMessage."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		bKeepForCompletedAllSavesMessage = false;

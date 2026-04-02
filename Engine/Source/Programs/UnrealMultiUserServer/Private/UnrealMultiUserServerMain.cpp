@@ -100,8 +100,8 @@ static CommandLineArguments GSavedCommandLine;
 			Reason = TEXT("User Quitting (CMD-Q/Quit Menu)");
 		}
 
-		UE_LOGF(LogMultiUserServer, Warning, "*** INTERRUPTED *** : SHUTTING DOWN");
-		UE_LOGF(LogMultiUserServer, Warning, "*** INTERRUPTED *** : %ls", *Reason);
+		UE_LOG(LogMultiUserServer, Warning, TEXT("*** INTERRUPTED *** : SHUTTING DOWN"));
+		UE_LOG(LogMultiUserServer, Warning, TEXT("*** INTERRUPTED *** : %s"), *Reason);
 		RequestEngineExit(*FString::Printf(TEXT("UnrealMultiUserServer Requesting Exit: %s"), *Reason));
 		
 		return NSTerminateLater;

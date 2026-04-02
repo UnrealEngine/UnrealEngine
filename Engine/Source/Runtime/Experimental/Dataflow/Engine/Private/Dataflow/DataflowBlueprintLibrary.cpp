@@ -17,7 +17,7 @@ void UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(UDataflow* Dataflow, 
 		{
 			if (const FDataflowTerminalNode* TerminalNode = Node->AsType<const FDataflowTerminalNode>())
 			{
-				UE_LOGF(LogChaosDataflow, Verbose, "UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(): Node [%ls]", *TerminalNodeName.ToString());
+				UE_LOG(LogChaosDataflow, Verbose, TEXT("UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(): Node [%s]"), *TerminalNodeName.ToString());
 				UE::Dataflow::FEngineContext Context(ResultAsset);
 				// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
 				//       Therefore the Evaluate method has to be called for whichever value of bActive.
@@ -25,16 +25,46 @@ void UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(UDataflow* Dataflow, 
 				TerminalNode->Evaluate(Context);
 				if (TerminalNode->IsActive() && ResultAsset)
 				{
-					UE_LOGF(LogChaosDataflow, Verbose, "FDataflowTerminalNode::SetAssetValue(): TerminalNode [%ls], Asset [%ls]", *TerminalNodeName.ToString(), *ResultAsset->GetName());
+					UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNodeName.ToString(), *ResultAsset->GetName());
 					TerminalNode->SetAssetValue(ResultAsset, Context);
 				}
 			}
 		}
 		else
 		{
-			UE_LOGF(LogChaos, Warning, "EvaluateTerminalNodeByName : Could not find terminal node : [%ls], skipping evaluation", *TerminalNodeName.ToString());
+			UE_LOG(LogChaos, Warning, TEXT("EvaluateTerminalNodeByName : Could not find terminal node : [%s], skipping evaluation"), *TerminalNodeName.ToString());
 		}
 	}
+}
+
+bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* AssetToUpdate)
+{
+	if (Dataflow && Dataflow->Dataflow)
+	{
+		TAtomic<bool> bHasError = false;
+
+		using namespace UE::Dataflow;
+		FEngineContext Context(AssetToUpdate);
+		Context.GetOnContextLogMulticast().AddLambda(
+			[&bHasError](const FContext::FLogMessage& Message)
+			{
+				if (Message.Severity == EMessageSeverity::Error)
+				{
+					bHasError = true;
+
+					FString NodeString(TEXT("None"));
+					if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
+					{
+						NodeString = Node->GetName().ToString();
+					}
+					UE_LOG(LogChaosDataflow, Error, TEXT("EvaluateDataflow : (%s) %s"), *NodeString, *Message.Text.ToString());
+				}
+			});
+		Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {});
+		return bHasError;
+	}
+	UE_LOG(LogChaosDataflow, Error, TEXT("EvaluateDataflow : Invalid Dataflow Asset : %s"), *(Dataflow? Dataflow->GetFName().ToString(): FString(TEXT("null"))));
+	return false;
 }
 
 bool UDataflowBlueprintLibrary::RegenerateAssetFromDataflow(UObject* AssetToRegenerate, bool bRegenerateDependentAssets)
@@ -145,7 +175,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read int", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Int32)
@@ -159,7 +189,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read int", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Float)
@@ -173,7 +203,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read float", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read float: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Double)
@@ -187,7 +217,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read double", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read double: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Object)
@@ -201,7 +231,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read Object", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read Object: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Bool)
@@ -215,7 +245,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOGF(LogTemp, Warning, "Could not read bool", (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read bool: error code %d"), (int32)Err);
 				}
 			}
 		}

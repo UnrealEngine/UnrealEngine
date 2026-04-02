@@ -239,83 +239,83 @@ void FNetConnAnalyticsData::SendAnalytics()
 		}
 
 
-		UE_LOGF(LogNet, Log, "NetConnection Analytics:");
+		UE_LOG(LogNet, Log, TEXT("NetConnection Analytics:"));
 
-		UE_LOGF(LogNet, Log, " - OutAckOnlyCount: %llu", OutAckOnlyCount);
-		UE_LOGF(LogNet, Log, " - OutKeepAliveCount: %llu", OutKeepAliveCount);
-		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsLostCount: %llu", OutOfOrderPacketsLostCount);
-		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsRecoveredCount: %llu", OutOfOrderPacketsRecoveredCount);
-		UE_LOGF(LogNet, Log, " - OutOfOrderPacketsDuplicateCount: %llu", OutOfOrderPacketsDuplicateCount);
+		UE_LOG(LogNet, Log, TEXT(" - OutAckOnlyCount: %llu"), OutAckOnlyCount);
+		UE_LOG(LogNet, Log, TEXT(" - OutKeepAliveCount: %llu"), OutKeepAliveCount);
+		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsLostCount: %llu"), OutOfOrderPacketsLostCount);
+		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsRecoveredCount: %llu"), OutOfOrderPacketsRecoveredCount);
+		UE_LOG(LogNet, Log, TEXT(" - OutOfOrderPacketsDuplicateCount: %llu"), OutOfOrderPacketsDuplicateCount);
 
 
 		if (HeadCloseReasons.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - CloseReasons:");
+			UE_LOG(LogNet, Log, TEXT(" - CloseReasons:"));
 
 			for (const FReasonCounter& CurCounter : HeadCloseReasons)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (FullCloseReasons.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - FullCloseReasons:");
+			UE_LOG(LogNet, Log, TEXT(" - FullCloseReasons:"));
 
 			for (const FReasonCounter& CurCounter : FullCloseReasons)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 
 		if (HeadClientCloseReasons.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - ClientCloseReasons:");
+			UE_LOG(LogNet, Log, TEXT(" - ClientCloseReasons:"));
 
 			for (const FReasonCounter& CurCounter : HeadClientCloseReasons)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (FullClientCloseReasons.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - FullClientCloseReasons:");
+			UE_LOG(LogNet, Log, TEXT(" - FullClientCloseReasons:"));
 
 			for (const FReasonCounter& CurCounter : FullClientCloseReasons)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.ReasonStr), CurCounter.Counter);
 			}
 		}
 
 		if (RecoveredFaults.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - RecoveredFaults:");
+			UE_LOG(LogNet, Log, TEXT(" - RecoveredFaults:"));
 
 			for (TMap<FString, int32>::TConstIterator It(RecoveredFaults); It; ++It)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(It.Key()), It.Value());
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(It.Key()), It.Value());
 			}
 		}
 
 		if (ProcessedFailedPingAddressesICMP.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - FailedPingAddressesICMP:");
+			UE_LOG(LogNet, Log, TEXT(" - FailedPingAddressesICMP:"));
 
 			for (const FFailedPingCounter& CurCounter : ProcessedFailedPingAddressesICMP)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.PingAddress), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.PingAddress), CurCounter.Counter);
 			}
 		}
 
 		if (ProcessedFailedPingAddressesUDP.Num() > 0)
 		{
-			UE_LOGF(LogNet, Log, " - FailedPingAddressesUDP:");
+			UE_LOG(LogNet, Log, TEXT(" - FailedPingAddressesUDP:"));
 
 			for (const FFailedPingCounter& CurCounter : ProcessedFailedPingAddressesUDP)
 			{
-				UE_LOGF(LogNet, Log, "  - %ls: %i", ToCStr(CurCounter.PingAddress), CurCounter.Counter);
+				UE_LOG(LogNet, Log, TEXT("  - %s: %i"), ToCStr(CurCounter.PingAddress), CurCounter.Counter);
 			}
 		}
 

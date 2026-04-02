@@ -603,7 +603,7 @@ bool FWindowsPlatformStackWalk::UploadLocalSymbols()
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DisableUploadSymbols")))
 	{
-		UE_LOGF(LogWindows, Log, "Uploading to symbol storage disabled by command line flag");
+		UE_LOG(LogWindows, Log, TEXT("Uploading to symbol storage disabled by command line flag"));
 		return true;
 	}
 	// Prepare string
@@ -651,25 +651,25 @@ bool FWindowsPlatformStackWalk::UploadLocalSymbols()
 			if (PathFileExistsW( DebugName ))
 			{
 				// Upload original file
-				UE_LOGF( LogWindows, Log, "Uploading to symbol storage: %ls", ImageName );
+				UE_LOG( LogWindows, Log, TEXT( "Uploading to symbol storage: %s" ), ImageName );
 				if (!SymSrvStoreFileW( ProcessHandle, *SymbolStorage, ImageName, SYMSTOREOPT_PASS_IF_EXISTS ))
 				{
 					HRESULT Result = GetLastError();
 					TCHAR ErrorBuffer[1024];
 					FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, sizeof(ErrorBuffer) / sizeof(ErrorBuffer[0]), Result);
-					UE_LOGF(LogWindows, Warning, "Uploading to symbol storage failed. Error Code %u: %ls", Result, ErrorBuffer);
+					UE_LOG(LogWindows, Warning, TEXT("Uploading to symbol storage failed. Error Code %u: %s"), Result, ErrorBuffer);
 					// Calling SymSrvStoreFileW can crash if called after failing, so ditch out of the loop on error
 					break;
 				}
 
 				// Upload debug symbols
-				UE_LOGF( LogWindows, Log, "Uploading to symbol storage: %ls", DebugName );
+				UE_LOG( LogWindows, Log, TEXT( "Uploading to symbol storage: %s" ), DebugName );
 				if (!SymSrvStoreFileW( ProcessHandle, *SymbolStorage, DebugName, SYMSTOREOPT_PASS_IF_EXISTS ))
 				{
 					HRESULT Result = GetLastError();
 					TCHAR ErrorBuffer[1024];
 					FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, sizeof(ErrorBuffer) / sizeof(ErrorBuffer[0]), Result);
-					UE_LOGF(LogWindows, Warning, "Uploading to symbol storage failed. Error Code %u: %ls", Result, ErrorBuffer);
+					UE_LOG(LogWindows, Warning, TEXT("Uploading to symbol storage failed. Error Code %u: %s"), Result, ErrorBuffer);
 					// Calling SymSrvStoreFileW can crash if called after failing, so ditch out of the loop on error
 					break;
 				}
@@ -728,7 +728,7 @@ UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FS
 		{
 			TCHAR ErrorMsgBuffer[2048];
 			const TCHAR* ErrorMsg = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMsgBuffer, UE_ARRAY_COUNT(ErrorMsgBuffer), ErrorCode);
-			UE_LOGF(LogWindows, Verbose, "Failed to load module '%ls' with SymLoadModuleExW. Error %d: %ls", ModuleName, ErrorCode, ErrorMsg);
+			UE_LOG(LogWindows, Verbose, TEXT("Failed to load module '%s' with SymLoadModuleExW. Error %d: %s"), ModuleName, ErrorCode, ErrorMsg);
 		}
 	}
 }
@@ -867,7 +867,7 @@ UE_AUTORTFM_ALWAYS_OPEN int32 FWindowsPlatformStackWalk::GetProcessModuleSignatu
 			FString BaseModuleName = FPaths::GetBaseFilename(ModuleName);
 			FCString::Strncpy(Info.ModuleName, *BaseModuleName, 32);
 
-			UE_LOGF(LogWindows, Verbose, "SymGetModuleInfoW64 failed, rich module information unavailable. Error Code: %u", GetLastError());
+			UE_LOG(LogWindows, Verbose, TEXT("SymGetModuleInfoW64 failed, rich module information unavailable. Error Code: %u"), GetLastError());
 		}
 
 		ModuleSignatures[SignatureIndex] = Info;

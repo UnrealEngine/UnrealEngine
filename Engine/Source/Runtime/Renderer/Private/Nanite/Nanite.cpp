@@ -312,10 +312,10 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 {
 	if (bNaniteListStatFilters && SceneRenderer)
 	{
-		UE_LOGF(LogNanite, Warning, "** Available Filters **");
+		UE_LOG(LogNanite, Warning, TEXT("** Available Filters **"));
 
 		// Primary view is always available.
-		UE_LOGF(LogNanite, Warning, "Primary");
+		UE_LOG(LogNanite, Warning, TEXT("Primary"));
 
 		const bool bListShadows = CVarNaniteShadows.GetValueOnRenderThread() != 0;
 
@@ -324,7 +324,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 		{
 			if (SceneRenderer->VirtualShadowMapArray.GetNumShadowMaps() > 0)
 			{
-				UE_LOGF(LogNanite, Warning, "VirtualShadowMaps");
+				UE_LOG(LogNanite, Warning, TEXT("VirtualShadowMaps"));
 			}
 		}
 		
@@ -334,7 +334,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 			const auto& ShadowMapAtlases = SceneRenderer->SortedShadowsForShadowDepthPass.ShadowMapAtlases;
 			for (int32 AtlasIndex = 0; AtlasIndex < ShadowMapAtlases.Num(); AtlasIndex++)
 			{
-				UE_LOGF(LogNanite, Warning, "ShadowAtlas%d", AtlasIndex);
+				UE_LOG(LogNanite, Warning, TEXT("ShadowAtlas%d"), AtlasIndex);
 			}
 		}
 
@@ -358,7 +358,7 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 					{
 						FString CubeFaceFilterName = CubeFilterName;
 						CubeFaceFilterName.AppendInt(CubemapFaceIndex);
-						UE_LOGF(LogNanite, Warning, "Shadow Cube Map: %ls", *CubeFaceFilterName);
+						UE_LOG(LogNanite, Warning, TEXT("Shadow Cube Map: %s"), *CubeFaceFilterName);
 					}
 				}
 			}

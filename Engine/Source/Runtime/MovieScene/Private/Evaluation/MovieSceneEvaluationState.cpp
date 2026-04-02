@@ -544,7 +544,7 @@ void FMovieSceneObjectCache::UpdateBindings(const FGuid& InGuid, TSharedRef<cons
 		if (EndIndex < NumBoundObjects)
 		{
 			FText ObjectDisplayName = Sequence->GetMovieScene()->GetObjectDisplayName(InGuid);
-			UE_LOGF(LogMovieScene, Warning, "Found %d duplicate object(s) while resolving binding %ls (%ls) in %ls",
+			UE_LOG(LogMovieScene, Warning, TEXT("Found %d duplicate object(s) while resolving binding %s (%s) in %s"),
 					NumBoundObjects - EndIndex, 
 					*ObjectDisplayName.ToString(), *LexToString(InGuid), 
 					*Sequence->GetPathName());

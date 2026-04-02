@@ -42,7 +42,7 @@ AGeometryCollectionActor::AGeometryCollectionActor(const FObjectInitializer& Obj
 
 void AGeometryCollectionActor::Tick(float DeltaTime)
 {
-	UE_LOGF(AGeometryCollectionActorLogging, Verbose, "AGeometryCollectionActor::Tick()");
+	UE_LOG(AGeometryCollectionActorLogging, Verbose, TEXT("AGeometryCollectionActor::Tick()"));
 
 #if 0	//we don't access dynamic collection directly anymore
 	UGeometryCollection* Collection = GeometryCollectionComponent->GetDynamicCollection();
@@ -103,7 +103,7 @@ void AGeometryCollectionActor::Tick(float DeltaTime)
 // void AGeometryCollectionActor::StartFrameCallback(float EndFrame)
 // {
 // #if 0	//we don't access dynamic collection directly anymore
-// 	UE_LOGF(AGeometryCollectionActorLogging, Verbose, "AGeometryCollectionActor::StartFrameCallback()");
+// 	UE_LOG(AGeometryCollectionActorLogging, Verbose, TEXT("AGeometryCollectionActor::StartFrameCallback()"));
 // 	UGeometryCollection* Collection = GeometryCollectionComponent->GetDynamicCollection();
 // 	if (!Scene.GetSimulation()->NumActors() && Collection->GetGeometryCollection()->HasAttribute("RigidBodyID", FGeometryCollection::TransformGroup))
 // 	{
@@ -177,7 +177,7 @@ void AGeometryCollectionActor::Tick(float DeltaTime)
 // void AGeometryCollectionActor::EndFrameCallback(float EndFrame)
 // {
 // #if 0	//we don't use dynamic collection directly anymore
-// 	UE_LOGF(AGeometryCollectionActorLogging, Log, "AGeometryCollectionActor::EndFrameFunction()");
+// 	UE_LOG(AGeometryCollectionActorLogging, Log, TEXT("AGeometryCollectionActor::EndFrameFunction()"));
 // 	UGeometryCollection* Collection = GeometryCollectionComponent->GetDynamicCollection();
 // 	if (Collection->GetGeometryCollection()->HasAttribute("RigidBodyID", FGeometryCollection::TransformGroup))
 // 	{

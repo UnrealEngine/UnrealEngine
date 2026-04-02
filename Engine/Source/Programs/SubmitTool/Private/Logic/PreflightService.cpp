@@ -72,7 +72,7 @@ bool FPreflightService::Tick(float DeltaTime)
 
 			//////////////////////////////////////////////////
 		case EPreflightServiceState::Error:
-			UE_LOGF(LogSubmitTool, Error, "Preflight: \"%ls\"", *LastErrorMessage);
+			UE_LOG(LogSubmitTool, Error, TEXT("Preflight: \"%s\""), *LastErrorMessage);
 			State = EPreflightServiceState::Idle;
 			break;
 	}
@@ -118,7 +118,7 @@ void FPreflightService::RequestPreflight(const FString InTemplate)
 		if(!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetClientStreams().IsEmpty())
 		{
 			TemplateId = InTemplate;
-			UE_LOGF(LogSubmitTool, Log, "Preflight: Requesting...");
+			UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Requesting..."));
 			
 			TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 			
@@ -127,7 +127,7 @@ void FPreflightService::RequestPreflight(const FString InTemplate)
 		}
 		else
 		{
-			UE_LOGF(LogSubmitTool, Error, "Couldn't retrieve stream name in this p4 client. Submit tool can't start a preflight, see previous errors.");
+			UE_LOG(LogSubmitTool, Error, TEXT("Couldn't retrieve stream name in this p4 client. Submit tool can't start a preflight, see previous errors."));
 		}
 	}
 	else
@@ -226,12 +226,12 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 				{
 					if(HttpResponse.IsValid())
 					{
-						UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error %d", HttpResponse->GetResponseCode());
-						UE_LOGF(LogSubmitToolDebug, Warning, "Unable to connect to horde. Connection error\nResponse: %ls", *HttpResponse->GetContentAsString());
+						UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error %d"), HttpResponse->GetResponseCode());
+						UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to connect to horde. Connection error\nResponse: %s"), *HttpResponse->GetContentAsString());
 					}
 					else
 					{
-						UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+						UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 					}
 
 					bHordeInformationReady = true;
@@ -241,7 +241,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 
 				if(HttpResponse.IsValid())
 				{
-					//UE_LOGF(LogSubmitToolDebug, Verbose, "Fetch Preflight Response: %ls", *HttpResponse->GetContentAsString());
+					//UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Fetch Preflight Response: %s"), *HttpResponse->GetContentAsString());
 					if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 					{
 						TUniquePtr<FPreflightList> NewHordePreflights = MakeUnique<FPreflightList>();
@@ -282,12 +282,12 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 
 						if(!HordePreflights.IsValid() || *NewHordePreflights != *HordePreflights)
 						{
-							UE_LOGF(LogSubmitToolDebug, Verbose, "Newer Preflight information received");
+							UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Newer Preflight information received"));
 
 							// Only log when there's a different number of preflights
 							if(!HordePreflights.IsValid() || HordePreflights->PreflightList.Num() != NewHordePreflights->PreflightList.Num())
 							{
-								UE_LOGF(LogSubmitTool, Log, "Retrieved %d preflights for CL %ls", NewHordePreflights->PreflightList.Num(), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID());
+								UE_LOG(LogSubmitTool, Log, TEXT("Retrieved %d preflights for CL %s"), NewHordePreflights->PreflightList.Num(), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID());
 							}
 
 							HordePreflights = MoveTemp(NewHordePreflights);
@@ -305,7 +305,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 										if (FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight)
 										{
 											ModelInterface->SetTagValues(*PreflightTag, HordePreflights->PreflightList[0].ID);
-											UE_LOGF(LogSubmitTool, Log, "Tag %ls has been updated with the latest associated preflight %lsjob/%ls", *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
+											UE_LOG(LogSubmitTool, Log, TEXT("Tag %s has been updated with the latest associated preflight %sjob/%s"), *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
 											bCLDescriptionModified = true;
 										}
 										else
@@ -320,7 +320,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 											{
 												// Set the latest one as the tag value
 												ModelInterface->SetTagValues(*PreflightTag, HordePreflights->PreflightList[0].ID);
-												UE_LOGF(LogSubmitTool, Log, "Tag %ls has been updated with the latest associated preflight %lsjob/%ls", *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
+												UE_LOG(LogSubmitTool, Log, TEXT("Tag %s has been updated with the latest associated preflight %sjob/%s"), *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
 												bCLDescriptionModified = true;
 											}
 											else
@@ -341,14 +341,14 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 					}
 					else
 					{
-						UE_LOGF(LogSubmitTool, Warning, "Could not retrieve preflights, Http code %d.", HttpResponse->GetResponseCode());
-						UE_LOGF(LogSubmitToolDebug, Error, "Fetch preflight failed. Response %ls", *HttpResponse->GetContentAsString());
+						UE_LOG(LogSubmitTool, Warning, TEXT("Could not retrieve preflights, Http code %d."), HttpResponse->GetResponseCode());
+						UE_LOG(LogSubmitToolDebug, Error, TEXT("Fetch preflight failed. Response %s"), *HttpResponse->GetContentAsString());
 					}
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to fetch preflights. Failed unknown response");
-					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch preflights. Failed unknown response");
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
 				}
 
 				if(ActiveUnlinkedRequests == 0)
@@ -370,7 +370,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 		if(bRequeue || TimeSinceLast.GetTotalSeconds() > 3)
 		{
 			LastRequest = FDateTime::UtcNow();
-			UE_LOGF(LogSubmitToolDebug, Log, "Fetching preflights for CL %ls. URL: %ls", *ChangelistService->GetCLID(), *LinkedPFRequest->GetURL())
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("Fetching preflights for CL %s. URL: %s"), *ChangelistService->GetCLID(), *LinkedPFRequest->GetURL())
 			LinkedPFRequest->ProcessRequest();
 		}
 	}
@@ -385,7 +385,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 				else
 				{
 					bHordeInformationReady = true;
-					UE_LOGF(LogSubmitTool, Warning, "Couldn't obtain OAuth token login, communication with Horde is not possible.");
+					UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't obtain OAuth token login, communication with Horde is not possible."));
 				}
 			});
 	}
@@ -434,12 +434,12 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 			{
 				if(HttpResponse.IsValid())
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error %d", HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to connect to horde. Connection error\nResponse: %ls", *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error %d"), HttpResponse->GetResponseCode());
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to connect to horde. Connection error\nResponse: %s"), *HttpResponse->GetContentAsString());
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 				}
 
 				if (ActiveUnlinkedRequests == 0)
@@ -451,7 +451,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 			if(HttpResponse.IsValid())
 			{
-				UE_LOGF(LogSubmitToolDebug, Verbose, "Fetch Single Preflight Response: %ls", *HttpResponse->GetContentAsString());
+				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Fetch Single Preflight Response: %s"), *HttpResponse->GetContentAsString());
 				if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 				{
 					FPreflightData ReceivedPreflightInfo;
@@ -460,12 +460,12 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 					if(!UnlinkedHordePreflights.Contains(InPreflightId) || UnlinkedHordePreflights[InPreflightId] != ReceivedPreflightInfo)
 					{
-						UE_LOGF(LogSubmitToolDebug, Verbose, "Newer %ls Preflight information received", *InPreflightId);
+						UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Newer %s Preflight information received"), *InPreflightId);
 
 						// Only log when the preflight is new
 						if(!UnlinkedHordePreflights.Contains(InPreflightId))
 						{
-							UE_LOGF(LogSubmitTool, Log, "Retrieved information from preflight %ls", *InPreflightId);
+							UE_LOG(LogSubmitTool, Log, TEXT("Retrieved information from preflight %s"), *InPreflightId);
 							UnlinkedHordePreflights.Add(InPreflightId, ReceivedPreflightInfo);
 						}
 						else
@@ -477,14 +477,14 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Could not retrieve preflights, Http code %d.", HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitToolDebug, Error, "Fetch preflight failed. Response %ls", *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Could not retrieve preflights, Http code %d."), HttpResponse->GetResponseCode());
+					UE_LOG(LogSubmitToolDebug, Error, TEXT("Fetch preflight failed. Response %s"), *HttpResponse->GetContentAsString());
 				}
 			}
 			else
 			{
-				UE_LOGF(LogSubmitTool, Warning, "Unable to fetch preflights. Failed unknown response");
-				UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch preflights. Failed unknown response");
+				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
+				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
 			}
 
 			if(ActiveUnlinkedRequests == 0)
@@ -522,7 +522,7 @@ void FPreflightService::StartPreflight()
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
 	if(!StartPreflightUrl.IsEmpty())
 	{
-		UE_LOGF(LogSubmitTool, Log, "Preflight: Starting preflight with URL: \"%ls\"", *StartPreflightUrl);
+		UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Starting preflight with URL: \"%s\""), *StartPreflightUrl);
 
 		FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.PreflightLaunched"), MakeAnalyticsEventAttributeArray(
 			TEXT("PreflightURL"), StartPreflightUrl,

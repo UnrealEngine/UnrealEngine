@@ -2,11 +2,13 @@
 
 #include "DerivedDataBuildLocalExecutor.h"
 
+#include "Async/ManualResetEvent.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Array.h"
-#include "Containers/ArrayView.h"
-#include "Containers/ContainersFwd.h"
-#include "Containers/StringFwd.h"
+#include "Containers/Map.h"
+#include "Containers/SharedString.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataBuild.h"
@@ -15,7 +17,6 @@
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildTypes.h"
 #include "DerivedDataBuildWorker.h"
-#include "DerivedDataRequestOwner.h"
 #include "DerivedDataRequestTypes.h"
 #include "DerivedDataValue.h"
 #include "Features/IModularFeatures.h"
@@ -24,19 +25,20 @@
 #include "IO/IoHash.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
-#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Templates/Function.h"
-#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
@@ -50,30 +52,35 @@ namespace UE::DerivedData
 DEFINE_LOG_CATEGORY_STATIC(LogDerivedDataBuildLocalExecutor, Log, All);
 
 /**
- * This implements a simple local DDC2 executor which spawns all jobs
+ * This implements a simple local build worker executor which spawns all jobs
  * as local processes. This is intentionally as simple as possible and
  * everything is synchronous. This is not meant to be used in production,
  * and is perhaps primarily useful as a debugging aid.
  */
 class FLocalBuildWorkerExecutor final : public IBuildWorkerExecutor
 {
-	FString SandboxRootDir = FPaths::EngineSavedDir() / TEXT("LocalExec");
-
 public:
 	FLocalBuildWorkerExecutor()
 	{
-		// Clean out any leftovers from a previous run
-
-		UE_LOGF(LogDerivedDataBuildLocalExecutor, Warning, "Deleting existing local execution state from '%ls'", *SandboxRootDir);
-
-		constexpr bool RequireExists = false;
-		constexpr bool Tree = true;
-		IFileManager::Get().DeleteDirectory(*SandboxRootDir, RequireExists, Tree);
+		// Delete previous local execution state from the primary process.
+		if (GetMultiprocessId() == 0)
+		{
+			TStringBuilder<256> DeleteRoot(InPlace, SandboxRoot, '.', FGuid::NewGuid());
+			if (IFileManager::Get().DirectoryExists(*SandboxRoot))
+			{
+				UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display, "Deleting existing local execution state from '{SandboxRoot}'.", *SandboxRoot);
+				IFileManager::Get().Move(*DeleteRoot, *SandboxRoot);
+				IFileManager::Get().DeleteDirectory(*DeleteRoot, /*bRequireExists*/ false, /*bTree*/ true);
+			}
+		}
 
 		IModularFeatures::Get().RegisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
 	}
 
-	~FLocalBuildWorkerExecutor() final = default;
+	~FLocalBuildWorkerExecutor() final
+	{
+		IModularFeatures::Get().UnregisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
+	}
 
 	void Build(
 		const FBuildAction& Action,
@@ -84,12 +91,12 @@ public:
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
-		// Review build action inputs to determine if they need to be materialized/propagated 
+		// Review build action inputs to determine if they need to be materialized/propagated
 		// (right now, they always will be)
 
 		TArray<FUtf8StringView> MissingInputs;
 
-		Action.IterateInputs([&](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
+		Action.IterateInputs([&Inputs, &MissingInputs](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
 		{
 			if (Inputs.IsNull() || Inputs.Get().FindInput(Key).IsNull())
 			{
@@ -111,101 +118,79 @@ public:
 		// this could be problematic for large runs so we should probably add support for
 		// configurable cleanup policies
 
-		static std::atomic<int32> SerialNo = 0;
-
-		TStringBuilder<256> SandboxRoot;
-		FPathViews::Append(SandboxRoot, SandboxRootDir, TEXT("Scratch"));
-		SandboxRoot.Appendf(TEXT("%06d"), ++SerialNo);
-
-		// Manifest worker in scratch area
-
+		TStringBuilder<256> WorkerPath;
+		if (!ManifestWorker(Worker, WorkerPath))
 		{
-			TArray<FIoHash> MissingWorkerData;
+			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+		}
+		FPathViews::Append(WorkerPath, Worker.GetPath());
 
-			TArray<FIoHash> WorkerFileHashes;
-			TArray<TTuple<FStringView, bool>> WorkerFileMeta;
-			Worker.IterateExecutables([&WorkerFileHashes, &WorkerFileMeta](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
-			{
-				WorkerFileHashes.Emplace(RawHash);
-				WorkerFileMeta.Emplace(Path, true);
-			});
-
-			Worker.IterateFiles([&WorkerFileHashes, &WorkerFileMeta](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
-			{
-				WorkerFileHashes.Emplace(RawHash);
-				WorkerFileMeta.Emplace(Path, false);
-			});
-
-			FRequestOwner BlockingOwner(EPriority::Blocking);
-			Worker.FindFileData(WorkerFileHashes, BlockingOwner, [&SandboxRoot, &WorkerFileMeta](FBuildWorkerFileDataCompleteParams&& Params)
-			{
-				uint32 MetaIndex = 0;
-				for (const FCompressedBuffer& Buffer : Params.Files)
-				{
-					const TTuple<FStringView, bool>& Meta = WorkerFileMeta[MetaIndex];
-
-					TStringBuilder<256> Path;
-					FPathViews::Append(Path, SandboxRoot, Meta.Key);
-					if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Silent)})
-					{
-						FCompositeBuffer DecompressedComposite = Buffer.DecompressToComposite();
-
-						for (auto& Segment : DecompressedComposite.GetSegments())
-						{
-							Ar->Serialize((void*)Segment.GetData(), Segment.GetSize());
-						}
-					}
-
-					++MetaIndex;
-				}
-			});
-			BlockingOwner.Wait();
-
-			// This directory must exist in order for the builder to run correctly
-			TStringBuilder<256> BinPath;
-			FPathViews::Append(BinPath, SandboxRoot, TEXT("Engine/Binaries/Win64"));
-			IFileManager::Get().MakeDirectory(*BinPath);
+		// Create a scratch directory for the build at {SandboxRoot}/Builds/######/####.
+		TStringBuilder<256> BuildRoot;
+		{
+			static std::atomic<int32> SerialNo = 0;
+			const int32 BuildSerialNo = ++SerialNo;
+			TStringBuilder<8> OuterDir, InnerDir;
+			OuterDir.Appendf(TEXT("%02d%04d"), GetMultiprocessId(), BuildSerialNo / 10000);
+			InnerDir.Appendf(TEXT("%04d"), BuildSerialNo % 10000);
+			FPathViews::Append(BuildRoot, SandboxRoot, TEXTVIEW("Builds"), OuterDir, InnerDir);
 		}
 
-		// Manifest inputs in scratch area
-
+		// Manifest inputs under the build root.
 		if (!Inputs.IsNull())
 		{
-			Inputs.Get().IterateInputs([&SandboxRoot](FUtf8StringView Key, const FCompressedBuffer& Buffer)
+			std::atomic<bool> bOk = true;
+			Inputs.Get().IterateInputs([&BuildRoot, &Action, &Worker, &bOk](FUtf8StringView Key, const FCompressedBuffer& Buffer)
 			{
 				TStringBuilder<256> Path;
-				FPathViews::Append(Path, SandboxRoot, TEXT("Inputs"), FIoHash(Buffer.GetRawHash()));
+				FPathViews::Append(Path, BuildRoot, TEXT("Inputs"), FIoHash(Buffer.GetRawHash()));
 				if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Silent)})
 				{
-					// Workaround for FArchive::operator<< not accepting const objects
-					FCompressedBuffer Copy = Buffer;
-					*Ar << Copy;
+					Buffer.Save(*Ar);
+				}
+				else
+				{
+					UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+						"Failed to open '{Path}' to write input for build worker {WorkerName} for '{Name}'.",
+						Path, Worker.GetName(), Action.GetName());
+					bOk = false;
 				}
 			});
-		}
-
-		// Serialize action specification
-
-		{
-			TStringBuilder<256> Path;
-			FPathViews::Append(Path, SandboxRoot, TEXT("Build.action"));
-			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Silent)})
+			if (!bOk)
 			{
-				FCbWriter BuildActionWriter;
-				Action.Save(BuildActionWriter);
-				BuildActionWriter.Save(*Ar);
+				return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
 			}
 		}
+
+		// Manifest the action under the build root.
+		{
+			TStringBuilder<256> Path;
+			FPathViews::Append(Path, BuildRoot, TEXT("Build.action"));
+			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Silent)})
+			{
+				FCbWriter Writer;
+				Action.Save(Writer);
+				Writer.Save(*Ar);
+			}
+			else
+			{
+				UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+					"Failed to open '{Path}' to write action for build worker {WorkerName} for '{Name}'.",
+					Path, Worker.GetName(), Action.GetName());
+				return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+			}
+		}
+
+		// Launch the worker process and wait for it to complete.
+
+		// TODO: Handle Worker.IterateEnvironment(...)
 
 		const bool bLaunchDetached = false;
 		const bool bLaunchHidden = false;
 		const bool bLaunchReallyHidden = false;
 		uint32 ProcessID = 0;
 		const int PriorityModifier = 0;
-		const TCHAR* WorkingDirectory = *SandboxRoot;
-		TStringBuilder<256> WorkerPath;
-		FPathViews::Append(WorkerPath, SandboxRoot, Worker.GetPath());
-
+		const TCHAR* WorkingDirectory = *BuildRoot;
 		FProcHandle ProcHandle = FPlatformProcess::CreateProc(
 			*WorkerPath,
 			TEXT("-Build=Build.action"),
@@ -223,37 +208,39 @@ public:
 		int32 ExitCode = -1;
 		if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode) || ExitCode != 0)
 		{
-			UE_LOGF(LogDerivedDataBuildLocalExecutor, Warning, "Worker process exit code = %d!", ExitCode);
+			UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+				"Worker {WorkerName} exited with code {ExitCode} for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
+				Worker.GetName(), ExitCode, Action.GetName(), BuildRoot, WorkerPath);
 			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
 		}
 
-		// Gather results
-
+		// Load the output object from the build root.
 		FOptionalBuildOutput RemoteBuildOutput;
-
 		{
-			TStringBuilder<256> OutputPath;
-			FPathViews::Append(OutputPath, SandboxRoot, TEXT("Build.output"));
-			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*OutputPath, FILEREAD_Silent)})
+			TStringBuilder<256> Path;
+			FPathViews::Append(Path, BuildRoot, TEXT("Build.output"));
+			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent)})
 			{
 				FCbObject BuildOutput = LoadCompactBinary(*Ar).AsObject();
-
 				if (Ar->IsError())
 				{
-					UE_LOGF(LogDerivedDataBuildLocalExecutor, Warning, "Worker error: build output structure not valid!");
+					UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+						"Worker {WorkerName} build output '{Path}' is not valid compact binary for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
+						Worker.GetName(), Path, Action.GetName(), BuildRoot, WorkerPath);
 					return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
 				}
-
 				RemoteBuildOutput = FBuildOutput::Load(Action.GetName(), Action.GetFunction(), BuildOutput);
+			}
+			if (RemoteBuildOutput.IsNull())
+			{
+				UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+					"Worker {WorkerName} is missing build output '{Path}' for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
+					Worker.GetName(), Path, Action.GetName(), BuildRoot, WorkerPath);
+				return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
 			}
 		}
 
-		if (RemoteBuildOutput.IsNull())
-		{
-			UE_LOGF(LogDerivedDataBuildLocalExecutor, Warning, "Remote execution system error: build output blob missing!");
-			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
-		}
-
+		// Load the output values from the build root.
 		FBuildOutputBuilder OutputBuilder = BuildSystem.CreateOutput(Action.GetName(), Action.GetFunction());
 		for (const FValueWithId& Value : RemoteBuildOutput.Get().GetValues())
 		{
@@ -263,22 +250,36 @@ public:
 			}
 			else
 			{
-				FCompressedBuffer BufferForValue;
+				FCompressedBuffer OutputData;
 
 				TStringBuilder<128> Path;
-				FPathViews::Append(Path, SandboxRoot, TEXT("Outputs"), FIoHash(Value.GetRawHash()));
+				FPathViews::Append(Path, BuildRoot, TEXT("Outputs"), FIoHash(Value.GetRawHash()));
 				if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent)})
 				{
-					BufferForValue = FCompressedBuffer::Load(*Ar);
+					OutputData = FCompressedBuffer::Load(*Ar);
 				}
 
-				if (BufferForValue.IsNull())
+				if (OutputData.IsNull())
 				{
-					UE_LOGF(LogDerivedDataBuildLocalExecutor, Warning, "Remote execution system error: payload blob missing!");
+					UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+						"Worker {WorkerName} is missing build output data '{Path}' for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
+						Worker.GetName(), Path, Action.GetName(), BuildRoot, WorkerPath);
 					return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
 				}
 
-				OutputBuilder.AddValue(Value.GetId(), FValue(MoveTemp(BufferForValue)));
+				if (OutputData.GetRawHash() != Value.GetRawHash() || OutputData.GetRawSize() != Value.GetRawSize())
+				{
+					UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+						"Worker {WorkerName} has mismatched build output data at '{Path}' for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'. "
+						"Expected hash {ExpectedHash} and size {ExpectedSize}. "
+						"Received hash {ReceivedHash} and size {ReceivedSize}.",
+						Worker.GetName(), Path, Action.GetName(), BuildRoot, WorkerPath,
+						Value.GetRawHash(), Value.GetRawSize(),
+						OutputData.GetRawHash(), OutputData.GetRawSize());
+					return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+				}
+
+				OutputBuilder.AddValue(Value.GetId(), FValue(MoveTemp(OutputData)));
 			}
 		}
 
@@ -286,18 +287,81 @@ public:
 		return OnComplete({Action.GetKey(), BuildOutput, {}, EStatus::Ok});
 	}
 
-	TConstArrayView<FStringView> GetHostPlatforms() const final
+	[[nodiscard]] bool ManifestWorker(const FBuildWorker& Worker, FStringBuilderBase& OutPath)
 	{
-		static constexpr FStringView HostPlatforms[]{TEXTVIEW("Win64")};
+		OutPath.Reset();
+		FPathViews::Append(OutPath, SandboxRoot, TEXTVIEW("Workers"), Worker.GetKey().Hash);
+
+		// Return if a worker exists with this worker hash.
+		IFileManager& FileManager = IFileManager::Get();
+		if (FileManager.DirectoryExists(*OutPath))
+		{
+			return true;
+		}
+
+		// Allow the first thread in this process to manifest the worker and have the others wait.
+		// Multiple processes may race to rename their temporary directory.
+		bool bWaitForManifest = false;
+		FManifestWorkerState* State;
+		{
+			TUniqueLock Lock(ManifestingWorkersMutex);
+			TUniquePtr<FManifestWorkerState>& StatePtr = ManifestingWorkers.FindOrAdd(Worker.GetKey());
+			if (StatePtr)
+			{
+				bWaitForManifest = true;
+			}
+			else
+			{
+				StatePtr = MakeUnique<FManifestWorkerState>();
+			}
+			State = StatePtr.Get();
+			++State->RefCount;
+		}
+		ON_SCOPE_EXIT
+		{
+			TUniqueLock Lock(ManifestingWorkersMutex);
+			if (--State->RefCount == 0)
+			{
+				ManifestingWorkers.Remove(Worker.GetKey());
+			}
+		};
+		if (bWaitForManifest)
+		{
+			State->ReadyEvent.Wait();
+			return State->bOk;
+		}
+
+		UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display,
+			"Manifesting build worker {WorkerName} in '{WorkerPath}'...", Worker.GetName(), OutPath);
+		State->bOk = Worker.Extract(OutPath);
+		State->ReadyEvent.Notify();
+		return State->bOk;
+	}
+
+	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
+	{
+		static constexpr FUtf8StringView HostPlatforms[]{UTF8TEXTVIEW("Win64")};
 		return HostPlatforms;
 	}
 
 	void DumpStats()
 	{
 	}
+
+private:
+	struct FManifestWorkerState
+	{
+		int32 RefCount = 0;
+		bool bOk = false;
+		FManualResetEvent ReadyEvent;
+	};
+
+	FString SandboxRoot = FPaths::EngineSavedDir() / TEXT("LocalExec");
+	TMap<FBuildWorkerKey, TUniquePtr<FManifestWorkerState>> ManifestingWorkers;
+	FMutex ManifestingWorkersMutex;
 };
 
-}  // namespace UE::DerivedData
+} // UE::DerivedData
 
 TOptional<UE::DerivedData::FLocalBuildWorkerExecutor> GLocalBuildWorkerExecutor;
 

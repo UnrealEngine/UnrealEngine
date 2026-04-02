@@ -510,7 +510,7 @@ protected:
 		}
 		else
 		{
-			UE_LOGF(LogBlueprint, Log, "%ls", *Message);
+			UE_LOG(LogBlueprint, Log, TEXT("%s"), *Message);
 		}
 	}
 
@@ -524,7 +524,7 @@ protected:
 		}
 		else
 		{
-			UE_LOGF(LogBlueprint, Warning, "%ls", *Message);
+			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *Message);
 		}
 	}
 
@@ -538,7 +538,7 @@ protected:
 		}
 		else
 		{
-			UE_LOGF(LogBlueprint, Error, "%ls", *Message);
+			UE_LOG(LogBlueprint, Error, TEXT("%s"), *Message);
 		}
 	}
 

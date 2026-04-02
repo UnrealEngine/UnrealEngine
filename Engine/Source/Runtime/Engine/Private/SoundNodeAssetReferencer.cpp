@@ -22,7 +22,7 @@ bool USoundNodeAssetReferencer::ShouldHardReferenceAsset(const ITargetPlatform* 
 			// If the Quality nodes are cooked, everything is hard refs.
 			if (CookOverrides->SoundCueCookQualityIndex != INDEX_NONE)
 			{
-				UE_LOGF(LogAudio, Verbose, "HARD reffing '%ls:%ls', as we are cooking using quality '%ls'",
+				UE_LOG(LogAudio, Verbose, TEXT("HARD reffing '%s:%s', as we are cooking using quality '%s'"),
 					*GetNameSafe(GetOuter()),
 					*GetName(),
 					*GetDefault<UAudioSettings>()->FindQualityNameByIndex(CookOverrides->SoundCueCookQualityIndex)
@@ -71,7 +71,7 @@ bool USoundNodeAssetReferencer::ShouldHardReferenceAsset(const ITargetPlatform* 
 #endif // ASYNC_LOAD_RANDOMIZED_SOUNDS
 	}
 
-	UE_LOGF(LogAudio, Verbose, "%ls reffing '%ls:%ls'.",
+	UE_LOG(LogAudio, Verbose, TEXT("%s reffing '%s:%s'."),
 		bShouldHardReference ? TEXT("HARD") : TEXT("SOFT"),
 		*GetNameSafe(GetOuter()),
 		*GetName()

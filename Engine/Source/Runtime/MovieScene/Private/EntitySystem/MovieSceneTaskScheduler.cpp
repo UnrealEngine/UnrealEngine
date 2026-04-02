@@ -85,7 +85,7 @@ void FScheduledTask::Run(const FEntitySystemScheduler* Scheduler, FTaskExecution
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
-		UE_LOGF(LogMovieSceneECS, VeryVerbose, "Running task \"%ls\"", *DebugName);
+		UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Running task \"%s\""), *DebugName);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*DebugName);
 #endif
@@ -814,7 +814,7 @@ void FEntitySystemScheduler::EndConstruction()
 	}
 #endif
 
-	UE_LOGF(LogMovieSceneECS, VeryVerbose, "Finalized building task graph:\n %ls", *ToString());
+	UE_LOG(LogMovieSceneECS, VeryVerbose, TEXT("Finalized building task graph:\n %s"), *ToString());
 }
 
 FString FEntitySystemScheduler::ToString() const

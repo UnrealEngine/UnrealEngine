@@ -483,7 +483,7 @@ void SSceneOutliner::AddColumn_Internal(const FName& ColumnId, const FSceneOutli
 		{
 			if (HeaderRow.GetVisibility() == EVisibility::Visible)
 			{
-				UE_LOGF(LogSceneOutliner, Log, "Outliner Column %ls does not have a localizable name, please specify one to FSceneOutlinerColumnInfo", *ColumnId.ToString());
+				UE_LOG(LogSceneOutliner, Log, TEXT("Outliner Column %s does not have a localizable name, please specify one to FSceneOutlinerColumnInfo"), *ColumnId.ToString());
 			}
 				
 			ColumnArgs.DefaultLabel(FText::FromName(ColumnId));
@@ -682,13 +682,13 @@ ESelectionMode::Type SSceneOutliner::GetSelectionMode() const
 
 void SSceneOutliner::Refresh()
 {
-	UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested, current refresh delay: %f SceneOutliner = %p", UIRefreshDelay, this);
+	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested, current refresh delay: %f SceneOutliner = %p"), UIRefreshDelay, this);
 	bNeedsRefresh = true;
 }
 
 void SSceneOutliner::FullRefresh()
 {
-	UE_LOGF(LogSceneOutliner, Verbose, "Full Refresh");
+	UE_LOG(LogSceneOutliner, Verbose, TEXT("Full Refresh"));
 	bDisableIntermediateSorting = true;
 	bFullRefresh = true;
 	RefreshSelection();
@@ -764,13 +764,13 @@ void SSceneOutliner::Populate()
 			const double TimeSpentInMs = (FPlatformTime::Seconds() - StartTime) * 1000.0;
 			if (TimeSpentInMs > GSceneOutlinerProcessingBudgetPerFrame)
 			{
-				UE_LOGF(LogSceneOutliner, Verbose, "Processing out of budget (%.2f ms) : %.2f ms", GSceneOutlinerProcessingBudgetPerFrame, (float)TimeSpentInMs);
+				UE_LOG(LogSceneOutliner, Verbose, TEXT("Processing out of budget (%.2f ms) : %.2f ms"), GSceneOutlinerProcessingBudgetPerFrame, (float)TimeSpentInMs);
 				break;
 			}
 		}
 	}
 		
-	UE_LOGF(LogSceneOutliner, Verbose, "%d Items Processed", Index);
+	UE_LOG(LogSceneOutliner, Verbose, TEXT("%d Items Processed"), Index);
 	PendingOperations.RemoveAt(0, Index);
 
 	for (const FFolder& Folder : PendingFoldersSelect)
@@ -958,7 +958,7 @@ FSceneOutlinerTreeItemPtr SSceneOutliner::GetTreeItem(FSceneOutlinerTreeItemID I
 
 void SSceneOutliner::SetNextUIRefreshDelay(float InDelay)
 {
-	UE_LOGF(LogSceneOutliner, VeryVerbose, "UI refresh delay set to %f, previously %f Scene Outliner = %p", InDelay, UIRefreshDelay, this);
+	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("UI refresh delay set to %f, previously %f Scene Outliner = %p"), InDelay, UIRefreshDelay, this);
 	UIRefreshDelay = InDelay;
 }
 
@@ -1068,10 +1068,10 @@ void SSceneOutliner::AddUnfilteredItemToTree(FSceneOutlinerTreeItemRef Item)
 	const FSceneOutlinerTreeItemID ItemID = Item->GetID();
 	if(TreeItemMap.Contains(ItemID))
 	{
-		UE_LOGF(LogSceneOutliner, Error, "(%d | %ls) already exists in tree.  Dumping map...", GetTypeHash(ItemID), *Item->GetDisplayString() );
+		UE_LOG(LogSceneOutliner, Error, TEXT("(%d | %s) already exists in tree.  Dumping map..."), GetTypeHash(ItemID), *Item->GetDisplayString() );
 		for(TPair<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Entry : TreeItemMap)
 		{
-			UE_LOGF(LogSceneOutliner, Log, "(%d | %ls)", GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
+			UE_LOG(LogSceneOutliner, Log, TEXT("(%d | %s)"), GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
 		}
 
 		// this is a fatal error
@@ -2095,7 +2095,7 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 			}
 		}
 		
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::Removed");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::Removed"));
 
 		Refresh();
 	}
@@ -2122,7 +2122,7 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 				PendingOperations.Emplace(SceneOutliner::FPendingTreeOperation::Moved, TreeItemPtr.ToSharedRef());
 			}
 		}
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::Moved");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::Moved"));
 
 		Refresh();
 	}
@@ -2149,12 +2149,12 @@ void SSceneOutliner::OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData 
 			}
 		}
 		
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "Refresh requested by FSceneOutlinerHierarchyChangedData::FolderMoved");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Refresh requested by FSceneOutlinerHierarchyChangedData::FolderMoved"));
 		Refresh();
 	}
 	else if (Event.Type == FSceneOutlinerHierarchyChangedData::FullRefresh)
 	{
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "Full Refresh requested by FSceneOutlinerHierarchyChangedData::FullRefresh");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Full Refresh requested by FSceneOutlinerHierarchyChangedData::FullRefresh"));
 		FullRefresh();
 	}
 }
@@ -2164,7 +2164,7 @@ void SSceneOutliner::PostUndo(bool bSuccess)
 	// Refresh our tree in case any changes have been made to the scene that might effect our list
 	if( !bIsReentrant )
 	{
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by SSceneOutliner::PostUndo");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by SSceneOutliner::PostUndo"));
 		FullRefresh();
 	}
 }
@@ -2229,7 +2229,7 @@ void SSceneOutliner::OnAssetReloaded(const EPackageReloadPhase InPackageReloadPh
 	if (InPackageReloadPhase == EPackageReloadPhase::PostBatchPostGC)
 	{
 		// perhaps overkill but a simple Refresh() doesn't appear to work.
-		UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by SSceneOutliner::OnAssetReloaded");
+		UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by SSceneOutliner::OnAssetReloaded"));
 		FullRefresh();
 	}
 }
@@ -2445,7 +2445,7 @@ void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurr
 
 		if (bExecuteSort)
 		{
-			UE_LOGF(LogSceneOutliner, VeryVerbose, "Sort Executed");
+			UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("Sort Executed"));
 
 			SortItems(RootTreeItems);
 

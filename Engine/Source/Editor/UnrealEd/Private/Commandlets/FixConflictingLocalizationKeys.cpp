@@ -299,7 +299,7 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 		FText SCCErrorStr;
 		if (!SourceControlInfo->IsReady(SCCErrorStr))
 		{
-			UE_LOGF(LogFixConflictingLocalizationKeys, Error, "Revision Control error: %ls", *SCCErrorStr.ToString());
+			UE_LOG(LogFixConflictingLocalizationKeys, Error, TEXT("Revision Control error: %s"), *SCCErrorStr.ToString());
 			return -1;
 		}
 	}
@@ -314,7 +314,7 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 		FText LoadManifestError;
 		if (!LocTextHelper.LoadManifest(ELocTextHelperLoadFlags::Load, &LoadManifestError))
 		{
-			UE_LOGF(LogFixConflictingLocalizationKeys, Error, "Failed to load manifest: %ls", *LoadManifestError.ToString());
+			UE_LOG(LogFixConflictingLocalizationKeys, Error, TEXT("Failed to load manifest: %s"), *LoadManifestError.ToString());
 			return -1;
 		}
 	}
@@ -348,7 +348,7 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 		}, true);
 	}
 
-	UE_LOGF(LogFixConflictingLocalizationKeys, Display, "Found %d conflicting text sources...", ConflictingSources.Num());
+	UE_LOG(LogFixConflictingLocalizationKeys, Display, TEXT("Found %d conflicting text sources..."), ConflictingSources.Num());
 
 	// Batch the conflicts by package
 	TMap<FString, TArray<FString>> PackageNameToConflictingSources;
@@ -361,14 +361,14 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 		// We always get at least 3 parts; the package, the root object, and the property name
 		if (ConflictingSourceParts.Num() < 3)
 		{
-			UE_LOGF(LogFixConflictingLocalizationKeys, Warning, "Skipping '%ls' as it doesn't look like a valid package path", *ConflictingSource);
+			UE_LOG(LogFixConflictingLocalizationKeys, Warning, TEXT("Skipping '%s' as it doesn't look like a valid package path"), *ConflictingSource);
 			continue;
 		}
 
 		// Did we get a valid package name?
 		if (!FPackageName::IsValidLongPackageName(ConflictingSourceParts[0]))
 		{
-			UE_LOGF(LogFixConflictingLocalizationKeys, Warning, "Skipping '%ls' as it isn't a valid package name", *ConflictingSourceParts[0]);
+			UE_LOG(LogFixConflictingLocalizationKeys, Warning, TEXT("Skipping '%s' as it isn't a valid package name"), *ConflictingSourceParts[0]);
 			continue;
 		}
 
@@ -377,19 +377,19 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 		PackageTextConflicts.Add(ConflictingSource);
 	}
 
-	UE_LOGF(LogFixConflictingLocalizationKeys, Display, "Found %d packages to update...", PackageNameToConflictingSources.Num());
+	UE_LOG(LogFixConflictingLocalizationKeys, Display, TEXT("Found %d packages to update..."), PackageNameToConflictingSources.Num());
 
 	// Re-key any conflicts
 	for (const auto& PackageNameToConflictingSourcesPair : PackageNameToConflictingSources)
 	{
 		const FString& PackageName = PackageNameToConflictingSourcesPair.Key;
-		UE_LOGF(LogFixConflictingLocalizationKeys, Display, "Loading package: %ls", *PackageName);
+		UE_LOG(LogFixConflictingLocalizationKeys, Display, TEXT("Loading package: %s"), *PackageName);
 
 		// Load the package
 		UPackage* Package = LoadPackage(nullptr, *PackageName, LOAD_NoWarn | LOAD_Quiet);
 		if (!Package)
 		{
-			UE_LOGF(LogFixConflictingLocalizationKeys, Error, "Failed to load package from: %ls", *PackageName);
+			UE_LOG(LogFixConflictingLocalizationKeys, Error, TEXT("Failed to load package from: %s"), *PackageName);
 			continue;
 		}
 
@@ -401,11 +401,11 @@ int32 UFixConflictingLocalizationKeysCommandlet::Main(const FString& Params)
 
 			if (ReKeyTextProperty(Package, ConflictingSourceParts, 1))
 			{
-				UE_LOGF(LogFixConflictingLocalizationKeys, Display, "    Automatically updated the text for: %ls", *ConflictingSource);
+				UE_LOG(LogFixConflictingLocalizationKeys, Display, TEXT("    Automatically updated the text for: %s"), *ConflictingSource);
 			}
 			else
 			{
-				UE_LOGF(LogFixConflictingLocalizationKeys, Error, "    Failed to automatically update the text for: %ls", *ConflictingSource);
+				UE_LOG(LogFixConflictingLocalizationKeys, Error, TEXT("    Failed to automatically update the text for: %s"), *ConflictingSource);
 			}
 		}
 

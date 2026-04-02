@@ -192,7 +192,7 @@ private:
 			}
 
 			FString RowString(Builder.ToString());
-			UE_LOGF(LogMovieScene, Log, "%ls", *RowString);
+			UE_LOG(LogMovieScene, Log, TEXT("%s"), *RowString);
 		}
 	}
 
@@ -200,7 +200,7 @@ private:
 	{
 		if (!DataFormatter.IsBound())
 		{
-			UE_LOGF(LogMovieScene, Log, "No data formatter provided.");
+			UE_LOG(LogMovieScene, Log, TEXT("No data formatter provided."));
 			return;
 		}
 
@@ -223,7 +223,7 @@ private:
 				const DataType& Data = DataView[DataIndex];
 				DataFormatter.Execute(Data, DataStringBuilder);
 				const FString DataString = DataStringBuilder.ToString();
-				UE_LOGF(LogMovieScene, Log, "%ls", *DataString);
+				UE_LOG(LogMovieScene, Log, TEXT("%s"), *DataString);
 			}
 		}
 	}

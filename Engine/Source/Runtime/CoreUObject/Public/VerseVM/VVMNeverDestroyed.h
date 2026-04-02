@@ -15,7 +15,7 @@ struct alignas(alignof(T)) TNeverDestroyed
 {
 	TNeverDestroyed()
 	{
-		UE_LOGF(LogVerseVM, Display, "Running TNeverDestroyed constructor at %p", this);
+		UE_LOG(LogVerseVM, Display, TEXT("Running TNeverDestroyed constructor at %p"), this);
 		new (&Get()) T();
 	}
 

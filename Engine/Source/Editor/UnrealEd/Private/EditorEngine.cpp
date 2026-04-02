@@ -606,7 +606,6 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
 	PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
-	CachedEditorShaderPlatform = GMaxRHIShaderPlatform;
 
 	FCoreDelegates::OnFeatureLevelDisabled.AddLambda([this](int RHIType, const FName& PreviewPlatformName)
 		{
@@ -697,7 +696,7 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 							}
 							else
 							{
-								UE_LOGF(LogEditor, Warning, "Invalid custom property color %ls (%ls)", *PropertyColorCustomProperty.Name.ToString(), *PropertyColorCustomProperty.PropertyChain);
+								UE_LOG(LogEditor, Warning, TEXT("Invalid custom property color %s (%s)"), *PropertyColorCustomProperty.Name.ToString(), *PropertyColorCustomProperty.PropertyChain);
 								break;
 							}
 						}
@@ -1037,6 +1036,9 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	{
 		// Setup a delegate to handle requests for opening assets
 		FSlateApplication::Get().SetWidgetReflectorAssetAccessDelegate(FAccessAsset::CreateUObject(this, &UEditorEngine::HandleOpenAsset));
+
+		// Setup a delegate to handle requests for opening debug objects
+		FSlateApplication::Get().SetWidgetReflectorDebugAccessDelegate(FAccessAsset::CreateUObject(this, &UEditorEngine::HandleOpenDebugObject));
 	}
 
 	IHotReloadModule& HotReloadModule = IHotReloadModule::Get();
@@ -1170,7 +1172,7 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 				bNewSetEditMenusMode = (Args[0] == TEXT("1")) || FCString::ToBool(*Args[0]);
 			}
 
-			UE_LOGF(LogEditor, Log, "%ls menu editing", bNewSetEditMenusMode ? TEXT("Enable") : TEXT("Disable"));
+			UE_LOG(LogEditor, Log, TEXT("%s menu editing"), bNewSetEditMenusMode ? TEXT("Enable") : TEXT("Disable"));
 			UToolMenus::Get()->SetEditMenusMode(bNewSetEditMenusMode);
 		}));
 
@@ -1208,6 +1210,11 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 bool UEditorEngine::HandleOpenAsset(UObject* Asset)
 {
 	return GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
+}
+
+bool UEditorEngine::HandleOpenDebugObject(UObject* Object)
+{
+	return GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenDebugObjectInEditor(Object);
 }
 
 void UEditorEngine::HandleSettingChanged( FName Name )
@@ -1632,7 +1639,7 @@ void UEditorEngine::FinishDestroy()
 		if (PlayWorld)
 		{
 			// this needs to be already cleaned up
-			UE_LOGF(LogEditor, Warning, "Warning: Play world is active");
+			UE_LOG(LogEditor, Warning, TEXT("Warning: Play world is active"));
 		}
 
 		if (UToolMenus* ToolMenus = UToolMenus::TryGet())
@@ -1675,7 +1682,7 @@ void UEditorEngine::FinishDestroy()
 		{
 			if( GUndo )
 			{
-				UE_LOGF(LogEditor, Warning, "Warning: A transaction is active" );
+				UE_LOG(LogEditor, Warning, TEXT("Warning: A transaction is active") );
 			}
 			ResetTransaction( NSLOCTEXT("UnrealEd", "Shutdown", "Shutdown") );
 		}
@@ -1684,7 +1691,7 @@ void UEditorEngine::FinishDestroy()
 		PrivateEditorSelection::DestroySelectionSets();
 
 		// Remove editor array from root.
-		UE_LOGF(LogExit, Log, "Editor shut down" );
+		UE_LOG(LogExit, Log, TEXT("Editor shut down") );
 
 		// Any access of GEditor after finish destroy is invalid
 		// Null out GEditor so that potential module shutdown that happens after can check for nullptr
@@ -1829,9 +1836,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 		for(FEditorViewportClient* const ViewportClient : AllViewportClients)
 		{
-			// clear any previous audio focus flags
-			ViewportClient->ClearAudioFocus();
-
 			if (ViewportClient->IsPerspective())
 			{
 				if (ViewportClient->IsRealtime())
@@ -1871,8 +1875,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// tell viewportclient it has audio focus
 	if (AudioFocusViewportClient)
 	{
-		AudioFocusViewportClient->SetAudioFocus();
-
 		// override realtime setting if viewport chooses (i.e. for cinematic preview)
 		if (AudioFocusViewportClient->IsForcedRealtimeAudio())
 		{
@@ -2682,10 +2684,10 @@ bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewport
 			FSceneView* View = InViewportClient->CalcSceneView(&ViewFamily);
 
 			FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
+			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
+			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
 			World->LastRenderTime = World->GetTimeSeconds();
 		}
 
@@ -2955,6 +2957,8 @@ UAudioComponent* UEditorEngine::PlayPreviewSound(USoundBase* Sound,  USoundNode*
 	if(UAudioComponent* AudioComponent = ResetPreviewAudioComponent(Sound, SoundNode))
 	{
 		AudioComponent->Play();
+		OnSoundBasePreview.Broadcast(Sound);
+
 		return AudioComponent;
 	}
 
@@ -2964,7 +2968,7 @@ UAudioComponent* UEditorEngine::PlayPreviewSound(USoundBase* Sound,  USoundNode*
 void UEditorEngine::PlayEditorSound( const FString& SoundAssetName )
 {
 	// Only play sounds if the user has that feature enabled
-	if( !GIsSavingPackage && IsInGameThread() && GetDefault<ULevelEditorMiscSettings>()->bEnableEditorSounds )
+	if( !UE::IsSavingPackage() && IsInGameThread() && GetDefault<ULevelEditorMiscSettings>()->bEnableEditorSounds )
 	{
 		USoundBase* Sound = Cast<USoundBase>( StaticFindObject( USoundBase::StaticClass(), NULL, *SoundAssetName ) );
 		if( Sound == NULL )
@@ -2982,7 +2986,7 @@ void UEditorEngine::PlayEditorSound( const FString& SoundAssetName )
 void UEditorEngine::PlayEditorSound( USoundBase* InSound )
 {
 	// Only play sounds if the user has that feature enabled
-	if (!GIsSavingPackage && CanPlayEditorSound())
+	if (!UE::IsSavingPackage() && CanPlayEditorSound())
 	{
 		if (InSound != nullptr)
 		{
@@ -3329,7 +3333,7 @@ void UEditorEngine::LoadMapListFromIni(const FString& InSectionName, TArray<FStr
 			}
 			else
 			{
-				UE_LOGF(LogEditor, Warning, "Invalid entry in map ini list: %ls, %ls=%ls",
+				UE_LOG(LogEditor, Warning, TEXT("Invalid entry in map ini list: %s, %s=%s"),
 					*InSectionName, *(EntryType.ToString()), *EntryValue);
 			}
 		}
@@ -3925,13 +3929,13 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 				}
 				else
 				{
-					UE_LOGF(LogEditor, Error, "Unable to build Reflection Capture %ls, requested reflection capture cube size of %d didn't fit in memory on host machine (size clamped to %d)",
+					UE_LOG(LogEditor, Error, TEXT("Unable to build Reflection Capture %s, requested reflection capture cube size of %d didn't fit in memory on host machine (size clamped to %d)"),
 						*CaptureComponent->GetPathName(), DesiredCaptureSize, ReadbackCaptureData.CubemapSize);
 				}
 			}
 			else
 			{
-				UE_LOGF(LogEditor, Warning, "Unable to build Reflection Capture %ls, max number of reflection captures exceeded", *CaptureComponent->GetPathName());
+				UE_LOG(LogEditor, Warning, TEXT("Unable to build Reflection Capture %s, max number of reflection captures exceeded"), *CaptureComponent->GetPathName());
 			}
 		}
 		// Queue an update
@@ -4319,6 +4323,48 @@ void UEditorEngine::OnDismissSourceControlFailureNotification()
 	}
 }
 
+struct UEditorEngine::FWorldScopedPackageDirtyGuard final
+{
+	explicit FWorldScopedPackageDirtyGuard(const UWorld* InWorld)
+		: World(InWorld)
+	{
+		const UPackage* const WorldPackage = World->GetPackage();
+
+		bWorldPackageDirty = WorldPackage->IsDirty();
+
+		for (const UPackage* ExternalPackage : WorldPackage->GetExternalPackages())
+		{
+			if (ExternalPackage->IsDirty())
+			{
+				DirtyExternalPackages.Add(ExternalPackage);
+			}
+		}
+	}
+
+	~FWorldScopedPackageDirtyGuard()
+	{
+		UPackage* const WorldPackage = World->GetPackage();
+
+		for (UPackage* ExternalPackage : WorldPackage->GetExternalPackages())
+		{
+			if (ExternalPackage->IsDirty() && !DirtyExternalPackages.Contains(ExternalPackage))
+			{
+				ExternalPackage->SetDirtyFlag(false);
+			}
+		}
+
+		if (WorldPackage->IsDirty() && !bWorldPackageDirty)
+		{
+			WorldPackage->SetDirtyFlag(false);
+		}
+	}
+
+private:
+	const UWorld* const World;
+	bool bWorldPackageDirty;
+	TSet<const UPackage*> DirtyExternalPackages;
+};
+
 bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool &bOutForceInitialized)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine::InitializePhysicsSceneForSaveIfNecessary);
@@ -4342,6 +4388,9 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 	// If we didn't find any physics scene we will synthesize one and remove it after save
 	if (!bHasPhysicsScene)
 	{
+		// Capture Dirty packages so we can reset unwanted dirtyness 
+		FWorldScopedPackageDirtyGuard WorldScopedPackageDirtyGuard(World);
+
 		// Clear world components first so that UpdateWorldComponents below properly adds them all to the physics scene
 		World->ClearWorldComponents();
 
@@ -4381,16 +4430,7 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 void UEditorEngine::CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, bool bForceInitialized)
 {
 	// Capture Dirty packages so we can reset unwanted dirtyness 
-	TSet<UPackage*> DirtyPackages;
-	const bool bWorldPackageDirty = World->GetPackage()->IsDirty();
-
-	for (UPackage* ExternalPackage : World->GetPackage()->GetExternalPackages())
-	{
-		if (ExternalPackage->IsDirty())
-		{
-			DirtyPackages.Add(ExternalPackage);
-		}
-	}
+	FWorldScopedPackageDirtyGuard WorldScopedPackageDirtyGuard(World);
 
 	// Make sure we clean up the physics scene here. If we leave too many scenes in memory, undefined behavior occurs when locking a scene for read/write.
 	World->ClearWorldComponents();
@@ -4407,25 +4447,177 @@ void UEditorEngine::CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, 
 		// Update components again in case it was a world without a physics scene but did have rendered components.
 		World->UpdateWorldComponents(true, true);
 	}
-
-	for (UPackage* ExternalPackage : World->GetPackage()->GetExternalPackages())
-
-	{
-		if (!DirtyPackages.Contains(ExternalPackage) && ExternalPackage->IsDirty())
-		{
-			ExternalPackage->SetDirtyFlag(false);
-		}
-	}
-
-	if (!bWorldPackageDirty && World->GetPackage()->IsDirty())
-	{
-		World->GetPackage()->SetDirtyFlag(false);
-	}
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, EditorEngine_Save, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
 UE_TRACE_EVENT_END()
+
+struct FEditorSaveContext
+{
+	UPackage*                                  Package = nullptr;
+	UObject*                                   Asset = nullptr;
+	UWorld*                                    World = nullptr;
+	UWorld*                                    OriginalOwningWorld = nullptr;
+	FString                                    Filename;
+	FSavePackageArgs                           SaveArgs;
+	FObjectSaveContextData                     ObjectSaveContext;
+	TUniquePtr<FSavePackageContext>            UniqueContext;
+	FSavePackageResultStruct                   SavePackageResult;
+	bool                                       bAutoAddPkgToSCC = false;
+	bool                                       bInitializedPhysicsSceneForSave = false;
+	bool                                       bForceInitializedWorld = false;
+	UE::Tasks::TTask<FSavePackageResultStruct> InnerTask;
+};
+
+void UEditorEngine::BeginEditorSave(FEditorSaveContext& Context, FSlowTask* SlowTask)
+{
+	bool bIsCooking = Context.SaveArgs.ArchiveCookData != nullptr;
+	Context.SaveArgs.TopLevelFlags = UE::SavePackageUtilities::NormalizeTopLevelFlags(Context.SaveArgs.TopLevelFlags, bIsCooking);
+
+	if (!Context.Asset && Context.Package)
+	{
+		// Check if the package contains a map and set the world object as the asset
+		if (Context.Package->HasAnyPackageFlags(PKG_ContainsMap))
+		{
+			Context.Asset = UWorld::FindWorldInPackage(Context.Package);
+		}
+		else
+		{
+			// Otherwise find the main asset of the package
+			Context.Asset = Context.Package->FindAssetInPackage();
+		}
+	}
+
+	// if no save package context was passed in and the default settings were modified, install a context for the save
+	if (Context.SaveArgs.SavePackageContext == nullptr && !FSavePackageSettings::GetDefaultSettings().IsDefault())
+	{
+		Context.UniqueContext = MakeUnique<FSavePackageContext>(nullptr, nullptr, FSavePackageSettings::GetDefaultSettings());
+		Context.SaveArgs.SavePackageContext = Context.UniqueContext.Get();
+	}
+
+	if (SlowTask)
+	{
+		SlowTask->EnterProgressFrame(10);
+	}
+
+	if (Context.SaveArgs.ArchiveCookData)
+	{
+		Context.ObjectSaveContext.CookType = Context.SaveArgs.ArchiveCookData->CookContext.GetCookType();
+		Context.ObjectSaveContext.CookingDLC = Context.SaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
+		Context.ObjectSaveContext.CookInfo = Context.SaveArgs.ArchiveCookData->CookContext.GetCookInfo();
+	}
+
+	if (UWorld* World = Cast<UWorld>(Context.Asset))
+	{
+		Context.World = World;
+
+		const bool bSavingConcurrent = !!(Context.SaveArgs.SaveFlags & ESaveFlags::SAVE_Concurrent);
+		if (!bSavingConcurrent)
+		{
+			Context.bInitializedPhysicsSceneForSave = InitializePhysicsSceneForSaveIfNecessary(World, Context.bForceInitializedWorld);
+
+			// bForceInitialized=true marks that We Called InitWorld and need to call CleanupWorld
+			// but if we are saving during Load and the caller of LoadPackage requested that we keep it initialized, we should keep it initialized.
+			if (Context.bForceInitializedWorld)
+			{
+				// TODO: If we ever add a way to set bInitialized=false on a UWorld, then in future saves after setting it back to false
+				// we will still parse the KeepInitializedDuringLoadTag here and not CleanupWorld. If we set bInitialized=false on
+				// a UWorld, we need to clear KeepInitializedDuringLoadTag from its InstancingContext.
+				FLinkerLoad* LinkerLoad = World->GetPackage()->GetLinker();
+				if (Context.bForceInitializedWorld && LinkerLoad && LinkerLoad->GetInstancingContext().HasTag(UWorld::KeepInitializedDuringLoadTag))
+				{
+					Context.bForceInitializedWorld = false;
+				}
+			}
+
+			OnPreSaveWorld(World, FObjectPreSaveContext(Context.ObjectSaveContext));
+		}
+
+		Context.OriginalOwningWorld = World->PersistentLevel->OwningWorld;
+		World->PersistentLevel->OwningWorld = World;
+	}
+
+	// See if the package is a valid candidate for being auto-added to the default changelist.
+	// Only allows the addition of newly created packages while in the editor and then only if the user has the option enabled.
+	Context.bAutoAddPkgToSCC = false;
+	if (!Context.ObjectSaveContext.bProceduralSave)
+	{
+		Context.bAutoAddPkgToSCC = IsPackageValidForAutoAdding(Context.Package, Context.Filename);
+	}
+
+	if (SlowTask)
+	{
+		SlowTask->EnterProgressFrame(70);
+	}
+
+	UPackage::PreSavePackageWithContextEvent.Broadcast(Context.Package, FObjectPreSaveContext(Context.ObjectSaveContext));
+}
+
+void UEditorEngine::EndEditorSave(FEditorSaveContext& Context, FSlowTask* SlowTask)
+{
+	if (SlowTask)
+	{
+		SlowTask->EnterProgressFrame(10);
+	}
+
+	Context.ObjectSaveContext.bSaveSucceeded = Context.SavePackageResult == ESavePackageResult::Success;
+
+	// If the package is a valid candidate for being automatically-added to source control, go ahead and add it
+	// to the default changelist
+	if (Context.SavePackageResult == ESavePackageResult::Success && Context.bAutoAddPkgToSCC)
+	{
+		const bool bIsUncontrolledChangelistEnabled = FUncontrolledChangelistsModule::Get().IsEnabled();
+
+		// IsPackageValidForAutoAdding should not return true if SCC is disabled
+		check(ISourceControlModule::Get().IsEnabled() || bIsUncontrolledChangelistEnabled);
+
+		if (!ISourceControlModule::Get().GetProvider().IsAvailable() && !bIsUncontrolledChangelistEnabled)
+		{
+			// Show the login window here & store the file we are trying to add.
+			// We defer the add operation until we have a valid source control connection.
+			ISourceControlModule::Get().ShowLoginDialog(FSourceControlLoginClosed::CreateUObject(this, &UEditorEngine::RunDeferredMarkForAddFiles), ELoginWindowMode::Modeless);
+		}
+		DeferredFilesToAddToSourceControl.Add(Context.Filename);
+	}
+
+	if (SlowTask)
+	{
+		SlowTask->EnterProgressFrame(10);
+	}
+
+	if (Context.World)
+	{
+		if (Context.OriginalOwningWorld)
+		{
+			Context.World->PersistentLevel->OwningWorld = Context.OriginalOwningWorld;
+		}
+
+		const bool bSavingConcurrent = !!(Context.SaveArgs.SaveFlags & ESaveFlags::SAVE_Concurrent);
+		if (!bSavingConcurrent)
+		{
+			OnPostSaveWorld(Context.World, FObjectPostSaveContext(Context.ObjectSaveContext));
+
+			if (Context.bInitializedPhysicsSceneForSave)
+			{
+				CleanupPhysicsSceneThatWasInitializedForSave(Context.World, Context.bForceInitializedWorld);
+			}
+
+			if (Context.SavePackageResult == ESavePackageResult::Success) // Package saved successfully?
+			{
+				// Rerunning construction scripts may have made it dirty again
+				Context.Package->SetDirtyFlag(false);
+			}
+		}
+	}
+
+	if (Context.ObjectSaveContext.bUpdatingLoadedPath)
+	{
+		// Notify the asset registry
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.AssetsSaved(MoveTemp(Context.SavePackageResult.SavedAssets));
+	}
+}
 
 FSavePackageResultStruct UEditorEngine::Save(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
 	const FSavePackageArgs& InSaveArgs)
@@ -4433,145 +4625,77 @@ FSavePackageResultStruct UEditorEngine::Save(UPackage* InOuter, UObject* InAsset
 	UE_TRACE_LOG_SCOPED_T(Cpu, EditorEngine_Save, CpuChannel)
 		<< EditorEngine_Save.PackageName(InOuter ? *(InOuter->GetName()) : TEXT("None"));
 
-	UE_TRACK_REFERENCING_PACKAGE_SCOPED(InOuter, PackageAccessTrackingOps::NAME_Save); // Needs to be here in addition to UPackage::Save so that InitializePhysicsSceneForSaveIfNecessary and OnPreSaveWorld have appropriate referencing package info
+	// Needs to be here in addition to UPackage::Save so that InitializePhysicsSceneForSaveIfNecessary and OnPreSaveWorld have appropriate referencing package info
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(InOuter, PackageAccessTrackingOps::NAME_Save); 
 
-	FSavePackageArgs SaveArgs(InSaveArgs);
-	FScopedSlowTask SlowTask(100, FText(), SaveArgs.bSlowTask);
-	bool bIsCooking = SaveArgs.ArchiveCookData != nullptr;
-	SaveArgs.TopLevelFlags = UE::SavePackageUtilities::NormalizeTopLevelFlags(SaveArgs.TopLevelFlags, bIsCooking);
-	UObject* Asset = InAsset;
-	if (!Asset && InOuter)
+	FScopedSlowTask SlowTask(100, FText(), InSaveArgs.bSlowTask);
+
+	FEditorSaveContext Context
 	{
-		// Check if the package contains a map and set the world object as the asset
-		if (InOuter->HasAnyPackageFlags(PKG_ContainsMap) )
-		{
-			Asset = UWorld::FindWorldInPackage(InOuter);
-		}
-		else
-		{
-			// Otherwise find the main asset of the package
-			Asset = InOuter->FindAssetInPackage();
-		}
-	}
+		.Package = InOuter,
+		.Asset = InAsset,
+		.Filename = Filename,
+		.SaveArgs = InSaveArgs,
+		.ObjectSaveContext = FObjectSaveContextData(InOuter, InSaveArgs.GetTargetPlatform(), Filename, InSaveArgs.SaveFlags),
+	};
 
-	// if no save package context was passed in and the default settings were modified, install a context for the save
-	TUniquePtr<FSavePackageContext> UniqueContext;
-	if (SaveArgs.SavePackageContext == nullptr && !FSavePackageSettings::GetDefaultSettings().IsDefault())
+	BeginEditorSave(Context, &SlowTask);
+	Context.SavePackageResult = UPackage::Save(Context.Package, Context.Asset, *Context.Filename, Context.SaveArgs);
+	EndEditorSave(Context, &SlowTask);
+
+	return MoveTemp(Context.SavePackageResult);
+}
+
+UE::Tasks::TTask<FSavePackageResultStruct> UEditorEngine::SaveAsync(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
+		const FSavePackageArgs& InSaveArgs)
+{
+	FEditorSaveContext LocalContext
 	{
-		UniqueContext = MakeUnique<FSavePackageContext>(nullptr, nullptr, FSavePackageSettings::GetDefaultSettings());
-		SaveArgs.SavePackageContext = UniqueContext.Get();
-	}
+		.Package = InOuter,
+		.Asset = InAsset,
+		.Filename = Filename,
+		.SaveArgs = InSaveArgs,
+		.ObjectSaveContext = FObjectSaveContextData(InOuter, InSaveArgs.GetTargetPlatform(), Filename, InSaveArgs.SaveFlags)
+	};
 
-	SlowTask.EnterProgressFrame(10);
+	auto Context = MakeShared<FEditorSaveContext>(MoveTemp(LocalContext));
 
-	UWorld* World = Cast<UWorld>(Asset);
-	bool bInitializedPhysicsSceneForSave = false;
-	bool bForceInitializedWorld = false;
-	const bool bSavingConcurrent = !!(SaveArgs.SaveFlags & ESaveFlags::SAVE_Concurrent);
-
-	FObjectSaveContextData ObjectSaveContext(InOuter, SaveArgs.GetTargetPlatform(), Filename, SaveArgs.SaveFlags);
-	if (InSaveArgs.ArchiveCookData)
-	{
-		ObjectSaveContext.CookType = InSaveArgs.ArchiveCookData->CookContext.GetCookType();
-		ObjectSaveContext.CookingDLC = InSaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
-		ObjectSaveContext.CookInfo = InSaveArgs.ArchiveCookData->CookContext.GetCookInfo();
-	}
-	UWorld *OriginalOwningWorld = nullptr;
-	if ( World )
-	{
-		if (!bSavingConcurrent)
-		{
-			bInitializedPhysicsSceneForSave = InitializePhysicsSceneForSaveIfNecessary(World, bForceInitializedWorld);
-
-			// bForceInitialized=true marks that We Called InitWorld and need to call CleanupWorld
-			// but if we are saving during Load and the caller of LoadPackage requested that we keep it initialized, we should keep it initialized.
-			if (bForceInitializedWorld)
+	UE::Tasks::FTaskEvent TaskEvent(TEXT("EditorSaveEvent"));
+	auto BeginEditorSaveTask =
+		UE::Tasks::Launch(
+			TEXT("BeginEditorSave"),
+			[this, Context, TaskEvent]() mutable
 			{
-				// TODO: If we ever add a way to set bInitialized=false on a UWorld, then in future saves after setting it back to false
-				// we will still parse the KeepInitializedDuringLoadTag here and not CleanupWorld. If we set bInitialized=false on
-				// a UWorld, we need to clear KeepInitializedDuringLoadTag from its InstancingContext.
-				FLinkerLoad* LinkerLoad = World->GetPackage()->GetLinker();
-				if (bForceInitializedWorld && LinkerLoad && LinkerLoad->GetInstancingContext().HasTag(UWorld::KeepInitializedDuringLoadTag))
-				{
-					bForceInitializedWorld = false;
-				}
-			}
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(Context->Package, PackageAccessTrackingOps::NAME_Save);
 
-			OnPreSaveWorld(World, FObjectPreSaveContext(ObjectSaveContext));
-		}
+				BeginEditorSave(*Context, nullptr);
 
-		OriginalOwningWorld = World->PersistentLevel->OwningWorld;
-		World->PersistentLevel->OwningWorld = World;
-	}
+				Context->InnerTask = UPackage::SaveAsync(Context->Package, Context->Asset, *Context->Filename, Context->SaveArgs);
 
-	// See if the package is a valid candidate for being auto-added to the default changelist.
-	// Only allows the addition of newly created packages while in the editor and then only if the user has the option enabled.
-	bool bAutoAddPkgToSCC = false;
-	if (!ObjectSaveContext.bProceduralSave)
-	{
-		bAutoAddPkgToSCC = IsPackageValidForAutoAdding( InOuter, Filename );
-	}
+				// Once the result of the task is available, this will allow the endeditorsave to run
+				TaskEvent.AddPrerequisites(Context->InnerTask);
+				TaskEvent.Trigger();
+			},
+			LowLevelTasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+		);
 
-	SlowTask.EnterProgressFrame(70);
-
-	UPackage::PreSavePackageWithContextEvent.Broadcast(InOuter, FObjectPreSaveContext(ObjectSaveContext));
-	FSavePackageResultStruct Result = UPackage::Save(InOuter, Asset, Filename, SaveArgs);
-
-	SlowTask.EnterProgressFrame(10);
-	ObjectSaveContext.bSaveSucceeded = Result == ESavePackageResult::Success;
-
-	// If the package is a valid candidate for being automatically-added to source control, go ahead and add it
-	// to the default changelist
-	if (Result == ESavePackageResult::Success && bAutoAddPkgToSCC)
-	{
-		const bool bIsUncontrolledChangelistEnabled = FUncontrolledChangelistsModule::Get().IsEnabled();
-
-		// IsPackageValidForAutoAdding should not return true if SCC is disabled
-		check(ISourceControlModule::Get().IsEnabled() || bIsUncontrolledChangelistEnabled);
-
-		if(!ISourceControlModule::Get().GetProvider().IsAvailable() && !bIsUncontrolledChangelistEnabled)
-		{
-			// Show the login window here & store the file we are trying to add.
-			// We defer the add operation until we have a valid source control connection.
-			ISourceControlModule::Get().ShowLoginDialog(FSourceControlLoginClosed::CreateUObject(this, &UEditorEngine::RunDeferredMarkForAddFiles), ELoginWindowMode::Modeless);
-		}
-		DeferredFilesToAddToSourceControl.Add(Filename);
-	}
-
-	SlowTask.EnterProgressFrame(10);
-
-	if ( World )
-	{
-		if (OriginalOwningWorld)
-		{
-			World->PersistentLevel->OwningWorld = OriginalOwningWorld;
-		}
-
-		if (!bSavingConcurrent)
-		{
-			OnPostSaveWorld(World, FObjectPostSaveContext(ObjectSaveContext));
-
-			if (bInitializedPhysicsSceneForSave)
+	auto EndEditorSaveTask =
+		UE::Tasks::Launch(
+			TEXT("EndEditorSave"),
+			[this, Context]()
 			{
-				CleanupPhysicsSceneThatWasInitializedForSave(World, bForceInitializedWorld);
-			}
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(Context->Package, PackageAccessTrackingOps::NAME_Save);
+				Context->SavePackageResult = MoveTemp(Context->InnerTask.GetResult());
+				EndEditorSave(*Context, nullptr);
+				return MoveTemp(Context->SavePackageResult);
+			},
+			UE::Tasks::Prerequisites(BeginEditorSaveTask, TaskEvent),
+			LowLevelTasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
+		);
 
-			if (Result == ESavePackageResult::Success) // Package saved successfully?
-			{
-				// Rerunning construction scripts may have made it dirty again
-				InOuter->SetDirtyFlag(false);
-			}
-		}
-	}
-
-	if (ObjectSaveContext.bUpdatingLoadedPath)
-	{
-		// Notify the asset registry
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		AssetRegistry.AssetsSaved(MoveTemp(Result.SavedAssets));
-	}
-
-	return Result;
+	return EndEditorSaveTask;
 }
 
 bool UEditorEngine::SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
@@ -5062,8 +5186,8 @@ AActor* UEditorEngine::AddActor(ULevel* InLevel, UClass* Class, const FTransform
 	if( !bSilent )
 	{
 		const auto Location = Transform.GetLocation();
-		UE_LOGF(LogEditor, Log,
-			"Attempting to add actor of class '%ls' to level at %0.2f,%0.2f,%0.2f",
+		UE_LOG(LogEditor, Log,
+			TEXT("Attempting to add actor of class '%s' to level at %0.2f,%0.2f,%0.2f"),
 			*Class->GetName(), Location.X, Location.Y, Location.Z );
 	}
 
@@ -5072,17 +5196,17 @@ AActor* UEditorEngine::AddActor(ULevel* InLevel, UClass* Class, const FTransform
 
 	if( Class->HasAnyClassFlags(CLASS_Abstract) )
 	{
-		UE_LOGF(LogEditor, Error, "Class %ls is abstract.  You can't add actors of this class to the world.", *Class->GetName() );
+		UE_LOG(LogEditor, Error, TEXT("Class %s is abstract.  You can't add actors of this class to the world."), *Class->GetName() );
 		return NULL;
 	}
 	if( Class->HasAnyClassFlags(CLASS_NotPlaceable) )
 	{
-		UE_LOGF(LogEditor, Error, "Class %ls isn't placeable.  You can't add actors of this class to the world.", *Class->GetName() );
+		UE_LOG(LogEditor, Error, TEXT("Class %s isn't placeable.  You can't add actors of this class to the world."), *Class->GetName() );
 		return NULL;
 	}
 	if( Class->HasAnyClassFlags(CLASS_Transient) )
 	{
-		UE_LOGF(LogEditor, Error, "Class %ls is transient.  You can't add actors of this class in UnrealEd.", *Class->GetName() );
+		UE_LOG(LogEditor, Error, TEXT("Class %s is transient.  You can't add actors of this class in UnrealEd."), *Class->GetName() );
 		return NULL;
 	}
 
@@ -5231,8 +5355,8 @@ TArray<AActor*> UEditorEngine::AddExportTextActors(const FString& ExportText, bo
 
 	            if( !bSilent )
 	            {
-		            UE_LOGF(LogEditor, Log,
-			            "Added '%d' actor(s) to level at %0.2f,%0.2f,%0.2f",
+		            UE_LOG(LogEditor, Log,
+			            TEXT("Added '%d' actor(s) to level at %0.2f,%0.2f,%0.2f"),
 			            NewActors.Num(), Location.X, Location.Y, Location.Z );
 	            }
 			}
@@ -5416,7 +5540,7 @@ bool UEditorEngine::LoadPreviewMesh( int32 Index )
 	// Don't register the preview mesh into the PIE world!
 	if(GWorld->IsPlayInEditor())
 	{
-		UE_LOGF(LogEditorViewport, Warning, "LoadPreviewMesh called while PIE world is GWorld.");
+		UE_LOG(LogEditorViewport, Warning, TEXT("LoadPreviewMesh called while PIE world is GWorld."));
 		return false;
 	}
 
@@ -5446,12 +5570,12 @@ bool UEditorEngine::LoadPreviewMesh( int32 Index )
 		}
 		else
 		{
-			UE_LOGF(LogEditorViewport, Warning, "Couldn't load the PreviewMeshNames for the player at index, %d, with the name, %ls.", Index, *MeshName.ToString());
+			UE_LOG(LogEditorViewport, Warning, TEXT("Couldn't load the PreviewMeshNames for the player at index, %d, with the name, %s."), Index, *MeshName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogEditorViewport, Log,  "Invalid array index, %d, provided for PreviewMeshNames in UEditorEngine::LoadPreviewMesh", Index );
+		UE_LOG(LogEditorViewport, Log,  TEXT("Invalid array index, %d, provided for PreviewMeshNames in UEditorEngine::LoadPreviewMesh"), Index );
 	}
 
 	return bMeshLoaded;
@@ -5649,7 +5773,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOGF(LogEditor, Warning, "Please update to the latest version of macOS for best performance and stability.");
+				UE_LOG(LogEditor, Warning, TEXT("Please update to the latest version of macOS for best performance and stability."));
 			}
 		}
 		
@@ -5666,7 +5790,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOGF(LogEditor, Warning, "For best performance install at least 8GB of RAM.");
+				UE_LOG(LogEditor, Warning, TEXT("For best performance install at least 8GB of RAM."));
 			}
 		}
 		
@@ -5683,7 +5807,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOGF(LogEditor, Warning, "For best performance a Quad-core Intel or AMD processor, 2.5 GHz or faster is recommended.");
+				UE_LOG(LogEditor, Warning, TEXT("For best performance a Quad-core Intel or AMD processor, 2.5 GHz or faster is recommended."));
 			}
 		}
 	}
@@ -5939,8 +6063,8 @@ void UEditorEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWo
 
 			if (!ValidWorld)
 			{
-				UE_LOGF(LogLoad, Error, "Previously active world %ls not cleaned up by garbage collection!", *World->GetPathName());
-				UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded. World referenced by:");
+				UE_LOG(LogLoad, Error, TEXT("Previously active world %s not cleaned up by garbage collection!"), *World->GetPathName());
+				UE_LOG(LogLoad, Error, TEXT("Once a world has become active, it cannot be reused and must be destroyed and reloaded. World referenced by:"));
 			
 				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(World,
 					UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
@@ -5954,7 +6078,7 @@ void UEditorEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWo
 		{
 			if (UObject* Object = Key.ResolveObjectPtrEvenIfGarbage())
 			{
-				UE_LOGF(LogLoad, Error, "Object %ls not cleaned up by garbage collection!", *Object->GetPathName());
+				UE_LOG(LogLoad, Error, TEXT("Object %s not cleaned up by garbage collection!"), *Object->GetPathName());
 			
 				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(Object,
 					UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
@@ -6307,29 +6431,6 @@ void FActorLabelUtilities::RenameExistingActor(AActor* Actor, const FString& New
 void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload, FString* OutError)
 {
 #if WITH_AUTOMATION_TESTS
-	struct FFailedGameStartHandler
-	{
-		bool bCanProceed;
-
-		FFailedGameStartHandler()
-		{
-			bCanProceed = true;
-			FEditorDelegates::EndPIE.AddRaw(this, &FFailedGameStartHandler::OnEndPIE);
-		}
-
-		~FFailedGameStartHandler()
-		{
-			FEditorDelegates::EndPIE.RemoveAll(this);
-		}
-
-		bool CanProceed() const { return bCanProceed; }
-
-		void OnEndPIE(const bool bInSimulateInEditor)
-		{
-			bCanProceed = false;
-		}
-	};
-
 	bool bLoadAsTemplate = false;
 	bool bShowProgress = false;
 
@@ -6369,19 +6470,19 @@ void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload,
 		bNeedPieStart = true;
 	}
 
-	// special precaution needs to be taken while triggering PIE since it can
-	// fail if there are BP compilation issues
 	if (bNeedPieStart)
 	{
-		UE_LOGF(LogEditor, Log, "Starting PIE for the automation tests for world, %ls", *GWorld->GetMapName());
-
-		FFailedGameStartHandler FailHandler;
+		UE_LOG(LogEditor, Log, TEXT("Starting PIE for the automation tests for world, %s"), *GWorld->GetMapName());
 
 		FRequestPlaySessionParams RequestParams;
 		ULevelEditorPlaySettings* EditorPlaySettings = NewObject<ULevelEditorPlaySettings>();
 		EditorPlaySettings->SetPlayNumberOfClients(1);
 		EditorPlaySettings->bLaunchSeparateServer = false;
 		RequestParams.EditorPlaySettings = EditorPlaySettings;
+		// Keep EditorPlaySettings alive across the deferred latent command boundary - it lives inside
+		// a non-UObject struct with no UPROPERTY, so the GC cannot reach it. Balanced by
+		// RemoveFromRoot() in ~FStartPIEForAutomationCommand(), which always runs.
+		EditorPlaySettings->AddToRoot();
 
 		// Make sure the player start location is a valid location.
 		if (CheckForPlayerStart() == nullptr)
@@ -6389,19 +6490,10 @@ void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload,
 			FAutomationEditorCommonUtils::SetPlaySessionStartToActiveViewport(RequestParams);
 		}
 
-		RequestPlaySession(RequestParams);
-
-		// Immediately launch the session 
-		StartQueuedPlaySessionRequest();
-
-		if (!FailHandler.CanProceed())
-		{
-			*OutError = TEXT("Error encountered.");
-		}
-		else
-		{
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitForMapToLoadCommand);
-		}
+		// Wait for the editor world's navmesh to finish building before duplicating into PIE,
+		// then start PIE and wait for the map to load (FStartPIEForAutomationCommand does both).
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForEditorNavMeshBuildCommand);
+		ADD_LATENT_AUTOMATION_COMMAND(FStartPIEForAutomationCommand(RequestParams));
 	}
 #endif
 	return;
@@ -6454,7 +6546,7 @@ void UEditorEngine::OnEffectivePreviewShaderPlatformChange()
 		if (StereoRenderTargetManager)
 		{
 			StereoRenderTargetManager->ReconfigureForShaderPlatform(
-				PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.ShaderPlatform : CachedEditorShaderPlatform);
+				PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.ShaderPlatform : GMaxRHIShaderPlatform);
 		}
 	}
 }
@@ -6484,204 +6576,271 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
 }
 
-void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings)
+static void PreviewPlatformChangePre()
+{
+	// We're changing global platform config; make sure async ops are not running
+
+	// Wait for pending load requests.
+	FlushAsyncLoading();
+
+	// Need to block on all in-progress asset builds as we may be changing their config	
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	
+	// Stop any texture streaming in progress :
+	UTexture::CancelPendingTextureStreaming();
+
+	// Clear the Slate renderer's cached scene pointers before we recreate scenes.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->ReleaseAccessedResources(false /* bImmediatelyFlush */);
+	}
+
+	FlushRenderingCommands();
+}
+
+extern ENGINE_API bool GDisableAutomaticTextureMaterialUpdateDependencies;
+static void PreviewPlatformChangePost()
+{
+	// scope for RegisterTextureLODSettings ; @todo CBTLDP : remove when possible
+	{
+		// Need to update the cached TextureLODSettings in TargetPlatform with RegisterTextureLODSettings
+
+		UDeviceProfile * ADP = UDeviceProfileManager::Get().GetActiveProfile();
+		const UTextureLODSettings * TLS_ADP = ADP->GetTextureLODSettings();
+
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName());
+		UTextureLODSettings * TLS_CDP = CDP->GetTextureLODSettings();
+
+		// typically ADP == CDP , but not always
+		// when different, TextureLOD should come from CDP
+		// if PreviewPlatform is enabled, then BOTH ADP and CDP should return the override
+
+		TargetPlatform->RegisterTextureLODSettings(TLS_CDP);
+
+		// after Register, TP->GetTextureLODSettings is equal to the CDP way
+	}
+
+	for (TObjectIterator<UWorld> It; It; ++It)
+	{
+		if (It->Scene)
+		{
+			It->Scene->UpdateEarlyZPassMode();
+		}
+	}
+
+	{
+		// Materials are already updated by SetPreviewPlatform, so disable the automatic per-texture material dependency update
+		TGuardValue<bool> Guard(GDisableAutomaticTextureMaterialUpdateDependencies, true);
+
+		// TextureLODSettings and platform cvars may have changed
+		//	need to notify all textures
+		//	don't do this until all changes are done
+		// We didn't do a PreEdit on all textures; rather we did a system-wide Wait at the start of this function
+	
+		for( TObjectIterator<UTexture> It; It; ++It )
+		{
+			UTexture* Texture = *It;
+			if ( Texture->GetTextureClass() == ETextureClass::RenderTarget )
+			{
+				// @todo CBTLDP : why?
+				continue;
+			}
+
+			Texture->PostEditChange();
+		}
+	}
+}
+
+void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders)
 {
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
 	if (ShaderPlatform == GMaxRHIShaderPlatform)
 	{
-		UE_LOGF(LogEditor, Log, "Disable Preview Platform");
+		UE_LOG(LogEditor, Display, TEXT("Disable Preview Platform"));
 	}
 	else
 	{
-		UE_LOGF(LogEditor, Log, "Set Preview Platform: %ls", 
-			*NewPreviewPlatform.GetFriendlyName().ToString());
+		UE_LOG(LogEditor, Display, TEXT("Set Preview Platform: %s (CompileShaders=%s)"),
+			*NewPreviewPlatform.GetFriendlyName().ToString(),
+			bCompileShaders ? TEXT("true") : TEXT("false"));
 	}
 
-	check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
-	ERHIFeatureLevel::Type MaxFeatureLevel = NewPreviewPlatform.PreviewShaderFormatName != NAME_None ? (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform) : ERHIFeatureLevel::SM5;
-	check(NewPreviewPlatform.PreviewShaderFormatName.IsNone() || MaxFeatureLevel == NewPreviewPlatform.PreviewFeatureLevel);
-
-	const bool bChangedPreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform != PreviewPlatform.ShaderPlatform;
-	const bool bChangedEffectiveShaderPlatform = bChangedPreviewShaderPlatform && (PreviewPlatform.bPreviewFeatureLevelActive || NewPreviewPlatform.bPreviewFeatureLevelActive);
-	const ERHIFeatureLevel::Type EffectiveFeatureLevel = NewPreviewPlatform.GetEffectivePreviewFeatureLevel();
-
-	if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None)
 	{
-		// Force generation of the autogen files if they don't already exist
-		FShaderCompileUtilities::GenerateBrdfHeaders(ShaderPlatform);
-	}
+		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewPlatform", "Changing Preview Platform"), true);
+		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
+		SlowTask.MakeDialog(/*bShowCancelButton=*/false, /*bAllowInPIE=*/true);
 
-	// Record the new preview platform
-	PreviewPlatform = NewPreviewPlatform;
+		PreviewPlatformChangePre();
 
-	// Initially set preview as disabled in case it fails
-	SaveShaderPlatformAsDisabled(PreviewPlatform);
+		check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
+		ERHIFeatureLevel::Type MaxFeatureLevel = NewPreviewPlatform.PreviewShaderFormatName != NAME_None ? (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform) : ERHIFeatureLevel::SM5;
+		check(NewPreviewPlatform.PreviewShaderFormatName.IsNone() || MaxFeatureLevel == NewPreviewPlatform.PreviewFeatureLevel);
 
-	// If we changed the preview platform, we need to update the material quality settings
-	if (bChangedPreviewShaderPlatform)
-	{
-		UMaterialShaderQualitySettings* MaterialShaderQualitySettings = UMaterialShaderQualitySettings::Get();
-		MaterialShaderQualitySettings->SetPreviewPlatform(PreviewPlatform.PreviewShaderPlatformName);
+		const bool bChangedPreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform != PreviewPlatform.ShaderPlatform;
+		const bool bChangedEffectiveShaderPlatform = bChangedPreviewShaderPlatform
+			? (PreviewPlatform.bPreviewFeatureLevelActive || NewPreviewPlatform.bPreviewFeatureLevelActive)
+			: (NewPreviewPlatform.bPreviewFeatureLevelActive != PreviewPlatform.bPreviewFeatureLevelActive);
+		const ERHIFeatureLevel::Type EffectiveFeatureLevel = NewPreviewPlatform.GetEffectivePreviewFeatureLevel();
 
-		UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
+		if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None)
+		{
+			// Force generation of the autogen files if they don't already exist
+			FShaderCompileUtilities::GenerateBrdfHeaders(ShaderPlatform);
+		}
+
+		// Record the new preview platform
+		PreviewPlatform = NewPreviewPlatform;
+
+		// Initially set preview as disabled in case shader compilation crashes
+		if (bCompileShaders)
+		{
+			SaveShaderPlatformAsDisabled(PreviewPlatform);
+		}
+
+		// If we changed the preview platform, we need to update the material quality settings
+		if (bChangedPreviewShaderPlatform)
+		{
+			UMaterialShaderQualitySettings* MaterialShaderQualitySettings = UMaterialShaderQualitySettings::Get();
+			MaterialShaderQualitySettings->SetPreviewPlatform(PreviewPlatform.PreviewShaderPlatformName);
+		}
+
+		// Update any PerPlatformConfig class defaults or instances
+		for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
+		{
+			if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+			{
+				ObjIterator->LoadConfig();
+			}
+		}
+
+		// Restore device profile to defaults, then apply the preview profile
+		// bRestore=true resets CVars first (needed for compile path to get a clean state).
+		// bRestore=false skips the reset (toggle path avoids double CVar sink flush).
+		auto UpdateDeviceProfile = [&](bool bRestore)
+		{
+			// Always restore if no preview profile will be set, or if explicitly requested (compile path)
+			bRestore = bRestore || !PreviewPlatform.bPreviewFeatureLevelActive || PreviewPlatform.DeviceProfileName == NAME_None;
+
+			if (bRestore)
+			{
+				UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
+			}
+
+			if (PreviewPlatform.bPreviewFeatureLevelActive && PreviewPlatform.DeviceProfileName != NAME_None)
+			{
+				if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
+				{
+					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
+				}
+			}
+		};
+
+		// Full platform change: re-register components, compile shaders
+		if (bCompileShaders)
+		{
+			constexpr bool bUpdateProgressDialog = true;
+			constexpr bool bCacheAllRemainingShaders = false;
+
+			//invalidate global bound shader states so they will be created with the new shaders the next time they are set (in SetGlobalBoundShaderState)
+			for (TLinkedList<FGlobalBoundShaderStateResource*>::TIterator It(FGlobalBoundShaderStateResource::GetGlobalBoundShaderStateList()); It; It.Next())
+			{
+				BeginUpdateResourceRHI(*It);
+			}
+
+			FGlobalComponentReregisterContext RecreateComponents;
+			FlushRenderingCommands();
+
+			// Set only require the preview feature level and the max feature level. The Max feature level is required for the toggle feature.
+			for (uint32 i = (uint32)ERHIFeatureLevel::ES3_1; i < (uint32)ERHIFeatureLevel::Num; i++)
+			{
+				ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)i;
+				UMaterialInterface::SetGlobalRequiredFeatureLevel(FeatureLevel, FeatureLevel == PreviewPlatform.PreviewFeatureLevel || FeatureLevel == GMaxRHIFeatureLevel);
+			}
+
+			// Restore editor's shader platform in case a previous SM6 preview left it stale
+			GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel] = GMaxRHIShaderPlatform;
+			if (PreviewPlatform.bPreviewFeatureLevelActive)
+			{
+				GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
+			}
+
+			SlowTask.EnterProgressFrame(35.0f);
+			UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+
+			SlowTask.EnterProgressFrame(35.0f);
+			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+
+			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskGlobalShaderMapMessage", "Compiling global shaders"));
+			CompileGlobalShaderMap(PreviewPlatform.PreviewFeatureLevel);
+
+			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskFinalizingMessage", "Finalizing"));
+			GShaderCompilingManager->ProcessAsyncResults(false, true);
+
+			// Update device profiles after shaders are compiled 
+			UpdateDeviceProfile(/*bRestore=*/true);
+		}
+		else
+		{
+			UpdateDeviceProfile(/*bRestore=*/false);
+		}
+
+		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
+		PreviewShaderPlatformChanged.Broadcast(GShaderPlatformForFeatureLevel[EffectiveFeatureLevel]);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
+		Scalability::ApplyCachedQualityLevels();
 
 		if (bChangedEffectiveShaderPlatform)
 		{
 			OnEffectivePreviewShaderPlatformChange();
 		}
-	}
 
-	// Update any PerPlatformConfig class defaults or instances
-	for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
-	{
-		if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+		UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
+
+		PreviewPlatformChangePost();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PreviewPlatformChanged.Broadcast();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		RedrawAllViewports();
+
+		if (bSaveSettings)
 		{
-			ObjIterator->LoadConfig();
+			SaveEditorShaderPlatformPreview();
 		}
 	}
-
-	constexpr bool bUpdateProgressDialog = true;
-	constexpr bool bCacheAllRemainingShaders = false;
-
-	{
-		// Set the correct SP preview for the FeatureLevel that is being previewed
-		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewPlatform", "Changing Preview Platform"), true);
-		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
-		SlowTask.MakeDialog();
-
-		//invalidate global bound shader states so they will be created with the new shaders the next time they are set (in SetGlobalBoundShaderState)
-		for (TLinkedList<FGlobalBoundShaderStateResource*>::TIterator It(FGlobalBoundShaderStateResource::GetGlobalBoundShaderStateList()); It; It.Next())
-		{
-			BeginUpdateResourceRHI(*It);
-		}
-
-		FGlobalComponentReregisterContext RecreateComponents;
-		FlushRenderingCommands();
-
-		// Set only require the preview feature level and the max feature level. The Max feature level is required for the toggle feature.
-		for (uint32 i = (uint32)ERHIFeatureLevel::ES3_1; i < (uint32)ERHIFeatureLevel::Num; i++)
-		{
-			ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)i;
-			UMaterialInterface::SetGlobalRequiredFeatureLevel(FeatureLevel, FeatureLevel == PreviewPlatform.PreviewFeatureLevel || FeatureLevel == GMaxRHIFeatureLevel);
-		}
-
-		GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
-
-		SlowTask.EnterProgressFrame(35.0f);
-		UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
-		SlowTask.EnterProgressFrame(35.0f);
-		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
-		SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskGlobalShaderMapMessage", "Compiling global shaders"));
-		CompileGlobalShaderMap(PreviewPlatform.PreviewFeatureLevel);
-
-		SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskFinalizingMessage", "Finalizing"));
-		GShaderCompilingManager->ProcessAsyncResults(false, true);
-
-		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
-		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);
-	}
-
-	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
-
-	UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
-
-	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
-
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
-	{
-		//Override the current device profile.
-		if (PreviewPlatform.DeviceProfileName != NAME_None)
-		{
-			if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
-			{
-				UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
-			}
-		}
-	}
-
-	Scalability::ApplyCachedQualityLevels();
-
-	PreviewPlatformChanged.Broadcast();
-
-	if (bSaveSettings)
-	{
-		SaveEditorShaderPlatformPreview();
-	}
+	UE_LOG(LogEditor, Display, TEXT("Done with Preview Platform"));
 }
 
-void UEditorEngine::ToggleFeatureLevelPreview()
+void UEditorEngine::TogglePreviewPlatform()
 {
-	UE_LOGF(LogEditor, Log, "Toggle %ls Preview ShaderPlatform: %ls",
-		!PreviewPlatform.bPreviewFeatureLevelActive ? TEXT("ON") : TEXT("OFF"),
-		*PreviewPlatform.GetFriendlyName().ToString());
+	FPreviewPlatformInfo NewInfo = PreviewPlatform;
+	NewInfo.bPreviewFeatureLevelActive ^= 1;
 
-	FlushRenderingCommands();
-
-	PreviewPlatform.bPreviewFeatureLevelActive ^= 1;
-
-	ERHIFeatureLevel::Type NewPreviewFeatureLevel = PreviewPlatform.GetEffectivePreviewFeatureLevel();
-
-	DefaultWorldFeatureLevel = NewPreviewFeatureLevel;
-	PreviewFeatureLevelChanged.Broadcast(NewPreviewFeatureLevel);
-
-	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
-
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
+	// When the preview shares the editor's feature level, toggling changes GShaderPlatformForFeatureLevel which requires the compile path.
+	const bool bNeedsCompile = (NewInfo.PreviewFeatureLevel == GMaxRHIFeatureLevel);
+	if (bNeedsCompile)
 	{
-		GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = PreviewPlatform.ShaderPlatform;
-
-		if (PreviewPlatform.DeviceProfileName != NAME_None)
-		{
-			if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
-			{
-				UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
-			}
-		}
-		else
-		{
-			UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
-		}
-	}
-	else
-	{
-		// If the Preview FeatureLevel is the same as the Editor, restore the SP
-		if (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel)
-		{
-			GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = CachedEditorShaderPlatform;
-		}
-		UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
+		UE_LOG(LogEditor, Display, TEXT("Toggle requires shader compilation: preview feature level matches editor feature level (GMaxRHIFeatureLevel)"));
 	}
 
-	// Update any PerPlatformConfig class defaults or instances
-	for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
-	{
-		if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
-		{
-			ObjIterator->LoadConfig();
-		}
-	}
-
-	Scalability::ApplyCachedQualityLevels();
-	OnEffectivePreviewShaderPlatformChange();
-
-	PreviewPlatformChanged.Broadcast();
-
-	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
-
-	GEditor->RedrawAllViewports();
-	
-	SaveEditorShaderPlatformPreview();
+	SetPreviewPlatform(NewInfo, /*bSaveSettings=*/true, /*bCompileShaders=*/bNeedsCompile);
 }
 
-bool UEditorEngine::IsFeatureLevelPreviewEnabled() const
+bool UEditorEngine::IsPreviewPlatformEnabled() const
 {
-	return PreviewPlatform.PreviewFeatureLevel != GMaxRHIFeatureLevel || PreviewPlatform.PreviewShaderFormatName != NAME_None || PreviewPlatform.PreviewShaderPlatformName != NAME_None;
+	return PreviewPlatform.PreviewShaderFormatName != NAME_None || PreviewPlatform.PreviewShaderPlatformName != NAME_None;
 }
 
-bool UEditorEngine::IsFeatureLevelPreviewActive() const
+bool UEditorEngine::IsPreviewPlatformActive() const
 {
  	return PreviewPlatform.bPreviewFeatureLevelActive;
 }
@@ -6746,6 +6905,9 @@ void UEditorEngine::LoadEditorShaderPlatformPreview()
 		{
 			PreviewShaderPlatformName = *(LexToString(GShaderPlatformForFeatureLevel[Settings->PreviewFeatureLevel]));
 		}
+
+		UE_LOG(LogExit, Display, TEXT("LoadEditorShaderPlatformPreview: %s %s"), *PreviewShaderPlatformName.ToString(), *Settings->PreviewPlatformName.ToString() );
+
 		SetPreviewPlatform(FPreviewPlatformInfo(
 			(ERHIFeatureLevel::Type)Settings->PreviewFeatureLevel, 
 			ShaderPlatformToPreview, 

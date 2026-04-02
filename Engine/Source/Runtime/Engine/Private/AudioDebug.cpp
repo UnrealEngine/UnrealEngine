@@ -1409,14 +1409,14 @@ namespace Audio
 		}
 
 		const TArray<FActiveSound*>& ActiveSounds = AudioDevice->GetActiveSounds();
-		UE_LOGF(LogAudio, Display, "Active Sound Count: %d", ActiveSounds.Num());
-		UE_LOGF(LogAudio, Display, "------------------------");
+		UE_LOG(LogAudio, Display, TEXT("Active Sound Count: %d"), ActiveSounds.Num());
+		UE_LOG(LogAudio, Display, TEXT("------------------------"));
 
 		for (const FActiveSound* ActiveSound : ActiveSounds)
 		{
 			if (ActiveSound)
 			{
-				UE_LOGF(LogAudio, Display, "%ls (%.3g) - %ls", *ActiveSound->GetSound()->GetName(), ActiveSound->GetSound()->GetDuration(), *ActiveSound->GetAudioComponentName());
+				UE_LOG(LogAudio, Display, TEXT("%s (%.3g) - %s"), *ActiveSound->GetSound()->GetName(), ActiveSound->GetSound()->GetDuration(), *ActiveSound->GetAudioComponentName());
 
 				for (const TPair<UPTRINT, FWaveInstance*>& WaveInstancePair : ActiveSound->GetWaveInstances())
 				{
@@ -2510,11 +2510,11 @@ namespace Audio
 				Subtitle = "<NO SUBTITLE>";
 			}
 
-			UE_LOGF(LogAudio, Display, "Subtitle:  %ls", *Subtitle);
+			UE_LOG(LogAudio, Display, TEXT("Subtitle:  %s"), *Subtitle);
 #if WITH_EDITORONLY_DATA
-			UE_LOGF(LogAudio, Display, "Comment:   %ls", *InSoundWave.Comment);
+			UE_LOG(LogAudio, Display, TEXT("Comment:   %s"), *InSoundWave.Comment);
 #endif // WITH_EDITORONLY_DATA
-			UE_LOGF(LogAudio, Display, "Mature:    %ls", InSoundWave.bMature ? TEXT("Yes") : TEXT("No"));
+			UE_LOG(LogAudio, Display, TEXT("Mature:    %s"), InSoundWave.bMature ? TEXT("Yes") : TEXT("No"));
 		}
 	}
 } // namespace Audio

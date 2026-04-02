@@ -87,6 +87,7 @@
 #include "Modules/ModuleManager.h"
 #include "Containers/MpscQueue.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
 #include "IO/IoPriorityQueue.h"
@@ -386,13 +387,13 @@ static FAutoConsoleVariableRef CEnableScriptImportsDebugging(
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 #define ensureObject(Object, expr) ensureMsgf(expr, TEXT("Object='%s' (%p), Flags=%s, InternalFlags=0x%08X") \
 									, (Object ? *Object->GetFullName() : TEXT("null")) \
 									, Object \
 									, (Object ? *LexToString(Object->GetFlags()) : TEXT("None")) \
-									, (Object ? Object->GetInternalFlags() : EInternalObjectFlags::None))
+									, uint32{EnumToUnderlyingType(Object ? Object->GetInternalFlags() : EInternalObjectFlags::None)})
 
 static TSet<FPackageId> GAsyncLoading2_DebugPackageIds;
 static FString GAsyncLoading2_DebugPackageNamesString;
@@ -500,6 +501,14 @@ static FAutoConsoleVariableRef CVarGRemoveUnreachableObjectsOnGT(
 	TEXT("s.RemoveUnreachableObjectsOnGT"),
 	GRemoveUnreachableObjectsOnGT,
 	TEXT("Remove unreachable objects from GlobalImportStore on the GT from the GC callback NotifyUnreachableObjects (slow)."),
+	ECVF_Default
+);
+
+static bool GShrinkGlobalImportStoreOnGT = false;
+static FAutoConsoleVariableRef CVarGShrinkGlobalImportStoreOnGT(
+	TEXT("s.ShrinkGlobalImportStoreOnGT"),
+	GShrinkGlobalImportStoreOnGT,
+	TEXT("Shrink the GlobalImportStore's working set of memory on the GT from the GC callback NotifyUnreachableObjects."),
 	ECVF_Default
 );
 
@@ -692,7 +701,7 @@ FName ApplyPackageNameRedirections(FName PackageName)
 	FName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(NAME_None, NAME_None, PackageName)).PackageName;
 	if (RedirectedName != PackageName)
 	{
-		UE_LOGF(LogStreaming, Verbose, "Applying core redirection for package %ls to package %ls", *PackageName.ToString(), *RedirectedName.ToString());
+		UE_LOG(LogStreaming, Verbose, TEXT("Applying core redirection for package %s to package %s"), *PackageName.ToString(), *RedirectedName.ToString());
 	}
 
 	return RedirectedName;
@@ -707,7 +716,7 @@ FName ApplyLooseFileLocalizationPackageNameRedirects(FName PackageName)
 		FName RedirectedName = FPackageLocalizationManager::Get().FindLocalizedPackageName(PackageName);
 		if (!RedirectedName.IsNone())
 		{
-			UE_LOGF(LogStreaming, Verbose, "Applying localization redirection for package %ls to package %ls", *PackageName.ToString(), *RedirectedName.ToString());
+			UE_LOG(LogStreaming, Verbose, TEXT("Applying localization redirection for package %s to package %s"), *PackageName.ToString(), *RedirectedName.ToString());
 			PackageName = RedirectedName;
 		}
 	}
@@ -848,7 +857,7 @@ struct FAsyncPackageDesc2
 	FPackagePath PackagePathToLoad;
 	// Package referencer
 	FPackageReferencer PackageReferencer;
-	// Packages with a custom name can't be imported
+	// If the package can be imported
 	bool bCanBeImported;
 	// Indicates which loader to use when loading the package
 	EPackageLoader Loader;
@@ -876,11 +885,7 @@ struct FAsyncPackageDesc2
 			UPackageName,
 			MoveTemp(Request.PackagePath),
 			Request.PackageReferencer,
-#if WITH_EDITOR
 			true,
-#else
-			Request.CustomName.IsNone(),
-#endif
 			Loader
 		};
 	}
@@ -1204,14 +1209,17 @@ private:
 			}
 		}
 
-		void Store(uint64 ExportHash, int32 ObjectIndex)
+		void Store(uint64 ExportHash, int32 ObjectIndex, int32 Index = INDEX_NONE)
 		{
 			checkf(ExportHash, TEXT("Invalid to store a hash of 0 in this map"));
 			checkf(ObjectIndex != InvalidValue, TEXT("Use Remove() instead"));
 
 			TArrayView<uint64> Keys = GetKeys();
 			TArrayView<int32> Values = GetValues();
-			int32 Index = Algo::LowerBound(Keys, ExportHash);
+			if (Index == INDEX_NONE)
+			{
+				Index = Algo::LowerBound(Keys, ExportHash);
+			}
 			if (Index < Capacity && Keys[Index] == ExportHash)
 			{
 				// Slot already exists so reuse it
@@ -1266,11 +1274,15 @@ private:
 			return false;
 		}
 
-		// Returns the value stored if any, returing InvalidValue for not present or removed values
-		int32 Find(uint64 ExportHash)
+		// Returns the value stored if any, returning InvalidValue for not present or removed values
+		int32 Find(uint64 ExportHash, int32* OutHashIndex = nullptr)
 		{
 			TArrayView<uint64> Keys = GetKeys();
 			int32 Index = Algo::LowerBound(Keys, ExportHash);
+			if (OutHashIndex)
+			{
+				*OutHashIndex = Index;
+			}
 			if (Index < Capacity && Keys[Index] == ExportHash)
 			{
 				TArrayView<int32> Values = GetValues();
@@ -1690,10 +1702,10 @@ public:
 		PublicExportMap.PreInsertPublicExports(Exports);
 	}
 
-	void StorePublicExport(uint64 ExportHash, UObject* Object)
+	void StorePublicExport(uint64 ExportHash, int32 HashIndex, UObject* Object)
 	{
 		check(Mutex.IsLocked());
-		PublicExportMap.Store(ExportHash, GUObjectArray.ObjectToIndex(Object));
+		PublicExportMap.Store(ExportHash, GUObjectArray.ObjectToIndex(Object), HashIndex);
 	}
 
 	void RemovePublicExport(uint64 ExportHash, FName ObjectName = NAME_None)
@@ -1709,10 +1721,10 @@ public:
 		}
 	}
 
-	UObject* GetPublicExport(uint64 ExportHash)
+	UObject* GetPublicExport(uint64 ExportHash, int32* OutHashIndex = nullptr)
 	{
 		check(Mutex.IsLocked() || Mutex.IsLockShared());
-		int32 ObjectIndex = PublicExportMap.Find(ExportHash);
+		int32 ObjectIndex = PublicExportMap.Find(ExportHash, OutHashIndex);
 		if (ObjectIndex >= 0)
 		{
 			return static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
@@ -1742,7 +1754,7 @@ public:
 		// Only reload if we ever got snapshotted after a proper load and the export count has shrinked since the package was last loaded
 		if (GReloadPackagesWithGCedExports && bAreAllPublicExportsLoaded && ExportCount > PublicExportMap.Num())
 		{
-			UE_LOGF(LogStreaming, Log, "Reloading %ls because %d on %d exports were GCed since it was loaded", *Package->GetPathName(), ExportCount - PublicExportMap.Num(), ExportCount);
+			UE_LOG(LogStreaming, Log, TEXT("Reloading %s because %d on %d exports were GCed since it was loaded"), *Package->GetPathName(), ExportCount - PublicExportMap.Num(), ExportCount);
 			bAreAllPublicExportsLoaded = false;
 		}
 #endif
@@ -2037,7 +2049,7 @@ public:
 		FReadLockedPackageRef PackageRef = FindPackageRef(PackageId);
 		if (!PackageRef)
 		{
-			UE_LOGF(LogStreaming, Fatal, "FindPackageRefChecked: Package %ls (0x%ls) has been deleted", *Name.ToString(), *LexToString(PackageId));
+			UE_LOG(LogStreaming, Fatal, TEXT("FindPackageRefChecked: Package %s (0x%s) has been deleted"), *Name.ToString(), *LexToString(PackageId));
 		}
 		return PackageRef;
 	}
@@ -2047,7 +2059,7 @@ public:
 		FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
 		if (!PackageRef)
 		{
-			UE_LOGF(LogStreaming, Fatal, "FindPackageRefChecked: Package %ls (0x%ls) has been deleted", *Name.ToString(), *LexToString(PackageId));
+			UE_LOG(LogStreaming, Fatal, TEXT("FindPackageRefChecked: Package %s (0x%s) has been deleted"), *Name.ToString(), *LexToString(PackageId));
 		}
 		return PackageRef;
 	}
@@ -2110,7 +2122,7 @@ public:
 					// Flush failed to clear the remaining references, warn since we want to know about this.
 					if (PackageRef->GetPackageRefCount() > 0)
 					{
-						UE_LOGF(LogStreaming, Warning, "Package %ls was renamed to %ls but is unexpectedly still being referenced by other packages being loaded", *PackageRef->GetOriginalPackageName().ToString(), *Package->GetFName().ToString());
+						UE_LOG(LogStreaming, Warning, TEXT("Package %s was renamed to %s but is unexpectedly still being referenced by other packages being loaded"), *PackageRef->GetOriginalPackageName().ToString(), *Package->GetFName().ToString());
 					}
 				}
 			}
@@ -2147,8 +2159,8 @@ public:
 						// This path requires that FlushDeferredCleanupPackagesQueue has been run to get rid of all the pending references to packages
 						if (FWriteLockedPackageRef RemovedPackageRef = TryRemovePackage(OldPackageId))
 						{
-							UE_LOGF(LogStreaming, Log,
-								"FGlobalImportStore:AddPackageRef: Dropping stale reference to package %ls (0x%ls) that has been renamed to %ls (0x%ls)",
+							UE_LOG(LogStreaming, Log,
+								TEXT("FGlobalImportStore:AddPackageRef: Dropping stale reference to package %s (0x%s) that has been renamed to %s (0x%s)"),
 								*RemovedPackageRef->GetOriginalPackageName().ToString(),
 								*LexToString(OldPackageId),
 								*FoundPackage->GetName(),
@@ -2164,8 +2176,8 @@ public:
 					{
 						check(!PackageRef->bIsNotInstalled);
 						PackageRef->bIsMissing = false;
-						UE_LOGF(LogStreaming, Warning,
-							"FGlobalImportStore:AddPackageRef: Found reference to previously missing package %ls (0x%ls)",
+						UE_LOG(LogStreaming, Warning,
+							TEXT("FGlobalImportStore:AddPackageRef: Found reference to previously missing package %s (0x%s)"),
 							*FoundPackage->GetName(),
 							*LexToString(PackageId)
 						);
@@ -2176,8 +2188,8 @@ public:
 						PackageRef->bIsNotInstalled = false;
 						// Note, unlike missing packages, it is expected that we may later find a reference to a 
 						// previously not installed package so we do not emit a warning
-						UE_LOGF(LogStreaming, Log,
-							"FGlobalImportStore:AddPackageRef: Found reference to previously not installed package %ls (0x%ls)",
+						UE_LOG(LogStreaming, Log,
+							TEXT("FGlobalImportStore:AddPackageRef: Found reference to previously not installed package %s (0x%s)"),
 							*FoundPackage->GetName(),
 							*LexToString(PackageId)
 						);
@@ -2201,8 +2213,8 @@ public:
 			{
 				if (Package->IsUnreachable() || PackageRef->GetOriginalPackageName() != Package->GetFName())
 				{
-					UE_CLOGF(!Package->IsUnreachable(), LogStreaming, Log,
-						"FGlobalImportStore:AddPackageRef: Dropping renamed package %ls before reloading %ls (0x%ls)",
+					UE_CLOG(!Package->IsUnreachable(), LogStreaming, Log,
+						TEXT("FGlobalImportStore:AddPackageRef: Dropping renamed package %s before reloading %s (0x%s)"),
 						*Package->GetName(),
 						*PackageRef->GetOriginalPackageName().ToString(),
 						*LexToString(Package->GetPackageId()));
@@ -2494,16 +2506,18 @@ public:
 			if (PackageRef)
 			{
 				UObject* ExistingObject = PackageRef->GetPublicExport(PublicExportKey.GetExportHash());
-				UE_CLOGF(!ExistingObject, LogStreaming, Fatal,
-					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Reason unknown. Double delete? Bug or hash collision?",
+				UE_CLOG(!ExistingObject, LogStreaming, Fatal,
+					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is missing in GlobalImportStore. ")
+					TEXT("Reason unknown. Double delete? Bug or hash collision?"),
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
 					*FormatPackageId(PackageId),
 					PublicExportKey.GetExportHash());
 
-				UE_CLOGF(ExistingObject != GCObject, LogStreaming, Fatal,
-					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is not matching the object '%ls' in GlobalImportStore. " "Reason unknown. Overwritten after it was added? Bug or hash collision?",
+				UE_CLOG(ExistingObject != GCObject, LogStreaming, Fatal,
+					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is not matching the object '%s' in GlobalImportStore. ")
+					TEXT("Reason unknown. Overwritten after it was added? Bug or hash collision?"),
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
@@ -2513,8 +2527,9 @@ public:
 			}
 			else
 			{
-				UE_LOGF(LogStreaming, Warning,
-					"FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Most likely this object has been moved into this package after it was loaded, while the original package is still around.",
+				UE_LOG(LogStreaming, Warning,
+					TEXT("FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s:0x%llX is missing in GlobalImportStore. ")
+					TEXT("Most likely this object has been moved into this package after it was loaded, while the original package is still around."),
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
@@ -2529,8 +2544,9 @@ public:
 		UPackage* Package = PackageRef.GetPackage();
 		FPackageId PackageId = Package->GetPackageId();
 
-		UE_CLOGF(PackageRef.GetPackageRefCount() > 0, LogStreaming, Fatal,
-			"FGlobalImportStore::VerifyPackageForRemoval: %ls (0x%ls) - " "Package removed while still being referenced, RefCount %d > 0.",
+		UE_CLOG(PackageRef.GetPackageRefCount() > 0, LogStreaming, Fatal,
+			TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (0x%s) - ")
+			TEXT("Package removed while still being referenced, RefCount %d > 0."),
 			*Package->GetName(),
 			*LexToString(PackageId),
 			PackageRef.GetPackageRefCount());
@@ -2542,8 +2558,8 @@ public:
 			ensureMsgf(!Object->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport) || GUObjectArray.IsDisregardForGC(Object),
 					TEXT("FGlobalImportStore::VerifyPackageForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s is probably still referenced by the loader."),
 					*Object->GetFullName(),
-					Object->GetFlags(),
-					Object->GetInternalFlags(),
+					uint32{EnumToUnderlyingType(Object->GetFlags())},
+					uint32{EnumToUnderlyingType(Object->GetInternalFlags())},
 					*FormatPackageId(PackageId));
 
 			bool bExists = 
@@ -2551,8 +2567,9 @@ public:
 					[Object, Package, PackageId](const FPublicExportKey& PublicExportKey)
 					{
 						FPackageId ObjectPackageId = PublicExportKey.GetPackageId();
-						UE_CLOGF(ObjectPackageId != PackageId, LogStreaming, Fatal,
-							"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' has a mismatching package id %ls in GlobalImportStore.",
+						UE_CLOG(ObjectPackageId != PackageId, LogStreaming, Fatal,
+							TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (%s) - ")
+							TEXT("The loaded public export object '%s' has a mismatching package id %s in GlobalImportStore."),
 							*Package->GetName(),
 							*FormatPackageId(PackageId),
 							*Object->GetFullName(),
@@ -2560,8 +2577,9 @@ public:
 					}
 				);
 			
-			UE_CLOGF(!bExists, LogStreaming, Fatal,
-						"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' is missing in GlobalImportStore.",
+			UE_CLOG(!bExists, LogStreaming, Fatal,
+						TEXT("FGlobalImportStore::VerifyPackageForRemoval: %s (%s) - ")
+						TEXT("The loaded public export object '%s' is missing in GlobalImportStore."),
 						*Package->GetName(),
 						*FormatPackageId(PackageId),
 						*Object->GetFullName());
@@ -2623,17 +2641,19 @@ public:
 		FPublicExportKey Key = FPublicExportKey::MakeKey(PackageId, ExportHash);
 		FPublicExportKey ExistingKey;
 
-		bool bPreviousExportRemoved = false;
+ 		bool bPreviousExportRemoved = false;
 		{
 			FWriteLockedPackageRef PackageRef = FindPackageRefCheckedForWrite(Key.GetPackageId());
 
-			UObject* ExistingObject = PackageRef->GetPublicExport(Key.GetExportHash());
+			int32 HashIndex = INDEX_NONE;
+			UObject* ExistingObject = PackageRef->GetPublicExport(Key.GetExportHash(), &HashIndex);
 			if (ExistingObject && ExistingObject != Object)
 			{
 				int32 ExistingObjectIndex = GUObjectArray.ObjectToIndex(ExistingObject);
 
-				UE_LOGF(LogStreaming, Verbose,
-					"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX collides with object '%ls' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. " "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+				UE_LOG(LogStreaming, Verbose,
+					TEXT("FGlobalImportStore::StoreGlobalObject: The constructed public export object '%s' with index %d and id %s:0x%llX collides with object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. ")
+					TEXT("The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time."),
 					Object ? *Object->GetFullName() : TEXT("null"),
 					ObjectIndex,
 					*FormatPackageId(Key.GetPackageId()),
@@ -2655,14 +2675,15 @@ public:
 				}
 			) > 0;
 
-			PackageRef->StorePublicExport(ExportHash, Object);
+			PackageRef->StorePublicExport(ExportHash, HashIndex, Object);
 			ObjectIndexToPublicExport.Add(ObjectIndex, Key);
 		}
 
 		if (bPreviousExportRemoved)
 		{
-			UE_LOGF(LogStreaming, Verbose,
-						"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX already exists in GlobalImportStore but with a different key %ls:0x%llX." "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+			UE_LOG(LogStreaming, Verbose,
+						TEXT("FGlobalImportStore::StoreGlobalObject: The constructed public export object '%s' with index %d and id %s:0x%llX already exists in GlobalImportStore but with a different key %s:0x%llX.")
+						TEXT("The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time."),
 						Object ? *Object->GetFullName() : TEXT("null"),
 						ObjectIndex,
 						*FormatPackageId(Key.GetPackageId()), Key.GetExportHash(),
@@ -2721,7 +2742,7 @@ public:
 					FPackageObjectIndex SubObjectGlobalImportIndex = FPackageObjectIndex::FromScriptPath(SubObjectName);
 					ScriptObjects.Add(SubObjectGlobalImportIndex, SubObject);
 				}
-			}, /* bIncludeNestedObjects*/ true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 
 	void RemoveUnreachableScriptObjects()
@@ -2735,7 +2756,7 @@ public:
 
 			if (ScriptObject->IsUnreachable())
 			{
-				UE_LOGF(LogStreaming, Verbose, "RemoveUnreachableScriptObjects: %ls", *ScriptObject->GetName());
+				UE_LOG(LogStreaming, Verbose, TEXT("RemoveUnreachableScriptObjects: %s"), *ScriptObject->GetName());
 				return true;
 			}
 			else
@@ -2744,7 +2765,18 @@ public:
 			}
 		});
 
-		UE_CLOGF(RemovedCount, LogStreaming, Display, "RemoveUnreachableScriptObjects: removed %d entries", RemovedCount);
+		UE_CLOG(RemovedCount, LogStreaming, Display, TEXT("RemoveUnreachableScriptObjects: removed %d entries"), RemovedCount);
+	}
+
+	void Shrink()
+	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalImportStore::Shrink);
+		Packages.Shrink();
+		PackageCells.Shrink();
+		ScriptObjects.Shrink();
+		ScriptCells.Shrink();
+		ObjectIndexToPublicExport.Shrink();
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -2872,7 +2904,7 @@ struct FPackageImportStore
 			UObject* CDO = Class->GetDefaultObject(/*bCreateIfNeeded*/ false);
 			if (!CDO || CDO->HasAnyFlags(RF_NeedInitialization))
 			{
-				UE_LOGF(LogStreaming, Log, "Package %ls has a dependency on pending script CDO for '%ls' (0x%llX)",
+				UE_LOG(LogStreaming, Log, TEXT("Package %s has a dependency on pending script CDO for '%s' (0x%llX)"),
 					*Header.PackageName.ToString(), *Class->GetFullName(), Index.Value());
 				Classes.AddUnique(Class);
 			}
@@ -3273,7 +3305,7 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED",
+					UE_LOG(LogSerialization, Warning, TEXT("Memory map bulk data from chunk '%s', offset '%lld', size '%lld' FAILED"),
 						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize());
 
 					BulkData.ForceBulkDataResident();
@@ -3701,7 +3733,7 @@ struct FAsyncLoadingThreadState2
 			if (bGCIsWaiting && SyncLoadContextStack.IsEmpty() && !IsInParallelLoadingThread())
 			{
 				bTimeLimitExceeded = true;
-				UE_LOGF(LogStreaming, Verbose, "Timing out async loading (last work %ls) due to Garbage Collection request", InLastTypeOfWorkPerformed);
+				UE_LOG(LogStreaming, Verbose, TEXT("Timing out async loading (last work %s) due to Garbage Collection request"), InLastTypeOfWorkPerformed);
 			}
 		}
 
@@ -3783,7 +3815,7 @@ struct FAsyncPackageData
 	TArrayView<FExportObject> Exports;
 	TArrayView<FExportCell> CellExports;
 	TArrayView<FAsyncPackage2*> ImportedAsyncPackages;
-	TArrayView<const FSHAHash> ShaderMapHashes;
+	TArrayView<const FShaderHash> ShaderMapHashes;
 	int32 TotalExportBundleCount = 0;
 	TAsyncAtomic<bool> bCellExportsInitialized = false;
 };
@@ -3810,7 +3842,7 @@ public:
 		check(UassetFileHandle); // OpenAsyncReadPackage guarantees a non-null return value; the handle will fail to read later if the path does not exist
 		if (UassetOpenResult.Format != EPackageFormat::Binary)
 		{
-			UE_LOGF(LogStreaming, Fatal, "Only binary assets are supported"); // TODO
+			UE_LOG(LogStreaming, Fatal, TEXT("Only binary assets are supported")); // TODO
 			SetError();
 			return;
 		}
@@ -3823,7 +3855,7 @@ public:
 			check(UexpFileHandle); // OpenAsyncReadPackage guarantees a non-null return value; the handle will fail to read later if the path does not exist
 			if (UexpOpenResult.Format != EPackageFormat::Binary)
 			{
-				UE_LOGF(LogStreaming, Fatal, "Only binary assets are supported"); // TODO
+				UE_LOG(LogStreaming, Fatal, TEXT("Only binary assets are supported")); // TODO
 				SetError();
 				return;
 			}
@@ -4019,6 +4051,71 @@ private:
 	bool bNeedsEngineVersionChecks = false;
 };
 #endif // ALT2_ENABLE_NEW_ARCHIVE_FOR_LINKERLOAD
+
+/**
+* Node in a lock-free intrusive linked list of progress callbacks.
+* Each entry has its own InvocationLock to serialize callback invocations,
+* ensuring in-order delivery even when multiple threads call CallProgressCallbacks concurrently.
+* The Next pointer is immutable after the node is pushed onto the list.
+*/
+struct FProgressCallbackEntry
+{
+	TSharedPtr<FLoadPackageAsyncProgressDelegate> Delegate;
+	UE::FMutex InvocationLock;
+	EAsyncLoadingProgress LastNotifiedProgress = EAsyncLoadingProgress::Failed; // Failed = sentinel for "nothing notified yet"
+	std::atomic<FProgressCallbackEntry*> Next = nullptr;
+};
+	
+// Fire events up to the current progress cooperatively between threads in case some were missed (i.e. late load request registration).
+void CallProgressCallback(FProgressCallbackEntry& Entry, FName PackageName, UPackage* LoadedPackage, EAsyncLoadingProgress CurrentProgress)
+{
+	// Progress states in dispatch order
+	static constexpr EAsyncLoadingProgress ProgressOrder[] = {
+		EAsyncLoadingProgress::Started,
+		EAsyncLoadingProgress::Read,
+		EAsyncLoadingProgress::Serialized,
+		EAsyncLoadingProgress::FullyLoaded
+	};
+
+	// Per-entry lock serializes invocations for this callback, ensuring
+	// in-order delivery even when multiple threads call concurrently.
+	UE::TUniqueLock Lock(Entry.InvocationLock);
+	if (CurrentProgress > Entry.LastNotifiedProgress)
+	{
+		for (EAsyncLoadingProgress Progress : ProgressOrder)
+		{
+			if (Progress > Entry.LastNotifiedProgress && Progress <= CurrentProgress)
+			{
+				FLoadPackageAsyncProgressParams Params
+				{
+					.PackageName = PackageName,
+					.LoadedPackage = LoadedPackage,
+					.ProgressType = Progress
+				};
+				Entry.Delegate->Invoke(Params);
+			}
+		}
+		Entry.LastNotifiedProgress = CurrentProgress;
+	}
+}
+
+EAsyncLoadingProgress GetLoadingProgressFromState(EAsyncPackageLoadingState2 AsyncPackageLoadingState)
+{
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ExportsDone)
+	{
+		return EAsyncLoadingProgress::Serialized;
+	}
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ProcessPackageSummary)
+	{
+		return EAsyncLoadingProgress::Read;
+	}
+	if (AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForIo)
+	{
+		return EAsyncLoadingProgress::Started;
+	}
+
+	return EAsyncLoadingProgress::Failed;
+}
 
 /**
 * Structure containing intermediate data required for async loading of all exports of a package.
@@ -4380,8 +4477,8 @@ private:
 	FRequestIDs ImportRequestIDs;
 	/** Callbacks called when we finished loading this package */
 	TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
-	/** Callbacks called for the different loading phase of this package */
-	TArray<TSharedPtr<FLoadPackageAsyncProgressDelegate>, TInlineAllocator<2>> ProgressCallbacks;
+	/** Lock-free intrusive linked list of progress callbacks. @see FProgressCallbackEntry */
+	std::atomic<FProgressCallbackEntry*> ProgressCallbacksHead = nullptr;
 
 public:
 
@@ -4431,8 +4528,7 @@ public:
 
 	/** [EDL] End Event driven loader specific stuff */
 
-	void CallProgressCallback(FLoadPackageAsyncProgressDelegate& ProgressCallback, EAsyncLoadingProgress ProgressType);
-	void CallProgressCallbacks(EAsyncLoadingProgress ProgressType);
+	void CallProgressCallbacks();
 private:
 	void InitializeExportArchive(FExportArchive& Ar, bool bIsOptionalSegment);
 	void CreatePackageNodes(const FAsyncLoadEventSpec* EventSpecs);
@@ -4695,7 +4791,7 @@ private:
 		FAsyncPackage2* AsyncPackage = nullptr;
 		FAsyncPackage2::FRequestIDs RequestIDs;
 		TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
-		TArray<TSharedPtr<FLoadPackageAsyncProgressDelegate>, TInlineAllocator<2>> ProgressCallbacks;
+		FProgressCallbackEntry* ProgressCallbacksHead = nullptr;
 		FAsyncPackage2::FRequestIDs ImportRequestIDs;
 
 		static FCompletedPackageRequest FromUnreslovedPackage(
@@ -4724,7 +4820,7 @@ private:
 				.AsyncPackage = Package,
 				.RequestIDs = Package->RequestIDs, // must be a copy as this array is accessed after the package marked as completed
 				.CompletionCallbacks = MoveTemp(Package->CompletionCallbacks),
-				.ProgressCallbacks = MoveTemp(Package->ProgressCallbacks),
+				.ProgressCallbacksHead = Package->ProgressCallbacksHead.exchange(nullptr, std::memory_order_acquire),
 				.ImportRequestIDs = MoveTemp(Package->ImportRequestIDs)
 			};
 
@@ -4749,24 +4845,32 @@ private:
 				CompletionCallbacks.Empty();
 			}
 
-			if (ProgressCallbacks.Num() != 0)
+			if (ProgressCallbacksHead)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(PackageProgressCallbacks_Completion);
 
-				const EAsyncLoadingProgress ProgressType = Result == EAsyncLoadingResult::Succeeded ? EAsyncLoadingProgress::FullyLoaded : EAsyncLoadingProgress::Failed;
-
-				for (TSharedPtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
+				FProgressCallbackEntry* Entry = ProgressCallbacksHead;
+				while (Entry)
 				{
-					FLoadPackageAsyncProgressParams Params
+					if (Result == EAsyncLoadingResult::Succeeded)
 					{
-						.PackageName = PackageName,
-						.LoadedPackage = UPackage,
-						.ProgressType = ProgressType
-					};
+						CallProgressCallback(*Entry, PackageName, UPackage, EAsyncLoadingProgress::FullyLoaded);
+					}
+					else
+					{
+						FLoadPackageAsyncProgressParams Params
+						{
+							.PackageName = PackageName,
+							.LoadedPackage = UPackage,
+							.ProgressType = EAsyncLoadingProgress::Failed
+						};
+						Entry->Delegate->Invoke(Params);
+					}
 
-					ProgressCallback->Invoke(Params);
+					FProgressCallbackEntry* Next = Entry->Next;
+					delete Entry;
+					Entry = Next;
 				}
-				ProgressCallbacks.Empty();
 			}
 		}
 	};
@@ -4935,7 +5039,7 @@ public:
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) override;
 
-	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
+	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) override;
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
@@ -5243,13 +5347,13 @@ private:
 					//
 					if (bFoundMissing)
 					{
-						UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to Missing imported package (0x%ls)",
+						UE_LOG(LogStreaming, Display, TEXT("Package %s (0x%s) will not be loaded due to Missing imported package (0x%s)"),
 							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
 						return EPackageStoreEntryStatus::Missing;
 					}
 					else
 					{
-						UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to the NotInstalled imported package (0x%ls), however it may become available later.",
+						UE_LOG(LogStreaming, Display, TEXT("Package %s (0x%s) will not be loaded due to the NotInstalled imported package (0x%s), however it may become available later."),
 							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
 						return EPackageStoreEntryStatus::NotInstalled;
 					}
@@ -5375,15 +5479,15 @@ private:
 			TArray<FEventLoadNode2*> Nodes;
 			PendingCDOs.RemoveAndCopyValue(Class, Nodes);
 
-			UE_LOGF(LogStreaming, Log,
-				"ProcessPendingCDOs: Creating CDO for '%ls' for SyncLoadContextId %llu, releasing %d nodes. %d CDOs remaining.",
+			UE_LOG(LogStreaming, Log,
+				TEXT("ProcessPendingCDOs: Creating CDO for '%s' for SyncLoadContextId %llu, releasing %d nodes. %d CDOs remaining."),
 				*Class->GetFullName(), SyncLoadContextId, Nodes.Num(), PendingCDOs.Num());
 			PendingCDOsRecursiveStack.Push(Class);
 			UObject* CDO = Class->GetDefaultObject(/*bCreateIfNeeded*/ true);
 			verify(PendingCDOsRecursiveStack.Pop() == Class);
 
 			ensureAlwaysMsgf(CDO, TEXT("Failed to create CDO for %s"), *Class->GetFullName());
-			UE_LOGF(LogStreaming, Verbose, "ProcessPendingCDOs: Created CDO for '%ls'.", *Class->GetFullName());
+			UE_LOG(LogStreaming, Verbose, TEXT("ProcessPendingCDOs: Created CDO for '%s'."), *Class->GetFullName());
 
 			for (FEventLoadNode2* Node : Nodes)
 			{
@@ -5445,7 +5549,7 @@ private:
 		const int32 ShaderMapHashesCount = PackageStoreEntry.ShaderMapHashes.Num();
 
 		const uint64 ImportedPackagesMemSize = Align(sizeof(FAsyncPackage2*) * TotalImportedPackagesCount, 8);
-		const uint64 ShaderMapHashesMemSize = Align(sizeof(FSHAHash) * ShaderMapHashesCount, 8);
+		const uint64 ShaderMapHashesMemSize = Align(sizeof(FShaderHash) * ShaderMapHashesCount, 8);
 		const uint64 MemoryBufferSize =
 #if WITH_EDITOR
 			OptionalSegmentImportedPackageIdsMemSize +
@@ -5460,8 +5564,8 @@ private:
 
 		Data.TotalExportBundleCount = TotalExportBundleCount;
 
-		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FSHAHash*>(DataPtr), ShaderMapHashesCount);
-		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FSHAHash) * ShaderMapHashesCount);
+		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FShaderHash*>(DataPtr), ShaderMapHashesCount);
+		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FShaderHash) * ShaderMapHashesCount);
 		DataPtr += ShaderMapHashesMemSize;
 		Data.ImportedAsyncPackages = MakeArrayView(reinterpret_cast<FAsyncPackage2**>(DataPtr), TotalImportedPackagesCount);
 		FMemory::Memzero(DataPtr, ImportedPackagesMemSize);
@@ -5858,7 +5962,7 @@ void FAsyncLoadingThread2::InitializeLoading()
 
 	AsyncThreadReady.fetch_add(1);
 
-	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Initialized");
+	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Initialized"));
 }
 
 void FAsyncLoadingThread2::UpdatePackagePriority(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package)
@@ -5998,23 +6102,6 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 
 				if (PackageProgressDelegate.IsValid())
 				{
-					// To avoid missing progress callbacks for package already in-flight,
-					// call any state that the package might already have reached.
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForIo)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Started);
-					}
-
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ProcessPackageSummary)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Read);
-					}
-
-					if (Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::ExportsDone)
-					{
-						Package->CallProgressCallback(*PackageProgressDelegate, EAsyncLoadingProgress::Serialized);
-					}
-
 					Package->AddProgressCallback(PackageProgressDelegate);
 				}
 			}
@@ -6279,6 +6366,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 						else
 						{
 							check(PackageLoader == EPackageLoader::Zen);
+							Package->Desc.InstancingContext = PackageDesc.InstancingContext;
 							InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, Package, PackageEntry);
 						}
 						Package->StartLoading(ThreadState, IoBatch);
@@ -6819,7 +6907,7 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 				{
 					if (!ScriptObjects.Contains(PackageGlobalImportIndex))
 					{
-						UE_LOGF(LogStreaming, Display, "Script package %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
+						UE_LOG(LogStreaming, Display, TEXT("Script package %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
 							*Package->GetFullName(),
 							PackageGlobalImportIndex.Value());
 					}
@@ -6830,7 +6918,7 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 				}
 #endif
 				Objects.Reset();
-				GetObjectsWithOuter(Package, Objects, /*bIncludeNestedObjects*/true);
+				GetObjectsWithOuter(Package, Objects, EGetObjectsFlags::IncludeNestedObjects);
 				for (UObject* Object : Objects)
 				{
 					if (Object->HasAnyFlags(RF_Public))
@@ -6849,7 +6937,7 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 						{
 							if (!ScriptObjects.Contains(GlobalImportIndex))
 							{
-								UE_LOGF(LogStreaming, Warning, "Script object %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
+								UE_LOG(LogStreaming, Warning, TEXT("Script object %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
 									*Object->GetFullName(),
 									GlobalImportIndex.Value());
 							}
@@ -6929,7 +7017,7 @@ void FCookedScriptObjectsDebug::LoadDebugData()
 			FName Name = NameMap[Entry.Mapped.GetIndex()].ToName(Entry.Mapped.GetNumber());
 			Objects.Emplace(Entry.GlobalIndex, { FMinimalName(Name), Entry.OuterIndex });
 		}
-		UE_LOGF(LogStreaming, Log, "AsyncLoading2 - LoadDebugData: Loaded %d cooked script object entries (%.2f KB)",
+		UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - LoadDebugData: Loaded %d cooked script object entries (%.2f KB)"),
 			Objects.Num(), (float)Objects.GetAllocatedSize() / 1024.f);
 	}
 }
@@ -7007,7 +7095,7 @@ void FCookedScriptObjectsDebug::TrimDebugData(const TAsyncLoadingStripedMap<4, F
 		Swap(RemainingObjects, Objects);
 	}
 
-	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - TrimDebugData: Kept %d/%d cooked script object entries (%.2f KB)",
+	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - TrimDebugData: Kept %d/%d cooked script object entries (%.2f KB)"),
 		NumRemaining, Num, (float)Objects.GetAllocatedSize() / 1024.f);
 }
 
@@ -7112,7 +7200,6 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 
 		bool bIsInstanced = false;
-#if WITH_EDITORONLY_DATA
 		if (bHasImportedPackageNames && LinkerLoadState.IsSet())
 		{
 			// Use the instancing context remap from disk package name to upackage name
@@ -7132,7 +7219,21 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageNames[LocalImportedPackageIndex] = ImportedPackageUPackageName;
 			}
 		}
-#endif
+		else
+		{
+			// Use the instancing context remap from disk package name to upackage name
+			const FLinkerInstancingContext& InstancingContext = Desc.InstancingContext;
+
+			FPackageId RemappedImportedPackageId = InstancingContext.RemapPackageId(ImportedPackageId);
+
+			if (RemappedImportedPackageId != ImportedPackageId)
+			{
+				bIsInstanced = true;
+				ImportedPackageId = RemappedImportedPackageId;
+				// Rewrite the import table
+				ImportedPackageIds[LocalImportedPackageIndex] = ImportedPackageId;
+			}
+		}
 
 		// Note, localization should apply after remapping from instancing has occurred
 		{
@@ -7326,12 +7427,15 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 				if (ImportedPackageLoader == EPackageLoader::LinkerLoad)
 				{
-					// Only propagate the instancing context if the imported package is also instanced and it isn't a zen package
-					ImportedPackage->InitializeLinkerLoadState(PackageLoader == EPackageLoader::Zen || !bIsInstanced ? nullptr : &LinkerLoadState->Linker->GetInstancingContext());
+					// Only propagate the instancing context if the imported package is also instanced
+					ImportedPackage->InitializeLinkerLoadState(bIsInstanced ? &LinkerLoadState->Linker->GetInstancingContext() : nullptr);
 				}
 				else
 				{
-					// TODO: Here we should probably also propagate the instancing context if the imported package is also instanced (similar to the call to InitializeLinkerLoadState done above)
+					if (bIsInstanced)
+					{
+						ImportedPackage->Desc.InstancingContext = Desc.InstancingContext;
+					}
 					AsyncLoadingThread.InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, ImportedPackage, ImportedPackageEntry);
 				}
 				ImportedPackage->StartLoading(ThreadState, IoBatch);
@@ -7471,9 +7575,11 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 
 	LoadStartTime = FPlatformTime::Seconds();
 
-	CallProgressCallbacks(EAsyncLoadingProgress::Started);
-
 	AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
+
+	// CallProgressCallbacks will read AsyncPackageLoadingState and dispatch progress so it needs
+	// to be called after we set the state to WaitingForIo to have an effect.
+	CallProgressCallbacks();
 
 	FIoReadOptions ReadOptions;
 	if (LinkerLoadState.IsSet())
@@ -7557,10 +7663,25 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 		TRACE_CPUPROFILER_EVENT_SCOPE(StartShaderMapRequests);
 		auto ReadShaderMapFunc = [this, &IoBatch](const FIoChunkId& ChunkId, FGraphEventRef GraphEvent)
 			{
+#if USE_MMAPPED_SHADERARCHIVE
+				FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
+				TIoStatusOr<FIoMappedRegion> MappedRegionStatus = IoDispatcher.OpenMapped(ChunkId, FIoReadOptions());
+				if (MappedRegionStatus.IsOk())
+				{
+					GraphEvent->DispatchSubsequents();
+					GraphEvent.SafeRelease();
+					return FCoreDelegates::FShaderReadRequestResult(FIoRequest(), MoveTemp(MappedRegionStatus));
+				}
+#endif
 				GetPackageNode(Package_ExportsSerialized).AddBarrier();
 				int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_add(1) + 1;
 				TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
-				return IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
+#if USE_MMAPPED_SHADERARCHIVE
+				return FCoreDelegates::FShaderReadRequestResult(
+#else
+				return (// Avoid calling FIoRequest(FIoRequest...
+#endif
+				IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
 					[this, GraphEvent](TIoStatusOr<FIoBuffer> Result)
 					{
 						GraphEvent->DispatchSubsequents();
@@ -7572,7 +7693,11 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 						{
 							LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
 						}
-					});
+					})
+#if USE_MMAPPED_SHADERARCHIVE
+					, MoveTemp(MappedRegionStatus)
+#endif
+				);
 			};
 		FCoreDelegates::PreloadPackageShaderMaps.ExecuteIfBound(Data.ShaderMapHashes, ReadShaderMapFunc);
 	}
@@ -7631,6 +7756,13 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 		{
 			ImportPackageName = PackageImport.ObjectName;
 		}
+
+		// if the ImportPackageName is unset (NAME_None) then we skip processing it, it's likely an orphaned entry left over from a package redirector
+		if (ImportPackageName.IsNone())
+		{
+			continue;
+		}
+
 		TCHAR NameStr[FName::StringBufferSize];
 		uint32 NameLen = ImportPackageName.ToString(NameStr);
 		bool bIsScriptImport = FPackageName::IsScriptPackage(FStringView(NameStr, NameLen));
@@ -7695,7 +7827,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 			LinkerLoadState->bContainsClasses |= true;
 		}
 
-		//if ((ObjectExport.ObjectFlags & RF_Public) > 0) // We need hashes for all objects, external actors are breaking assumptions about public exports
+		if ((ObjectExport.ObjectFlags & (RF_Public | RF_GeneratePublicHash)) > 0 || ObjectExport.bGeneratePublicHash || ObjectExport.OuterIndex.IsImport())
 		{
 			TArray<int32, TInlineAllocator<128>> FullPath;
 			int32 PathIndex = ExportIndex;
@@ -7831,7 +7963,7 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 				if (ImportedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::WaitingForImportDependencies)
 				{
 					check(ThreadState.PackagesOnStack.Contains(ImportedPackage));
-					UE_LOGF(LogStreaming, Warning, "Package %ls might be missing an import from package %ls because of a circular dependency between them.",
+					UE_LOG(LogStreaming, Warning, TEXT("Package %s might be missing an import from package %s because of a circular dependency between them."),
 						*Desc.UPackageName.ToString(),
 						*ImportedPackage->Desc.UPackageName.ToString());
 				}
@@ -7844,7 +7976,7 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 				if (ImportedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::ExportsDone)
 				{
 					check(ThreadState.PackagesOnStack.Contains(ImportedPackage));
-					UE_LOGF(LogStreaming, Warning, "Package %ls might be missing an import from cooked package %ls because it's exports are not yet ready.",
+					UE_LOG(LogStreaming, Warning, TEXT("Package %s might be missing an import from cooked package %s because it's exports are not yet ready."),
 						*Desc.UPackageName.ToString(),
 						*ImportedPackage->Desc.UPackageName.ToString());
 				}
@@ -8265,7 +8397,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Package->Desc.PIEInstanceID);
 #endif
 
-	Package->CallProgressCallbacks(EAsyncLoadingProgress::Read);
+	Package->CallProgressCallbacks();
 
 	if (Package->LinkerLoadState.IsSet())
 	{
@@ -8315,7 +8447,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 		// Imported packages won't have a UPackage name set unless they were redirected, in which case they will have the source package name
 		if (Package->Desc.UPackageName.IsNone())
 		{
-			Package->Desc.UPackageName = Package->HeaderData.PackageName;
+			Package->Desc.UPackageName = Package->Desc.InstancingContext.RemapPackage(Package->HeaderData.PackageName);
 		}
 		check(Package->Desc.UPackageId == FPackageId::FromName(Package->Desc.UPackageName));
 		Package->CreateUPackage();
@@ -8380,35 +8512,26 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DependenciesReady(FAsyncLoad
 	return EEventLoadNodeExecutionResult::Complete;
 }
 
-void FAsyncPackage2::CallProgressCallback(FLoadPackageAsyncProgressDelegate& ProgressCallback, EAsyncLoadingProgress ProgressType)
+void FAsyncPackage2::CallProgressCallbacks()
 {
-	FLoadPackageAsyncProgressParams Params
+	FProgressCallbackEntry* Entry = ProgressCallbacksHead.load(std::memory_order_acquire);
+	if (!Entry)
 	{
-		.PackageName = Desc.UPackageName,
-		.LoadedPackage = GetLinkerRoot(),
-		.ProgressType = ProgressType
-	};
+		return;
+	}
 
-	ProgressCallback.Invoke(Params);
-}
-
-void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
-{
-	if (ProgressCallbacks.Num() != 0)
+	EAsyncLoadingProgress CurrentProgress = GetLoadingProgressFromState(AsyncPackageLoadingState);
+	if (CurrentProgress <= EAsyncLoadingProgress::Failed)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
+		return;
+	}
 
-		FLoadPackageAsyncProgressParams Params
-		{
-			.PackageName = Desc.UPackageName,
-			.LoadedPackage = GetLinkerRoot(),
-			.ProgressType = ProgressType
-		};
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
 
-		for (TSharedPtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
-		{
-			ProgressCallback->Invoke(Params);
-		}
+	while (Entry)
+	{
+		CallProgressCallback(*Entry, Desc.UPackageName, GetLinkerRoot(), CurrentProgress);
+		Entry = Entry->Next.load(std::memory_order_relaxed);
 	}
 }
 
@@ -8683,7 +8806,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	{
 		const FExportObject& Export = Header.ExportsView[Index.ToExport()];
 		Result = Export.Object;
-		UE_CLOGF(!Result, LogStreaming, Warning, "Missing Dependency, missing export (%ls) in package %ls. \n\tExport Details - Index: 0x%llX, Super: '%ls', Template: '%ls', LoadFailed: %ls, Filtered: %ls (%ls), FoundInMemory: %ls",
+		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing export (%s) in package %s. \n\tExport Details - Index: 0x%llX, Super: '%s', Template: '%s', LoadFailed: %s, Filtered: %s (%s), FoundInMemory: %s"),
 			*Header.NameMap.GetName(Header.ExportMap[Index.ToExport()].ObjectName).ToString(),
 			*Desc.PackagePathToLoad.GetPackageFName().ToString(),
 			Index.Value(),
@@ -8697,7 +8820,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	else if (Index.IsImport())
 	{
 		Result = ImportStore.GetImportObject(Header, Index);
-		UE_CLOGF(!Result, LogStreaming, Warning, "Missing Dependency, missing %ls import %ls(0x%llX) for package %ls",
+		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing %s import %s(0x%llX) for package %s"),
 			Index.IsScriptImport() ? TEXT("script") : TEXT("package"),
 			*ImportStore.GetImportName(Header, Index),
 			Index.Value(),
@@ -8709,7 +8832,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 		bool bIsSerialized = Index.IsScriptImport() || Result->IsA(UPackage::StaticClass()) || Result->HasAllFlags(RF_WasLoaded | RF_LoadCompleted);
 		if (!bIsSerialized)
 		{
-			UE_LOGF(LogStreaming, Warning, "Missing Dependency, '%ls' (0x%llX) for package %ls has not been serialized yet.",
+			UE_LOG(LogStreaming, Warning, TEXT("Missing Dependency, '%s' (0x%llX) for package %s has not been serialized yet."),
 				*Result->GetFullName(),
 				Index.Value(),
 				*Desc.PackagePathToLoad.GetPackageFName().ToString());
@@ -8717,7 +8840,7 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	}
 	if (Result)
 	{
-		UE_CLOGF(Result->IsUnreachable(), LogStreaming, Fatal, "Returning an object  (%ls) from EventDrivenIndexToObject that is unreachable.", *Result->GetFullName());
+		UE_CLOG(Result->IsUnreachable(), LogStreaming, Fatal, TEXT("Returning an object  (%s) from EventDrivenIndexToObject that is unreachable."), *Result->GetFullName());
 	}
 #endif
 	return Result;
@@ -9377,22 +9500,22 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 				check(SuperCDO);
 				if (SuperClass->HasAnyFlags(RF_NeedLoad))
 				{
-					UE_LOGF(LogStreaming, Fatal, "Super %ls had RF_NeedLoad while creating %ls", *SuperClass->GetFullName(), *ObjectName.ToString());
+					UE_LOG(LogStreaming, Fatal, TEXT("Super %s had RF_NeedLoad while creating %s"), *SuperClass->GetFullName(), *ObjectName.ToString());
 					return;
 				}
 				if (SuperCDO->HasAnyFlags(RF_NeedLoad))
 				{
-					UE_LOGF(LogStreaming, Fatal, "Super CDO %ls had RF_NeedLoad while creating %ls", *SuperCDO->GetFullName(), *ObjectName.ToString());
+					UE_LOG(LogStreaming, Fatal, TEXT("Super CDO %s had RF_NeedLoad while creating %s"), *SuperCDO->GetFullName(), *ObjectName.ToString());
 					return;
 				}
 				TArray<UObject*> SuperSubObjects;
-				GetObjectsWithOuter(SuperCDO, SuperSubObjects, /*bIncludeNestedObjects=*/ false, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				GetObjectsWithOuter(SuperCDO, SuperSubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SuperSubObjects)
 				{
 					if (SubObject->HasAnyFlags(RF_NeedLoad))
 					{
-						UE_LOGF(LogStreaming, Fatal, "Super CDO subobject %ls had RF_NeedLoad while creating %ls", *SubObject->GetFullName(), *ObjectName.ToString());
+						UE_LOG(LogStreaming, Fatal, TEXT("Super CDO subobject %s had RF_NeedLoad while creating %s"), *SubObject->GetFullName(), *ObjectName.ToString());
 						return;
 					}
 				}
@@ -9740,7 +9863,7 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 				{
 					int32 RequestId = SyncLoadContext->RequestIDs[Index];
 					// Release the sync context request tied to our package, allowing the current flush to exit.
-					UE_LOGF(LogStreaming, Log, "Package %ls has reached state %ls > %ls, releasing request %d to allow recursive sync load to finish",
+					UE_LOG(LogStreaming, Log, TEXT("Package %s has reached state %s > %s, releasing request %d to allow recursive sync load to finish"),
 						*Desc.UPackageName.ToString(),
 						LexToString(AsyncPackageLoadingState),
 						LexToString(RequesterState),
@@ -9762,7 +9885,7 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 						{
 							this->AddRef();
 
-							UE_LOGF(LogStreaming, Display, "Package %ls is adding a dynamic import to package %ls because of a recursive sync load",
+							UE_LOG(LogStreaming, Display, TEXT("Package %s is adding a dynamic import to package %s because of a recursive sync load"),
 								*RequestingPackage->Desc.UPackageName.ToString(),
 								*Desc.UPackageName.ToString()
 							);
@@ -9810,7 +9933,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ExportsDone(FAsyncLoadingThr
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.ExecuteIfBound(Package->Data.ShaderMapHashes);
 	}
 
-	Package->CallProgressCallbacks(EAsyncLoadingProgress::Serialized);
+	Package->CallProgressCallbacks();
 
 	Package->ConditionalReleasePartialRequests(ThreadState);
 	Package->ConditionalBeginPostLoad(ThreadState);
@@ -10475,7 +10598,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 			{
 				// Flushing a package while it's already being processed on the stack, if we're done preloading we let it pass and remove the request id
 				bool bPreloadIsDone = RequestedPackage->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DeferredPostLoad;
-				UE_CLOGF(!bPreloadIsDone, LogStreaming, Warning, "Flushing package %ls while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock.", *RequestedPackage->Desc.UPackageName.ToString(), RequestID);
+				UE_CLOG(!bPreloadIsDone, LogStreaming, Warning, TEXT("Flushing package %s while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock."), *RequestedPackage->Desc.UPackageName.ToString(), RequestID);
 				RemovePendingRequests(ThreadState, { RequestID });
 				bMayHaveFulfilledRequest = true;
 			}
@@ -10775,7 +10898,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredClearImportedPackages;
 			DeferredCleanupPackages.Enqueue(Package);
 
-			if (Package->CompletionCallbacks.IsEmpty() && Package->ProgressCallbacks.IsEmpty())
+			if (Package->CompletionCallbacks.IsEmpty() && Package->ProgressCallbacksHead.load(std::memory_order_relaxed) == nullptr)
 			{
 				RemovePendingRequests(ThreadState, Package->RequestIDs);
 				Package->Release();
@@ -10984,8 +11107,8 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 
 		if (!bIsMultithreaded)
 		{
-			FlushDeferredLoadedObjectRenameQueue();
 			RemoveUnreachableObjects(UnreachableObjects);
+			FlushDeferredLoadedObjectRenameQueue();
 		}
 		UpdateSyncLoadContext(ThreadState);
 
@@ -10993,7 +11116,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		if (bUseTimeLimit && !GIsEditor)
 		{
 			double TimeLimitUsedForProcessLoaded = FPlatformTime::Seconds() - ThreadState.StartTime;
-			UE_CLOGF(TimeLimitUsedForProcessLoaded > 0.1, LogStreaming, Warning, "Took %6.2fms to ProcessLoadedPackages", float(TimeLimitUsedForProcessLoaded) * 1000.0f);
+			UE_CLOG(TimeLimitUsedForProcessLoaded > 0.1, LogStreaming, Warning, TEXT("Took %6.2fms to ProcessLoadedPackages"), float(TimeLimitUsedForProcessLoaded) * 1000.0f);
 		}
 
 		if (!bIsMultithreaded && Result != EAsyncPackageState::TimeOut)
@@ -11120,15 +11243,15 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 		check(FlushStreamingOnGCVar);
 		const int CurrentFlushStreamingOnGCValue = FlushStreamingOnGCVar->GetInt();
 
-		UE_CLOGF(CurrentFlushStreamingOnGCValue == 0, LogStreaming, Display, "Using AsyncLoadingThread in Editor; forcing %ls=1", FlushStreamingOnGCStr);
+		UE_CLOG(CurrentFlushStreamingOnGCValue == 0, LogStreaming, Display, TEXT("Using AsyncLoadingThread in Editor; forcing %s=1"), FlushStreamingOnGCStr);
 		FlushStreamingOnGCVar->Set(1);
 	}
 #endif
 
-	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Created: Event Driven Loader: %ls, Async Loading Thread: %ls, Async Post Load: %ls",
-		GEventDrivenLoaderEnabled ? TEXT("true") : TEXT("false"),
+	UE_LOG(LogStreaming, Display, TEXT("AsyncLoading2 - Created: Async Loading Thread: %s, Async Post Load: %s, Multithreaded: %s"),
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
-		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"));
+		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"),
+		GAllowMultithreadedLoading ? TEXT("true") : TEXT("false"));
 }
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
@@ -11184,7 +11307,7 @@ void FAsyncLoadingThread2::StartThread()
 		AsyncLoadingThreadState->bIsAsyncLoadingThread = true;
 		AsyncLoadingThreadState->bCanAccessAsyncLoadingThreadData = true;
 		GameThreadState->bCanAccessAsyncLoadingThreadData = false;
-		UE_LOGF(LogStreaming, Log, "Starting Async Loading Thread.");
+		UE_LOG(LogStreaming, Log, TEXT("Starting Async Loading Thread."));
 		bThreadStarted.store(true, std::memory_order_release);
 		FPlatformMisc::MemoryBarrier();
 		UE::Trace::ThreadGroupBegin(TEXT("AsyncLoading"));
@@ -11192,7 +11315,7 @@ void FAsyncLoadingThread2::StartThread()
 		UE::Trace::ThreadGroupEnd();
 	}
 
-	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Thread Started: %ls, IsInitialLoad: %ls",
+	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Thread Started: %s, IsInitialLoad: %s"),
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
 		GIsInitialLoad ? TEXT("true") : TEXT("false"));
 }
@@ -11295,12 +11418,14 @@ uint32 FAsyncLoadingThread2::Run()
 					};
 #endif
 
-					FlushDeferredLoadedObjectRenameQueue();
-
+					// The first thing we need to do is cleanup the global import table from unreachable objects
+					// to avoid racing with the IncrementalPurgeGarbage that happens outside of the GC guard.
 					{
 						FScopeLock UnreachableObjectsLock(&UnreachableObjectsCritical);
 						RemoveUnreachableObjects(UnreachableObjects);
 					}
+
+					FlushDeferredLoadedObjectRenameQueue();
 
 					if (bShouldWaitForExternalReads)
 					{
@@ -11457,11 +11582,11 @@ void FAsyncLoadingThread2::CancelLoading()
 void FAsyncLoadingThread2::SuspendLoading()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SuspendLoading);
-	UE_CLOGF(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, "Async loading can only be suspended from the main thread");
+	UE_CLOG(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, TEXT("Async loading can only be suspended from the main thread"));
 	int32 OldCount = SuspendRequestedCount.fetch_add(1);
 	if (OldCount == 0)
 	{
-		UE_LOGF(LogStreaming, Log, "Suspending async loading");
+		UE_LOG(LogStreaming, Log, TEXT("Suspending async loading"));
 		if (IsMultithreaded())
 		{
 			TRACE_LOADTIME_SUSPEND_ASYNC_LOADING();
@@ -11471,19 +11596,19 @@ void FAsyncLoadingThread2::SuspendLoading()
 	}
 	else
 	{
-		UE_LOGF(LogStreaming, Verbose, "Async loading is already suspended (count: %d)", OldCount + 1);
+		UE_LOG(LogStreaming, Verbose, TEXT("Async loading is already suspended (count: %d)"), OldCount + 1);
 	}
 }
 
 void FAsyncLoadingThread2::ResumeLoading()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResumeLoading);
-	UE_CLOGF(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, "Async loading can only be resumed from the main thread");
+	UE_CLOG(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, TEXT("Async loading can only be resumed from the main thread"));
 	int32 OldCount = SuspendRequestedCount.fetch_sub(1);
 	UE_CLOG(OldCount < 1, LogStreaming, Fatal, TEXT("Trying to resume async loading when it's not suspended"));
 	if (OldCount == 1)
 	{
-		UE_LOGF(LogStreaming, Log, "Resuming async loading");
+		UE_LOG(LogStreaming, Log, TEXT("Resuming async loading"));
 		if (IsMultithreaded())
 		{
 			ThreadResumedEvent->Wait();
@@ -11492,7 +11617,7 @@ void FAsyncLoadingThread2::ResumeLoading()
 	}
 	else
 	{
-		UE_LOGF(LogStreaming, Verbose, "Async loading is still suspended (count: %d)", OldCount - 1);
+		UE_LOG(LogStreaming, Verbose, TEXT("Async loading is still suspended (count: %d)"), OldCount - 1);
 	}
 }
 
@@ -11530,15 +11655,15 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have any load flags now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			ensureMsgf(!bHasLoaderImportFlag || GUObjectArray.IsDisregardForGC(Obj),
 				TEXT("Object '%s' (ObjectFlags=%X, InternalObjectFlags=%x) should not have the LoaderImport flag now")
 				TEXT(", or this check is incorrectly reached during active loading."),
 				*Obj->GetFullName(),
-				Flags,
-				InternalFlags);
+				uint32{EnumToUnderlyingType(Flags)},
+				uint32{EnumToUnderlyingType(InternalFlags)});
 
 			if (bWasLoaded)
 			{
@@ -11548,19 +11673,19 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should be completely loaded now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 
 				ensureMsgf(!bHasAnyAsyncFlags,
 					TEXT("Object '%s' (ObjectFlags=%x, InternalObjectFlags=%x) is a serialized object and should not have any async flags now")
 					TEXT(", or this check is incorrectly reached during active loading."),
 					*Obj->GetFullName(),
-					Flags,
-					InternalFlags);
+					uint32{EnumToUnderlyingType(Flags)},
+					uint32{EnumToUnderlyingType(InternalFlags)});
 			}
 		}
 	});
-	UE_LOGF(LogStreaming, Log, "Verified load flags when finished active loading.");
+	UE_LOG(LogStreaming, Log, TEXT("Verified load flags when finished active loading."));
 }
 
 void FAsyncLoadingThread2::CollectUnreachableObjects(
@@ -11665,8 +11790,9 @@ void FAsyncLoadingThread2::RemoveUnreachableObjects(FUnreachableObjects& Objects
 	const int32 RemovedPublicExportCount = OldPublicExportCount - NewPublicExportCount;
 
 	const double StopTime = FPlatformTime::Seconds();
-	UE_LOGF(LogStreaming, Log,
-		"%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). " "Removed %d (%d->%d) packages and %d (%d->%d) public exports.",
+	UE_LOG(LogStreaming, Log,
+		TEXT("%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). ")
+		TEXT("Removed %d (%d->%d) packages and %d (%d->%d) public exports."),
 		(StopTime - StartTime) * 1000,
 		ObjectCount,
 		GetNumQueuedPackages(), GetNumAsyncPackages(),
@@ -11711,6 +11837,11 @@ void FAsyncLoadingThread2::NotifyUnreachableObjects(const TArrayView<FUObjectIte
 		RemoveUnreachableObjects(UnreachableObjects);
 	}
 
+	if (GShrinkGlobalImportStoreOnGT)
+	{
+		GlobalImportStore.Shrink();
+	}
+
 	// wake up ALT to remove unreachable objects
 	AltZenaphore.NotifyAll();
 }
@@ -11733,7 +11864,7 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 		// e.g. ShaderCodeLibrary::OnExternalReadCallback doing FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
 		// Or the object doesn't have a package, in which case we didn't load it from disk. Created objects not part of the package should be cleaned up by their creator
 		Object->AtomicallyClearInternalFlags(EInternalObjectFlags_AsyncLoading);
-		UE_LOGF(LogStreaming, VeryVerbose, "Constructed object '%ls' during loading will not be post-loaded due to its package '%ls' (null and transient package sub-objects are ignored).", *Object->GetFullName(), (ObjectPackage ? *ObjectPackage->GetFullName() : TEXT("null")));
+		UE_LOG(LogStreaming, VeryVerbose, TEXT("Constructed object '%s' during loading will not be post-loaded due to its package '%s' (null and transient package sub-objects are ignored)."), *Object->GetFullName(), (ObjectPackage ? *ObjectPackage->GetFullName() : TEXT("null")));
 		return;
 	}
 
@@ -11802,8 +11933,8 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 
 	if (IsTargetPackageSafeForAdd(ContextAsyncPackage))
 	{
-		UE_CLOGF(ObjectPackage->GetPackageId().IsValid() && ContextAsyncPackage->Desc.UPackageId != ObjectPackage->GetPackageId(), LogStreaming, VeryVerbose,
-			"Constructed object '%ls' is part of package '%ls' which is no longer postloading objects. This object will be postloaded with the FUObjectThreadContext AsyncPackage '%ls'(%ls) instead.",
+		UE_CLOG(ObjectPackage->GetPackageId().IsValid() && ContextAsyncPackage->Desc.UPackageId != ObjectPackage->GetPackageId(), LogStreaming, VeryVerbose,
+			TEXT("Constructed object '%s' is part of package '%s' which is no longer postloading objects. This object will be postloaded with the FUObjectThreadContext AsyncPackage '%s'(%s) instead."),
 			*Object->GetFullName(),
 			*ObjectPackage->GetFullName(),
 			*ContextAsyncPackage->Desc.UPackageName.ToString(),
@@ -11814,7 +11945,7 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 	}
 
 	Object->AtomicallyClearInternalFlags(EInternalObjectFlags_AsyncLoading);
-	UE_LOGF(LogStreaming, Error, "Object '%ls' was created while the FUObjectThreadContext's async package '%ls(0x%ls)' is done post-loading objects. This should not happening (perhaps a FAsyncPackageScope2 is missing?) This object may be left in a partially loaded state and may leak.",
+	UE_LOG(LogStreaming, Error, TEXT("Object '%s' was created while the FUObjectThreadContext's async package '%s(0x%s)' is done post-loading objects. This should not happening (perhaps a FAsyncPackageScope2 is missing?) This object may be left in a partially loaded state and may leak."),
 		*Object->GetFullName(), *ContextAsyncPackage->Desc.UPackageName.ToString(), *LexToString(ContextAsyncPackage->Desc.UPackageId));
 }
 
@@ -11823,7 +11954,7 @@ void FAsyncLoadingThread2::NotifyRegistrationEvent(
 	FName Name,
 	ENotifyRegistrationType NotifyRegistrationType,
 	ENotifyRegistrationPhase NotifyRegistrationPhase,
-	UObject* (*InRegister)(),
+	FTypeConstructFunc* InRegister,
 	bool InbDynamic,
 	UObject* FinishedObject)
 {
@@ -11919,8 +12050,8 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 	GlobalImportStore.RegistrationComplete();
 	bHasRegisteredAllScriptObjects = true;
 
-	UE_LOGF(LogStreaming, Log,
-		"AsyncLoading2 - NotifyRegistrationComplete: Registered %d public script object entries (%.2f KB)",
+	UE_LOG(LogStreaming, Log,
+		TEXT("AsyncLoading2 - NotifyRegistrationComplete: Registered %d public script object entries (%.2f KB)"),
 		GlobalImportStore.GetStoredScriptObjectsCount(), (float)GlobalImportStore.GetStoredScriptObjectsAllocatedSize() / 1024.f);
 }
 
@@ -11995,6 +12126,14 @@ FAsyncPackage2::~FAsyncPackage2()
 {
 	TRACE_LOADTIME_DESTROY_ASYNC_PACKAGE(this);
 	UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("AsyncThread: Deleted"), TEXT("Package deleted."));
+
+	FProgressCallbackEntry* Head = ProgressCallbacksHead.exchange(nullptr, std::memory_order_relaxed);
+	while (Head)
+	{
+		FProgressCallbackEntry* Next = Head->Next.load(std::memory_order_relaxed);
+		delete Head;
+		Head = Next;
+	}
 
 	ImportStore.ReleaseImportedPackageReferences(Desc, HeaderData.ImportedPackageIds);
 #if WITH_EDITOR
@@ -12441,7 +12580,25 @@ void FAsyncPackage2::AddCompletionCallback(TUniquePtr<FLoadPackageAsyncDelegate>
 
 void FAsyncPackage2::AddProgressCallback(TSharedPtr<FLoadPackageAsyncProgressDelegate> Callback)
 {
-	ProgressCallbacks.Emplace(MoveTemp(Callback));
+	FProgressCallbackEntry* Entry = new FProgressCallbackEntry();
+	Entry->Delegate = MoveTemp(Callback);
+
+	// Lock-free push onto intrusive linked list
+	FProgressCallbackEntry* OldHead = ProgressCallbacksHead.load(std::memory_order_relaxed);
+	while (true)
+	{
+		Entry->Next.store(OldHead, std::memory_order_relaxed);
+		if (ProgressCallbacksHead.compare_exchange_weak(OldHead, Entry, std::memory_order_release, std::memory_order_relaxed))
+		{
+			break;
+		}
+	}
+
+	EAsyncLoadingProgress CurrentProgress = GetLoadingProgressFromState(AsyncPackageLoadingState);
+	if (CurrentProgress > EAsyncLoadingProgress::Failed)
+	{
+		CallProgressCallback(*Entry, Desc.UPackageName, GetLinkerRoot(), CurrentProgress);
+	}
 }
 
 UE_TRACE_EVENT_BEGIN(CUSTOM_LOADTIMER_LOG, LoadAsyncPackageInternal, NoSync)
@@ -12532,14 +12689,14 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 
 	if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
 	{
-		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
-			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later.",
+		UE_CLOG(bIssueWarning, LogStreaming, Warning,
+			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later."),
 			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 	}
 	else
 	{
-		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
-			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load does not exist on disk or in the loader",
+		UE_CLOG(bIssueWarning, LogStreaming, Warning,
+			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load does not exist on disk or in the loader"),
 			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 	}
 
@@ -12599,7 +12756,7 @@ void FAsyncLoadingThread2::WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoad
 		if (ContainsRequestID(RequestId))
 		{
 			FAsyncPackage2* Package = SyncLoadContext->GetRequestedPackage(Index);
-			UE_LOGF(LogStreaming, Warning, "A flush request appear to be stuck waiting on package %ls at state %ls to reach state > %ls",
+			UE_LOG(LogStreaming, Warning, TEXT("A flush request appear to be stuck waiting on package %s at state %s to reach state > %s"),
 				*Package->Desc.UPackageName.ToString(),
 				LexToString(Package->AsyncPackageLoadingState),
 				LexToString(SyncLoadContext->GetRequestingPackage()->AsyncPackageLoadingState)
@@ -12709,7 +12866,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		}
 
 		// Flushing async loading while loading is suspend will result in infinite stall
-		UE_CLOGF(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, "Cannot Flush Async Loading while async loading is suspended");
+		UE_CLOG(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, TEXT("Cannot Flush Async Loading while async loading is suspended"));
 
 		if (RequestIDs.Num() != 0 && !ContainsAnyRequestID(RequestIDs))
 		{
@@ -12755,7 +12912,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HandleCurrentlyExecutingEventNode);
 
-			UE_CLOGF(RequestIDs.Num() == 0, LogStreaming, Fatal, "Flushing async loading while creating, serializing or postloading an object is not permitted");
+			UE_CLOG(RequestIDs.Num() == 0, LogStreaming, Fatal, TEXT("Flushing async loading while creating, serializing or postloading an object is not permitted"));
 			CurrentlyExecutingPackage = GameThreadState->CurrentlyExecutingEventNodeStack.Top()->GetPackage();
 			GameThreadState->PackagesOnStack.Push(CurrentlyExecutingPackage);
 			// Update the state of any package that is waiting for the currently executing one
@@ -12823,15 +12980,15 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 						{
 							if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
 							{
-								UE_LOGF(LogStreaming, Warning, "============ Currently executing nodes on stack =============");
+								UE_LOG(LogStreaming, Warning, TEXT("============ Currently executing nodes on stack ============="));
 
 								int32 Index = 0;
 								for (FEventLoadNode2* Node : GameThreadState->CurrentlyExecutingEventNodeStack)
 								{
-									UE_LOGF(LogStreaming, Warning, "#%d: Package %ls executing node %ls", Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
+									UE_LOG(LogStreaming, Warning, TEXT("#%d: Package %s executing node %s"), Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
 								}
 
-								UE_LOGF(LogStreaming, Warning, "============");
+								UE_LOG(LogStreaming, Warning, TEXT("============"));
 							}
 
 							if (SyncLoadContext)
@@ -12858,7 +13015,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 							}
 						}
 #endif // ALT2_DUMP_STATE_ON_HANG
-						UE_LOGF(LogStreaming, Fatal, "Loading is stuck, flush will never finish");
+						UE_LOG(LogStreaming, Fatal, TEXT("Loading is stuck, flush will never finish"));
 					}
 				}
 				else
@@ -12937,7 +13094,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadingUntilCompleteFromGa
 	SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAsyncLoadingGameThread);
 
 	// Flushing async loading while loading is suspend will result in infinite stall
-	UE_CLOGF(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, "Cannot Flush Async Loading while async loading is suspended");
+	UE_CLOG(SuspendRequestedCount.load(std::memory_order_relaxed) > 0, LogStreaming, Fatal, TEXT("Cannot Flush Async Loading while async loading is suspended"));
 
 	bool bUseTimeLimit = TimeLimit > 0.0f;
 	double TimeLoadingPackage = 0.0f;
@@ -12998,16 +13155,16 @@ void FAsyncLoadingThread2::FLoaderStats::DumpToLog()
 		return;
 	}
 
-	UE_LOGF(LogStreaming, Display, "============ Loader Stats ============");
+	UE_LOG(LogStreaming, Display, TEXT("============ Loader Stats ============"));
 
-	UE_LOGF(LogStreaming, Display, "Unique Partial Flushes: %d", PartialFlushes.Num());
+	UE_LOG(LogStreaming, Display, TEXT("Unique Partial Flushes: %d"), PartialFlushes.Num());
 	TStringBuilder<1024> Builder;
 	for (const FPartialFlushInfo& PartialFlush : PartialFlushes)
 	{
 		Log(Builder, PartialFlush);
 	}
 
-	UE_LOGF(LogStreaming, Display, "============ Loader Stats End ============");
+	UE_LOG(LogStreaming, Display, TEXT("============ Loader Stats End ============"));
 #endif
 
 }
@@ -13092,7 +13249,7 @@ void FAsyncLoadingThread2::FLoaderStats::Log(FStringBuilderBase& Builder, const 
 		}
 	}
 
-	UE_LOGF(LogStreaming, Display, "%ls", Builder.ToString());
+	UE_LOG(LogStreaming, Display, TEXT("%s"), Builder.ToString());
 #endif
 }
 
@@ -13100,12 +13257,12 @@ void FAsyncLoadingThread2::FLoaderStats::Log(FStringBuilderBase& Builder, const 
 
 void FAsyncPackage2::DumpState()
 {
-	UE_LOGF(LogStreaming, Warning, "============ Dumping State of Package %ls ============", *Desc.UPackageName.ToString());
+	UE_LOG(LogStreaming, Warning, TEXT("============ Dumping State of Package %s ============"), *Desc.UPackageName.ToString());
 
 	TSet<FAsyncPackage2*> Set;
 	DumpStateImpl(Set);
 
-	UE_LOGF(LogStreaming, Warning, "============");
+	UE_LOG(LogStreaming, Warning, TEXT("============"));
 
 	AsyncLoadingThread.LoaderStats.DumpToLog();
 }
@@ -13124,7 +13281,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 			return FString::Printf(TEXT("%s package %s state %s"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState));
 		};
 
-	UE_LOGF(LogStreaming, Warning, "%ls%ls:", FCString::Spc(Indent), *FormatPackage(this));
+	UE_LOG(LogStreaming, Warning, TEXT("%s%s:"), FCString::Spc(Indent), *FormatPackage(this));
 
 	auto VisitNodes = [](FEventLoadNode2& Node, TFunction<void(FEventLoadNode2*)> Visitor)
 		{
@@ -13154,24 +13311,24 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 
 			if (Header)
 			{
-				UE_LOGF(LogStreaming, Warning, "%ls %ls", FCString::Spc(Indent), Header);
+				UE_LOG(LogStreaming, Warning, TEXT("%s %s"), FCString::Spc(Indent), Header);
 			}
 			Indent++;
 
-			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
+			UE_LOG(LogStreaming, Warning, TEXT("%s Node %s (BarrierCount %d, EventQueue: %s)"), FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
 
 			TArray<FEventLoadNode2*> WaitingOn;
 			MappedNodes.MultiFind(&Node, WaitingOn);
 
 			for (FEventLoadNode2* WaitingNode : WaitingOn)
 			{
-				UE_LOGF(LogStreaming, Warning, "%ls Waiting on node %ls from %ls", FCString::Spc(Indent + 1), WaitingNode->GetSpec()->Name, *FormatPackage(WaitingNode->GetPackage()));
+				UE_LOG(LogStreaming, Warning, TEXT("%s Waiting on node %s from %s"), FCString::Spc(Indent + 1), WaitingNode->GetSpec()->Name, *FormatPackage(WaitingNode->GetPackage()));
 			}
 
 			VisitNodes(Node,
 				[Indent, &FormatPackage](FEventLoadNode2* Node)
 				{
-					UE_LOGF(LogStreaming, Warning, "%ls Will trigger node %ls for %ls", FCString::Spc(Indent + 1), Node->GetSpec()->Name, *FormatPackage(Node->GetPackage()));
+					UE_LOG(LogStreaming, Warning, TEXT("%s Will trigger node %s for %s"), FCString::Spc(Indent + 1), Node->GetSpec()->Name, *FormatPackage(Node->GetPackage()));
 				}
 			);
 
@@ -13206,7 +13363,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 				{
 					if (Package->HeaderData.ImportedPackageIds.Contains(this->Desc.UPackageId))
 					{
-						UE_LOGF(LogStreaming, Warning, " %ls referenced by package %ls", FCString::Spc(Indent), *FormatPackage(Package));
+						UE_LOG(LogStreaming, Warning, TEXT(" %s referenced by package %s"), FCString::Spc(Indent), *FormatPackage(Package));
 					}
 				}
 			}
@@ -13223,7 +13380,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	{
 		if (Import && Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
-			UE_LOGF(LogStreaming, Warning, " %ls imports %ls package %ls state %ls", FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+			UE_LOG(LogStreaming, Warning, TEXT(" %s imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
 		}
 	}
 
@@ -13231,26 +13388,26 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	{
 		if (Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
-			UE_LOGF(LogStreaming, Warning, " %ls dynamically imports %ls package %ls state %ls", FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+			UE_LOG(LogStreaming, Warning, TEXT(" %s dynamically imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
 		}
 	}
 
 	if (AllDependenciesSetupState.WaitingForPackage)
 	{
-		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesSetupState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesSetupState.WaitingForPackage));
+		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesSetupState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesSetupState.WaitingForPackage));
 	}
 	if (AllDependenciesImportState.WaitingForPackage)
 	{
-		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesImportState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesImportState.WaitingForPackage));
+		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesImportState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesImportState.WaitingForPackage));
 	}
 	if (AllDependenciesPostLoadReadyState.WaitingForPackage)
 	{
-		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesPostLoadReadyState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesPostLoadReadyState.WaitingForPackage));
+		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesPostLoadReadyState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesPostLoadReadyState.WaitingForPackage));
 	}
 
 	if (AllDependenciesFullyLoadedState.WaitingForPackage)
 	{
-		UE_LOGF(LogStreaming, Warning, " %ls AllDependenciesFullyLoadedState is waiting on %ls", FCString::Spc(Indent), *FormatPackage(AllDependenciesFullyLoadedState.WaitingForPackage));
+		UE_LOG(LogStreaming, Warning, TEXT(" %s AllDependenciesFullyLoadedState is waiting on %s"), FCString::Spc(Indent), *FormatPackage(AllDependenciesFullyLoadedState.WaitingForPackage));
 	}
 
 	for (FAsyncPackage2* Import : Data.ImportedAsyncPackages)
@@ -13259,7 +13416,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 		{
 			if (!Set.Contains(Import))
 			{
-				UE_LOGF(LogStreaming, Warning, "");
+				UE_LOG(LogStreaming, Warning, TEXT(""));
 				Import->DumpStateImpl(Set, 0, MappedNodes);
 			}
 		}
@@ -13271,7 +13428,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 		{
 			if (!Set.Contains(Import))
 			{
-				UE_LOGF(LogStreaming, Warning, "");
+				UE_LOG(LogStreaming, Warning, TEXT(""));
 				Import->DumpStateImpl(Set, 0, MappedNodes);
 			}
 		}
@@ -13294,18 +13451,33 @@ bool FPublicExportMapBasicTest::RunTest(const FString& Parameters)
 	typedef FLoadedPackageRef::FPublicExportMap FPublicExportMap;
 
 	FPublicExportMap Map;
+	int32 HashIndex = INDEX_NONE;
 	TestEqual(TEXT("Empty map has no count"), Map.Num(), 0);
 	TestEqual(TEXT("Empty map has no keys"), Map.GetKeys().Num(), 0);
 	TestEqual(TEXT("Empty map has no values"), Map.GetValues().Num(), 0);
 
 	Map.Store(1, 2);
-	TestEqual(TEXT("Find stored key"), Map.Find(1), 2);
+	TestEqual(TEXT("Find stored key"), Map.Find(1, &HashIndex), 2);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	TestEqual(TEXT("Store increased size"), Map.Num(), 1);
 
 	// May resize
 	Map.Store(2, 3);
-	TestEqual(TEXT("Find stored key"), Map.Find(2), 3);
+	HashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find stored key"), Map.Find(2, &HashIndex), 3);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	TestEqual(TEXT("Store increased size"), Map.Num(), 2);
+
+	HashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find removed key fails"), Map.Find(3, &HashIndex), FPublicExportMap::InvalidValue);
+	Map.Store(3,4,HashIndex);
+	int32 NewHashIndex = INDEX_NONE;
+	TestEqual(TEXT("Find stored key"), Map.Find(3, &NewHashIndex), 4);
+	TestEqual(TEXT("Same hash index"), NewHashIndex, HashIndex);
+	TestBetweenInclusive(TEXT("Find stored key hash index"), NewHashIndex, 0, Map.GetValues().Num());
+	TestEqual(TEXT("Store increased size"), Map.Num(), 3);
+	TestEqual(TEXT("Remove existing key"), Map.Remove(3), true);
+	TestEqual(TEXT("Removed decreased count"), Map.Num(), 2);
 
 	TestEqual(TEXT("Remove existing key"), Map.Remove(1), true);
 	TestEqual(TEXT("Removed decreased count"), Map.Num(), 1);
@@ -13327,6 +13499,7 @@ bool FPublicExportMapIterationTest::RunTest(const FString& Parameters)
 	typedef FLoadedPackageRef::FPublicExportMap FPublicExportMap;
 
 	FPublicExportMap Map;
+	int32 HashIndex = INDEX_NONE;
 	TArray<uint64> Keys = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	TArray<int32> Values = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	check(Keys.Num() == Values.Num());
@@ -13362,7 +13535,8 @@ bool FPublicExportMapIterationTest::RunTest(const FString& Parameters)
 
 	for (uint64 Key : Keys)
 	{
-		TestEqual(TEXT("Lookup works"), Map.Find(Key), Values[(int32)(Key - 1)]);
+		TestEqual(TEXT("Lookup works"), Map.Find(Key, &HashIndex), Values[(int32)(Key - 1)]);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 	}
 	return true;
 }
@@ -13375,6 +13549,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Empty map
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 		int32 OriginaMapCount = Map.Num();
 
@@ -13395,13 +13570,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -13414,6 +13591,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Empty map, populate a single key
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 		int32 OriginaMapCount = Map.Num();
 
@@ -13434,13 +13612,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -13450,10 +13630,10 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		TestEqual(TEXT("Find removed key returns no value set"), Map.Find(111), FPublicExportMap::InvalidValue);
 	}
 
-
 	// One existing entry (preinsert multiple keys, some overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 
 		uint64 PreExistingKey = 2;
@@ -13461,7 +13641,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -13477,7 +13658,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
 			}
 			else
 			{
@@ -13490,13 +13671,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -13509,6 +13692,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// One existing entry (preinsert a single entry overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 
 		uint64 PreExistingKey = 1;
@@ -13516,7 +13700,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -13532,7 +13717,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -13546,6 +13732,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// One existing entry (preinsert a single entry non-overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 } };
 
 		uint64 PreExistingKey = 2;
@@ -13553,7 +13740,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -13569,7 +13757,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -13582,13 +13771,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 	}
 
 	// One existing entry (preinsert multiple keys, non-overlapping)
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		TArray<FExportMapEntry> Exports = { {.PublicExportHash = 1 }, {.PublicExportHash = 2 }, {.PublicExportHash = 3 }, {.PublicExportHash = 4 } };
 
 		uint64 PreExistingKey = 7;
@@ -13596,7 +13787,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		Map.Store(PreExistingKey, PreExistingValue);
 		int32 OriginaMapCount = Map.Num();
 
-		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey), PreExistingValue);
+		TestEqual(TEXT("Find stored key"), Map.Find(PreExistingKey, &HashIndex), PreExistingValue);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), OriginaMapCount, 1);
 		TestEqual(TEXT("Store increased keys"), Map.GetKeys().Num(), OriginaMapCount);
 		TestEqual(TEXT("Store increased values"), Map.GetValues().Num(), OriginaMapCount);
@@ -13611,7 +13803,8 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (Key == PreExistingKey)
 			{
 				bFoundPreExistingKey = true;
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValue);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValue);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -13624,13 +13817,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), OriginaMapCount + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);
@@ -13643,6 +13838,7 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 	// Many pre-existing keys
 	{
 		FPublicExportMap Map;
+		int32 HashIndex = INDEX_NONE;
 		// Note we are explicitly overlapping key 1 with the preinsert key 1
 		// Note we are mixing ranges of preinserted and preexisting keys so we are forced to sort the keys together
 		uint64 OverlappingKey = 1;
@@ -13679,11 +13875,13 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 			if (PreExistingKeys.Contains(Key))
 			{
 				FoundPreExistingKeys.Add(Key);
-				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key), PreExistingValues[PreExistingKeys.IndexOfByKey(Key)]);
+				TestEqual(TEXT("Pre-existing keys remain intact after PreInsertPublicExports"), Map.Find(Key, &HashIndex), PreExistingValues[PreExistingKeys.IndexOfByKey(Key)]);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else if (Key == OverlappingKey)
 			{
-				TestEqual(TEXT("Ensure preinsert didn't overwrite the existing value"), Map.Find(Key), (int32)OverlappingKey);
+				TestEqual(TEXT("Ensure preinsert didn't overwrite the existing value"), Map.Find(Key, &HashIndex), (int32)OverlappingKey);
+				TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 			}
 			else
 			{
@@ -13696,13 +13894,15 @@ bool FPublicExportMapPreInsertPublicExportsTest::RunTest(const FString& Paramete
 		// Overwrite preinserted value
 		TestEqual(TEXT("Find stored key with no value set"), Map.Find(Exports[0].PublicExportHash), FPublicExportMap::InvalidValue);
 		Map.Store(Exports[0].PublicExportHash, (int32)Exports[0].PublicExportHash);
-		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash), (int32)Exports[0].PublicExportHash);
+		TestEqual(TEXT("Find stored key"), Map.Find(Exports[0].PublicExportHash, &HashIndex), (int32)Exports[0].PublicExportHash);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), PreExistingValues.Num() + 1);
 
 		// Insert new value
 		TestEqual(TEXT("Find missing key"), Map.Find(111), FPublicExportMap::InvalidValue);
 		Map.Store(111, 111);
-		TestEqual(TEXT("Find stored key"), Map.Find(111), 111);
+		TestEqual(TEXT("Find stored key"), Map.Find(111, &HashIndex), 111);
+		TestBetweenInclusive(TEXT("Find stored key hash index"), HashIndex, 0, Map.GetValues().Num());
 		TestEqual(TEXT("Store increased count"), Map.Num(), PreExistingValues.Num() + 2);
 
 		TestEqual(TEXT("Remove existing key"), Map.Remove(111), true);

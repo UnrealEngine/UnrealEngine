@@ -208,7 +208,7 @@ static void LogMounted(FSharedOnDemandContainer Container)
 
 	TStringBuilder<128> Sb;
 	Sb << Container->Flags;
-	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', Entries=%d, Flags='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container '%s', Entries=%d, Flags='%s', HostGroup='%s', TocSize=%.2lf KiB, Storage='%s'"),
 		*Container->Name(), Container->ChunkEntries.Num(), Sb.ToString(), *Container->HostGroupName.ToString(),
 		double(Container->Storage.GetView().GetSize()) / 1024.0,
 		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
@@ -265,7 +265,7 @@ FOnDemandIoStore::~FOnDemandIoStore()
 		FHttpIoDispatcher::OnHostGroupRegistered().RemoveAll(this);
 		if (FIoStatus Status = FHttpIoDispatcher::Shutdown(); Status.IsOk() == false)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to shutdown HTTP I/O dispatcher, reason: %ls",
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to shutdown HTTP I/O dispatcher, reason: %s"),
 				*Status.ToString());
 		}
 	}
@@ -299,8 +299,8 @@ FIoStatus FOnDemandIoStore::Initialize()
 				},
 				[&DoneEvent](TIoStatusOr<FOnDemandMountResult> Result)
 				{
-					UE_CLOGF(!Result.IsOk(), LogIoStoreOnDemand, Error,
-						"Failed to mount container, reason '%ls'", *Result.Status().ToString());
+					UE_CLOG(!Result.IsOk(), LogIoStoreOnDemand, Error,
+						TEXT("Failed to mount container, reason '%s'"), *Result.Status().ToString());
 					DoneEvent.Notify();
 				});
 				DoneEvent.Wait();
@@ -309,8 +309,8 @@ FIoStatus FOnDemandIoStore::Initialize()
 			case EMountOperation::Unmount:
 			{
 				const FIoStatus Status = Unmount(OnDemandTocPath);
-				UE_CLOGF(!Status.IsOk(), LogIoStoreOnDemand, Error,
-					"Failed to unmount container, reason '%ls'", *Status.ToString());
+				UE_CLOG(!Status.IsOk(), LogIoStoreOnDemand, Error,
+					TEXT("Failed to unmount container, reason '%s'"), *Status.ToString());
 				break;
 			}
 			default:
@@ -339,7 +339,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 					};
 					MountRequest->OnCompleted = [](TIoStatusOr<FOnDemandMountResult> Result)
 					{
-						UE_CLOGF(!Result.IsOk(), LogIoStoreOnDemand, Error, "Failed to mount container, reason '%ls'",
+						UE_CLOG(!Result.IsOk(), LogIoStoreOnDemand, Error, TEXT("Failed to mount container, reason '%s'"),
 							*Result.Status().ToString());
 					};
 					MountRequests.Add(MoveTemp(MountRequest));
@@ -360,7 +360,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 	}
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of install cache until post server fork")
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring initialization of install cache until post server fork"))
 		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
 			[this](EForkProcessRole ProcessRole)
 			{
@@ -374,11 +374,11 @@ FIoStatus FOnDemandIoStore::Initialize()
 					{
 						if (Status.GetErrorCode() == EIoErrorCode::Disabled)
 						{
-							UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+							UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache disabled"));
 						}
 						else
 						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *Status.ToString());
+							UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache, reason '%s'"), *Status.ToString());
 						}
 					}
 				}
@@ -387,7 +387,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 	}
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache disabled"));
 	}
 
 	{
@@ -401,29 +401,29 @@ FIoStatus FOnDemandIoStore::Initialize()
 				FString CacheDir = FPaths::ProjectPersistentDownloadDir();
 				HttpCache = MakeIasCache(*CacheDir, CacheConfig, DiskCacheGovernor);
 
-				UE_CLOGF(!HttpCache.IsValid(), LogIoStoreOnDemand, Warning, "HTTP cache disabled");
+				UE_CLOG(!HttpCache.IsValid(), LogIoStoreOnDemand, Warning, TEXT("HTTP cache disabled"));
 			}
 			else
 			{
-				UE_LOGF(LogIoStoreOnDemand, Warning, "HTTP cache disabled - streaming only (project has no persistent download dir enabled for this platform)");
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("HTTP cache disabled - streaming only (project has no persistent download dir enabled for this platform)"));
 			}
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "HTTP cache disabled - streaming only (zero-quota)");
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("HTTP cache disabled - streaming only (zero-quota)"));
 		}
 
 		TSharedPtr<IOnDemandHttpIoDispatcher> HttpDispatcher = MakeOnDemanHttpIoDispatcher(MoveTemp(HttpCache));
 		if (FIoStatus Status = FHttpIoDispatcher::Initialize(HttpDispatcher); !Status.IsOk())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize HTTP I/O dispatcher");
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize HTTP I/O dispatcher"));
 		}
 		
 		int32 HttpBackendPriority = -10;
 #if !UE_BUILD_SHIPPING
 		if (FParse::Param(FCommandLine::Get(), TEXT("Ias")))
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "Setting HTTP backend priority higher than file system backend");
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Setting HTTP backend priority higher than file system backend"));
 			HttpBackendPriority = 10;
 		}
 #endif
@@ -488,7 +488,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 
 	const bool bUsePerContainerTocs = bUsePerContainerTocsConfigValue || bUsePerContainerTocsParam;
 #if !UE_BUILD_SHIPPING
-	UE_LOGF(LogIas, Log, "Using per container TOCs=%ls", bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
+	UE_LOG(LogIas, Log, TEXT("Using per container TOCs=%s"), bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
 #endif
 
 	TOptional<FOnDemandMountArgs> MountArgs;
@@ -516,7 +516,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 	}
 	else if (!Config.ServiceUrls.IsEmpty() && !Config.TocPath.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "Mounting on-demand container TOC from URL is no longer supporeted");
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Mounting on-demand container TOC from URL is no longer supporeted"));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -552,8 +552,8 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			FEventRef InstallDone;
 			Install(MoveTemp(InstallArgs.GetValue()), [&InstallDone](FOnDemandInstallResult InstallResult)
 			{
-				UE_CLOGF(!InstallResult.IsOk(), LogIoStoreOnDemand, Error,
-					"Failed to install content, reason '%ls'", *LexToString(InstallResult.Error.GetValue()));
+				UE_CLOG(!InstallResult.IsOk(), LogIoStoreOnDemand, Error,
+					TEXT("Failed to install content, reason '%s'"), *LexToString(InstallResult.Error.GetValue()));
 				InstallDone->Trigger();
 			});
 			InstallDone->Wait();
@@ -637,7 +637,7 @@ void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&
 	// The global.uondemandtoc is currently a special TOC but will go away once we start with per container TOCs
 	if (FPathViews::GetBaseFilename(Args.FilePath) == TEXTVIEW("global"))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "Trying to mount the global container, please update install bundle configuration");
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Trying to mount the global container, please update install bundle configuration"));
 		return OnCompleted(FOnDemandMountResult
 		{
 			.MountId	= MoveTemp(Args.MountId),
@@ -684,7 +684,7 @@ void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting '%ls'", *WriteToString<256>(MountId));
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting '%s'"), *WriteToString<256>(MountId));
 
 	bool bPendingMount = false;
 
@@ -711,7 +711,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"), 
 					*Container->Name(), *Container->MountId);
 
-				UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting container, ContainerName='%ls', MountId='%ls'",
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting container, ContainerName='%s', MountId='%s'"),
 					*Container->Name(), *Container->MountId);
 
 				bRemoved = true;
@@ -1012,7 +1012,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				FString MountPath = Experimental::FIndexedCacheStorageManager::Get().MountCacheStorage(SelectedCacheIndex);
 				if (MountPath.IsEmpty())
 				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to mount indexed cache storage %d (%ls) even though it was created", SelectedCacheIndex, *OnDemandInstallCacheConfig.IndexedCacheStorageName);
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to mount indexed cache storage %d (%s) even though it was created"), SelectedCacheIndex, *OnDemandInstallCacheConfig.IndexedCacheStorageName);
 					Experimental::FIndexedCacheStorageManager::Get().DestroyCacheStorage(SelectedCacheIndex);
 					continue;
 				}
@@ -1041,7 +1041,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 	}
 	else
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache"));
 
 		if (SelectedCacheIndex > 0)
 		{
@@ -1070,7 +1070,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				FillSize = FillSize << 20;
 			}
 
-			UE_LOGF(LogIoStoreOnDemand, Log, "Filling install cache with %.2lf MiB of dummy data", double(FillSize) / 1024.0 / 1024.0);
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Filling install cache with %.2lf MiB of dummy data"), double(FillSize) / 1024.0 / 1024.0);
 
 			FResult		Result = MakeValue();
 			uint64		Seed = 1;
@@ -1105,7 +1105,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				Result = InstallCache->Flush(EOnDemandInstallCasType::General);
 			}
 
-			UE_CLOGF(Result.HasError(), LogIoStoreOnDemand, Warning, "Failed to fill install cache with dummy data, reason '%ls'", *LexToString(Result.GetError()));
+			UE_CLOG(Result.HasError(), LogIoStoreOnDemand, Warning, TEXT("Failed to fill install cache with dummy data, reason '%s'"), *LexToString(Result.GetError()));
 		}
 	}
 #endif
@@ -1127,7 +1127,7 @@ void FOnDemandIoStore::TryEnterTickLoop()
 
 	if (bEnterTickLoop == false)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Verbose, "I/O store already ticking");
+		UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("I/O store already ticking"));
 		return;
 	}
 
@@ -1144,9 +1144,9 @@ void FOnDemandIoStore::TryEnterTickLoop()
 void FOnDemandIoStore::TickLoop()
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	ON_SCOPE_EXIT { UE_LOGF(LogIoStoreOnDemand, Verbose, "Exiting I/O store tick loop"); };
+	ON_SCOPE_EXIT { UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Exiting I/O store tick loop")); };
 
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Entering I/O store tick loop");
+	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Entering I/O store tick loop"));
 	for (;;)
 	{
 		const bool bTicked = Tick();
@@ -1211,14 +1211,14 @@ void FOnDemandIoStore::EnqueueMountRequest(FOnDemandMountArgs&& Args, FOnDemandM
 
 FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 {
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing mount request, MountId='%ls'", *MountRequest.Args.MountId);
+	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Processing mount request, MountId='%s'"), *MountRequest.Args.MountId);
 
 	bool bWasLoaded = false;
 	if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bWasLoaded); CertStatus.IsOk() == false) 
 	{
 		if (bWasLoaded)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load certificates, reason '%ls'", *CertStatus.ToString());
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load certificates, reason '%s'"), *CertStatus.ToString());
 		}
 	}
 
@@ -1295,7 +1295,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			{
 				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
 				MountResult = EIoErrorCode::PendingHostGroup;
-				UE_LOGF(LogIoStoreOnDemand, Log, "Deferring container '%ls' until host group '%ls' becomes available",
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring container '%s' until host group '%s' becomes available"),
 					*Container->Name(), *Container->HostGroupName.ToString());
 			}
 			else
@@ -1311,7 +1311,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			{
 				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
 				MountResult = EIoErrorCode::PendingEncryptionKey;
-				UE_LOGF(LogIoStoreOnDemand, Log, "Deferring container '%ls' until encryption key '%ls' becomes available",
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring container '%s' until encryption key '%s' becomes available"),
 					*Container->Name(), *LexToString(Container->EncryptionKeyGuid()));
 			}
 		}
@@ -1411,7 +1411,7 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 			else
 			{
 				EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header when mounting container '%ls', Entries=%d, Flags='%ls'",
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to deserialize header when mounting container '%s', Entries=%d, Flags='%s'"),
 					*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
 			}
 		}
@@ -1455,7 +1455,7 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountArgs.MountId), AssetClassName, FName(MountArgs.FilePath));
 
-	UE_LOGF(LogIoStoreOnDemand, Log, "Loading TOC from file '%ls'", *MountArgs.FilePath);
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from file '%s'"), *MountArgs.FilePath);
 	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(*MountArgs.FilePath);
 	if (MaybeReader.IsOk() == false)
 	{
@@ -1555,7 +1555,7 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	}
 	else if (!MountArgs.HostGroupName.IsNone() && MountArgs.HostGroupName != Container->HostGroupName)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Overriding container host group '%ls' with '%ls' from mount option",
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container host group '%s' with '%s' from mount option"),
 			*Container->HostGroupName.ToString(), *MountArgs.HostGroupName.ToString());
 		Container->HostGroupName = MountArgs.HostGroupName;
 	}
@@ -1671,7 +1671,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			{
 				continue;
 			}
-			UE_LOGF(LogIoStoreOnDemand, Log, "Installing all %d package(s) from container '%ls'",
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing all %d package(s) from container '%s'"),
 				Container->ChunkIds.Num(), *Container->UniqueName());
 
 			OutPackageIdsToInstall.Append(Container->Header->PackageIds);
@@ -1697,7 +1697,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 				const FString TagSetTag = FString(Container->HeaderView.GetString(TagSet.Tag));
 				if (TagSetTag == Tag)
 				{
-					UE_LOGF(LogIoStoreOnDemand, Log, "Installing %u package(s) with tag '%ls' from container '%ls'",
+					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing %u package(s) with tag '%s' from container '%s'"),
 						TagSet.Count, *Tag, *Container->UniqueName());
 
 					OutPackageIdsToInstall.Reserve(TagSet.Count);
@@ -1709,7 +1709,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 					}
 				}
 			}
-			UE_LOGF(LogIoStoreOnDemand, Log, "Installing total %d package(s) with tag '%ls'", OutPackageIdsToInstall.Num() - NumBeforeTag, *Tag)
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing total %d package(s) with tag '%s'"), OutPackageIdsToInstall.Num() - NumBeforeTag, *Tag)
 		}
 	}
 
@@ -1722,7 +1722,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Releasing content handle, %ls", *LexToString(ContentHandle));
+	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
 
 #if !UE_BUILD_SHIPPING
 	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
@@ -1897,7 +1897,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 				{
 					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
 					{
-						UE_LOGF(LogIoStoreOnDemand, Display, "HandleId=0x%llX, DebugName='%ls', ReferencedBytes=%.2lf KiB",
+						UE_LOG(LogIoStoreOnDemand, Display, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
 							WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
 					}
 
@@ -1928,7 +1928,7 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 
 	TUniqueLock Lock(ContainerMutex);
 
-	UE_LOGF(LogIoStoreOnDemand, Display, "Containers:");
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Containers:"));
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
 		FlagsSb.Reset();

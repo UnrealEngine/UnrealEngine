@@ -97,14 +97,14 @@ void FIOSApplication::HandlePhysicalKeyboardConnectionChanged()
 	{
 		ViewController.controllerUserInteractionEnabled = false;
 		[ViewController becomeFirstResponder];
-		UE_LOGF(LogIOS, Log, "[%s] External keyboard connected.", __func__);
+		UE_LOG(LogIOS, Log, TEXT("[%hs] External keyboard connected."), __func__);
 	}
 	else
 	{
 		ViewController.controllerUserInteractionEnabled = true;
 		[ViewController resignFirstResponder];
 
-		UE_LOGF(LogIOS, Log, "[%s] All external keyboards disconnected", __func__);
+		UE_LOG(LogIOS, Log, TEXT("[%hs] All external keyboards disconnected"), __func__);
 	}
 }
 
@@ -115,12 +115,12 @@ void FIOSApplication::HandlePhysicalMouseConnectionChanged()
 	if (MouseController && MouseController->IsAnyMouseConnected())
 	{	
 		bIsMouseAttached = true;
-		UE_LOGF(LogIOS, Log, "[%s] External Mouse connected.", __func__);
+		UE_LOG(LogIOS, Log, TEXT("[%hs] External Mouse connected."), __func__);
 	}
 	else
 	{
 		bIsMouseAttached = false;
-		UE_LOGF(LogIOS, Log, "[%s] All external mice disconnected", __func__);
+		UE_LOG(LogIOS, Log, TEXT("[%hs] All external mice disconnected"), __func__);
 	}
 	
 	if (bWasAttached != bIsMouseAttached)

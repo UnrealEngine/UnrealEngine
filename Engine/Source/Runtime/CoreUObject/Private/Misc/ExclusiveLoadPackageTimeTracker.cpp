@@ -137,7 +137,7 @@ void FExclusiveLoadPackageTimeTracker::InternalDumpReport(const TArray<FString>&
 		FileArWrapper = new FOutputDeviceArchiveWrapper(FileAr);
 		ReportAr = FileArWrapper;
 
-		UE_LOGF(LogLoad, Log, "LoadTimes.DumpReport: saving to %ls", *FilenameFull);
+		UE_LOG(LogLoad, Log, TEXT("LoadTimes.DumpReport: saving to %s"), *FilenameFull);
 	}
 
 	/** Struct to assemble times for assets loaded by class */

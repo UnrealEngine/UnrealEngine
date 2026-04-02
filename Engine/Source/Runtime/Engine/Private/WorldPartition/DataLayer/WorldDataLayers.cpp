@@ -7,7 +7,6 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
-#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
@@ -157,11 +156,11 @@ void AWorldDataLayers::InitializeDataLayerRuntimeStates()
 				{
 					if (DataLayerInstance->GetInitialRuntimeState() == EDataLayerRuntimeState::Loaded)
 					{
-						TargetLoadedDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
+						TargetLoadedDataLayerNames.Add(DataLayerInstance->GetFName());
 					}
 					else if (DataLayerInstance->GetInitialRuntimeState() == EDataLayerRuntimeState::Activated)
 					{
-						TargetActiveDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
+						TargetActiveDataLayerNames.Add(DataLayerInstance->GetFName());
 					}
 					RuntimeDataLayerInstances.Add(DataLayerInstance);
 				}
@@ -182,7 +181,7 @@ void AWorldDataLayers::InitializeDataLayerRuntimeStates()
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveActiveDataLayerNames, EffectiveStates.GetReplicatedEffectiveActiveDataLayerNames().Array());
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveLoadedDataLayerNames, EffectiveStates.GetReplicatedEffectiveLoadedDataLayerNames().Array());
 
-		UE_CLOGF(RepEffectiveActiveDataLayerNames.Num() || RepEffectiveLoadedDataLayerNames.Num(), LogWorldPartition, Log, "Initial Data Layer Effective States Activated(%ls) Loaded(%ls)", *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveActiveDataLayerNames), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveLoadedDataLayerNames));
+		UE_CLOG(RepEffectiveActiveDataLayerNames.Num() || RepEffectiveLoadedDataLayerNames.Num(), LogWorldPartition, Log, TEXT("Initial Data Layer Effective States Activated(%s) Loaded(%s)"), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveActiveDataLayerNames), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveLoadedDataLayerNames));
 	}
 }
 
@@ -213,7 +212,7 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 		return false;
 	}
 
-	const EDataLayerRuntimeState CurrentState = GetDataLayerRuntimeStateByName(InDataLayerInstance->GetDataLayerFName());
+	const EDataLayerRuntimeState CurrentState = GetDataLayerRuntimeStateByName(InDataLayerInstance->GetFName());
 
 	ESetDataLayerRuntimeStateError Reason;
 	if (!CanChangeDataLayerRuntimeState(InDataLayerInstance, &Reason))
@@ -221,23 +220,23 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 		switch (Reason)
 		{
 		case ESetDataLayerRuntimeStateError::NotRuntime:
-			UE_LOGF(LogWorldPartition, Verbose, "Non-Runtime Data Layer '%ls' state change was ignored",
+			UE_LOG(LogWorldPartition, Verbose, TEXT("Non-Runtime Data Layer '%s' state change was ignored"),
 				*InDataLayerInstance->GetDataLayerShortName());
 			break;
 		case ESetDataLayerRuntimeStateError::ClientOnlyFromServer:
-			UE_LOGF(LogWorldPartition, Verbose, "Client Only Data Layer '%ls' state change was ignored: %ls -> %ls",
+			UE_LOG(LogWorldPartition, Verbose, TEXT("Client Only Data Layer '%s' state change was ignored: %s -> %s"),
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
 			break;
 		case ESetDataLayerRuntimeStateError::ServerOnlyFromClient:
-			UE_LOGF(LogWorldPartition, Verbose, "Server Only Data Layer '%ls' state change was ignored: %ls -> %ls",
+			UE_LOG(LogWorldPartition, Verbose, TEXT("Server Only Data Layer '%s' state change was ignored: %s -> %s"),
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
 			break;
 		case ESetDataLayerRuntimeStateError::AuthoritativeFromClient:
-				UE_LOGF(LogWorldPartition, Verbose, "Data Layer '%ls' state change was ignored on client: %ls -> %ls",
+				UE_LOG(LogWorldPartition, Verbose, TEXT("Data Layer '%s' state change was ignored on client: %s -> %s"),
 					*InDataLayerInstance->GetDataLayerShortName(),
 					*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 					*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
@@ -255,16 +254,16 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 		TSet<FName>& TargetLoadedDataLayerNames = bIsLocalDataLayer ? LocalLoadedDataLayerNames : LoadedDataLayerNames;
 		TSet<FName>& TargetActiveDataLayerNames = bIsLocalDataLayer ? LocalActiveDataLayerNames : ActiveDataLayerNames;
 
-		TargetLoadedDataLayerNames.Remove(InDataLayerInstance->GetDataLayerFName());
-		TargetActiveDataLayerNames.Remove(InDataLayerInstance->GetDataLayerFName());
+		TargetLoadedDataLayerNames.Remove(InDataLayerInstance->GetFName());
+		TargetActiveDataLayerNames.Remove(InDataLayerInstance->GetFName());
 
 		if (InState == EDataLayerRuntimeState::Loaded)
 		{
-			TargetLoadedDataLayerNames.Add(InDataLayerInstance->GetDataLayerFName());
+			TargetLoadedDataLayerNames.Add(InDataLayerInstance->GetFName());
 		}
 		else if (InState == EDataLayerRuntimeState::Activated)
 		{
-			TargetActiveDataLayerNames.Add(InDataLayerInstance->GetDataLayerFName());
+			TargetActiveDataLayerNames.Add(InDataLayerInstance->GetFName());
 		}
 
 		// Update replicated properties
@@ -277,10 +276,12 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 
 		++DataLayersStateEpoch;
 
-		UE_LOGF(LogWorldPartition, Log, "Data Layer Instance '%ls' state changed: %ls -> %ls",
+#if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
+		UE_LOG(LogWorldPartition, Log, TEXT("Data Layer Instance '%s' state changed: %s -> %s"),
 			*InDataLayerInstance->GetDataLayerShortName(),
 			*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 			*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
+#endif // !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 
 		CSV_EVENT_GLOBAL(TEXT("DataLayer-%s-%s"), *InDataLayerInstance->GetDataLayerShortName(), *StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
 
@@ -389,7 +390,7 @@ void AWorldDataLayers::ResolveEffectiveRuntimeState(const UDataLayerInstance* In
 	const bool bDataLayerClientOnly = InDataLayerInstance->IsClientOnly();
 	const bool bDataLayerServerOnly = InDataLayerInstance->IsServerOnly();
 	const bool bIsLocalDataLayer = (bDataLayerClientOnly || bDataLayerServerOnly);
-	const FName DataLayerName = InDataLayerInstance->GetDataLayerFName();
+	const FName DataLayerName = InDataLayerInstance->GetFName();
 	EDataLayerRuntimeState NewEffectiveRuntimeState = GetDataLayerRuntimeStateByName(DataLayerName);
 	const UDataLayerInstance* Parent = InDataLayerInstance->GetParent();
 
@@ -398,7 +399,7 @@ void AWorldDataLayers::ResolveEffectiveRuntimeState(const UDataLayerInstance* In
 		if (Parent->IsRuntime())
 		{
 			// Apply min logic with parent DataLayers
-			NewEffectiveRuntimeState = (EDataLayerRuntimeState)FMath::Min((int32)NewEffectiveRuntimeState, (int32)GetDataLayerRuntimeStateByName(Parent->GetDataLayerFName()));
+			NewEffectiveRuntimeState = (EDataLayerRuntimeState)FMath::Min((int32)NewEffectiveRuntimeState, (int32)GetDataLayerRuntimeStateByName(Parent->GetFName()));
 		}
 		Parent = Parent->GetParent();
 	}
@@ -418,7 +419,7 @@ void AWorldDataLayers::ResolveEffectiveRuntimeState(const UDataLayerInstance* In
 
 		if (bInNotifyChange)
 		{
-			UE_LOGF(LogWorldPartition, Log, "Data Layer Instance '%ls' effective state changed: %ls -> %ls",
+			UE_LOG(LogWorldPartition, Log, TEXT("Data Layer Instance '%s' effective state changed: %s -> %s"),
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)OldEffectiveRuntimeState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)NewEffectiveRuntimeState).ToString());
@@ -508,8 +509,8 @@ void AWorldDataLayers::DumpDataLayerRecursively(const UDataLayerInstance* DataLa
 			else
 			{
 				return FString::Printf(TEXT("(Effective State = %s | Target State = %s)"),
-					GetDataLayerRuntimeStateName(GetDataLayerEffectiveRuntimeStateByName(DataLayer->GetDataLayerFName())),
-					GetDataLayerRuntimeStateName(GetDataLayerRuntimeStateByName(DataLayer->GetDataLayerFName()))
+					GetDataLayerRuntimeStateName(GetDataLayerEffectiveRuntimeStateByName(DataLayer->GetFName())),
+					GetDataLayerRuntimeStateName(GetDataLayerRuntimeStateByName(DataLayer->GetFName()))
 				);
 			}
 		}
@@ -631,7 +632,7 @@ AWorldDataLayers* AWorldDataLayers::Create(const FActorSpawnParameters& SpawnPar
 	}
 	else
 	{
-		UE_LOGF(LogWorldPartition, Error, "Failed to create WorldDataLayers Actor. There is already a WorldDataLayer Actor named \"%ls\" ", *SpawnParameters.Name.ToString())
+		UE_LOG(LogWorldPartition, Error, TEXT("Failed to create WorldDataLayers Actor. There is already a WorldDataLayer Actor named \"%s\" "), *SpawnParameters.Name.ToString())
 	}
 
 	check(WorldDataLayers);
@@ -646,7 +647,7 @@ TArray<FName> AWorldDataLayers::GetDataLayerInstanceNames(const TArray<const UDa
 
 	for (const UDataLayerInstance* DataLayerInstance : GetDataLayerInstances(InDataLayersAssets))
 	{
-		OutDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
+		OutDataLayerNames.Add(DataLayerInstance->GetFName());
 	}
 
 	return OutDataLayerNames;
@@ -711,21 +712,6 @@ int32 AWorldDataLayers::RemoveDataLayers(const TArray<UDataLayerInstance*>& InDa
 			DataLayerInstance->Modify();
 			DataLayerInstance->OnRemovedFromWorldDataLayers();
 			UsedDataLayerInstances.Remove(DataLayerInstance);
-			if (DataLayerInstance->IsA<UDeprecatedDataLayerInstance>())
-			{
-				DeprecatedDataLayerNameToDataLayerInstance.Remove(DataLayerInstance->GetDataLayerFName());
-			}
-			else if (!DeprecatedDataLayerNameToDataLayerInstance.IsEmpty())
-			{
-				for (TMap<FName, TWeakObjectPtr<UDataLayerInstance>>::TIterator It = DeprecatedDataLayerNameToDataLayerInstance.CreateIterator(); It; ++It)
-				{
-					if (It.Value().Get() == DataLayerInstance)
-					{
-						It.RemoveCurrent();
-						break;
-					}
-				}
-			}
 			if (DataLayerInstance->IsPackageExternal())
 			{
 				DataLayerInstance->MarkAsGarbage();
@@ -761,7 +747,7 @@ void AWorldDataLayers::SetAllowRuntimeDataLayerEditing(bool bInAllowRuntimeDataL
 
 bool AWorldDataLayers::IsActorEditorContextCurrentColorized(const UDataLayerInstance* InDataLayerInstance) const
 {
-	return InDataLayerInstance && !CurrentDataLayers.CurrentColorizedDataLayerInstanceName.IsNone() && (InDataLayerInstance->GetDataLayerFName() == CurrentDataLayers.CurrentColorizedDataLayerInstanceName);
+	return InDataLayerInstance && !CurrentDataLayers.CurrentColorizedDataLayerInstanceName.IsNone() && (InDataLayerInstance->GetFName() == CurrentDataLayers.CurrentColorizedDataLayerInstanceName);
 }
 
 bool AWorldDataLayers::IsInActorEditorContext(const UDataLayerInstance* InDataLayerInstance) const
@@ -794,7 +780,7 @@ void AWorldDataLayers::UpdateCurrentColorizedDataLayerInstance()
 	TArray<UDataLayerInstance*> ContextDataLayerInstances = GetActorEditorContextDataLayers();
 	if (ContextDataLayerInstances.Num() == 1)
 	{
-		CurrentDataLayers.CurrentColorizedDataLayerInstanceName = ContextDataLayerInstances[0]->GetDataLayerFName();
+		CurrentDataLayers.CurrentColorizedDataLayerInstanceName = ContextDataLayerInstances[0]->GetFName();
 	}
 	else if (ContextDataLayerInstances.Num() == 2)
 	{
@@ -803,7 +789,7 @@ void AWorldDataLayers::UpdateCurrentColorizedDataLayerInstance()
 			const UExternalDataLayerInstance* ExternalDataLayerInstance = DataLayerInstance->GetRootExternalDataLayerInstance();
 			if (ExternalDataLayerInstance && (ExternalDataLayerInstance != DataLayerInstance) && ContextDataLayerInstances.Contains(ExternalDataLayerInstance))
 			{
-				CurrentDataLayers.CurrentColorizedDataLayerInstanceName = DataLayerInstance->GetDataLayerFName();
+				CurrentDataLayers.CurrentColorizedDataLayerInstanceName = DataLayerInstance->GetFName();
 				break;
 			}
 		}
@@ -821,7 +807,7 @@ bool AWorldDataLayers::AddToActorEditorContext(UDataLayerInstance* InDataLayerIn
 	if (UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(InDataLayerInstance))
 	{
 		Modify(/*bDirty*/false);
-		CurrentDataLayers.ExternalDataLayerName = ExternalDataLayerInstance->GetDataLayerFName();
+		CurrentDataLayers.ExternalDataLayerName = ExternalDataLayerInstance->GetFName();
 
 		// Adding an EDL Instance replaces the existing (if any) and removes all DataLayerInstances with a different root EDL Instance
 		TArray<FName> ToRemove;
@@ -844,10 +830,10 @@ bool AWorldDataLayers::AddToActorEditorContext(UDataLayerInstance* InDataLayerIn
 
 		bSuccess = true;
 	}
-	else if (!CurrentDataLayers.DataLayerInstanceNames.Contains(InDataLayerInstance->GetDataLayerFName()))
+	else if (!CurrentDataLayers.DataLayerInstanceNames.Contains(InDataLayerInstance->GetFName()))
 	{
 		Modify(/*bDirty*/false);
-		CurrentDataLayers.DataLayerInstanceNames.Add(InDataLayerInstance->GetDataLayerFName());
+		CurrentDataLayers.DataLayerInstanceNames.Add(InDataLayerInstance->GetFName());
 		bSuccess = true;
 
 		// Adding a Data Layer with a RootExternalDataLayerInstance will set this Root EDL Instance in the context
@@ -870,7 +856,7 @@ bool AWorldDataLayers::RemoveFromActorEditorContext(UDataLayerInstance* InDataLa
 	check(ContainsDataLayer(InDataLayerInstance));
 
 	const UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(InDataLayerInstance);
-	const FName ExternalDataLayerName = ExternalDataLayerInstance ? ExternalDataLayerInstance->GetDataLayerFName() : NAME_None;
+	const FName ExternalDataLayerName = ExternalDataLayerInstance ? ExternalDataLayerInstance->GetFName() : NAME_None;
 	if (!ExternalDataLayerName.IsNone() && (CurrentDataLayers.ExternalDataLayerName == ExternalDataLayerName))
 	{
 		Modify(/*bDirty*/false);
@@ -892,10 +878,10 @@ bool AWorldDataLayers::RemoveFromActorEditorContext(UDataLayerInstance* InDataLa
 		}
 		return true;
 	}
-	else if (CurrentDataLayers.DataLayerInstanceNames.Contains(InDataLayerInstance->GetDataLayerFName()))
+	else if (CurrentDataLayers.DataLayerInstanceNames.Contains(InDataLayerInstance->GetFName()))
 	{
 		Modify(/*bDirty*/false);
-		CurrentDataLayers.DataLayerInstanceNames.Remove(InDataLayerInstance->GetDataLayerFName());
+		CurrentDataLayers.DataLayerInstanceNames.Remove(InDataLayerInstance->GetFName());
 		return true;
 	}
 	return false;
@@ -982,7 +968,7 @@ const UDataLayerInstance* AWorldDataLayers::GetDataLayerInstance(const FName& In
 		const UDataLayerInstance* FoundDataLayerInstance = nullptr;
 		ForEachDataLayerInstance([InDataLayerInstanceName, &FoundDataLayerInstance](UDataLayerInstance* DataLayerInstance)
 		{
-			if (DataLayerInstance->GetDataLayerFName() == InDataLayerInstanceName)
+			if (DataLayerInstance->GetFName() == InDataLayerInstanceName)
 			{
 				FoundDataLayerInstance = DataLayerInstance;
 				return false;
@@ -1000,13 +986,6 @@ const UDataLayerInstance* AWorldDataLayers::GetDataLayerInstance(const FName& In
 		return *FoundDataLayerInstance;
 	}
 #endif
-
-#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
-	if (TWeakObjectPtr<UDataLayerInstance> const* FoundDataLayerInstance = DeprecatedDataLayerNameToDataLayerInstance.Find(InDataLayerInstanceName))
-	{
-		return FoundDataLayerInstance->Get();
-	}
-#endif // DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
 
 	return nullptr;
 }
@@ -1168,9 +1147,9 @@ void AWorldDataLayers::OnDataLayerManagerInitialized()
 	if (IsRunningCookCommandlet())
 	{
 		// Embed external DataLayerInstances when cooking
-		UE_CLOGF(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Display, "Internalizing DataLayerInstances in %ls in package (%ls)", *GetPathName(), *GetPackage()->GetName());
+		UE_CLOG(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Display, TEXT("Internalizing DataLayerInstances in %s in package (%s)"), *GetPathName(), *GetPackage()->GetName());
 		SetUseExternalPackageDataLayerInstances(false);
-		UE_CLOGF(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Error, "Error while internalizing DataLayerInstances.");
+		UE_CLOG(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Error, TEXT("Error while internalizing DataLayerInstances."));
 	}
 
 	if (RootExternalDataLayerInstance)
@@ -1289,30 +1268,22 @@ void AWorldDataLayers::UpdateAccelerationTable(const UDataLayerInstance* DataLay
 {
 	if (bIsAdding)
 	{
-		InstanceNameToInstance.Add(DataLayerInstance->GetDataLayerFName(), DataLayerInstance);
+		InstanceNameToInstance.Add(DataLayerInstance->GetFName(), DataLayerInstance);
 	}
 	else
 	{
-		InstanceNameToInstance.Remove(DataLayerInstance->GetDataLayerFName());
+		InstanceNameToInstance.Remove(DataLayerInstance->GetFName());
 	}
 
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "Remove unnecessary cast. All DataLayerInstance now have assets");
-	if (const UDataLayerInstanceWithAsset* DataLayerInstanceWithAsset = Cast<UDataLayerInstanceWithAsset>(DataLayerInstance))
+	if (const UDataLayerAsset* DataLayerAsset = DataLayerInstance->GetAsset())
 	{
-		if (const UDataLayerAsset* DataLayerAsset = DataLayerInstanceWithAsset->GetAsset())
+		if (bIsAdding)
 		{
-			if (bIsAdding)
-			{
-				AssetNameToInstance.Add(DataLayerAsset->GetPathName(), DataLayerInstance);
-			}
-			else
-			{
-				AssetNameToInstance.Remove(DataLayerAsset->GetPathName());
-			}
+			AssetNameToInstance.Add(DataLayerAsset->GetPathName(), DataLayerInstance);
 		}
 		else
 		{
-			UE_LOGF(LogWorldPartition, Warning, "DataLayerWithAsset %ls has null asset.", *DataLayerInstanceWithAsset->GetPathName());
+			AssetNameToInstance.Remove(DataLayerAsset->GetPathName());
 		}
 	}
 }
@@ -1436,7 +1407,7 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseExternalPackageDataLayerInstancesSaveActor", "You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option."));
 		}
-		UE_LOGF(LogWorldPartition, Warning, "You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option.");
+		UE_LOG(LogWorldPartition, Warning, TEXT("You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option."));
 		return false;
 	}
 
@@ -1458,7 +1429,7 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 		check(DataLayerInstance->GetDirectOuterWorldDataLayers() == this);
 		UPackage* PreviousPackage = DataLayerInstance->GetPackage();
 		FExternalPackageHelper::SetPackagingMode(DataLayerInstance, this, bInNewValue);
-		UE_LOGF(LogWorldPartition, Display, "DataLayerInstance %ls changed package from %ls to %ls",
+		UE_LOG(LogWorldPartition, Display, TEXT("DataLayerInstance %s changed package from %s to %s"),
 			*DataLayerInstance->GetPathName(),
 			*PreviousPackage->GetName(),
 			*DataLayerInstance->GetPackage()->GetName());
@@ -1523,80 +1494,6 @@ bool AWorldDataLayers::IsEditorOnly() const
 }
 
 #endif
-
-//~ Begin Deprecated
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-const UDataLayerInstance* AWorldDataLayers::GetDataLayerFromLabel(const FName& InDataLayerLabel) const
-{
-	const FString DataLayerLabelSanitized = *FDataLayerUtils::GetSanitizedDataLayerShortName(InDataLayerLabel.ToString());
-	const UDataLayerInstance* FoundDataLayerInstance = nullptr;
-	ForEachDataLayerInstance([&DataLayerLabelSanitized, &FoundDataLayerInstance](UDataLayerInstance* DataLayerInstance)
-	{
-		if (DataLayerInstance->GetDataLayerShortName() == DataLayerLabelSanitized)
-		{
-			FoundDataLayerInstance = DataLayerInstance;
-			return false;
-		}
-		return true;
-	});
-
-	return FoundDataLayerInstance;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-const UDataLayerInstance* AWorldDataLayers::GetDataLayerInstance(const FActorDataLayer& InActorDataLayer) const
-{
-	return GetDataLayerInstance(InActorDataLayer.Name);
-}
-
-TArray<FName> AWorldDataLayers::GetDataLayerInstanceNames(const TArray<FActorDataLayer>& InActorDataLayers) const
-{
-#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
-	TArray<FName> OutDataLayerNames;
-	OutDataLayerNames.Reserve(InActorDataLayers.Num());
-
-	for (const FActorDataLayer& ActorDataLayer : InActorDataLayers)
-	{
-		const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(ActorDataLayer.Name);
-		if (DataLayerInstance != nullptr)
-		{
-			OutDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
-		}
-	}
-
-	return OutDataLayerNames;
-#else 
-	static_assert(0, "AWorldDataLayers::GetDataLayerInstanceNames function is deprecated and needs to be deleted.");
-	return TArray<FName>();
-#endif
-}
-
-TArray<const UDataLayerInstance*> AWorldDataLayers::GetDataLayerInstances(const TArray<FActorDataLayer>& InActorDataLayers) const
-{
-#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
-	TArray<const UDataLayerInstance*> OutDataLayerInstances;
-	OutDataLayerInstances.Reserve(InActorDataLayers.Num());
-
-	for (const FActorDataLayer& ActorDataLayer : InActorDataLayers)
-	{
-		const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(ActorDataLayer.Name);
-		if (DataLayerInstance != nullptr)
-		{
-			OutDataLayerInstances.Add(DataLayerInstance);
-		}
-	}
-
-	return OutDataLayerInstances;
-#else 
-	static_assert(0, "AWorldDataLayers::GetDataLayerInstances function is deprecated and needs to be deleted.");
-	return TArray<const UDataLayerInstance*>();
-#endif
-}
-
-//~ End Deprecated
 
 FWorldDataLayersEffectiveStates::FWorldDataLayersEffectiveStates()
 	: UpdateEpoch(0)

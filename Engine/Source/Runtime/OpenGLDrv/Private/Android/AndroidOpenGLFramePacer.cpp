@@ -199,13 +199,13 @@ bool FAndroidOpenGLFramePacer::SupportsFramePaceInternal(int32 QueryFramePace, i
 		{
 			RefreshRatesString += FString::Printf(TEXT(" %d"), Rate);
 		}
-		UE_LOGF(LogRHI, Log, "FAndroidOpenGLFramePacer -> Supported Refresh Rates:%ls", *RefreshRatesString);
+		UE_LOG(LogRHI, Log, TEXT("FAndroidOpenGLFramePacer -> Supported Refresh Rates:%s"), *RefreshRatesString);
 
 		for (int32 Rate : RefreshRates)
 		{
 			if ((Rate % QueryFramePace) == 0)
 			{
-				UE_LOGF(LogRHI, Log, "Supports %d using refresh rate %d and sync interval %d", QueryFramePace, Rate, Rate / QueryFramePace);
+				UE_LOG(LogRHI, Log, TEXT("Supports %d using refresh rate %d and sync interval %d"), QueryFramePace, Rate, Rate / QueryFramePace);
 				OutRefreshRate = Rate;
 				OutSyncInterval = Rate / QueryFramePace;
 				return true;
@@ -219,7 +219,7 @@ bool FAndroidOpenGLFramePacer::SupportsFramePaceInternal(int32 QueryFramePace, i
 			{
 				if (Rate > QueryFramePace)
 				{
-					UE_LOGF(LogRHI, Log, "Supports %d using refresh rate %d with naive frame pacing", QueryFramePace, Rate);
+					UE_LOG(LogRHI, Log, TEXT("Supports %d using refresh rate %d with naive frame pacing"), QueryFramePace, Rate);
 					OutRefreshRate = Rate;
 					OutSyncInterval = 0;
 					return true;
@@ -277,7 +277,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 		if (CurrentNativeWindow != CachedNativeWindow)
 		{
 			CachedNativeWindow = CurrentNativeWindow;
-			UE_LOGF(LogRHI, Verbose, "Swappy - setting native window %p", CachedNativeWindow);
+			UE_LOG(LogRHI, Verbose, TEXT("Swappy - setting native window %p"), CachedNativeWindow);
 			SwappyGL_setWindow(CurrentNativeWindow);
 		}
 		
@@ -353,7 +353,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 						EGL_COMPOSITE_TO_PRESENT_LATENCY_ANDROID_Value = -1;
 					}
 				}
-				UE_LOGF(LogRHI, Log, "AndroidEGL:SwapBuffers eglGetCompositorTimingANDROID EGL_COMPOSITE_DEADLINE_ANDROID=%lld, EGL_COMPOSITE_INTERVAL_ANDROID=%lld, EGL_COMPOSITE_TO_PRESENT_LATENCY_ANDROID=%lld",
+				UE_LOG(LogRHI, Log, TEXT("AndroidEGL:SwapBuffers eglGetCompositorTimingANDROID EGL_COMPOSITE_DEADLINE_ANDROID=%lld, EGL_COMPOSITE_INTERVAL_ANDROID=%lld, EGL_COMPOSITE_TO_PRESENT_LATENCY_ANDROID=%lld"),
 					EGL_COMPOSITE_DEADLINE_ANDROID_Value,
 					EGL_COMPOSITE_INTERVAL_ANDROID_Value,
 					EGL_COMPOSITE_TO_PRESENT_LATENCY_ANDROID_Value
@@ -362,7 +362,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 
 			float RefreshRate = AndroidThunkCpp_GetMetaDataFloat(TEXT("unreal.display.getRefreshRate"));
 
-			UE_LOGF(LogRHI, Log, "JNI Display getRefreshRate=%f",
+			UE_LOG(LogRHI, Log, TEXT("JNI Display getRefreshRate=%f"),
 				RefreshRate
 			);
 
@@ -377,7 +377,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 				DriverRefreshNanos = int64(0.5 + 1000000000.0 / double(RefreshRate));
 			}
 
-			UE_LOGF(LogRHI, Log, "Final display timing metrics: DriverRefreshRate=%7.4f  DriverRefreshNanos=%lld",
+			UE_LOG(LogRHI, Log, TEXT("Final display timing metrics: DriverRefreshRate=%7.4f  DriverRefreshNanos=%lld"),
 				DriverRefreshRate,
 				DriverRefreshNanos
 			);
@@ -399,12 +399,12 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 
 			int32 DesiredDriverSyncInterval = FMath::Clamp<int32>(DesiredSyncIntervalRelativeToDevice, MinSwapInterval, MaxSwapInterval);
 
-			UE_LOGF(LogRHI, Log, "AndroidEGL:SwapBuffers Min=%d, Max=%d, Request=%d, ClosestDriver=%d, SetDriver=%d", MinSwapInterval, MaxSwapInterval, DesiredSyncIntervalRelativeTo60Hz, DesiredSyncIntervalRelativeToDevice, DesiredDriverSyncInterval);
+			UE_LOG(LogRHI, Log, TEXT("AndroidEGL:SwapBuffers Min=%d, Max=%d, Request=%d, ClosestDriver=%d, SetDriver=%d"), MinSwapInterval, MaxSwapInterval, DesiredSyncIntervalRelativeTo60Hz, DesiredSyncIntervalRelativeToDevice, DesiredDriverSyncInterval);
 
 			if (DesiredDriverSyncInterval != DriverSyncIntervalRelativeToDevice)
 			{
 				DriverSyncIntervalRelativeToDevice = DesiredDriverSyncInterval;
-				UE_LOGF(LogRHI, Log, "Called eglSwapInterval %d", DesiredDriverSyncInterval);
+				UE_LOG(LogRHI, Log, TEXT("Called eglSwapInterval %d"), DesiredDriverSyncInterval);
 				eglSwapInterval(eglDisplay, DriverSyncIntervalRelativeToDevice);
 			}
 		}
@@ -412,7 +412,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 		if (DesiredSyncIntervalRelativeToDevice > DriverSyncIntervalRelativeToDevice)
 		{
 			{
-				UE_CLOGF(bPrintMethod, LogRHI, Display, "Using niave method for frame pacing (possible with timestamps method)");
+				UE_CLOG(bPrintMethod, LogRHI, Display, TEXT("Using niave method for frame pacing (possible with timestamps method)"));
 				if (LastTimeEmulatedSync > 0.0)
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_StallForEmulatedSyncInterval);
@@ -439,13 +439,13 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 		}
 		if (CanUseGetFrameTimestamps())
 		{
-			UE_CLOGF(bPrintMethod, LogRHI, Display, "Using eglGetFrameTimestampsANDROID method for frame pacing");
+			UE_CLOG(bPrintMethod, LogRHI, Display, TEXT("Using eglGetFrameTimestampsANDROID method for frame pacing"));
 
 			//static bool bPrintOnce = true;
 			if (FrameIDs[(int32(NextFrameIDSlot) - 1) % NUM_FRAMES_TO_MONITOR])
 				// not supported   && eglGetFrameTimestampsSupportedANDROID_p && eglGetFrameTimestampsSupportedANDROID_p(eglDisplay, eglSurface, EGL_FIRST_COMPOSITION_START_TIME_ANDROID))
 			{
-				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID retured true for EGL_FIRST_COMPOSITION_START_TIME_ANDROID");
+				//UE_CLOG(bPrintOnce, LogRHI, Log, TEXT("eglGetFrameTimestampsSupportedANDROID retured true for EGL_FIRST_COMPOSITION_START_TIME_ANDROID"));
 				EGLint TimestampList = EGL_FIRST_COMPOSITION_START_TIME_ANDROID;
 				//EGLint TimestampList = EGL_COMPOSITION_LATCH_TIME_ANDROID;
 				//EGLint TimestampList = EGL_LAST_COMPOSITION_START_TIME_ANDROID;
@@ -480,13 +480,13 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 					GGetTimeStampsRetryCount++;
 					if (GGetTimeStampsRetryCount == FAndroidPlatformRHIFramePacer::CVarTimeStampErrorRetryCount.GetValueOnAnyThread())
 					{
-						UE_LOGF(LogRHI, Log, "eglGetFrameTimestampsANDROID_p failed for %d consecutive frames, reverting to naive frame pacer.", GGetTimeStampsRetryCount);
+						UE_LOG(LogRHI, Log, TEXT("eglGetFrameTimestampsANDROID_p failed for %d consecutive frames, reverting to naive frame pacer."), GGetTimeStampsRetryCount);
 					}
 				}
 			}
 			else
 			{
-				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID doesn't exist or retured false for EGL_FIRST_COMPOSITION_START_TIME_ANDROID, discarding eglGetNextFrameIdANDROID_p and eglGetFrameTimestampsANDROID_p");
+				//UE_CLOG(bPrintOnce, LogRHI, Log, TEXT("eglGetFrameTimestampsSupportedANDROID doesn't exist or retured false for EGL_FIRST_COMPOSITION_START_TIME_ANDROID, discarding eglGetNextFrameIdANDROID_p and eglGetFrameTimestampsANDROID_p"));
 			}
 			//bPrintOnce = false;
 		}
@@ -572,17 +572,17 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 					}
 				}
 			}
-			UE_CLOGF(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, "************************************  frame %d   base time is %lld", NextFrameIDSlot - 1, FirstRealValue);
+			UE_CLOG(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, TEXT("************************************  frame %d   base time is %lld"), NextFrameIDSlot - 1, FirstRealValue);
 
 			for (int32 Index = int32(NextFrameIDSlot) - NUM_FRAMES_TO_MONITOR; Index < int32(NextFrameIDSlot); Index++)
 			{
 
-				UE_CLOGF(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, "eglGetFrameTimestampsANDROID_p  frame %d", Index);
+				UE_CLOG(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, TEXT("eglGetFrameTimestampsANDROID_p  frame %d"), Index);
 				for (int32 IndexInner = 0; IndexInner < 9; IndexInner++)
 				{
 					int32 MsVal = (Results[Index % NUM_FRAMES_TO_MONITOR][IndexInner] > 1) ? int32((Results[Index % NUM_FRAMES_TO_MONITOR][IndexInner] - FirstRealValue) / 1000000) : int32(Results[Index % NUM_FRAMES_TO_MONITOR][IndexInner]);
 
-					UE_CLOGF(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, "     %8d    %ls", MsVal, TimestampStrings[IndexInner]);
+					UE_CLOG(FAndroidPlatformRHIFramePacer::CVarSpewGetFrameTimestamps.GetValueOnAnyThread() > 1, LogRHI, Log, TEXT("     %8d    %s"), MsVal, TimestampStrings[IndexInner]);
 				}
 			}
 
@@ -621,7 +621,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 							NumAboveTarget++;
 						}
 					}
-					UE_LOGF(LogRHI, Log, "%3d fast  %3d ok  %3d slow   %ls", NumBelowTarget, NumOnTarget, NumAboveTarget, *All);
+					UE_LOG(LogRHI, Log, TEXT("%3d fast  %3d ok  %3d slow   %s"), NumBelowTarget, NumOnTarget, NumAboveTarget, *All);
 					NumRecordedFrameInterval = 0;
 				}
 			}

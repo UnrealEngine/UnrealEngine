@@ -102,7 +102,7 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 			{
 				// !ExistingData -> !allowed, because caller has already called CalculatePackageDigest, so all
 				// existing classes in the package have been added to ClassDigests.
-				UE_LOGF(LogEditorDomain, Verbose, "NonIterative Package %ls due to missing class %ls",
+				UE_LOG(LogEditorDomain, Verbose, TEXT("NonIterative Package %s due to missing class %s"),
 					*PackageName.ToString(), *ClassPath.ToString());
 				return false;
 			}
@@ -118,16 +118,16 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 				DataToRead = ClassDigests.Map.Find(DataToRead->ClosestNative);
 				if (!DataToRead)
 				{
-					UE_LOGF(LogEditorDomain, Verbose,
-						"NonIterative Package %ls due to missing native super class %ls of non-native class %ls",
+					UE_LOG(LogEditorDomain, Verbose,
+						TEXT("NonIterative Package %s due to missing native super class %s of non-native class %s"),
 						*PackageName.ToString(), *ExistingData->ClosestNative.ToString(), *ClassPath.ToString());
 					return false;
 				}
 			}
 			if (!DataToRead->bTargetIterativeEnabled)
 			{
-				UE_LOGF(LogEditorDomain, Verbose,
-					"NonIterative Package %ls due to bTargetIterativeEnabled=false on class %ls%ls",
+				UE_LOG(LogEditorDomain, Verbose,
+					TEXT("NonIterative Package %s due to bTargetIterativeEnabled=false on class %s%s"),
 					*PackageName.ToString(), *ClassToRead->ToString(),
 					(ExistingData == DataToRead ? TEXT("")
 						: *FString::Printf(TEXT(", the closest native superclass of non-native class %s"), *ClassPath.ToString())));
@@ -190,7 +190,7 @@ void FEditorDomainOplog::InitializeRead()
 	{
 		return;
 	}
-	UE_LOGF(LogEditorDomain, Display, "Fetching EditorDomain oplog...");
+	UE_LOG(LogEditorDomain, Display, TEXT("Fetching EditorDomain oplog..."));
 
 	TFuture<FIoStatus> FutureOplogStatus = HttpClient->GetOplog().Next([this](TIoStatusOr<FCbObject> OplogStatus)
 		{
@@ -328,15 +328,15 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 	TIoStatusOr<uint64> Status = HttpClient->AppendOp(Pkg);
 	if (!Status.IsOk())
 	{
-		UE_LOGF(LogEditorDomain, Warning, "Failed to commit oplog entry '%ls' to Zen, retrying: Reason: %ls", *PackageNameKey, *Status.Status().ToString());
+		UE_LOG(LogEditorDomain, Warning, TEXT("Failed to commit oplog entry '%s' to Zen, retrying: Reason: %s"), *PackageNameKey, *Status.Status().ToString());
 		Status = HttpClient->AppendOp(MoveTemp(Pkg));
 		if (!Status.IsOk())
 		{
-			UE_LOGF(LogEditorDomain, Error, "Failed to commit oplog entry '%ls' to Zen: Reason: %ls", *PackageNameKey, *Status.Status().ToString());
+			UE_LOG(LogEditorDomain, Error, TEXT("Failed to commit oplog entry '%s' to Zen: Reason: %s"), *PackageNameKey, *Status.Status().ToString());
 		}
 		else
 		{
-			UE_LOGF(LogEditorDomain, Verbose, "Commit oplog entry '%ls' to Zen succeeded on retry", *PackageNameKey);
+			UE_LOG(LogEditorDomain, Verbose, TEXT("Commit oplog entry '%s' to Zen succeeded on retry"), *PackageNameKey);
 		}
 	}
 }
@@ -485,7 +485,7 @@ void CookInitialize()
 		GEditorDomainOplog = MakeUnique<FEditorDomainOplog>();
 		if (!GEditorDomainOplog->IsValid())
 		{
-			UE_LOGF(LogEditorDomain, Display, "Failed to connect to ZenServer; EditorDomain oplog is unavailable.");
+			UE_LOG(LogEditorDomain, Display, TEXT("Failed to connect to ZenServer; EditorDomain oplog is unavailable."));
 			GEditorDomainOplog.Reset();
 		}
 	}

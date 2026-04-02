@@ -76,7 +76,7 @@ FBoxSphereBounds AVolume::GetBounds() const
 	}
 	else
 	{
-		UE_LOGF(LogVolume, Error, "AVolume::GetBounds : No BrushComponent");
+		UE_LOG(LogVolume, Error, TEXT("AVolume::GetBounds : No BrushComponent"));
 		return FBoxSphereBounds(ForceInitToZero);
 	}
 }
@@ -111,7 +111,7 @@ bool AVolume::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float*
 	}
 	else
 	{
-		UE_LOGF(LogVolume, Log, "AVolume::EncompassesPoint : No BrushComponent on %ls", *GetActorNameOrLabel());
+		UE_LOG(LogVolume, Log, TEXT("AVolume::EncompassesPoint : No BrushComponent on %s"), *GetActorNameOrLabel());
 		return false;
 	}
 }

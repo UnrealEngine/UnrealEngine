@@ -154,7 +154,7 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& 
 {
 	if (Args.Num() < 1)
 	{
-		UE_LOGF(LogConsoleResponse, Display, "Missing some parameters");
+		UE_LOG(LogConsoleResponse, Display, TEXT("Missing some parameters"));
 		return;
 	}
 
@@ -183,7 +183,7 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray< FString >
 {
 	if (Args.Num() < 2)
 	{
-		UE_LOGF(LogConsoleResponse, Display, "Missing some parameters");
+		UE_LOG(LogConsoleResponse, Display, TEXT("Missing some parameters"));
 		return;
 	}
 

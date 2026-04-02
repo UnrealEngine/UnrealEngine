@@ -131,7 +131,7 @@ void FContentBundleBase::SetStatus(EContentBundleStatus NewStatus)
 {
 	check(NewStatus != Status);
 
-	UE_LOGF(LogContentBundle, Verbose, "%ls State changing from %ls to %ls", 
+	UE_LOG(LogContentBundle, Verbose, TEXT("%s State changing from %s to %s"), 
 		*ContentBundle::Log::MakeDebugInfoString(*this), *UEnum::GetDisplayValueAsText(Status).ToString(), *UEnum::GetDisplayValueAsText(NewStatus).ToString());
 
 	Status = NewStatus;

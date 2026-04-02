@@ -27,7 +27,7 @@ namespace FNavigationSystem
 		const auto& Levels = InWorld.GetLevels();
 		for (ULevel* Level : Levels)
 		{
-			UE_LOGF(LogNavigation, Verbose, "%s for %ls", __FUNCTION__, *GetFullNameSafe(Level));
+			UE_LOG(LogNavigation, Verbose, TEXT("%hs for %s"), __FUNCTION__, *GetFullNameSafe(Level));
 			
 			for (UNavigationDataChunk* NavChunk : Level->NavDataChunks)
 			{
@@ -61,7 +61,7 @@ namespace FNavigationSystem
 			return FNavigationSystemRunMode::InvalidMode;
 
 		default:
-			UE_LOGF(LogNavigation, Warning, "%s Unhandled world type, defaulting to FNavigationSystemRunMode::InvalidMode.", __FUNCTION__);
+			UE_LOG(LogNavigation, Warning, TEXT("%hs Unhandled world type, defaulting to FNavigationSystemRunMode::InvalidMode."), __FUNCTION__);
 			return FNavigationSystemRunMode::InvalidMode;
 		}
 	}
@@ -75,8 +75,12 @@ namespace FNavigationSystem
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FNavigationSystem::AddNavigationSystemToWorld);
 
-		UE_LOGF(LogNavigation, Verbose, "%s bOverridePreviousNavSys=%i (NavigationSystemConfig: %ls) (WorldOwner: %ls)",
-			__FUNCTION__, bOverridePreviousNavSys, *GetNameSafe(NavigationSystemConfig), *WorldOwner.GetOuter()->GetName());
+		UE_LOG(LogNavigation, Verbose, TEXT("%hs bOverridePreviousNavSys=%i (NavigationSystemConfig: %s) (WorldOwner: %s) (DefaultAgentName: %s)"),
+			__FUNCTION__,
+			bOverridePreviousNavSys,
+			*GetNameSafe(NavigationSystemConfig),
+			*WorldOwner.GetOuter()->GetName(),
+			NavigationSystemConfig ? *NavigationSystemConfig->DefaultAgentName.ToString() : TEXT("none"));
 
 		const FNavigationSystemRunMode ResolvedRunMode = (RunMode == FNavigationSystemRunMode::InferFromWorldMode) ? FindRunModeFromWorldType(WorldOwner) : RunMode;
 

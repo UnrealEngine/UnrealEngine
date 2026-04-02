@@ -55,7 +55,7 @@ int32 RunChaosVisualDebugger(const TCHAR* CommandLine)
 
 	if (Result != 0)
 	{
-		UE_LOGF(LogChaosVisualDebugger, Error, "EngineLoop PreInit failed!");
+		UE_LOG(LogChaosVisualDebugger, Error, TEXT("EngineLoop PreInit failed!"));
 		return Result;
 	}
 

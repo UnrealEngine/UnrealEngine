@@ -918,7 +918,7 @@ void UPrimitiveComponent::SyncComponentToRBPhysics()
 {
 	if(!IsRegistered())
 	{
-		UE_LOGF(LogPhysics, Log, "SyncComponentToRBPhysics : Component not registered (%ls)", *GetPathName());
+		UE_LOG(LogPhysics, Log, TEXT("SyncComponentToRBPhysics : Component not registered (%s)"), *GetPathName());
 		return;
 	}
 
@@ -926,7 +926,7 @@ void UPrimitiveComponent::SyncComponentToRBPhysics()
 	FBodyInstance* UseBI = GetBodyInstance();
 	if(UseBI == NULL || !UseBI->IsValidBodyInstance())
 	{
-		UE_LOGF(LogPhysics, Log, "SyncComponentToRBPhysics : Missing or invalid BodyInstance (%ls)", *GetPathName());
+		UE_LOG(LogPhysics, Log, TEXT("SyncComponentToRBPhysics : Missing or invalid BodyInstance (%s)"), *GetPathName());
 		return;
 	}
 

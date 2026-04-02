@@ -230,17 +230,17 @@ struct FTimerSourceList
 			}
 		}
 
-		UE_LOGF(LogEngine, Log, "-----------------------");
-		UE_LOGF(LogEngine, Log, "Listing Expired Timer Stats for OwningGameInstance=%ls%ls", *GetPathNameSafe(OwningGameInstance), *AdditionalInfoAboutGameInstance);
+		UE_LOG(LogEngine, Log, TEXT("-----------------------"));
+		UE_LOG(LogEngine, Log, TEXT("Listing Expired Timer Stats for OwningGameInstance=%s%s"), *GetPathNameSafe(OwningGameInstance), *AdditionalInfoAboutGameInstance);
 		
-		UE_LOGF(LogEngine, Log, "TotalExpires,RateAvg,PeakInFrame,ObjectOrClass,FunctionName");
+		UE_LOG(LogEngine, Log, TEXT("TotalExpires,RateAvg,PeakInFrame,ObjectOrClass,FunctionName"));
 		Entries.ValueSort([](const FTimerSourceEntry& A, const FTimerSourceEntry& B) { return A.TotalCount > B.TotalCount; });
 		for (const auto& KVP : Entries)
 		{
-			UE_LOGF(LogEngine, Log, "%llu,%.2f,%u,%ls", KVP.Value.TotalCount, KVP.Value.SumApproxRate / KVP.Value.TotalCount, KVP.Value.MaxPerFrame, *KVP.Key);
+			UE_LOG(LogEngine, Log, TEXT("%llu,%.2f,%u,%s"), KVP.Value.TotalCount, KVP.Value.SumApproxRate / KVP.Value.TotalCount, KVP.Value.MaxPerFrame, *KVP.Key);
 		}
 
-		UE_LOGF(LogEngine, Log, "-----------------------");
+		UE_LOG(LogEngine, Log, TEXT("-----------------------"));
 	}
 
 	~FTimerSourceList()
@@ -364,9 +364,9 @@ FTimerManager::~FTimerManager()
 
 void FTimerManager::OnCrash()
 {
-	UE_LOGF(LogEngine, Warning, "TimerManager %p on crashing delegate called, dumping extra information", this);
+	UE_LOG(LogEngine, Warning, TEXT("TimerManager %p on crashing delegate called, dumping extra information"), this);
 
-	UE_LOGF(LogEngine, Log, "------- %d Active Timers (including expired) -------", ActiveTimerHeap.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Active Timers (including expired) -------"), ActiveTimerHeap.Num());
 	int32 ExpiredActiveTimerCount = 0;
 	for (FTimerHandle Handle : ActiveTimerHeap)
 	{
@@ -380,25 +380,25 @@ void FTimerManager::OnCrash()
 			DescribeFTimerDataSafely(*GLog, Timer);
 		}
 	}
-	UE_LOGF(LogEngine, Log, "------- %d Expired Active Timers -------", ExpiredActiveTimerCount);
+	UE_LOG(LogEngine, Log, TEXT("------- %d Expired Active Timers -------"), ExpiredActiveTimerCount);
 
-	UE_LOGF(LogEngine, Log, "------- %d Paused Timers -------", PausedTimerSet.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Paused Timers -------"), PausedTimerSet.Num());
 	for (FTimerHandle Handle : PausedTimerSet)
 	{
 		const FTimerData& Timer = GetTimer(Handle);
 		DescribeFTimerDataSafely(*GLog, Timer);
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Pending Timers -------", PendingTimerSet.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Pending Timers -------"), PendingTimerSet.Num());
 	for (FTimerHandle Handle : PendingTimerSet)
 	{
 		const FTimerData& Timer = GetTimer(Handle);
 		DescribeFTimerDataSafely(*GLog, Timer);
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Total Timers -------", PendingTimerSet.Num() + PausedTimerSet.Num() + ActiveTimerHeap.Num() - ExpiredActiveTimerCount);
+	UE_LOG(LogEngine, Log, TEXT("------- %d Total Timers -------"), PendingTimerSet.Num() + PausedTimerSet.Num() + ActiveTimerHeap.Num() - ExpiredActiveTimerCount);
 
-	UE_LOGF(LogEngine, Warning, "TimerManager %p dump ended", this);
+	UE_LOG(LogEngine, Warning, TEXT("TimerManager %p dump ended"), this);
 }
 
 void FTimerUnifiedDelegate::Execute() const
@@ -1163,7 +1163,7 @@ void FTimerManager::Tick(float DeltaTime)
 			{
 				bAlreadyLogged = true;
 			
-				UE_LOGF(LogEngine, Warning, "Number of active Timers (%d) has exceeded DumpAllTimerLogsThreshold (%d)!  Dumping all timer info to log:", ActiveTimerHeap.Num(), DumpAllTimerLogsThreshold);
+				UE_LOG(LogEngine, Warning, TEXT("Number of active Timers (%d) has exceeded DumpAllTimerLogsThreshold (%d)!  Dumping all timer info to log:"), ActiveTimerHeap.Num(), DumpAllTimerLogsThreshold);
 
 				TArray<const FTimerData*> ValidActiveTimers;
 				ValidActiveTimers.Reserve(ActiveTimerHeap.Num());
@@ -1308,7 +1308,7 @@ void FTimerManager::Tick(float DeltaTime)
 				{
 					bDumpTimerLogsThresholdExceeded = true;
                     ++NbExpiredTimers;
-					UE_LOGF(LogEngine, Log, "TimerManager's time threshold of %.2fms exceeded with a deltaT of %.4f, dumping current timer data.", DumpTimerLogsThreshold, DeltaT);
+					UE_LOG(LogEngine, Log, TEXT("TimerManager's time threshold of %.2fms exceeded with a deltaT of %.4f, dumping current timer data."), DumpTimerLogsThreshold, DeltaT);
 
 					if (Top)
 					{
@@ -1316,7 +1316,7 @@ void FTimerManager::Tick(float DeltaTime)
 					}
 					else
 					{
-						UE_LOGF(LogEngine, Log, "There was no timer data for the first timer after exceeding the time threshold!");
+						UE_LOG(LogEngine, Log, TEXT("There was no timer data for the first timer after exceeding the time threshold!"));
 					}
 				}
 			}
@@ -1358,7 +1358,7 @@ void FTimerManager::Tick(float DeltaTime)
 
 	if (NbExpiredTimers > MaxExpiredTimersToLog)
 	{
-		UE_LOGF(LogEngine, Log, "TimerManager's caught %d Timers exceeding the time threshold. Only the first %d were logged.", NbExpiredTimers, MaxExpiredTimersToLog);
+		UE_LOG(LogEngine, Log, TEXT("TimerManager's caught %d Timers exceeding the time threshold. Only the first %d were logged."), NbExpiredTimers, MaxExpiredTimersToLog);
 	}
 
 	// Timer has been ticked.
@@ -1412,28 +1412,28 @@ void FTimerManager::ListTimers() const
 		}
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Active Timers -------", ValidActiveTimers.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Active Timers -------"), ValidActiveTimers.Num());
 	for (const FTimerData* Data : ValidActiveTimers)
 	{
 		check(Data);
 		DescribeFTimerDataSafely(*GLog, *Data);
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Paused Timers -------", PausedTimerSet.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Paused Timers -------"), PausedTimerSet.Num());
 	for (FTimerHandle Handle : PausedTimerSet)
 	{
 		const FTimerData& Data = GetTimer(Handle);
 		DescribeFTimerDataSafely(*GLog, Data);
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Pending Timers -------", PendingTimerSet.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Pending Timers -------"), PendingTimerSet.Num());
 	for (FTimerHandle Handle : PendingTimerSet)
 	{
 		const FTimerData& Data = GetTimer(Handle);
 		DescribeFTimerDataSafely(*GLog, Data);
 	}
 
-	UE_LOGF(LogEngine, Log, "------- %d Total Timers -------", PendingTimerSet.Num() + PausedTimerSet.Num() + ValidActiveTimers.Num());
+	UE_LOG(LogEngine, Log, TEXT("------- %d Total Timers -------"), PendingTimerSet.Num() + PausedTimerSet.Num() + ValidActiveTimers.Num());
 }
 
 FTimerHandle FTimerManager::AddTimer(FTimerData&& TimerData)

@@ -883,11 +883,11 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 	{
 		if (!!(Value.Flags & ETextFlag::ConvertedProperty))
 		{
-			UE_LOGF(LogText, Warning, "Saving FText \"%ls\" which has been converted at load time please resave source package %ls to avoid determinisitic cook and localization issues.", *Value.ToString(), *UnderlyingArchive.GetArchiveName());
+			UE_LOG(LogText, Warning, TEXT("Saving FText \"%s\" which has been converted at load time please resave source package %s to avoid determinisitic cook and localization issues."), *Value.ToString(), *UnderlyingArchive.GetArchiveName());
 		}
 		else if (!!(Value.Flags & ETextFlag::InitializedFromString))
 		{
-			UE_LOGF(LogText, Warning, "Saving FText \"%ls\" which has been initialized from FString at cook time resave of source package %ls may fix issue.", *Value.ToString(), *UnderlyingArchive.GetArchiveName())
+			UE_LOG(LogText, Warning, TEXT("Saving FText \"%s\" which has been initialized from FString at cook time resave of source package %s may fix issue."), *Value.ToString(), *UnderlyingArchive.GetArchiveName())
 		}
 	}
 #endif
@@ -1049,7 +1049,7 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 	// Validate
 	//if( Ar.IsLoading() && Ar.IsPersistent() && !Value.Key.IsValid() )
 	//{
-	//	UE_LOGF( LogText, Error, "Loaded an FText from a persistent archive but lacking a key (Namespace:%ls, Source:%ls).", Value.Namespace.Get() ? **Value.Namespace : TEXT(""), Value.SourceString.Get() ? **Value.SourceString : TEXT("") );
+	//	UE_LOG( LogText, Error, TEXT("Loaded an FText from a persistent archive but lacking a key (Namespace:%s, Source:%s)."), Value.Namespace.Get() ? **Value.Namespace : TEXT(""), Value.SourceString.Get() ? **Value.SourceString : TEXT("") );
 	//}
 
 	if( Value.ShouldGatherForLocalization() )

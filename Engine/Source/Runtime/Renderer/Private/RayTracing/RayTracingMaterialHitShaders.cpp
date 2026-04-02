@@ -20,7 +20,7 @@
 #include "RayTracingDecals.h"
 #include "PathTracing.h"
 #include "RayTracing.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ShaderPlatformCachedIniValue.h"
 
 int32 GEnableRayTracingMaterials = 1;
@@ -790,6 +790,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	{
 		// Save the current pipeline to be used as fallback in future frames
 		Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
+        Scene->bLastFrameUsedFallback = false;
 	}
 	else
 	{
@@ -797,7 +798,18 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		check(FallbackPipelineState);
 		PipelineState = FallbackPipelineState;
 		bOutIsUsingFallbackRTPSO = true;
-		UE_LOGF(LogRenderer, Log, "Using fallback RTPSO");
+#if WITH_EDITOR
+        static const FText Message = NSLOCTEXT("Renderer", "RayTracingPSONotReady", "Ray Tracing PSO is not ready yet, using fallback.");
+		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter) -> void
+        {
+            ScreenMessageWriter.DrawLine(Message);
+        });
+        if (!Scene->bLastFrameUsedFallback)
+        {
+            UE_LOGF(LogRenderer, Log, "%ls", *Message.ToString());
+            Scene->bLastFrameUsedFallback = true;
+        }
+#endif
 	}
 
 	// Retrieve the binding data size from the actual used RTPSO because the requested RTPSO could still be non blocking async compiling
@@ -850,7 +862,9 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 
 	// Scene UB is only needed when shader binding layout is not used because then it's bound via the global bindings
 	// Should ideally be lazy fetched during binding if needed
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* SceneUB = GetSceneUniforms().GetBufferRHI(GraphBuilder);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
 
 	// material hit groups
@@ -920,7 +934,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			Binding.RecordIndex = BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW;
 			Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 			Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-			Binding.ShaderIndexInPipeline = OpaqueMeshDecalHitGroupIndex;
+			Binding.ShaderIndexInPipeline = HiddenMeshDecalHitGroupIndex;
 			Binding.BindingType = DirtyShaderBinding.BindingType;
 	
 		}

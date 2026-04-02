@@ -286,7 +286,7 @@ static int32 CleanBSPMaterials(UWorld* InWorld, bool bPreviewOnly, bool bLogBrus
 					NumRefrencesCleared++;
 					if ( bLogBrushes )
 					{
-						UE_LOGF(LogEditorServer, Log, "Cleared %ls:%ls", *Actor->GetPathName(), *ReferencedMaterial->GetPathName() );
+						UE_LOG(LogEditorServer, Log, TEXT("Cleared %s:%s"), *Actor->GetPathName(), *ReferencedMaterial->GetPathName() );
 					}
 					if ( !bPreviewOnly )
 					{
@@ -1257,7 +1257,7 @@ UTransactor* UEditorEngine::CreateTrans()
 		UndoBufferSize = 256;
 	}
 
-	UE_LOGF(LogInit, Log, "Undo buffer set to %d MB", UndoBufferSize);
+	UE_LOG(LogInit, Log, TEXT("Undo buffer set to %d MB"), UndoBufferSize);
 
 	UTransBuffer* TransBuffer = NewObject<UTransBuffer>();
 	TransBuffer->Initialize((SIZE_T)UndoBufferSize * 1024 * 1024);
@@ -1286,7 +1286,7 @@ void UEditorEngine::PostUndo(bool)
 					UClass* NewClass = OldClass->GetAuthoritativeClass();
 					if (!ensure(NewClass != OldClass))
 					{
-						UE_LOGF(LogActor, Warning, "WARNING: %ls is out of date and is the same as its AuthoritativeClass during PostUndo!", *OldClass->GetName());
+						UE_LOG(LogActor, Warning, TEXT("WARNING: %s is out of date and is the same as its AuthoritativeClass during PostUndo!"), *OldClass->GetName());
 					};
 
 					OldToNewClassMapToReinstance.Add(OldClass, NewClass);
@@ -1462,7 +1462,7 @@ bool UEditorEngine::Map_Rebuild(UWorld* InWorld, const TCHAR* Str, FOutputDevice
 	const int32 NumReferences = CleanBSPMaterials(InWorld, false, false);
 	if (NumReferences > 0)
 	{
-		UE_LOGF(LogEditorServer, Log, "Cleared %d NULL BSP materials after rebuild.", NumReferences);
+		UE_LOG(LogEditorServer, Log, TEXT("Cleared %d NULL BSP materials after rebuild."), NumReferences);
 	}
 
 	// Not all of our geometry is visible, so we need to make any that were not before hidden. If the geometry is new, it will also be made hidden.
@@ -1484,7 +1484,7 @@ void UEditorEngine::RebuildMap(UWorld* InWorld, EMapRebuildType RebuildType)
 
 	if ( InWorld->IsNavigationRebuilt() )
 	{
-		UE_LOGF(LogEditorServer, Log, "Rebuildmap Clear paths rebuilt");
+		UE_LOG(LogEditorServer, Log, TEXT("Rebuildmap Clear paths rebuilt"));
 	}
 
 	TSet<ULevel*> UpdatedLevels;
@@ -1946,11 +1946,11 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 	{
 		if (CVarCheckForWorldGCLeaksAreFatal.GetValueOnGameThread())
 		{
-			UE_LOGF(LogEditorServer, Fatal, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
+			UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
 		} 
 		else
 		{
-			UE_LOGF(LogEditorServer, Error, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
+			UE_LOG(LogEditorServer, Error, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
 		}
 	}
 }
@@ -2537,7 +2537,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 
 						if (NumFailedToCleanup > 0)
 						{
-							UE_LOGF(LogEditorServer, Fatal, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
+							UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
 						}
 					}
 
@@ -2738,12 +2738,12 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 						if( Actor->GetOutermost() == WorldPackage && !Context.World()->ContainsActor(Actor) && IsValidChecked(Actor)
 							&& !Actor->HasAnyFlags(RF_ArchetypeObject) )
 						{
-							UE_LOGF(LogEditorServer, Log,  "Destroying orphan Actor: %ls", *Actor->GetName() );
+							UE_LOG(LogEditorServer, Log,  TEXT("Destroying orphan Actor: %s"), *Actor->GetName() );
 							Actor->MarkAsGarbage();
 							Actor->MarkComponentsAsGarbage();
 						}
 					}
-					UE_LOGF(LogEditorServer, Log,  "Finished looking for orphan Actors (%3.3lf secs)", FPlatformTime::Seconds() - StartTime );
+					UE_LOG(LogEditorServer, Log,  TEXT("Finished looking for orphan Actors (%3.3lf secs)"), FPlatformTime::Seconds() - StartTime );
 
 					// Set Transactional flag.
 					for( FActorIterator It(Context.World()); It; ++It )
@@ -2826,7 +2826,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 			}
 			else
 			{
-				UE_LOGF(LogEditorServer, Warning, "%ls", *FString::Printf( TEXT("Can't find file '%s'"), *TempFname) );
+				UE_LOG(LogEditorServer, Warning, TEXT("%s"), *FString::Printf( TEXT("Can't find file '%s'"), *TempFname) );
 			}
 		}
 		else
@@ -3963,7 +3963,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 						// If it has any and they aren't loaded flag a warning to the user
 						if (SubLevelStreaming && SubLevelStreaming->GetLoadedLevel() == nullptr)
 						{
-							UE_LOGF(LogEditorServer, Warning, "%ls contains streaming level '%ls' which isn't loaded.", *SubLevelWorldSettings->GetName(), *SubLevelStreaming->GetWorldAssetPackageName());
+							UE_LOG(LogEditorServer, Warning, TEXT("%s contains streaming level '%s' which isn't loaded."), *SubLevelWorldSettings->GetName(), *SubLevelStreaming->GetWorldAssetPackageName());
 						}
 					}
 				}
@@ -5576,7 +5576,7 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)
 {
 	bool bHandled = false;
-	UE_LOGF(LogEditorServer, Log, "Exec Particle!");
+	UE_LOG(LogEditorServer, Log, TEXT("Exec Particle!"));
 
 	// Store off the input string here, as it is adjusted by subsequent parsing commands...
 	const TCHAR* InputStr = Str;
@@ -5623,7 +5623,7 @@ void UEditorEngine::ExecFile( UWorld* InWorld, const TCHAR* InFilename, FOutputD
 	FString FileTextContents;
 	if( FFileHelper::LoadFileToString( FileTextContents, InFilename ) )
 	{
-		UE_LOGF(LogEditorServer, Log,  "Execing file: %ls...", InFilename );
+		UE_LOG(LogEditorServer, Log,  TEXT( "Execing file: %s..." ), InFilename );
 
 		const TCHAR* FileString = *FileTextContents;
 		FString LineString;
@@ -5660,9 +5660,9 @@ bool FixUpBadAnimNotifiers()
 				if (AnimSeq->Notifies[I].Notify && AnimSeq->Notifies[I].Notify->GetOuter()!=AnimSeq)
 				{
 					// fix animnotifiers
-					UE_LOGF(LogEditorServer, Log, "Animation[%ls] Notifier[%ls:%d] is being fixed (Current Outer:%ls)", *AnimSeq->GetName(), *AnimSeq->Notifies[I].Notify->GetName(), I, *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
+					UE_LOG(LogEditorServer, Log, TEXT("Animation[%s] Notifier[%s:%d] is being fixed (Current Outer:%s)"), *AnimSeq->GetName(), *AnimSeq->Notifies[I].Notify->GetName(), I, *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
 					AnimSeq->Notifies[I].Notify = NewObject<UAnimNotify>(AnimSeq, AnimSeq->Notifies[I].Notify->GetClass(), NAME_None, RF_NoFlags, AnimSeq->Notifies[I].Notify);
-					UE_LOGF(LogEditorServer, Log, "After fixed (Current Outer:%ls)", *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
+					UE_LOG(LogEditorServer, Log, TEXT("After fixed (Current Outer:%s)"), *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
 					AnimSeq->MarkPackageDirty();
 				}
 			}
@@ -5695,7 +5695,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 			bResave = true;
 		}
 	}
-	UE_LOGF(LogEditorServer, Warning, "Listing MAP package dependencies%ls%ls",
+	UE_LOG(LogEditorServer, Warning, TEXT("Listing MAP package dependencies%s%s"),
 		bTexturesOnly ? TEXT(" with TEXTURES") : TEXT(""),
 		bResave ? TEXT(" RESAVE") : TEXT(""));
 
@@ -5705,7 +5705,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		ULevel* Level = *LevelIt;
 		UPackage* LevelPackage = Level->GetOutermost();
 		FString LevelPackageName = LevelPackage->GetName();
-		UE_LOGF(LogEditorServer, Warning, "\tFound level %ls - %ls", *Level->GetPathName(), *LevelPackageName);
+		UE_LOG(LogEditorServer, Warning, TEXT("\tFound level %s - %s"), *Level->GetPathName(), *LevelPackageName);
 
 		if (LevelPackageName.StartsWith(TEXT("/Temp/Untitled")) == false)
 		{
@@ -5718,11 +5718,11 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 	{
 		UPackage* ProcessingPackage = PackagesToProcess[PkgIdx];
 		FString ProcessingPackageName = ProcessingPackage->GetName();
-		UE_LOGF(LogEditorServer, Warning, "Processing package %ls...", *ProcessingPackageName);
+		UE_LOG(LogEditorServer, Warning, TEXT("Processing package %s..."), *ProcessingPackageName);
 		if (ProcessingPackage->IsDirty() == true)
 		{
-			UE_LOGF(LogEditorServer, Warning, "\tPackage is dirty so results may not contain all references!");
-			UE_LOGF(LogEditorServer, Warning, "\tResave packages and run again to ensure accurate results.");
+			UE_LOG(LogEditorServer, Warning, TEXT("\tPackage is dirty so results may not contain all references!"));
+			UE_LOG(LogEditorServer, Warning, TEXT("\tResave packages and run again to ensure accurate results."));
 		}
 
 		auto Linker = ProcessingPackage->GetLinker();
@@ -5751,7 +5751,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		}
 		else
 		{
-			UE_LOGF(LogEditorServer, Warning, "\t\tCouldn't get package linker. Skipping...");
+			UE_LOG(LogEditorServer, Warning, TEXT("\t\tCouldn't get package linker. Skipping..."));
 		}
 	}
 
@@ -5776,7 +5776,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 					FPackagePath PackagePath;
 					if (!FPackagePath::TryFromPackageName(RefdPkgName, PackagePath))
 					{
-						UE_LOGF(LogEditorServer, Warning, "Invalid PackageName \"%ls\"", *RefdPkgName);
+						UE_LOG(LogEditorServer, Warning, TEXT("Invalid PackageName \"%s\""), *RefdPkgName);
 					}
 					else
 					{
@@ -5805,12 +5805,12 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		ReferencedPackages = ReferencedPackagesWithTextures;
 	}
 
-	UE_LOGF(LogEditorServer, Warning, "--------------------------------------------------------------------------------");
-	UE_LOGF(LogEditorServer, Warning, "Referenced packages%ls...",
+	UE_LOG(LogEditorServer, Warning, TEXT("--------------------------------------------------------------------------------"));
+	UE_LOG(LogEditorServer, Warning, TEXT("Referenced packages%s..."),
 		bTexturesOnly ? TEXT(" (containing Textures)") : TEXT(""));
 	for (TMap<FString,bool>::TIterator PkgIt(ReferencedPackages); PkgIt; ++PkgIt)
 	{
-		UE_LOGF(LogEditorServer, Warning, "\t%ls", *(PkgIt.Key()));
+		UE_LOG(LogEditorServer, Warning, TEXT("\t%s"), *(PkgIt.Key()));
 	}
 }
 
@@ -5826,7 +5826,7 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 	{
 		FCString::Strcat( ErrorTemp, Stream );
 		DEFINE_LOG_CATEGORY_STATIC(Cmd, All, All);
-		UE_LOGF(Cmd, Log, "%ls", Stream );
+		UE_LOG(Cmd, Log, TEXT("%s"), Stream );
 	}
 
 	GStream = Stream;
@@ -6479,24 +6479,24 @@ bool UEditorEngine::HandleSwarmDistributionCommand( const TCHAR* Str, FOutputDev
 {
 	extern FSwarmDebugOptions GSwarmDebugOptions;
 	GSwarmDebugOptions.bDistributionEnabled = !GSwarmDebugOptions.bDistributionEnabled;
-	UE_LOGF(LogEditorServer, Log, "Swarm Distribution Mode: %ls", GSwarmDebugOptions.bDistributionEnabled ? TEXT("true (Jobs will be distributed)") : TEXT("false (Jobs will be local only)"));
+	UE_LOG(LogEditorServer, Log, TEXT("Swarm Distribution Mode: %s"), GSwarmDebugOptions.bDistributionEnabled ? TEXT("true (Jobs will be distributed)") : TEXT("false (Jobs will be local only)"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassImmediateImportCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bUseImmediateImport = !GLightmassDebugOptions.bUseImmediateImport;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Immediate Import will be %ls", GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Immediate Import will be %s"), GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassImmediateProcessCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bImmediateProcessMappings = !GLightmassDebugOptions.bImmediateProcessMappings;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Immediate Process will be %ls", GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Immediate Process will be %s"), GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	if ((GLightmassDebugOptions.bImmediateProcessMappings == true) && (GLightmassDebugOptions.bUseImmediateImport == false))
 	{
-		UE_LOGF(LogEditorServer, Log, "\tLightmass Immediate Import needs to be enabled for this to matter...");
+		UE_LOG(LogEditorServer, Log, TEXT("\tLightmass Immediate Import needs to be enabled for this to matter..."));
 	}
 	return true;
 }
@@ -6504,27 +6504,27 @@ bool UEditorEngine::HandleLightmassImmediateProcessCommand( const TCHAR* Str, FO
 bool UEditorEngine::HandleLightmassSortCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bSortMappings = !GLightmassDebugOptions.bSortMappings;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Sorting is now %ls", GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Sorting is now %s"), GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 bool UEditorEngine::HandleLightmassDebugMaterialCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bDebugMaterials = !GLightmassDebugOptions.bDebugMaterials;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Dump Materials is now %ls", GLightmassDebugOptions.bDebugMaterials ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Dump Materials is now %s"), GLightmassDebugOptions.bDebugMaterials ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassPaddingCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bPadMappings = !GLightmassDebugOptions.bPadMappings;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Mapping Padding is now %ls", GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Mapping Padding is now %s"), GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassDebugPaddingCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bDebugPaddings = !GLightmassDebugOptions.bDebugPaddings;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Mapping Debug Padding is now %ls", GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Mapping Debug Padding is now %s"), GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
@@ -6532,9 +6532,9 @@ bool UEditorEngine::HandleLightmassProfileCommand( const TCHAR* Str, FOutputDevi
 {
 	GLightmassDebugOptions.bUseImmediateImport = false;
 	GLightmassDebugOptions.bImmediateProcessMappings = false;
-	UE_LOGF(LogEditorServer, Log, "Lightmass Profiling mode is ENABLED");
-	UE_LOGF(LogEditorServer, Log, "\tLightmass ImmediateImport mode is DISABLED");
-	UE_LOGF(LogEditorServer, Log, "\tLightmass ImmediateProcess mode is DISABLED");
+	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Profiling mode is ENABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("\tLightmass ImmediateImport mode is DISABLED"));
+	UE_LOG(LogEditorServer, Log, TEXT("\tLightmass ImmediateProcess mode is DISABLED"));
 	return true;
 }
 
@@ -6562,7 +6562,7 @@ bool UEditorEngine::HandleDumpPublicCommand( const TCHAR* Str, FOutputDevice& Ar
 		UObject* Obj = *It;
 		if(Obj && IsInALevel(Obj) && Obj->HasAnyFlags(RF_Public))
 		{
-			UE_LOGF(LogEditorServer, Log,  "--%ls", *(Obj->GetFullName()) );
+			UE_LOG(LogEditorServer, Log,  TEXT("--%s"), *(Obj->GetFullName()) );
 		}
 	}
 	return true;
@@ -6590,7 +6590,7 @@ bool UEditorEngine::HandleBugItCommand(const TCHAR* Str, FOutputDevice& Ar)
 		FRotator ViewRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
 
 		FString GoString = FString::Printf(TEXT("BugItGo %f %f %f %f %f %f"), ViewLocation.X, ViewLocation.Y, ViewLocation.Z, ViewRotation.Pitch, ViewRotation.Yaw, ViewRotation.Roll);
-		UE_LOGF(LogEditorServer, Log, "%ls", *GoString);
+		UE_LOG(LogEditorServer, Log, TEXT("%s"), *GoString);
 
 		FPlatformApplicationMisc::ClipboardCopy(*GoString);
 
@@ -6668,7 +6668,7 @@ bool UEditorEngine::HandleTagSoundsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		const SIZE_T Size = Wave->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
 		TotalSize += Size;
 	}
-	UE_LOGF(LogEditorServer, Log,  "Marked %i sounds %10.2fMB", NumObjects, ((float)TotalSize) /(1024.f*1024.f) );
+	UE_LOG(LogEditorServer, Log,  TEXT("Marked %i sounds %10.2fMB"), NumObjects, ((float)TotalSize) /(1024.f*1024.f) );
 	return true;
 }
 
@@ -6706,8 +6706,8 @@ bool UEditorEngine::HandlecheckSoundsCommand( const TCHAR* Str, FOutputDevice& A
 
 		// Output information.
 		int32 TotalSize = 0;
-		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
-		UE_LOGF(LogEditorServer, Log,  "%60ls %10ls", TEXT("Wave Name"), TEXT("Size") );
+		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
+		UE_LOG(LogEditorServer, Log,  TEXT("%60s %10s"), TEXT("Wave Name"), TEXT("Size") );
 		for ( int32 WaveIndex = 0 ; WaveIndex < WaveList.Num() ; ++WaveIndex )
 		{
 			USoundWave* Wave = WaveList[WaveIndex];
@@ -6754,24 +6754,24 @@ bool UEditorEngine::HandlecheckSoundsCommand( const TCHAR* Str, FOutputDevice& A
 			}
 
 			// Dump bulk sound list.
-			UE_LOGF(LogEditorServer, Log,  "%70ls %10.2fk", *Wave->GetPathName(), ((float)WaveSize)/1024.f );
+			UE_LOG(LogEditorServer, Log,  TEXT("%70s %10.2fk"), *Wave->GetPathName(), ((float)WaveSize)/1024.f );
 		}
-		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
-		UE_LOGF(LogEditorServer, Log,  "%60ls %10ls %10ls", TEXT("Cluster Name"), TEXT("Num"), TEXT("Size") );
-		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
+		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
+		UE_LOG(LogEditorServer, Log,  TEXT("%60s %10s %10s"), TEXT("Cluster Name"), TEXT("Num"), TEXT("Size") );
+		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
 		int32 TotalClusteredSize = 0;
 		for ( int32 ClusterIndex = 0 ; ClusterIndex < Clusters.Num() ; ++ClusterIndex )
 		{
 			const FWaveCluster& Cluster = Clusters[ClusterIndex];
 			if ( ClusterIndex == NumCoreClusters )
 			{
-				UE_LOGF(LogEditorServer, Log,  "---------------------------------------------------------------------------------" );
+				UE_LOG(LogEditorServer, Log,  TEXT("---------------------------------------------------------------------------------") );
 				TotalClusteredSize += Cluster.Size;
 			}
-			UE_LOGF(LogEditorServer, Log,  "%60ls %10i %10.2fMB", *Cluster.Name, Cluster.Num, ((float)Cluster.Size)/(1024.f*1024.f) );
+			UE_LOG(LogEditorServer, Log,  TEXT("%60s %10i %10.2fMB"), *Cluster.Name, Cluster.Num, ((float)Cluster.Size)/(1024.f*1024.f) );
 		}
-		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
-		UE_LOGF(LogEditorServer, Log,  "Total Clusterd: %10.2fMB", ((float)TotalClusteredSize)/(1024.f*1024.f) );
+		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
+		UE_LOG(LogEditorServer, Log,  TEXT("Total Clusterd: %10.2fMB"), ((float)TotalClusteredSize)/(1024.f*1024.f) );
 		return true;
 }
 
@@ -6877,7 +6877,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 
 	if (FParse::Value(Str, TEXT("VOLUME="), VolumeName))
 	{
-		UE_LOGF(LogEditorServer, Log, "Adding selected actors to %ls group of PrecomputedVisibiltyOverrideVolume %ls",
+		UE_LOG(LogEditorServer, Log, TEXT("Adding selected actors to %s group of PrecomputedVisibiltyOverrideVolume %s"),
 			bVisible ? TEXT(" VISIBLE ") : TEXT("INVISIBLE"), *VolumeName);
 
 		APrecomputedVisibilityOverrideVolume* PrecompOverride = NULL;
@@ -6907,12 +6907,12 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 		}
 		else
 		{
-			UE_LOGF(LogEditorServer, Warning, "Unable to find PrecomputedVisibilityOverrideVolume %ls", *VolumeName);
+			UE_LOG(LogEditorServer, Warning, TEXT("Unable to find PrecomputedVisibilityOverrideVolume %s"), *VolumeName);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogEditorServer, Warning, "Usage: ADDSELECTED GROUP=<VISIBLE/INVISIBLE> VOLUME=<Name of volume actor>");
+		UE_LOG(LogEditorServer, Warning, TEXT("Usage: ADDSELECTED GROUP=<VISIBLE/INVISIBLE> VOLUME=<Name of volume actor>"));
 	}
 	return true;
 }
@@ -6920,7 +6920,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 bool UEditorEngine::HandleToggleSocketGModeCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	bDrawSocketsInGMode = !bDrawSocketsInGMode;
-	UE_LOGF(LogEditorServer, Warning, "Draw sockets in 'G' mode is now %ls", bDrawSocketsInGMode ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOG(LogEditorServer, Warning, TEXT("Draw sockets in 'G' mode is now %s"), bDrawSocketsInGMode ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
@@ -6938,7 +6938,7 @@ bool UEditorEngine::HandleRebuildVolumesCommand( const TCHAR* Str, FOutputDevice
 
 		if(!Volume->IsTemplate() && Volume->GetBrushComponent())
 		{
-			UE_LOGF(LogEditorServer, Log, "BSBC: %ls", *Volume->GetPathName() );
+			UE_LOG(LogEditorServer, Log, TEXT("BSBC: %s"), *Volume->GetPathName() );
 			Volume->GetBrushComponent()->BuildSimpleBrushCollision();
 		}
 	}

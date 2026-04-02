@@ -12,7 +12,7 @@ DEFINE_LOG_CATEGORY_STATIC(AFA_Log, NoLogging, All);
 AFieldSystemActor::AFieldSystemActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	UE_LOGF(AFA_Log, Log, "AFieldSystemActor::AFieldSystemActor()");
+	UE_LOG(AFA_Log, Log, TEXT("AFieldSystemActor::AFieldSystemActor()"));
 
 	FieldSystemComponent = CreateDefaultSubobject<UFieldSystemComponent>(TEXT("FieldSystemComponent"));
 	RootComponent = FieldSystemComponent;

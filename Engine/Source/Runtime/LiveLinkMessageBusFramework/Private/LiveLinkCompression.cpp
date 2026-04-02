@@ -84,7 +84,7 @@ namespace PayloadDetail
 			}
 			else
 			{
-				UE_LOGF(LogTemp, Warning, "Unable to compress data for %ls!", *InEventType->GetName());
+				UE_LOG(LogTemp, Warning, TEXT("Unable to compress data for %s!"), *InEventType->GetName());
 				InOutPayload.CompressionMethod = ELiveLinkCompressionMethod::Uncompressed;
 			}
 		}
@@ -116,7 +116,7 @@ namespace PayloadDetail
 			}
 			else
 			{
-				UE_LOGF(LogTemp, Warning, "Unable to uncompress data for %ls!", *InPayload.PayloadTypeName.ToString());
+				UE_LOG(LogTemp, Warning, TEXT("Unable to uncompress data for %s!"), *InPayload.PayloadTypeName.ToString());
 			}
 		}
 

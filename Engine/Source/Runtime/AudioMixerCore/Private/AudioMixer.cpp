@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "AudioDefines.h"
 #include "AudioMixerTrace.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/FloatArrayMath.h"
 #include "HAL/RunnableThread.h"
@@ -25,8 +26,8 @@
 CSV_DEFINE_CATEGORY_MODULE(AUDIOMIXERCORE_API, Audio, false);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_CHANNEL_DEFINE(AudioChannel);
-UE_TRACE_CHANNEL_DEFINE(AudioMixerChannel);
+UE_TRACE_CHANNEL_DEFINE(AudioChannel, "AudioInsights logic data (such as asset load/unload/start/stop, etc.)");
+UE_TRACE_CHANNEL_DEFINE(AudioMixerChannel, "AudioInsights parameter data (such as amplitude, pitch, etc.)");
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 // Audio Insights Event Log in-built event types
@@ -219,7 +220,7 @@ namespace Audio
 			if (RenderTimeCount % 32 == 0)
 			{
 				RenderTimeSinceLastLog /= 32.0f;
-				UE_LOGF(LogAudioMixerDebug, Display, "Render Time [id:%d] - Max: %.2f ms, MaxDelta: %.2f ms, Delta Avg: %.2f ms, Global Avg: %.2f ms", 
+				UE_LOG(LogAudioMixerDebug, Display, TEXT("Render Time [id:%d] - Max: %.2f ms, MaxDelta: %.2f ms, Delta Avg: %.2f ms, Global Avg: %.2f ms"), 
 					RenderInstanceId, 
 					(float)MaxRenderTime * 1000.0f, 
 					(float)MaxSinceTick * 1000.0f,
@@ -318,7 +319,7 @@ namespace Audio
 		static const int32 HeartBeatRate = 500;
 		if ((ExtraAudioMixerDeviceLoggingCVar > 0) && (++CallCounterMixNextBuffer > HeartBeatRate))
 		{
-			UE_LOGF(LogAudioMixer, Display, "FOutputBuffer::MixNextBuffer() called %i times", HeartBeatRate);
+			UE_LOG(LogAudioMixer, Display, TEXT("FOutputBuffer::MixNextBuffer() called %i times"), HeartBeatRate);
 			CallCounterMixNextBuffer = 0;
 		}
 
@@ -417,7 +418,7 @@ namespace Audio
 		{						
 			if (!AudioFadeEvent->Wait(FadeoutTimeoutCVar))
 			{
-				UE_LOGF(LogAudioMixer, Warning, "FadeOutEvent timed out");
+				UE_LOG(LogAudioMixer, Warning, TEXT("FadeOutEvent timed out"));
 			}
 		}
 
@@ -463,7 +464,7 @@ namespace Audio
 		const bool bLog = (ExtraAudioMixerDeviceLoggingCVar > 0) && (++CallCounterApplyAttenuationInternal > HeartBeatRate);
 		if (bLog)
 		{
-			UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() called %i times", HeartBeatRate);
+			UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() called %i times"), HeartBeatRate);
 			CallCounterApplyAttenuationInternal = 0;
 		}
 
@@ -485,7 +486,7 @@ namespace Audio
 			}
 			if (bLog)
 			{
-				UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() Faded from %f to %f", FadeVolume, FadeParam.GetValue());
+				UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() Faded from %f to %f"), FadeVolume, FadeParam.GetValue());
 			}
 		}
 		else if (bFadedOut)
@@ -495,7 +496,7 @@ namespace Audio
 
 			if (bLog)
 			{
-				UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() Zero'd out buffer");
+				UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() Zero'd out buffer"));
 			}
 		}
 
@@ -504,7 +505,7 @@ namespace Audio
 
 	void IAudioMixerPlatformInterface::StartRunningNullDevice()
 	{
-		UE_LOGF(LogAudioMixer, Display, "StartRunningNullDevice() called, InstanceID=%d", InstanceID);
+		UE_LOG(LogAudioMixer, Display, TEXT("StartRunningNullDevice() called, InstanceID=%d"), InstanceID);
 		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_StartRunningNullDevice, FColor::Blue);
 		
 		auto ThrowAwayBuffer = [this]() { this->ReadNextBuffer(); };
@@ -533,7 +534,7 @@ namespace Audio
 
 	void IAudioMixerPlatformInterface::StopRunningNullDevice()
 	{		
-		UE_LOGF(LogAudioMixer, Display, "StopRunningNullDevice() called, InstanceID=%d", InstanceID);
+		UE_LOG(LogAudioMixer, Display, TEXT("StopRunningNullDevice() called, InstanceID=%d"), InstanceID);
 		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_StopRunningNullDevice, FColor::Blue);
 
 		if (NullDeviceCallback.IsValid())
@@ -606,10 +607,7 @@ namespace Audio
 			return;
 		}
 		
-		static int32 UnderrunCount = 0;
-		static int32 CurrentUnderrunCount = 0;
-		static uint64 TimeLastWarningCycles = 0;
-
+	
 		int32 NumSamplesPopped = 0;
 		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);
 
@@ -628,7 +626,7 @@ namespace Audio
 					// Underrun/Starvation:
 					// Things to try: Increase # output buffers, ensure audio-render thread has time to run (affinity and priority), debug your mix and reduce # sounds playing.
 
-					UE_LOGF(LogAudioMixer, Display, "Audio Buffer Underrun (starvation) detected. InstanceID=%d", InstanceID);
+					UE_LOG(LogAudioMixer, Display, TEXT("Audio Buffer Underrun (starvation) detected. InstanceID=%d"), InstanceID);
 					bWarnedBufferUnderrun = true;
 					TimeLastWarningCycles = FPlatformTime::Cycles64();
 				}
@@ -639,7 +637,7 @@ namespace Audio
 			// As soon as a valid buffer goes through, allow more warning
 			if (bWarnedBufferUnderrun)
 			{
-				UE_LOGF(LogAudioMixerDebug, Log, "Audio had %d underruns [Total: %d], InstanceID=%d", CurrentUnderrunCount, UnderrunCount, InstanceID);
+				UE_LOG(LogAudioMixerDebug, Log, TEXT("Audio had %d underruns [Total: %d], InstanceID=%d"), CurrentUnderrunCount, UnderrunCount, InstanceID);
 			}
 
 			CurrentUnderrunCount = 0;
@@ -673,7 +671,7 @@ namespace Audio
 
 		// Set the number of buffers to be one more than the number to queue.
 		NumOutputBuffers = FMath::Max(OpenStreamParams.NumBuffers, 2);
-		UE_LOGF(LogAudioMixer, Display, "Output buffers initialized: Frames=%i, Channels=%i, Samples=%i, InstanceID=%d", NumOutputFrames, NumOutputChannels, NumOutputSamples, InstanceID);
+		UE_LOG(LogAudioMixer, Display, TEXT("Output buffers initialized: Frames=%i, Channels=%i, Samples=%i, InstanceID=%d"), NumOutputFrames, NumOutputChannels, NumOutputSamples, InstanceID);
 
 
 		OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
@@ -723,13 +721,11 @@ namespace Audio
 			{
 				check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
 			}
-			else
-			{
-				AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
-			}
 
 			AudioRenderThread.Reset();
 		}
+		
+		AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
 
 		if (AudioRenderEvent != nullptr)
 		{
@@ -744,6 +740,100 @@ namespace Audio
 		}
 
 		bIsGeneratingAudio = false;
+	}
+
+	void IAudioMixerPlatformInterface::SignalStopGeneratingAudio()
+	{
+		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_SignalStopGeneratingAudio, FColor::Blue);
+
+		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped)
+		{
+			AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopping;
+		}
+
+		if (AudioRenderEvent != nullptr)
+		{
+			// Make sure the thread wakes up so it can observe the Stopping state
+			AudioRenderEvent->Trigger();
+		}
+
+		StopGeneratingAudioSignalTime = FPlatformTime::Seconds();
+
+		UE_LOG(LogAudioMixer, Display, TEXT("SignalStopGeneratingAudio() called, InstanceID=%d"), InstanceID);
+	}
+
+	bool IAudioMixerPlatformInterface::TryFinishStopGeneratingAudio()
+	{
+		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_TryFinishStopGeneratingAudio, FColor::Blue);
+
+		// Check if the render thread has exited on its own.
+		// RunInternal() sets StreamState = Stopped before returning.
+		const bool bRenderThreadStopped = (AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
+
+		if (!bRenderThreadStopped)
+		{
+			// Check for timeout - if the render thread hasn't stopped in time, we abandon it
+			// rather than calling Kill(true) which would block indefinitely (WaitForSingleObject
+			// with INFINITE timeout) and recreate the same deadlock we're trying to avoid.
+			const double TimeoutSeconds = static_cast<double>(FMath::Clamp<int32>(OverrunTimeoutCVar, 500, 5000)) / 1000.0;
+			const double ElapsedSeconds = FPlatformTime::Seconds() - StopGeneratingAudioSignalTime;
+			if (ElapsedSeconds < TimeoutSeconds)
+			{
+				return false; // Still waiting for the render thread to exit
+			}
+
+			UE_LOG(LogAudioMixer, Error,
+				TEXT("TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. ")
+				TEXT("Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d"),
+				ElapsedSeconds, InstanceID);
+		}
+
+		if (AudioRenderThread.IsValid())
+		{
+			if (bRenderThreadStopped)
+			{
+				// Thread has exited - Kill returns immediately, just cleans up the handle.
+				SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_TryFinishStopGeneratingAudio_KillRenderThread, FColor::Blue);
+				AudioRenderThread->Kill(true);
+			}
+			else
+			{
+				// Thread is still running. We cannot call Kill(true) as it would block indefinitely.
+				// We cannot call Kill(false) as it closes the thread handle while the thread is still
+				// running, causing use-after-free when the thread eventually exits.
+				// Release ownership without destroying - the thread will leak but the process won't deadlock.
+				(void)AudioRenderThread.Release();
+				UE_LOG(LogAudioMixer, Warning, TEXT("TryFinishStopGeneratingAudio() leaked render thread handle to avoid deadlock. InstanceID=%d"), InstanceID);
+			}
+
+			AudioRenderThread.Reset();
+		}
+
+		AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
+
+		if (AudioRenderEvent != nullptr)
+		{
+			if (bRenderThreadStopped)
+			{
+				FPlatformProcess::ReturnSynchEventToPool(AudioRenderEvent);
+			}
+			// If the render thread is still running, it may still reference AudioRenderEvent.
+			// Don't return it to the pool - leak it to avoid use-after-free.
+			AudioRenderEvent = nullptr;
+		}
+
+		if (AudioFadeEvent != nullptr)
+		{
+			if (bRenderThreadStopped)
+			{
+				FPlatformProcess::ReturnSynchEventToPool(AudioFadeEvent);
+			}
+			// Same as above - leak rather than return to pool if thread is still running.
+			AudioFadeEvent = nullptr;
+		}
+
+		bIsGeneratingAudio = false;
+		return true;
 	}
 
 	void IAudioMixerPlatformInterface::Tick()
@@ -768,7 +858,7 @@ namespace Audio
 
 	uint32 IAudioMixerPlatformInterface::RunInternal()
 	{
-		UE_LOGF(LogAudioMixer, Display, "Starting AudioMixerPlatformInterface::RunInternal(), InstanceID=%d", InstanceID);
+		UE_LOG(LogAudioMixer, Display, TEXT("Starting AudioMixerPlatformInterface::RunInternal(), InstanceID=%d"), InstanceID);
 
 		// Lets prime and submit the first buffer (which is going to be the buffer underrun buffer)
 		int32 NumSamplesPopped;
@@ -797,7 +887,7 @@ namespace Audio
 				RequestDeviceSwap(TEXT(""), /* force */true, TEXT("AudioMixerPlatformInterface. Timeout waiting for h/w."));
 
 				const float TimeWaited = FPlatformTime::Seconds() - WaitStartTime;
-				UE_LOGF(LogAudioMixer, Warning, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d", TimeWaited,InstanceID);
+				UE_LOG(LogAudioMixer, Warning, TEXT("AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d"), TimeWaited,InstanceID);
 			}
 		}
 
@@ -830,99 +920,9 @@ namespace Audio
 		return ReturnVal;
 	}
 
-	/** The default channel orderings to use when using pro audio interfaces while still supporting surround sound. */
-	static EAudioMixerChannel::Type DefaultChannelOrder[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
-
-	static void InitializeDefaultChannelOrder()
-	{
-		static bool bInitialized = false;
-		if (bInitialized)
-		{
-			return;
-		}
-
-		bInitialized = true;
-
-		// Create a hard-coded default channel order
-		check(UE_ARRAY_COUNT(DefaultChannelOrder) == AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-		DefaultChannelOrder[0] = EAudioMixerChannel::FrontLeft;
-		DefaultChannelOrder[1] = EAudioMixerChannel::FrontRight;
-		DefaultChannelOrder[2] = EAudioMixerChannel::FrontCenter;
-		DefaultChannelOrder[3] = EAudioMixerChannel::LowFrequency;
-		DefaultChannelOrder[4] = EAudioMixerChannel::SideLeft;
-		DefaultChannelOrder[5] = EAudioMixerChannel::SideRight;
-		DefaultChannelOrder[6] = EAudioMixerChannel::BackLeft;
-		DefaultChannelOrder[7] = EAudioMixerChannel::BackRight;
-
-		bool bOverridden = false;
-		EAudioMixerChannel::Type ChannelMapOverride[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
-		for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-		{
-			ChannelMapOverride[i] = DefaultChannelOrder[i];
-		}
-
-		// Now check the ini file to see if this is overridden
-		for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-		{
-			int32 ChannelPositionOverride = 0;
-
-			const TCHAR* ChannelName = EAudioMixerChannel::ToString(DefaultChannelOrder[i]);
-			if (GConfig->GetInt(TEXT("AudioDefaultChannelOrder"), ChannelName, ChannelPositionOverride, GEngineIni))
-			{
-				if (ChannelPositionOverride >= 0 && ChannelPositionOverride < AUDIO_MIXER_MAX_OUTPUT_CHANNELS)
-				{
-					bOverridden = true;
-					ChannelMapOverride[ChannelPositionOverride] = DefaultChannelOrder[i];
-				}
-				else
-				{
-					UE_LOGF(LogAudioMixer, Error, "Invalid channel index '%d' in AudioDefaultChannelOrder in ini file.", i);
-					bOverridden = false;
-					break;
-				}
-			}
-		}
-
-		// Now validate that there's no duplicates.
-		if (bOverridden)
-		{
-			bool bIsValid = true;
-			for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-			{
-				for (int32 j = 0; j < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++j)
-				{
-					if (j != i && ChannelMapOverride[j] == ChannelMapOverride[i])
-					{
-						bIsValid = false;
-						break;
-					}
-				}
-			}
-
-			if (!bIsValid)
-			{
-				UE_LOGF(LogAudioMixer, Error, "Invalid channel index or duplicate entries in AudioDefaultChannelOrder in ini file.");
-			}
-			else
-			{
-				for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-				{
-					DefaultChannelOrder[i] = ChannelMapOverride[i];
-				}
-			}
-		}
-	}
-
 	bool IAudioMixerPlatformInterface::GetChannelTypeAtIndex(const int32 Index, EAudioMixerChannel::Type& OutType)
 	{
-		InitializeDefaultChannelOrder();
-
-		if (Index >= 0 && Index < AUDIO_MIXER_MAX_OUTPUT_CHANNELS)
-		{
-			OutType = DefaultChannelOrder[Index];
-			return true;
-		}
-		return false;
+		return ChannelUtils::GetChannelTypeAtIndex(Index, OutType);
 	}
 
 	bool IAudioMixer::ShouldUseThreadedDeviceSwap()
@@ -954,20 +954,33 @@ namespace Audio
 
 	bool FAudioMixerPlatformSwappable::RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason)
 	{
-		if (!AllowDeviceSwap(bInForce))
+		// This critical section protects that device swap context below.
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
+		// If the render thread is being stopped for a device swap, we cannot set StreamState to
+		// SwappingDevice (it would overwrite the Stopping state the render thread needs to see).
+		// Defer the request so it can be replayed after the current swap completes.
+		if (bWaitingForRenderThreadStop)
 		{
-			UE_LOGF(LogAudioMixer, Display, "NOT-ALLOWING attempt to swap audio render device to new device: '%ls', because: '%ls', force=%d",
-				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-				InReason ? InReason : TEXT("None specified"),
-				(int32)bInForce
-			);
+			if (bInForce)
+			{
+				DeferredDeviceSwapId = DeviceID;
+				DeferredDeviceSwapReason = InReason ? InReason : TEXT("None specified");
+				UE_LOG(LogAudioMixer, Display, TEXT("Deferring force device swap request to '%s' (reason: '%s') until render thread stops."),
+					!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
+					*DeferredDeviceSwapReason
+				);
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Display, TEXT("Ignoring non-force device swap request, waiting for render thread to stop from previous swap."));
+			}
 			return false;
 		}
 
-		// This critical section protects that device swap context below.
-		if (DeviceSwapCriticalSection.TryLock())
+		if (AllowDeviceSwap(bInForce))
 		{
-			UE_LOGF(LogAudioMixer, Display, "Attempt to swap audio render device to new device: '%ls', because: '%ls', force=%d",
+			UE_LOG(LogAudioMixer, Display, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
 				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
 				InReason ? InReason : TEXT("None specified"),
 				(int32)bInForce
@@ -978,17 +991,17 @@ namespace Audio
 			{
 				// Set the flag indicating we wish to begin a device swap
 				AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+				return true;
 			}
-		
-			DeviceSwapCriticalSection.Unlock();
-
-			return true;
 		}
-		
-		UE_LOGF(LogAudioMixer, Display, "Dropping device swap request; device: '%ls', because: '%ls', force=%d",
-		       !DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-		       InReason ? InReason : TEXT("None specified"),
-		       (int32)bInForce);
+		else
+		{
+			UE_LOG(LogAudioMixer, Display, TEXT("NOT-ALLOWING attempt to swap audio render device to new device: '%s', because: '%s', force=%d [normal if occurring while suspended on consoles or if force=false and another swap is in-flight]"),
+				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
+				InReason ? InReason : TEXT("None specified"),
+				(int32)bInForce
+			);
+		}
 
 		return false;
 	}
@@ -1020,21 +1033,24 @@ namespace Audio
 
 		if (!IsInitialized())
 		{
-			UE_LOGF(LogAudioMixer, Display, "Unable to device swap until backend is initialized.");
-			return false;
-		}
-		
-		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap.
-		if (ActiveDeviceSwap.IsValid())
-		{
-			UE_LOGF(LogAudioMixer, Display, "Ignoring device swap request, swap already requested.");
+			UE_LOG(LogAudioMixer, Display, TEXT("Unable to device swap until backend is initialized."));
 			return false;
 		}
 
-		// Only device swap if the audio device is running
-		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Running)
+		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap unless
+		// bInForceSwap is true, in which case we'll replace the existing request.
+		if (ActiveDeviceSwap.IsValid() && !bInForceSwap)
 		{
-			UE_LOGF(LogAudioMixer, Display, "Ignoring device swap request, AudioStreamInfo.StreamState: %d", AudioStreamInfo.StreamState.load());
+			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, swap already requested. bInForceSwap: %d"), bInForceSwap);
+			return false;
+		}
+
+		// Only device swap if the audio device is running, stopped or mid-swap
+		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Running && 
+			AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped &&
+			AudioStreamInfo.StreamState != EAudioOutputStreamState::SwappingDevice)
+		{
+			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, AudioStreamInfo.StreamState: %d"), AudioStreamInfo.StreamState.load());
 			return false;
 		}
 
@@ -1042,7 +1058,7 @@ namespace Audio
 		static constexpr double MinSwapTimeSeconds = 10.0 / 1000.0;
 		if (TimeDelta <= MinSwapTimeSeconds && !bInForceSwap)
 		{
-			UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::AllowDeviceSwap ignoring device swap due to rate-limit; LastDeviceSwapTime: %f CurrentTime: %f", LastDeviceSwapTime, CurrentTime);
+			UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::AllowDeviceSwap ignoring device swap due to rate-limit; LastDeviceSwapTime: %f CurrentTime: %f"), LastDeviceSwapTime, CurrentTime);
 			return false;
 		}
 
@@ -1054,50 +1070,86 @@ namespace Audio
 		bool bDidStopGeneratingAudio = false;
 		SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap, FColor::Blue);
 
-		// Because this is called every tick, utilize the check-lock-check patter to avoid
+		// Phase 2: If we previously signaled the render thread to stop, check if it's done.
+		// This is checked first so that the swap completes as soon as the render thread exits.
+		if (bWaitingForRenderThreadStop)
+		{
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+
+			if (!TryFinishStopGeneratingAudio())
+			{
+				return false; // Still waiting for render thread to exit
+			}
+
+			// Render thread has stopped — proceed with swap completion
+			bWaitingForRenderThreadStop = false;
+			bDidStopGeneratingAudio = true;
+
+			if (!PostDeviceSwap())
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed"));
+			}
+
+			// If a force swap was requested while we were waiting, replay it now that
+			// the render thread is stopped and the previous swap is complete.
+			if (DeferredDeviceSwapId.IsSet())
+			{
+				FString ReplayDeviceId = MoveTemp(DeferredDeviceSwapId.GetValue());
+				FString ReplayReason = MoveTemp(DeferredDeviceSwapReason);
+				DeferredDeviceSwapId.Reset();
+
+				UE_LOG(LogAudioMixer, Display, TEXT("Replaying deferred device swap to '%s' (reason: '%s')"),
+					!ReplayDeviceId.IsEmpty() ? *ReplayDeviceId : TEXT("[System Default]"),
+					*ReplayReason);
+
+				// This is safe now — bWaitingForRenderThreadStop is false and StreamState is Stopped,
+				// so RequestDeviceSwap can set StreamState to SwappingDevice without conflict.
+				RequestDeviceSwap(ReplayDeviceId, /*bInForce*/ true, *ReplayReason);
+			}
+
+			return bDidStopGeneratingAudio;
+		}
+
+		// Phase 1: Check-lock-check pattern for starting or completing async swap.
+		// Because this is called every tick, utilize the check-lock-check pattern to avoid
 		// unnecessary locking.
 		if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice || ActiveDeviceSwap.IsValid())
 		{
-			// Lock and verify this device is still running. 
+			// Lock and verify this device is still running.
 			FScopeLock Lock(&DeviceSwapCriticalSection);
-			
+
 			// Check the stream state again now that the lock is acquired in case the device is being closed down
 			EAudioOutputStreamState::Type StreamState = AudioStreamInfo.StreamState;
-			
+
 			// Start a job?
 			if (StreamState == EAudioOutputStreamState::SwappingDevice && !ActiveDeviceSwap.IsValid())
 			{
 				SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_StartAsyncSwap, FColor::Blue);
-				
+
 				if (!PreDeviceSwap())
 				{
-					UE_LOGF(LogAudioMixer, Display, "FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed");
+					UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed"));
 					return bDidStopGeneratingAudio;
 				}
-				
+
 				EnqueueAsyncDeviceSwap();
 			}
-			else
+			else if (ActiveDeviceSwap.IsReady())
 			{
-				if (ActiveDeviceSwap.IsReady())  // Finished?
+				// Async swap finished — signal the render thread to stop without blocking.
+				// We return false this tick so that the audio thread releases back to the task pool,
+				// which breaks a potential deadlock where StopGeneratingAudio()->Kill() blocks on the
+				// render thread while the render thread is blocked in Task.Wait() waiting for task
+				// workers that can't run because this thread is blocked.
+				SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_SignalStop, FColor::Blue);
+
+				if (bIsUsingNullDevice)
 				{
-					SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_FinishedJobSwitchOver, FColor::Blue);
-					const FDeviceSwapResult* DeviceSwapResult = GetDeviceSwapResult();
-					
-					if (bIsUsingNullDevice)
-					{
-						StopRunningNullDevice();
-					}
-
-					StopGeneratingAudio();
-					bDidStopGeneratingAudio = true;
-
-					if (!PostDeviceSwap())
-					{
-						UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed");
-						return bDidStopGeneratingAudio;
-					}
+					StopRunningNullDevice();
 				}
+
+				SignalStopGeneratingAudio();
+				bWaitingForRenderThreadStop = true;
 			}
 		}
 
@@ -1113,7 +1165,7 @@ namespace Audio
 
 		if (!PreDeviceSwap())
 		{
-			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice PreDeviceSwap() failed");
+			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice PreDeviceSwap() failed"));
 			return bDidStopGeneratingAudio;
 		}
 
@@ -1136,7 +1188,7 @@ namespace Audio
 		
 		if (!PostDeviceSwap())
 		{
-			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice CompleteDeviceSwap() failed");
+			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice CompleteDeviceSwap() failed"));
 			return bDidStopGeneratingAudio;
 		}
 		
@@ -1146,7 +1198,8 @@ namespace Audio
 	void FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice()
 	{
 		SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_ResumePlaybackOnNewDevice, FColor::Blue);
-		
+		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice - resuming audio on new device: '%s'"), *AudioStreamInfo.DeviceInfo.Name);
+
 		int32 NumSamplesPopped = 0;
 		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);
 		SubmitBuffer(PoppedAudio.GetData());

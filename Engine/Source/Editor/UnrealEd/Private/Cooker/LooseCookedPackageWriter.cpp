@@ -336,7 +336,7 @@ void FLooseCookedPackageWriter::EndCook(const FCookInfo& Info)
 		}
 		else
 		{
-			UE_LOGF(LogSavePackage, Error, "Failed saving package store manifest file '%ls'", *PackageStoreManifestFilePath);
+			UE_LOG(LogSavePackage, Error, TEXT("Failed saving package store manifest file '%s'"), *PackageStoreManifestFilePath);
 		}
 	}
 }
@@ -575,7 +575,7 @@ bool FLooseCookedPackageWriter::TryReadMPCookMessageForPackage(FName PackageName
 			}
 			if (bAlreadyExisted)
 			{
-				UE_LOGF(LogSavePackage, Error, "FLooseCookedPackageWriter encountered the same package twice in a cook! (%ls)",
+				UE_LOG(LogSavePackage, Error, TEXT("FLooseCookedPackageWriter encountered the same package twice in a cook! (%s)"),
 					*PackageName.ToString());
 			}
 		}

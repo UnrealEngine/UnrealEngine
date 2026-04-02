@@ -1089,7 +1089,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateGraphTrack(const FReport
 		const double MaxValue = GraphConfig.MaxY * 1024.0 * 1024.0;
 		GraphTrack->SetDefaultValueRange(MinValue, MaxValue);
 
-		UE_LOGF(LogMemoryProfiler, Log, "[Memory] Created graph \"%ls\" (H=%.1f%ls, MainStat=%ls, Stats=%ls)",
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[Memory] Created graph \"%s\" (H=%.1f%s, MainStat=%s, Stats=%s)"),
 			*ReportTypeGraphConfig.Title,
 			GraphTrack->GetHeight(),
 			GraphConfig.bStacked ? TEXT(", stacked") : TEXT(""),

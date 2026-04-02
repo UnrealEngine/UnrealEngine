@@ -7,9 +7,9 @@
 #include "AudioAnalytics.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDeviceNotificationSubsystem.h"
+#include "AudioMixerGeneratorSource.h"
 #include "AudioMixerSource.h"
 #include "AudioMixerSourceManager.h"
-#include "AudioMixerSourceDecode.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioPluginUtilities.h"
@@ -135,7 +135,41 @@ FAutoConsoleVariableRef CVarSubmixBufferListenerForceRegistration(
 	TEXT("If true, will force register the referenced submix when Registering a Submix Buffer Listener."),
 	ECVF_Default);
 
+static int32 AudioMixerGeneratorSourcesCVar = 0;
+FAutoConsoleVariableRef CVarAudioMixerGeneratorSources(
+	TEXT("au.NumGeneratorSources"),
+	AudioMixerGeneratorSourcesCVar,
+	TEXT("Sets number of generator sources available in the AudioMixer."),
+	ECVF_Default);
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+
+#if !WITH_EDITOR
+UE_TRACE_EVENT_BEGIN(Audio, MainSubmixLoaded)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, MainSubmixTruePeakMaxValue)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float, TruePeakMaxValueDb)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, MainSubmixLKFSValues)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float, LongTermLoudness)
+	UE_TRACE_EVENT_FIELD(float, ShortTermLoudness)
+	UE_TRACE_EVENT_FIELD(float, MomentaryLoudness)
+	UE_TRACE_EVENT_FIELD(float, LoudnessRangeLowerBound)
+	UE_TRACE_EVENT_FIELD(float, LoudnessRangeUpperBound)
+UE_TRACE_EVENT_END()
+#endif // !WITH_EDITOR
 
 UE_TRACE_EVENT_BEGIN(Audio, SubmixAlivePing)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
@@ -387,6 +421,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerDevice::OnTraceStarted);
+		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FMixerDevice::OnTraceStopped);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
@@ -396,6 +431,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Shutdown all pending clock events, as they may have references to 
@@ -417,6 +453,159 @@ namespace Audio
 	{
 		SendSubmixesAlivePing();
 	}
+
+	void FMixerDevice::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+		// Auto-Disable output metering
+		Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
+		{
+			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			if (Submix.IsValid() && Submix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(Submix->GetId()))
+			{
+				FAudioThread::RunCommandOnAudioThread([this, Submix]()
+				{
+					StopSubmixEnvelopeFollowing(Submix);
+				});
+			}
+		});
+
+		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+		{
+			if (RequiredSubmix.IsValid() && RequiredSubmix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(RequiredSubmix->GetId()))
+			{
+				FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+				{
+					StopSubmixEnvelopeFollowing(RequiredSubmix);
+				});
+			}
+		}
+
+		SubmixesWithAutoEnvelopeFollowers.Reset();
+	}
+
+#if !WITH_EDITOR
+	void FMixerDevice::InitializeMainSubmixTruePeakEnvelopeFollower(int32 InSampleRate, int32 InNumChannels, int32 InNumSamples)
+	{
+		MainSubmixTruePeakEnvelopeFollower = MakeUnique<FEnvelopeFollower>(
+			FEnvelopeFollowerInitParams{
+				.SampleRate = static_cast<float>(InSampleRate),
+				.NumChannels = InNumChannels,
+				.AttackTimeMsec = 0.0f,
+				.ReleaseTimeMsec = 0.0f,
+				.Mode = EPeakMode::TruePeak,
+				.bIsAnalog = false,
+			});
+		
+		MainSubmixTruePeakOutputEnvelope.SetNumUninitialized(InNumSamples);
+	}
+
+	void FMixerDevice::InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels)
+	{
+		FLKFSAnalyzerSettings LKFSAnalyzerSettings;
+		LKFSAnalyzerSettings.IntegratedLoudnessDuration = 1800.0f; // 30 minutes
+		LKFSAnalyzerSettings.bCalculateOverallLoudnessRange = true;
+
+		MainSubmixLKFSAnalyzer = MakeUnique<FLKFSAnalyzer>(InNumChannels, static_cast<float>(InSampleRate), LKFSAnalyzerSettings);
+	}
+
+	void FMixerDevice::SendMainSubmixLoadedMessage()
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		const FMixerSubmixPtr MainSubmixPtr = GetMainSubmix().Pin();
+		if (!MainSubmixPtr.IsValid())
+		{
+			return;
+		}
+
+		UE_TRACE_LOG(Audio, MainSubmixLoaded, AudioMixerChannel)
+			<< MainSubmixLoaded.DeviceId(DeviceID)
+			<< MainSubmixLoaded.SubmixId(GetTypeHash(MainSubmixPtr->GetPathName()))
+			<< MainSubmixLoaded.Timestamp(FPlatformTime::Cycles64());
+	}
+
+	void FMixerDevice::UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer)
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		const FMixerSubmixPtr MainSubmixPtr = GetMainSubmix().Pin();
+		if (!MainSubmixPtr.IsValid())
+		{
+			return;
+		}
+
+		if (!MainSubmixTruePeakEnvelopeFollower.IsValid())
+		{
+			return;
+		}
+
+		MainSubmixTruePeakEnvelopeFollower->ProcessAudio(InMainSubmixAudioBuffer.GetData(), PlatformSettings.CallbackBufferFrameSize, MainSubmixTruePeakOutputEnvelope.GetData());
+		
+		const float* MainSubmixTruePeakMaxValuePtr = Algo::MaxElement(MainSubmixTruePeakOutputEnvelope);
+		const float MainSubmixTruePeakMaxValueDb   = MainSubmixTruePeakMaxValuePtr ? ConvertToDecibels(*MainSubmixTruePeakMaxValuePtr) : MIN_VOLUME_DECIBELS;
+
+		UE_TRACE_LOG(Audio, MainSubmixTruePeakMaxValue, AudioMixerChannel)
+			<< MainSubmixTruePeakMaxValue.DeviceId(DeviceID)
+			<< MainSubmixTruePeakMaxValue.SubmixId(GetTypeHash(MainSubmixPtr->GetPathName()))
+			<< MainSubmixTruePeakMaxValue.Timestamp(FPlatformTime::Cycles64())
+			<< MainSubmixTruePeakMaxValue.TruePeakMaxValueDb(MainSubmixTruePeakMaxValueDb);
+	}
+
+	void FMixerDevice::UpdateAndSendMainSubmixLKFSValuesMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer)
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		const FMixerSubmixPtr MainSubmixPtr = GetMainSubmix().Pin();
+		if (!MainSubmixPtr.IsValid())
+		{
+			return;
+		}
+
+		if (!MainSubmixLKFSAnalyzer.IsValid())
+		{
+			return;
+		}
+
+		MainSubmixLKFSAnalyzer->Analyze(InMainSubmixAudioBuffer, MainSubmixLKFSAnalyzerResults);
+
+		const TArray<FLKFSResult>& OverallLKFSArray = MainSubmixLKFSAnalyzerResults.GetLoudnessResults();
+		if (OverallLKFSArray.Num() > 0)
+		{
+			const FLKFSResult& LatestLKFSResult = OverallLKFSArray[OverallLKFSArray.Num() - 1];
+
+			float LoudnessRangeLowerBound = 0.0f;
+			float LoudnessRangeUpperBound = 0.0f;
+
+			if (LatestLKFSResult.LoudnessRange.IsSet())
+			{
+				LoudnessRangeLowerBound = LatestLKFSResult.LoudnessRange.GetValue().Min;
+				LoudnessRangeUpperBound = LatestLKFSResult.LoudnessRange.GetValue().Max;
+			}
+
+			UE_TRACE_LOG(Audio, MainSubmixLKFSValues, AudioMixerChannel)
+				<< MainSubmixLKFSValues.DeviceId(DeviceID)
+				<< MainSubmixLKFSValues.SubmixId(GetTypeHash(MainSubmixPtr->GetPathName()))
+				<< MainSubmixLKFSValues.Timestamp(FPlatformTime::Cycles64())
+				<< MainSubmixLKFSValues.LongTermLoudness(LatestLKFSResult.GatedLoudness)
+				<< MainSubmixLKFSValues.ShortTermLoudness(LatestLKFSResult.ShortTermLoudness)
+				<< MainSubmixLKFSValues.MomentaryLoudness(LatestLKFSResult.Loudness)
+				<< MainSubmixLKFSValues.LoudnessRangeLowerBound(LoudnessRangeLowerBound)
+				<< MainSubmixLKFSValues.LoudnessRangeUpperBound(LoudnessRangeUpperBound);
+		}
+	}
+#endif // !WITH_EDITOR
 
 	void FMixerDevice::SendSubmixesAlivePing()
 	{
@@ -451,6 +640,8 @@ namespace Audio
 				}
 			}
 		}
+
+		AutomaticallyStartSubmixEnvelopeFollowers();
 	}
 
 	void FMixerDevice::UpdateSubmixesAlivePingTime()
@@ -466,7 +657,7 @@ namespace Audio
 
 	void FMixerDevice::SendSubmixesSendLevelTraceMessages()
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 		if (bChannelEnabled)
 		{
 			auto TraceSubmixToSubmixSendMessage = [this](const FMixerSubmixPtr& InSubmix)
@@ -544,10 +735,40 @@ namespace Audio
 
 		if (InStartSubmixEnvelopeFollowerCVar)
 		{
-			FAudioThread::RunCommandOnAudioThread([this, SubmixName = InStartSubmixEnvelopeFollowerCVar->GetString()]()
+			const FString SubmixName = InStartSubmixEnvelopeFollowerCVar->GetString();
+			if (!SubmixesWithCVarEnvelopeFollowers.Contains(SubmixName))
 			{
-				StartSubmixEnvelopeFollowerFromCVar(SubmixName);
-			});
+				Submixes.Iterate([this, &SubmixName](const FSubmixMap::FPair& SubmixPair)
+				{
+					const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+					if (Submix.IsValid() && Submix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StartSubmixEnvelopeFollowing(Submix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+					}
+				});
+
+				for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+				{
+					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StartSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+					}
+				}
+
+				SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+			}
+			
 		}
 	}
 
@@ -557,59 +778,106 @@ namespace Audio
 
 		if (InStopSubmixEnvelopeFollowerCVar)
 		{
-			FAudioThread::RunCommandOnAudioThread([this, SubmixName = InStopSubmixEnvelopeFollowerCVar->GetString()]()
+			const FString SubmixName = InStopSubmixEnvelopeFollowerCVar->GetString();
+			if (SubmixesWithCVarEnvelopeFollowers.Contains(SubmixName))
 			{
-				StopSubmixEnvelopeFollowerFromCVar(SubmixName);
-			});
+				Submixes.Iterate([this, &SubmixName](const FSubmixMap::FPair& SubmixPair)
+				{
+					const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+					if (Submix.IsValid() && Submix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StopSubmixEnvelopeFollowing(Submix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+					}
+				});
+
+				for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+				{
+					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StopSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+					}
+				}
+			}
 		}
 	}
 
-	void FMixerDevice::StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+	void FMixerDevice::StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
 	{
 		ensure(IsInAudioThread());
+
+		if (!InSubmix || !InSubmix->IsOwnerValid())
+		{
+			return;
+		}
 
 		// Attack/Release default times used in USoundSubmix constructor
-		constexpr int32 AttackTime  = 10;
+		constexpr int32 AttackTime = 10;
 		constexpr int32 ReleaseTime = 500;
 
-		Submixes.Iterate([this, &InSubmixName, AttackTime, ReleaseTime](const FSubmixMap::FPair& SubmixPair)
-		{
-			const FMixerSubmixPtr& Submix = SubmixPair.Value;
-
-			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
-			{
-				Submix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
-			}
-		});
-
-		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
-		{
-			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
-			{
-				RequiredSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
-			}
-		}
+		InSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
 	}
 
-	void FMixerDevice::StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+	void FMixerDevice::StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
 	{
 		ensure(IsInAudioThread());
 
-		Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
+		if (!InSubmix || !InSubmix->IsOwnerValid() || !InSubmix->bIsEnvelopeFollowing)
 		{
-			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			return;
+		}
 
-			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
-			{
-				Submix->StopEnvelopeFollowing();
-			}
-		});
+		InSubmix->StopEnvelopeFollowing();
+	}
 
-		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+	void FMixerDevice::AutomaticallyStartSubmixEnvelopeFollowers()
+	{
+		const bool bAudioMixerChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (bAudioMixerChannelEnabled)
 		{
-			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
+			// Auto-Enable output metering
+			Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
 			{
-				RequiredSubmix->StopEnvelopeFollowing();
+				const FMixerSubmixPtr& Submix = SubmixPair.Value;
+				if (Submix.IsValid())
+				{
+					const uint32 SubmixID = Submix->GetId();
+					if (!SubmixesWithAutoEnvelopeFollowers.Contains(SubmixID))
+					{
+						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
+						
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StartSubmixEnvelopeFollowing(Submix);
+						});
+					}
+				}
+			});
+
+			for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+			{
+				if (RequiredSubmix.IsValid())
+				{
+					const uint32 SubmixID = RequiredSubmix->GetId();
+					if (!SubmixesWithAutoEnvelopeFollowers.Contains(SubmixID))
+					{
+						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StartSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+					}
+				}
 			}
 		}
 	}
@@ -784,13 +1052,13 @@ namespace Audio
 
 		if (AudioMixerPlatform && AudioMixerPlatform->InitializeHardware())
 		{
-			UE_LOGF(LogAudioMixer, Display, "Initializing audio mixer using platform API: '%ls'", *AudioMixerPlatform->GetPlatformApi());
+			UE_LOG(LogAudioMixer, Display, TEXT("Initializing audio mixer using platform API: '%s'"), *AudioMixerPlatform->GetPlatformApi());
 
 			// Issue a log if the audio engine will be muted.
 #if !UE_BUILD_SHIPPING
 			if (bMuteAudioCVar || FApp::IsAudioMuted())
 			{
-				UE_LOGF(LogAudioMixer, Display, "Audio output will be muted. If this not intentional, check for au.MuteAudio cvar or -muteaudio command line.");
+				UE_LOG(LogAudioMixer, Display, TEXT("Audio output will be muted. If this not intentional, check for au.MuteAudio cvar or -muteaudio command line."));
 			}
 #endif // !UE_BUILD_SHIPPING
 
@@ -866,13 +1134,14 @@ namespace Audio
 			{
 				// Get the platform device info we're using
 				PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
-				UE_LOGF(LogAudioMixer, Display, "Using Audio Hardware Device %ls", *PlatformInfo.Name);
+				UE_LOG(LogAudioMixer, Display, TEXT("Using Audio Hardware Device %s"), *PlatformInfo.Name);
 
 				// Initialize some data that depends on speaker configuration, etc.
 				InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
 
 				FSourceManagerInitParams SourceManagerInitParams;
 				SourceManagerInitParams.NumSources = GetMaxSources();
+				SourceManagerInitParams.NumGeneratorSources = AudioMixerGeneratorSourcesCVar;
 
 				AudioClock = 0.0;
 				AudioClockDelta = (double)OpenStreamParams.NumFrames / OpenStreamParams.SampleRate;
@@ -917,6 +1186,14 @@ namespace Audio
 				InitSoundSubmixes();
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+
+#if !WITH_EDITOR
+				const int32 NumSamples = PlatformInfo.NumChannels * PlatformSettings.CallbackBufferFrameSize;
+
+				InitializeMainSubmixTruePeakEnvelopeFollower(PlatformSettings.SampleRate, PlatformInfo.NumChannels, NumSamples);
+				InitializeMainSubmixLKFSAnalyzer(PlatformSettings.SampleRate, PlatformInfo.NumChannels);
+#endif // !WITH_EDITOR
+
 				RegisterSubmixEnvelopeFollowerCVars();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -926,9 +1203,6 @@ namespace Audio
 				AudioThreadTimingData.StartTime = FPlatformTime::Seconds();
 				AudioThreadTimingData.AudioThreadTime = 0.0;
 				AudioThreadTimingData.AudioRenderThreadTime = 0.0;
-
-				// Create synchronized Audio Task Queue for this device...
-				CreateSynchronizedAudioTaskQueue((Audio::AudioTaskQueueId)DeviceID);
 
 				Audio::Analytics::RecordEvent_Usage(TEXT("ProjectSettings"), MakeAnalyticsEventAttributeArray(
 					TEXT("SampleRate"), PlatformSettings.SampleRate,
@@ -943,7 +1217,7 @@ namespace Audio
 		}
 		else if (AudioMixerPlatform)
 		{
-			UE_LOGF(LogAudioMixer, Warning, "Failed to initialize audio mixer for platform API: '%ls'", *AudioMixerPlatform->GetPlatformApi());
+			UE_LOG(LogAudioMixer, Warning, TEXT("Failed to initialize audio mixer for platform API: '%s'"), *AudioMixerPlatform->GetPlatformApi());
 		}
 
 		return false;
@@ -980,8 +1254,6 @@ namespace Audio
 				UnregisterSoundSubmix(*It, true);
 			}
 			
-			// Destroy the synchronized Audio Task Queue for this device
-			DestroySynchronizedAudioTaskQueue((Audio::AudioTaskQueueId)DeviceID);
 		}
 		
 		// reset all the sound effect presets loaded
@@ -1002,6 +1274,11 @@ namespace Audio
 			AudioMixerPlatform->CloseAudioStream();
 			AudioMixerPlatform->TeardownHardware();
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+		MainSubmixTruePeakEnvelopeFollower.Reset();
+		MainSubmixLKFSAnalyzer.Reset();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
 
 		// Reset existing submixes if they exist
 		RequiredSubmixInstances.Reset();
@@ -1029,55 +1306,68 @@ namespace Audio
 		LLM_SCOPE(ELLMTag::AudioMixer);
 
 		// If we're in editor, re-query these in case they changed. 
-		if (GIsEditor)
+#if WITH_EDITOR
 		{
 			const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
-			MonoChannelUpmixMethod = AudioSettings->MonoChannelUpmixMethod;
 			PanningMethod = AudioSettings->PanningMethod;
 		}
+#endif
 
 		SourceManager->Update();
 
+		if (SourceManager->CheckAndResetHardwareCallbackStallFlag())
+		{
+			// This is a foreground thread check if we are not receiving hardware callbacks. 
+			AudioMixerPlatform->RequestDeviceSwap(TEXT(""), /* force */true, TEXT("FMixerDevice::UpdateHardware(). Force device swap because hardware has stalled."));
+		}
+
 		AudioMixerPlatform->OnHardwareUpdate();
 
-		if (AudioMixerPlatform->CheckAudioDeviceChange())
+		// Device swaps span multiple calls beginning with CheckAudioDeviceChange() and ending with
+		// ResumePlaybackOnNewDevice(). We protect the associated resources by locking and unlocking around
+		// the entire call chain.
 		{
-			// Get the platform device info we're using
-			PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
+			FScopedDeviceSwapLock Lock(AudioMixerPlatform);
 
-			// Initialize some data that depends on speaker configuration, etc.
-			InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
-
-			// Update the channel device count in case it changed
-			SourceManager->UpdateDeviceChannelCount(PlatformInfo.NumChannels);
-
-			// Reset rendering thread ID to this thread ID so that commands can
-			// be flushed. Audio Rendering Thread ID will be reset again in call
-			// to FMixerDevice::OnProcessAudio
-			ResetAudioRenderingThreadId();
-			
-			// Cache the audio platform thread id for debugging purposes. This is
-			// an attempt to narrow down the causes of UE-209237. The theory is
-			// that the there are multiple threads attempting to run audio rendering
-			// commands. To catch the issue we attempt to cache the thread id before
-			// running audio rendering commands. We then check that the thread id
-			// has not changed for the duration that render thread commands have 
-			// run.
-			std::atomic<int32> CurrentAudioPlatformThreadId = AudioPlatformThreadId.load();
-
-			// Force source manager to incorporate device channel count change.
-			FlushAudioRenderingCommands(true /* bPumpSynchronously */);
-
-			if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
+			if (AudioMixerPlatform->CheckAudioDeviceChange())
 			{
-				AudioDeviceNotifSubsystem->OnDeviceSwitched(PlatformInfo.DeviceId);
+				// Get the platform device info we're using
+				PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
+
+				// Initialize some data that depends on speaker configuration, etc.
+				InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
+
+				// Update the channel device count in case it changed
+				SourceManager->UpdateDeviceChannelCount(PlatformInfo.NumChannels);
+
+				// Reset rendering thread ID to this thread ID so that commands can
+				// be flushed. Audio Rendering Thread ID will be reset again in call
+				// to FMixerDevice::OnProcessAudio
+				ResetAudioRenderingThreadId();
+
+				// Cache the audio platform thread id for debugging purposes. This is
+				// an attempt to narrow down the causes of UE-209237. The theory is
+				// that the there are multiple threads attempting to run audio rendering
+				// commands. To catch the issue we attempt to cache the thread id before
+				// running audio rendering commands. We then check that the thread id
+				// has not changed for the duration that render thread commands have 
+				// run.
+				std::atomic<int32> CurrentAudioPlatformThreadId = AudioPlatformThreadId.load();
+
+				// Force source manager to incorporate device channel count change.
+				FlushAudioRenderingCommands(true /* bPumpSynchronously */);
+
+				if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
+				{
+					AudioDeviceNotifSubsystem->OnDeviceSwitched(PlatformInfo.DeviceId);
+				}
+
+				// Related to earlier mention of UE-209237
+				UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
+
+				// Audio rendering was suspended in CheckAudioDeviceChange if it changed.
+				AudioMixerPlatform->ResumePlaybackOnNewDevice();
 			}
-
-			// Related to earlier mention of UE-209237
-			UE_CLOGF(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, "Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state.", CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
-
-			// Audio rendering was suspended in CheckAudioDeviceChange if it changed.
-			AudioMixerPlatform->ResumePlaybackOnNewDevice();
 		}
 
 		// Device must be initialized prior to call as submix graph may not be ready yet otherwise.
@@ -1305,6 +1595,12 @@ namespace Audio
 		UpdateAudioClock();
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+
+#if !WITH_EDITOR
+		UpdateAndSendMainSubmixTruePeakMaxValueMessage(Output);
+		UpdateAndSendMainSubmixLKFSValuesMessage(Output);
+#endif // !WITH_EDITOR
+		
 		UpdateSubmixesAlivePingTime();
 		SendSubmixesSendLevelTraceMessages();
 #endif //UE_AUDIO_PROFILERTRACE_ENABLED
@@ -1312,11 +1608,8 @@ namespace Audio
 		// notify interested parties
 		NotifyAudioDevicePostRender(RenderInfo);
 
-		KickQueuedTasks((Audio::AudioTaskQueueId)DeviceID);
-
-
 		// Related to earlier mention of UE-209237
-		UE_CLOGF(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, "Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state.", CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
+		UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
 
 
 		return true;
@@ -1390,15 +1683,14 @@ namespace Audio
 
 			InObjectPath = FString::Printf(TEXT("%s/%s.%s"), *EngineSubmixDir, *InDefaultName, *InDefaultName);
 			NewSubmix = Cast<USoundSubmix>(InObjectPath.TryLoad());
-			UE_LOGF(LogAudioMixer, Display, "Submix unset or invalid in 'AudioSettings': Using engine asset '%ls'",
-				*InDefaultName,
+			UE_LOG(LogAudioMixer, Display, TEXT("Submix unset or invalid in 'AudioSettings': Using engine asset '%s'"),
 				*InObjectPath.GetAssetPathString());
 		}
 
 		// 3. If engine version not found, dynamically spawn and post error
 		if (!NewSubmix)
 		{
-			UE_LOGF(LogAudioMixer, Error, "Failed to load submix from engine asset path '%ls'. Creating '%ls' as a stub.",
+			UE_LOG(LogAudioMixer, Error, TEXT("Failed to load submix from engine asset path '%s'. Creating '%s' as a stub."),
 				*InObjectPath.GetAssetPathString(),
 				*InDefaultName);
 
@@ -1416,7 +1708,7 @@ namespace Audio
 		FMixerSubmixPtr NewMixerSubmix = GetRequiredSubmixInstance(NewSubmix);
 		if (!NewMixerSubmix.IsValid())
 		{
-			UE_LOGF(LogAudioMixer, Display, "Creating Master Submix '%ls'", *NewSubmix->GetName());
+			UE_LOG(LogAudioMixer, Display, TEXT("Creating Master Submix '%s'"), *NewSubmix->GetName());
 			NewMixerSubmix = MakeShared<FMixerSubmix, ESPMode::ThreadSafe>(this);
 		}
 
@@ -1424,7 +1716,7 @@ namespace Audio
 		// RequiredSubmixes array can share instances, but should not be duplicated in Submixes Map.
 		if (Submixes.Remove(NewSubmix->GetUniqueID()) > 0)
 		{
-			UE_LOGF(LogAudioMixer, Display, "Submix '%ls' has been promoted to master array.", *NewSubmix->GetName());
+			UE_LOG(LogAudioMixer, Display, TEXT("Submix '%s' has been promoted to master array."), *NewSubmix->GetName());
 		}
 
 		// Update/add new submix and instance to respective master arrays
@@ -1479,7 +1771,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOGF(LogAudioMixer, Error, "Reverb plugin failed to provide valid effect submix.  Plugin audio processing disabled.");
+				UE_LOG(LogAudioMixer, Error, TEXT("Reverb plugin failed to provide valid effect submix.  Plugin audio processing disabled."));
 			}
 		}
 	}
@@ -1495,7 +1787,7 @@ namespace Audio
 			case ERequiredSubmixes::Count: break;
 		}
 
-		UE_LOGF(LogAudioMixer, Warning, "Unsupported submix name for provided ERequiredSubmix");
+		UE_LOG(LogAudioMixer, Warning, TEXT("Unsupported submix name for provided ERequiredSubmix"));
 		return "";
 	}
 
@@ -1510,15 +1802,19 @@ namespace Audio
 
 			if (RequiredSubmixes.Num() > 0)
 			{
-				UE_LOGF(LogAudioMixer, Display, "Re-initializing Sound Submixes...");
+				UE_LOG(LogAudioMixer, Display, TEXT("Re-initializing Sound Submixes..."));
 			}
 			else
 			{
-				UE_LOGF(LogAudioMixer, Display, "Initializing Sound Submixes...");
+				UE_LOG(LogAudioMixer, Display, TEXT("Initializing Sound Submixes..."));
 			}
 
 			// 1. Load or reload all sound submixes/instances
 			LoadRequiredSubmix(ERequiredSubmixes::Main, GetRequiredSubmixName(ERequiredSubmixes::Main), false /* DefaultMuteWhenBackgrounded */, AudioSettings->MasterSubmix);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+			SendMainSubmixLoadedMessage();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
 
 			// BaseDefaultSubmix is an optional master submix type set by project settings
 			if (AudioSettings->BaseDefaultSubmix.IsValid())
@@ -1593,15 +1889,6 @@ namespace Audio
 				}
 			}
 		}
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		// Auto-Enable MainSubmix output metering
-		FAudioThread::RunCommandOnAudioThread([this]()
-		{
-			StartSubmixEnvelopeFollowerFromCVar(GetRequiredSubmixName(ERequiredSubmixes::Main));
-		});
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 	}
 
 	void FMixerDevice::RebuildSubmixLinks(const USoundSubmixBase& SoundSubmix, FMixerSubmixPtr& SubmixInstance)
@@ -1645,13 +1932,13 @@ namespace Audio
 			Settings = AudioMixerPlatform->GetPlatformSettings();
 
 			const int32 DefaultMaxChannels = GetDefault<UAudioSettings>()->GetHighestMaxChannels();
-			UE_LOGF(LogAudioMixer, Display, "Audio Mixer Platform Settings:");
-			UE_LOGF(LogAudioMixer, Display, "	Sample Rate:						  %d", Settings.SampleRate);
-			UE_LOGF(LogAudioMixer, Display, "	Callback Buffer Frame Size Requested: %d", Settings.CallbackBufferFrameSize);
-			UE_LOGF(LogAudioMixer, Display, "	Callback Buffer Frame Size To Use:	  %d", AudioMixerPlatform->GetNumFrames(Settings.CallbackBufferFrameSize));
-			UE_LOGF(LogAudioMixer, Display, "	Number of buffers to queue:			  %d", Settings.NumBuffers);
-			UE_LOGF(LogAudioMixer, Display, "	Max Channels (voices):				  %d", (Settings.MaxChannels > 0) ? Settings.MaxChannels : DefaultMaxChannels);
-			UE_LOGF(LogAudioMixer, Display, "	Number of Async Source Workers:		  %d", Settings.NumSourceWorkers);
+			UE_LOG(LogAudioMixer, Display, TEXT("Audio Mixer Platform Settings:"));
+			UE_LOG(LogAudioMixer, Display, TEXT("	Sample Rate:						  %d"), Settings.SampleRate);
+			UE_LOG(LogAudioMixer, Display, TEXT("	Callback Buffer Frame Size Requested: %d"), Settings.CallbackBufferFrameSize);
+			UE_LOG(LogAudioMixer, Display, TEXT("	Callback Buffer Frame Size To Use:	  %d"), AudioMixerPlatform->GetNumFrames(Settings.CallbackBufferFrameSize));
+			UE_LOG(LogAudioMixer, Display, TEXT("	Number of buffers to queue:			  %d"), Settings.NumBuffers);
+			UE_LOG(LogAudioMixer, Display, TEXT("	Max Channels (voices):				  %d"), (Settings.MaxChannels > 0) ? Settings.MaxChannels : DefaultMaxChannels);
+			UE_LOG(LogAudioMixer, Display, TEXT("	Number of Async Source Workers:		  %d"), Settings.NumSourceWorkers);
 		}
 
  		return Settings;
@@ -1751,7 +2038,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOGF(LogAudio, Warning, "Submix instance %ls not found.", *InSoundSubmix->GetName());
+			UE_LOG(LogAudio, Warning, TEXT("Submix instance %s not found."), *InSoundSubmix->GetName());
 		}
 		return 0;
 	}
@@ -2191,7 +2478,7 @@ namespace Audio
 	{
 		if (InSoundSubmix && bSubmixRegistrationDisabled)
 		{
-			UE_LOGF(LogAudioMixer, Warning, "Attempted register Submix %ls before the submix graph was initialized.", *InSoundSubmix->GetFullName());
+			UE_LOG(LogAudioMixer, Warning, TEXT("Attempted register Submix %s before the submix graph was initialized."), *InSoundSubmix->GetFullName());
 			return;
 		}
 
@@ -2213,7 +2500,7 @@ namespace Audio
 			return;
 		}
 
-		UE_LOGF(LogAudioMixer, Display, "Registering submix %ls.", *InSoundSubmix->GetFullName());
+		UE_LOG(LogAudioMixer, Display, TEXT("Registering submix %s."), *InSoundSubmix->GetFullName());
 
 		const bool bIsMainSubmix = IsRequiredSubmixType(InSoundSubmix);
 
@@ -2236,7 +2523,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOGF(LogAudioMixer, Display, "Submix %ls was already registered as one of the master submixes.", *InSoundSubmix->GetFullName());
+			UE_LOG(LogAudioMixer, Display, TEXT("Submix %s was already registered as one of the master submixes."), *InSoundSubmix->GetFullName());
 		}
 
 		FMixerSubmixPtr SubmixPtr = GetSubmixInstance(InSoundSubmix).Pin();
@@ -2254,7 +2541,7 @@ namespace Audio
 		// Now that the submix is loaded, we can register the submix buffer listeners that were waiting for it
 		if (PendingSubmixBufferListeners.Contains(InSoundSubmix->GetPathName()))
 		{
-			UE_LOGF(LogAudioMixer, Display, "Submix %ls had pending Submix Buffer Listeners, registering them now...", *InSoundSubmix->GetName());
+			UE_LOG(LogAudioMixer, Display, TEXT("Submix %s had pending Submix Buffer Listeners, registering them now..."), *InSoundSubmix->GetName());
 			
 			TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>& PendingListeners = PendingSubmixBufferListeners[InSoundSubmix->GetPathName()];
 
@@ -2401,6 +2688,17 @@ namespace Audio
 			ExternalEndpointSubmixes.Remove(MixerSubmix);
 		}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		if (MixerSubmix.IsValid())
+		{
+			FAudioThread::RunCommandOnGameThread([this, SubmixID = MixerSubmix->GetId(), SubmixName = MixerSubmix->GetName()]()
+			{
+				SubmixesWithAutoEnvelopeFollowers.Remove(SubmixID);
+				SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+			});
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		const int32 RemoveCount = Submixes.Remove(InSoundSubmix.GetUniqueID());
 		
 		if (GRemoveSubmixesFromRoot && RemoveCount > 0)
@@ -2430,7 +2728,7 @@ namespace Audio
 
 				if (!DisableSubmixEffectEQCvar && ERequiredSubmixes::EQ == SubmixType)
 				{
-					UE_LOGF(LogAudioMixer, Warning, "Failed to query EQ Submix when it was expected to be loaded.");
+					UE_LOG(LogAudioMixer, Warning, TEXT("Failed to query EQ Submix when it was expected to be loaded."));
 				}
 			}
 		}
@@ -3097,92 +3395,35 @@ namespace Audio
 		return *MainSubmix;
 	}
 
-	void FMixerDevice::RegisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix)
-	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.RegisterSubmixBufferListener"), STAT_RegisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
-
-		const bool bUseMaster = InSubmix == nullptr;
-		const TWeakObjectPtr<USoundSubmix> SubmixPtr(InSubmix);
-
-		auto RegisterLambda = [this, InSubmixBufferListener, bUseMaster, SubmixPtr]()
-		{
-			CSV_SCOPED_TIMING_STAT(Audio, RegisterSubmixBufferListener);
-
-			FMixerSubmixPtr FoundSubmix = bUseMaster
-				? GetMasterSubmix().Pin()
-				: GetSubmixInstance(SubmixPtr.Get()).Pin();
-
-			// Submix is not currently registered, so add this listener to a pending list for this submix
-			if (!bUseMaster && !FoundSubmix.IsValid() && SubmixPtr.IsValid())
-			{
-
-				FString SubmixName = SubmixPtr->GetPathName();
-				if (SubmixBufferListenerForceRegistrationCVar)
-				{
-					RegisterSoundSubmix(SubmixPtr.Get(), true /* bInit */);
-					FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
-					
-					UE_LOGF(LogAudioMixer, Warning, "Submix '%ls' force-enabled by Submix Buffer Listener '%ls' due to CVar 'au.SubmixBufferListenerForceRegistration'."
-						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener.", *SubmixPtr->GetName(), *InSubmixBufferListener->GetListenerName());
-				}
-				else
-				{
-					UE_LOGF(LogAudioMixer, Display, "Submix '%ls' not currently loaded, Submix buffer listener '%ls' added to pending list.", *SubmixName, *InSubmixBufferListener->GetListenerName());
-					if (!PendingSubmixBufferListeners.Contains(SubmixName))
-					{
-						PendingSubmixBufferListeners.Add(SubmixName, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>());
-					}
-					TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>& PendingMap = PendingSubmixBufferListeners[SubmixName];
-					PendingMap.Add(InSubmixBufferListener->GetListenerName(), InSubmixBufferListener->AsShared());
-				}
-
-			}
-
-			if (FoundSubmix.IsValid())
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FoundSubmix->RegisterBufferListener(InSubmixBufferListener);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-		};
-
-		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
-	}
-
 	void FMixerDevice::RegisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> InSubmixBufferListener, USoundSubmix& InSubmix)
 	{
 		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.RegisterSubmixBufferListener"), STAT_RegisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
 
 		const TWeakObjectPtr<USoundSubmix> SubmixPtr(&InSubmix);
 
-		// Pass the name vs. reconciling it inline with the command lambda, as occasionally
-		// deprecated submix buffer listeners are not constructed as a shared pointer and
-		// therefore getting destroyed before the lambda is executed on the AudioThread.
-		// This means no name is provided and thus not apparent who the caller is. If
-		// the Buffer Listener is invalid here, at least the callstack will show the
-		// requesting client directly.
-		const FString ListenerName = InSubmixBufferListener->GetListenerName();
-		auto RegisterLambda = [this, InSubmixBufferListener, ListenerName, SubmixPtr]()
+		auto RegisterLambda = [this, InSubmixBufferListener, SubmixPtr]()
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, RegisterSubmixBufferListener);
 
 			FMixerSubmixPtr FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
+			const FString& ListenerName = InSubmixBufferListener->GetListenerName();
 
 			// Submix is not currently registered
 			if (!FoundSubmix.IsValid() && SubmixPtr.IsValid())
 			{
-				FString SubmixName = SubmixPtr->GetPathName();
+				const FString SubmixName = SubmixPtr->GetPathName();
+
 				if (SubmixBufferListenerForceRegistrationCVar)
 				{
 					RegisterSoundSubmix(SubmixPtr.Get(), true /* bInit */);
 					FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
 					
-					UE_LOGF(LogAudioMixer, Warning, "Submix '%ls' force-enabled by Submix Buffer Listener '%ls' due to CVar 'au.SubmixBufferListenerForceRegistration'."
-						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener.", *SubmixPtr->GetName(), *ListenerName);
+					UE_LOG(LogAudioMixer, Warning, TEXT("Submix '%s' force-enabled by Submix Buffer Listener '%s' due to CVar 'au.SubmixBufferListenerForceRegistration'."
+						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener."), *SubmixPtr->GetName(), *ListenerName);
 				}
 				else
 				{
-					UE_LOGF(LogAudioMixer, Display, "Submix '%ls' not currently loaded, Submix buffer listener '%ls' added to pending list.", *SubmixName, *ListenerName);
+					UE_LOG(LogAudioMixer, Display, TEXT("Submix '%s' not currently loaded, Submix buffer listener '%s' added to pending list."), *SubmixName, *ListenerName);
 					if (!PendingSubmixBufferListeners.Contains(SubmixName))
 					{
 						PendingSubmixBufferListeners.Add(SubmixName, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>());
@@ -3196,50 +3437,12 @@ namespace Audio
 			if (FoundSubmix.IsValid())
 			{
 				FoundSubmix->RegisterBufferListener(InSubmixBufferListener);
-				UE_LOGF(LogAudioMixer, Display, "Submix buffer listener '%ls' registered with submix '%ls'", *ListenerName, *FoundSubmix->SubmixName);
+				UE_LOG(LogAudioMixer, Display, TEXT("Submix buffer listener '%s' registered with submix '%s'"), *ListenerName, *FoundSubmix->SubmixName);
 			}
 		};
 
-		UE_LOGF(LogAudioMixer, Display, "Sending SubmixBufferListener '%ls' register command...", *ListenerName);
+		UE_LOG(LogAudioMixer, Display, TEXT("Sending SubmixBufferListener '%s' register command..."), *InSubmixBufferListener->GetListenerName());
 		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
-	}
-
-	void FMixerDevice::UnregisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix)
-	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.UnregisterSubmixBufferListener"), STAT_UnregisterSubmixBufferListener, STATGROUP_AudioThreadCommands);
-
-		const bool bUseMaster = InSubmix == nullptr;
-		const TWeakObjectPtr<USoundSubmix> SubmixPtr(InSubmix);
-
-		auto UnregisterLambda = [this, InSubmixBufferListener, bUseMaster, SubmixPtr]()
-		{
-			CSV_SCOPED_TIMING_STAT(Audio, UnregisterSubmixBufferListener);
-
-			FMixerSubmixPtr FoundSubmix = bUseMaster
-				? GetMasterSubmix().Pin()
-				: GetSubmixInstance(SubmixPtr.Get()).Pin();
-
-			if (SubmixPtr.IsValid())
-			{
-				if (PendingSubmixBufferListeners.Contains(SubmixPtr->GetPathName()))
-				{
-					PendingSubmixBufferListeners[SubmixPtr->GetPathName()].Remove(InSubmixBufferListener->GetListenerName());
-				}
-			}
-				
-			if (FoundSubmix.IsValid())
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FoundSubmix->UnregisterBufferListener(InSubmixBufferListener);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			else
-			{
-				UE_LOGF(LogAudioMixer, Display, "Submix buffer listener not unregistered. Submix not loaded.");
-			}
-		};
-
-		FAudioThread::RunCommandOnAudioThread(MoveTemp(UnregisterLambda));
 	}
 
 	void FMixerDevice::UnregisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> InSubmixBufferListener, USoundSubmix& InSubmix)
@@ -3265,13 +3468,13 @@ namespace Audio
 			FMixerSubmixPtr FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
 			if (FoundSubmix.IsValid())
 			{
-				UE_LOGF(LogAudioMixer, Display, "Unregistering submix buffer listener '%ls' from submix '%ls'", *ListenerName, *FoundSubmix->SubmixName);
+				UE_LOG(LogAudioMixer, Display, TEXT("Unregistering submix buffer listener '%s' from submix '%s'"), *ListenerName, *FoundSubmix->SubmixName);
 				UPTRINT ListenerPtr = reinterpret_cast<UPTRINT>(&InSubmixBufferListener.Get());
 				FoundSubmix->UnregisterBufferListenerInternal(ListenerPtr);
 			}
 			else
 			{
-				UE_LOGF(LogAudioMixer, Display, "Submix buffer listener '%ls' not unregistered. Submix not loaded.", *ListenerName);
+				UE_LOG(LogAudioMixer, Display, TEXT("Submix buffer listener '%s' not unregistered. Submix not loaded."), *ListenerName);
 			}
 		};
 
@@ -3394,17 +3597,23 @@ namespace Audio
 
 	void FMixerDevice::CreateSynchronizedAudioTaskQueue(AudioTaskQueueId QueueId)
 	{
-		Audio::CreateSynchronizedAudioTaskQueue(QueueId);
+		// No-op: procedural sources now render directly on the audio render thread.
 	}
 
 	void FMixerDevice::DestroySynchronizedAudioTaskQueue(AudioTaskQueueId QueueId, bool RunCurrentQueue)
 	{
-		Audio::DestroySynchronizedAudioTaskQueue(QueueId, RunCurrentQueue);
+		// No-op: procedural sources now render directly on the audio render thread.
 	}
 
 	int FMixerDevice::KickQueuedTasks(AudioTaskQueueId QueueId)
 	{
-		return Audio::KickQueuedTasks(QueueId);
+		// No-op: procedural sources now render directly on the audio render thread.
+		return 0;
+	}
+
+	TUniquePtr<IAudioMixerGeneratorSource> FMixerDevice::CreateGeneratorSource(ISoundGeneratorRef InGenerator)
+	{
+		return MakeUnique<FAudioMixerGeneratorSource>(*this, InGenerator);
 	}
 
 	double FAudioClockTimingData::GetInterpolatedAudioClock(const double InAudioClock, const double InAudioClockDelta) const

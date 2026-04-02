@@ -451,7 +451,7 @@ void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package)
 
 	FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetAdded.Broadcast(AbsPackageFilePathname);
 
-	UE_LOGF(LogUnsavedAssetsTracker, Verbose, "Added file to the unsaved asset list: %ls (%ls)", *GetHumanFriendlyAssetName(Package), *PackagePathname);
+	UE_LOG(LogUnsavedAssetsTracker, Verbose, TEXT("Added file to the unsaved asset list: %s (%s)"), *GetHumanFriendlyAssetName(Package), *PackagePathname);
 }
 
 void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathname)
@@ -476,7 +476,7 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 			ShownWarnings.Reset();
 		}
 
-		UE_LOGF(LogUnsavedAssetsTracker, Verbose, "Removed file from the unsaved asset list: %ls", *PackagePathname);
+		UE_LOG(LogUnsavedAssetsTracker, Verbose, TEXT("Removed file from the unsaved asset list: %s"), *PackagePathname);
 	}
 }
 

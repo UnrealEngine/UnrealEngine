@@ -54,7 +54,7 @@ void FUnixErrorOutputDevice::Serialize(const TCHAR* Msg, ELogVerbosity::Type Ver
 	}
 	else
 	{
-		UE_LOGF(LogCore, Error, "Error reentered: %ls", Msg );
+		UE_LOG(LogCore, Error, TEXT("Error reentered: %s"), Msg );
 	}
 
 	if( GIsGuarded )
@@ -87,7 +87,7 @@ void FUnixErrorOutputDevice::HandleError()
 	int32 NewCallCount = FPlatformAtomics::InterlockedIncrement(&CallCount);
 	if (NewCallCount != 1)
 	{
-		UE_LOGF(LogCore, Error, "HandleError re-entered." );
+		UE_LOG(LogCore, Error, TEXT("HandleError re-entered.") );
 		return;
 	}
 
@@ -106,7 +106,7 @@ void FUnixErrorOutputDevice::HandleError()
 
 		// Dump the error and flush the log.
 		UE_LOG(LogCore, Log, TEXT("=== Critical error: ===") LINE_TERMINATOR TEXT("%s") LINE_TERMINATOR, GErrorExceptionDescription);
-		UE_LOGF(LogCore, Log, "%ls", GErrorHist);
+		UE_LOG(LogCore, Log, TEXT("%s"), GErrorHist);
 
 		GLog->Panic();
 

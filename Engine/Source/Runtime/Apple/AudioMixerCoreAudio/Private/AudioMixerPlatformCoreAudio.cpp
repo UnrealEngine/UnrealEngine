@@ -76,7 +76,7 @@ namespace Audio
 
 		BytesPerSubmittedBuffer = BufferSize * NumChannels * sizeof(float);
 		check(BytesPerSubmittedBuffer != 0);
-		UE_LOGF(LogAudioMixerAudioUnit, Display, "Bytes per submitted buffer: %d", BytesPerSubmittedBuffer);
+		UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Bytes per submitted buffer: %d"), BytesPerSubmittedBuffer);
 
 		AudioObjectID DeviceAudioObjectID;
 		AudioObjectPropertyAddress DevicePropertyAddress;
@@ -91,18 +91,18 @@ namespace Audio
 
 		if(Status != 0)
 		{
-			UE_LOGF(LogAudioMixerAudioUnit, Warning, "Error querying Audio Device ID: %i", Status);
+			UE_LOG(LogAudioMixerAudioUnit, Warning, TEXT("Error querying Audio Device ID: %i"), Status);
 		}
 
 		Status = AudioObjectGetPropertyData(DeviceAudioObjectID, &DevicePropertyAddress, 0, nullptr, &AudioDeviceQuerySize, &GraphSampleRate);
 
 		if(Status == 0)
 		{
-			UE_LOGF(LogAudioMixerAudioUnit, Display, "Sample Rate: %f", GraphSampleRate);
+			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Sample Rate: %f"), GraphSampleRate);
 		}
 		else
 		{
-			UE_LOGF(LogAudioMixerAudioUnit, Warning, "Error querying Sample Rate: %i", Status);
+			UE_LOG(LogAudioMixerAudioUnit, Warning, TEXT("Error querying Sample Rate: %i"), Status);
 		}
 
 
@@ -187,7 +187,7 @@ namespace Audio
 											 OutputNode,
 											 0,
 											 &InputCallback);
-		UE_CLOGF(Status != noErr, LogAudioMixerAudioUnit, Error, "Failed to set input callback for audio output node");
+		UE_CLOG(Status != noErr, LogAudioMixerAudioUnit, Error, TEXT("Failed to set input callback for audio output node"));
 
 		OpenStreamParams.NumFrames = BufferSize;
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Closed;
@@ -378,7 +378,7 @@ namespace Audio
 		{
 			FPlatformAtomics::InterlockedDecrement(&SuspendCounter);
 			AUGraphStart(AudioUnitGraph);
-			UE_LOGF(LogAudioMixerAudioUnit, Display, "Resuming Audio");
+			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Resuming Audio"));
 			bSuspended = false;
 		}
 	}
@@ -389,14 +389,14 @@ namespace Audio
 		{
 			FPlatformAtomics::InterlockedIncrement(&SuspendCounter);
 			AUGraphStop(AudioUnitGraph);
-			UE_LOGF(LogAudioMixerAudioUnit, Display, "Suspending Audio");
+			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Suspending Audio"));
 			bSuspended = true;
 		}
 	}
 
 	void FMixerPlatformCoreAudio::HandleError(const TCHAR* InLogOutput, bool bTeardown)
 	{
-		UE_LOGF(LogAudioMixerAudioUnit, Log, "%ls", InLogOutput);
+		UE_LOG(LogAudioMixerAudioUnit, Log, TEXT("%s"), InLogOutput);
 		if (bTeardown)
 		{
 			TeardownHardware();

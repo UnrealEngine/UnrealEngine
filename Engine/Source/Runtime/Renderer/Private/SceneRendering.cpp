@@ -2717,7 +2717,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOGF(LogRenderer, Warning, "The %ls texture is not streamed in.", TextureUsageName);
+			UE_LOG(LogRenderer, Warning, TEXT("The %s texture is not streamed in."), TextureUsageName);
 		}
 
 		bIsValid = false;
@@ -2727,7 +2727,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOGF(LogRenderer, Warning, "The %ls texture has pending update.", TextureUsageName);
+			UE_LOG(LogRenderer, Warning, TEXT("The %s texture has pending update."), TextureUsageName);
 		}
 
 		bIsValid = false;
@@ -2741,7 +2741,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOGF(LogRenderer, Warning, "The %ls texture is still using the default texture proxy.", TextureUsageName);
+			UE_LOG(LogRenderer, Warning, TEXT("The %s texture is still using the default texture proxy."), TextureUsageName);
 		}
 
 		bIsValid = false;

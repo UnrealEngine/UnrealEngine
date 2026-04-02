@@ -13,6 +13,8 @@
 #include "Misc/ScopeExit.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 using namespace UE::JsonSchema;
 
@@ -60,9 +62,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 
 		if (Parts.Num() != NumberValueNames.Num())
 		{
-			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-				"%ls.\n"
-				"Reason: Default string contains %d values, but %d values were expected.",
+			UE_LOG(LogJson, Error, TEXT(
+				"Function \"%s\", param property \"%s\". " 
+				"%s.\n"
+				"Reason: Default string contains %d values, but %d values were expected."),
 				*FunctionDebugName, *FunctionParamPropertyDebugName,
 				*ParameterDefaultStringErrorPhraseString,
 				Parts.Num(), NumberValueNames.Num());
@@ -82,10 +85,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			}				
 			else
 			{
-				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-					"%ls.\n"
-					"Reason: Parameter default string contains non-double numeric string \"%ls\".\n"
-					"Default string: \"%ls\"",
+				UE_LOG(LogJson, Error, TEXT(
+					"Function \"%s\", param property \"%s\". " 
+					"%s.\n"
+					"Reason: Parameter default string contains non-double numeric string \"%s\".\n"
+					"Default string: \"%s\""),
 					*FunctionDebugName, *FunctionParamPropertyDebugName,
 					*ParameterDefaultStringErrorPhraseString,
 					*NumericString, 
@@ -114,7 +118,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			
 			ScriptStruct->InitializeStruct(StructMemory);
 			
-			ON_SCOPE_EXIT -> void
+			ON_SCOPE_EXIT
 			{
 				ScriptStruct->DestroyStruct(StructMemory);
 			};
@@ -164,10 +168,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
+						UE_LOG(LogJson, Error, TEXT(
+							"Function \"%s\", param property \"%s\". "
+							"%s.\n"
 							"Reason: Property is non-empty soft object or class path struct property, "
-							"but asset path \"%ls\" is missing package name \"%ls\" or asset name \"%ls\".\n",
+							"but asset path \"%s\" is missing package name \"%s\" or asset name \"%s\".\n"),
 							*FunctionDebugName, 
 							*StructProperty->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -192,10 +197,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
+						UE_LOG(LogJson, Error, TEXT(
+							"Function \"%s\", param property \"%s\". "
+							"%s.\n"
 							"Reason: Property is a struct property, "
-							"but property's ScriptStruct type \"%ls\" could not be converted to a JSON object.\n",
+							"but property's ScriptStruct type \"%s\" could not be converted to a JSON object.\n"),
 							*FunctionDebugName, 
 							*StructProperty->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -233,7 +239,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else if (ScriptStruct == TBaseStructure<FRotator>::Get())
 				{
-					NumberValueNames = {"yaw", "pitch", "roll"}; 
+					NumberValueNames = {"pitch", "yaw", "roll"}; 
 				}
 				else if (ScriptStruct == TBaseStructure<FLinearColor>::Get() ||
 					ScriptStruct == TBaseStructure<FColor>::Get())
@@ -242,10 +248,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else
 				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-						"%ls.\n"
+					UE_LOG(LogJson, Error, TEXT(
+						"Function \"%s\", param property \"%s\". "
+						"%s.\n"
 						"Reason: Property is a struct property, "
-						"but property's ScriptStruct type \"%ls\" is currently unsupported.",
+						"but property's ScriptStruct type \"%s\" is currently unsupported."),
 						*FunctionDebugName, 
 						*StructProperty->GetName(), 
 						*ParameterDefaultStringErrorPhraseString, 
@@ -261,10 +268,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		}
 		else
 		{
-			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-				"%ls.\n"
+			UE_LOG(LogJson, Error, TEXT(
+				"Function \"%s\", param property \"%s\". "
+				"%s.\n"
 				"Reason: Property is struct property, but has no underlying ScriptStruct. "
-				"It may be part of an unloaded module, or reflection data may be incomplete.",
+				"It may be part of an unloaded module, or reflection data may be incomplete."),
 				*FunctionDebugName, 
 				*StructProperty->GetName(), 
 				*ParameterDefaultStringErrorPhraseString);
@@ -275,7 +283,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 
 	void SetFunctionPropertyDefaultInPropertyMetadata(
 		const UFunction* PropertyOwnerFunction, const FProperty* Property, 
-		const TSharedRef<FJsonObject>& OutPropertyMetadata)
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutPropertyMetadata)
 	{
 		if (Property->HasAnyPropertyFlags(CPF_ReturnParm))
 		{
@@ -289,6 +297,14 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
 		if (!ParameterDefaultString.IsEmpty())
 		{
+			if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
+			{
+				if (PropertyFilter.CustomCb->Execute(Property, ParameterDefaultString, OutPropertyMetadata))
+				{
+					return;
+				}
+			}
+
 			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 			{
 				if (const UEnum* Enum = EnumProperty->GetEnum())
@@ -306,10 +322,11 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else
 				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-						"%ls.\n"
+					UE_LOG(LogJson, Error, TEXT(
+						"Function \"%s\", param property \"%s\". "
+						"%s.\n"
 						"Reason: Property is enum property, but has no underlying enum field. "
-						"It may be part of an unloaded module, or reflection data may be incomplete.",
+						"It may be part of an unloaded module, or reflection data may be incomplete."),
 						*FunctionDebugName, 
 						*Property->GetName(), 
 						*ParameterDefaultStringErrorPhraseString);
@@ -327,12 +344,13 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
+						UE_LOG(LogJson, Error, TEXT(
+							"Function \"%s\", param property \"%s\". "
+							"%s.\n"
 							"Reason: Property is numeric enum property, "
 							"but the default string for the Property is not integer type "
 							"and cannot be resolved into an Enum entry.\n"
-							"Default string: \"%ls\"",
+							"Default string: \"%s\""),
 							*FunctionDebugName, 
 							*Property->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -361,26 +379,50 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				// requires some special handling.
 				if (!SetFunctionStructPropertyDefaultInPropertyMetadata(FunctionDebugName, StructProperty, ParameterDefaultString, OutPropertyMetadata))
 				{
-					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-						"%ls.\n",
+					UE_LOG(LogJson, Error, TEXT(
+						"Function \"%s\", param property \"%s\". " 
+						"%s.\n"
+						"Default string: \"%s\""),
 						*FunctionDebugName, 
 						*Property->GetName(), 
-						*ParameterDefaultStringErrorPhraseString);
+						*ParameterDefaultStringErrorPhraseString,
+						*ParameterDefaultString);
 				}
 			}
 			else if (Property->IsA<FObjectProperty>())
 			{
-				// Do not attempt to set defaults for this property type.
+				if (ParameterDefaultString == "None")
+				{
+					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+				}
+				else
+				{
+					OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
+				}
+			}
+			else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+			{
+				// First see if there is a default based on the property the optional contains.
+				SetFunctionPropertyDefaultInPropertyMetadata(
+					PropertyOwnerFunction, OptionalProperty->GetValueProperty(), PropertyFilter, OutPropertyMetadata);
+				// If that fails, make sure there is a default and that it's empty/none.
+				if (!(OutPropertyMetadata->HasField(TEXT("default"))))
+				{
+					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+				}
 			}
 			else
 			{
-				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
-					"%ls.\n"
-					"Reason: Property type \"%ls\" is not recognized.",
+				UE_LOG(LogJson, Error, TEXT(
+					"Function \"%s\", param property \"%s\". " 
+					"%s.\n"
+					"Reason: Property type \"%s\" is not recognized.\n"
+					"Default string: \"%s\""),
 					*FunctionDebugName, 
 					*Property->GetName(), 
 					*ParameterDefaultStringErrorPhraseString,
-					*Property->GetClass()->GetName());
+					*Property->GetClass()->GetName(),
+					*ParameterDefaultString);
 			}
 		}
 	}
@@ -401,14 +443,15 @@ public:
 	}
 		
 	void VisitRoot(const FVisitorTarget& VisitorTarget, 
-		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const void* InstanceMemory)
 	{
 		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
 			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
     
 		VisitorStack.Empty(); // Precaution.
 
-		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr); 
+		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr, InstanceMemory);
 		VisitorStack.Add(RootStackElement);
 		
 		while (!VisitorStack.IsEmpty())
@@ -417,21 +460,21 @@ public:
 			
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
-				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
-					StackElement.MemberPath, StackElement.PropertyFilter, 
-					StackElement.Flags);
+				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(),
+					StackElement.MemberPath, StackElement.PropertyFilter,
+					StackElement.Flags, StackElement.InstanceMemory);
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
 				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
-					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags);
+					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags, StackElement.InstanceMemory);
 			}
 		}
 	}
 
 	void VisitFProperty(const FValidConstFProperty Property, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags)
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
 		
@@ -480,7 +523,7 @@ public:
 		// If function, add any parameter defaults.
 		if (PropertyOwnerFunction)
 		{
-			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyMetadata);
+			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
 		}
 		
 		if (PropertyMetadata->Values.Num())
@@ -489,21 +532,61 @@ public:
 		}
 
 		// Recurse into inner properties.
-		if (const UStruct* InnerStruct = GetFPropertyInnerStruct(*Property, *OutputEditorMetadata.CurrentPropertyMemberPath))
-		{
-			// See all NOTE_JSON_SCHEMA_CHECK_FLAGS_NO_PARMS.
-			FJsonSchemaPropertyFilter NewPropertyFilter = PropertyFilter;
-			NewPropertyFilter.CheckFlags &= ~CPF_ParmFlags;
+		// See all NOTE_JSON_SCHEMA_CHECK_FLAGS_NO_PARMS.
+		FJsonSchemaPropertyFilter NewPropertyFilter = PropertyFilter;
+		NewPropertyFilter.CheckFlags &= ~CPF_ParmFlags;
 
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
+		{
+			// FInstancedStruct and FInstancedPropertyBag require runtime dispatch: the actual struct
+			// type and its memory are resolved from the live instance. Regular structs pass through.
+			const UStruct* InnerStruct = nullptr;
+			const void* InnerInstanceMemory = nullptr;
+			ResolveStructForRecursion(StructProp->Struct, InstanceMemory, InnerStruct, InnerInstanceMemory);
+			if (InnerStruct)
+			{
+				VisitorStack.Emplace(
+					FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
+					EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+					NewPropertyFilter, nullptr, InnerInstanceMemory);
+			}
+		}
+		else if (const FOptionalProperty* OptProp = CastField<FOptionalProperty>(Property))
+		{
+			// Unwrap the optional to recurse into its inner struct type, if any.
+			if (const FStructProperty* InnerStructProp = CastField<FStructProperty>(OptProp->GetValueProperty()))
+			{
+				// Get the value pointer only if the optional is set; nullptr otherwise (the
+				// downstream ResolveStructForRecursion will safely skip instanced types with no instance).
+				const void* OptValueMemory = InstanceMemory
+					? OptProp->GetValuePointerForReadIfSet(InstanceMemory)
+					: nullptr;
+				const UStruct* InnerStruct = nullptr;
+				const void* InnerInstanceMemory = nullptr;
+				ResolveStructForRecursion(InnerStructProp->Struct, OptValueMemory, InnerStruct, InnerInstanceMemory);
+				if (InnerStruct)
+				{
+					VisitorStack.Emplace(
+						FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
+						EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+						NewPropertyFilter, nullptr, InnerInstanceMemory);
+				}
+			}
+		}
+		else if (const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property))
+		{
+			// Array/Set/Map inner struct types. No representative instance memory is available
+			// (elements may differ at runtime), so metadata is collected statically.
 			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct), 
-				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, NewPropertyFilter, nullptr);
+				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), CollectionInnerStruct),
+				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+				NewPropertyFilter, nullptr, nullptr);
 		}
 	}
 	
 	void VisitUStruct(const FValidConstUStruct Struct, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags)
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
 		
@@ -527,18 +610,70 @@ public:
 		{
 			const FString PropertyName = Property->GetAuthoredName();
 
-			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, PropertyName, 
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, PropertyName,
 				!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct));
-			
+
+			const void* PropertyInstanceMemory = InstanceMemory
+				? static_cast<const uint8*>(InstanceMemory) + Property->GetOffset_ForInternal()
+				: nullptr;
+
 			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
-				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr);
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
+				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr, PropertyInstanceMemory);
 		}
 	}
 	
 private:
 
-	UStruct* GetFPropertyInnerStruct(const FProperty& Property, const TCHAR* PropertyPath) const
+	// Resolves the inner struct type and instance memory to use for metadata recursion.
+	// For FInstancedStruct and FInstancedPropertyBag, the actual struct type is only known at
+	// runtime; OutStruct is set to nullptr (skip recursion) when no valid instance is available.
+	// For all other structs, OutStruct is the static struct type and OutInstanceMemory is passed through.
+	static void ResolveStructForRecursion(const UScriptStruct* StaticStruct, const void* InstanceMemory,
+		const UStruct*& OutStruct, const void*& OutInstanceMemory)
+	{
+		OutStruct = nullptr;
+		OutInstanceMemory = nullptr;
+
+		if (StaticStruct == FInstancedStruct::StaticStruct())
+		{
+			if (InstanceMemory)
+			{
+				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(InstanceMemory);
+				if (InstancedStruct->IsValid())
+				{
+					OutStruct = InstancedStruct->GetScriptStruct();
+					OutInstanceMemory = InstancedStruct->GetMemory();
+				}
+			}
+			return;
+		}
+
+		if (StaticStruct == FInstancedPropertyBag::StaticStruct())
+		{
+			if (InstanceMemory)
+			{
+				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(InstanceMemory);
+				if (Bag->IsValid())
+				{
+					if (const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct())
+					{
+						OutStruct = BagStruct;
+						OutInstanceMemory = Bag->GetValue().GetMemory();
+					}
+				}
+			}
+			return;
+		}
+
+		OutStruct = StaticStruct;
+		OutInstanceMemory = InstanceMemory;
+	}
+
+	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr.
+	// FStructProperty and FOptionalProperty are handled directly in VisitFProperty via
+	// ResolveStructForRecursion so that instance memory can be propagated correctly.
+	const UStruct* GetFPropertyInnerStruct(const FProperty& Property) const
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
 		{
@@ -547,18 +682,16 @@ private:
 				return InnerStructProperty->Struct;
 			}
 		}
-		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property) )
+		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property))
 		{
-			if (const FStructProperty *ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
+			if (const FStructProperty* ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
 			{
 				return ElementStructProperty->Struct;
 			}
 		}
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(&Property))
 		{
-			if (ensureMsgf(MapProperty->KeyProp->IsA<FStrProperty>(), 
-				TEXT("GetFPropertyInnerStruct() - Unsupported map key type for %s. JSON-compatible map keys must be FString. Map will be skipped."), 
-				PropertyPath))
+			if (MapProperty->KeyProp->IsA<FStrProperty>())
 			{
 				if (const FStructProperty* ValueStructProperty = CastField<FStructProperty>(MapProperty->ValueProp))
 				{
@@ -566,12 +699,6 @@ private:
 				}
 			}
 		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
-		{
-			return StructProperty->Struct;
-		}
-		
-		// @todo Push into FObjectProperty via struct instance?
 		return nullptr;
 	}
 	
@@ -584,7 +711,7 @@ private:
 //
 
 /*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-	const FJsonSchemaPropertyFilter& PropertyFilter)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
 	
@@ -592,13 +719,14 @@ private:
 	JsonSchemaMetadataVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
 		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
-		PropertyFilter);
+		PropertyFilter,
+		InstanceMemory);
 	
 	return EditorMetadata;
 }
 
 /*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-	const FJsonSchemaPropertyFilter& PropertyFilter)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
 	
@@ -606,7 +734,8 @@ private:
 	JsonSchemaMetadataVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct), 
 		FJsonSchemaMemberPath(),
-		PropertyFilter);
+		PropertyFilter,
+		InstanceMemory);
 	
 	return EditorMetadata;
 }

@@ -320,7 +320,7 @@ namespace PackFactoryHelper
 					const FString InputSettingsFilename = FPaths::ConvertRelativePathToFull(InputSettingsCDO->GetDefaultConfigFilename());
 					if (!SourceControlHelpers::CheckoutOrMarkForAdd(InputSettingsFilename, FText::FromString(InputSettingsFilename), NULL, ErrorMessage))
 					{
-						UE_LOGF(LogPackFactory, Error, "%ls", *ErrorMessage.ToString());
+						UE_LOG(LogPackFactory, Error, TEXT("%s"), *ErrorMessage.ToString());
 					}
 				}
 
@@ -466,7 +466,7 @@ UObject* UPackFactory::FactoryCreateBinary
 				}
 				else
 				{
-					UE_LOGF(LogPackFactory, Error, "Index data mismatch for entry: \"%ls\".", **EntryFilename);
+					UE_LOG(LogPackFactory, Error, TEXT("Index data mismatch for entry: \"%s\"."), **EntryFilename);
 					ErrorCount++;
 				}
 			}
@@ -496,7 +496,7 @@ UObject* UPackFactory::FactoryCreateBinary
 				}
 				else
 				{
-					UE_LOGF(LogPackFactory, Error, "Unable to create basic source code: '%ls'", *OutFailReason.ToString());
+					UE_LOG(LogPackFactory, Error, TEXT("Unable to create basic source code: '%s'"), *OutFailReason.ToString());
 				}
 			}
 
@@ -518,7 +518,7 @@ UObject* UPackFactory::FactoryCreateBinary
 
 							if (!SourceControlHelpers::CheckoutOrMarkForAdd(EngineIniFilename, FText::FromString(EngineIniFilename), NULL, ErrorMessage))
 							{
-								UE_LOGF(LogPackFactory, Error, "%ls", *ErrorMessage.ToString());
+								UE_LOG(LogPackFactory, Error, TEXT("%s"), *ErrorMessage.ToString());
 							}
 						}
 
@@ -597,7 +597,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					}
 
 					DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, DestFilename, *EntryFilename);
-					UE_LOGF(LogPackFactory, Log, "%ls (%ld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
+					UE_LOG(LogPackFactory, Log, TEXT("%s (%ld) -> %s"), **EntryFilename, Entry.Size, *DestFilename);
 
 					FString SourceContents;
 					PackFactoryHelper::ExtractFileToString(Entry, PakReader, CopyBuffer, PersistentCompressionBuffer, SourceContents, PakFile);
@@ -618,7 +618,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					}
 					else
 					{
-						UE_LOGF(LogPackFactory, Error, "Unable to write file \"%ls\".", *DestFilename);
+						UE_LOG(LogPackFactory, Error, TEXT("Unable to write file \"%s\"."), *DestFilename);
 						++ErrorCount;
 					}
 				}
@@ -638,7 +638,7 @@ UObject* UPackFactory::FactoryCreateBinary
 						}
 					}
 					DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, DestFilename, *EntryFilename);
-					UE_LOGF(LogPackFactory, Log, "%ls (%ld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
+					UE_LOG(LogPackFactory, Log, TEXT("%s (%ld) -> %s"), **EntryFilename, Entry.Size, *DestFilename);
 
 					TUniquePtr<FArchive> FileHandle(IFileManager::Get().CreateFileWriter(*DestFilename));
 
@@ -649,19 +649,19 @@ UObject* UPackFactory::FactoryCreateBinary
 					}
 					else
 					{
-						UE_LOGF(LogPackFactory, Error, "Unable to create file \"%ls\".", *DestFilename);
+						UE_LOG(LogPackFactory, Error, TEXT("Unable to create file \"%s\"."), *DestFilename);
 						++ErrorCount;
 					}
 				}
 			}
 			else
 			{
-				UE_LOGF(LogPackFactory, Error, "Index data mismatch for entry: \"%ls\".", **EntryFilename);
+				UE_LOG(LogPackFactory, Error, TEXT("Index data mismatch for entry: \"%s\"."), **EntryFilename);
 				ErrorCount++;
 			}
 		}
 
-		UE_LOGF(LogPackFactory, Log, "Finished extracting %d files (including %d errors).", FileCount, ErrorCount);
+		UE_LOG(LogPackFactory, Log, TEXT("Finished extracting %d files (including %d errors)."), FileCount, ErrorCount);
 
 		if (ConfigParameters.AdditionalFilesToAdd.Num() > 0)
 		{
@@ -718,13 +718,13 @@ UObject* UPackFactory::FactoryCreateBinary
 							}
 							else
 							{
-								UE_LOGF(LogPackFactory, Error, "Unable to write file \"%ls\".", *DestFilename);
+								UE_LOG(LogPackFactory, Error, TEXT("Unable to write file \"%s\"."), *DestFilename);
 								++ErrorCount;
 							}
 						}
 						else
 						{
-							UE_LOGF(LogPackFactory, Error, "Unable to read file \"%ls\".", *FileToCopy);
+							UE_LOG(LogPackFactory, Error, TEXT("Unable to read file \"%s\"."), *FileToCopy);
 						}
 					}
 				}
@@ -752,16 +752,16 @@ UObject* UPackFactory::FactoryCreateBinary
 						if (PlatformFile.CopyFile(*DestFilename, *FileToCopy))
 						{
 							WrittenFiles.Add(DestFilename);
-							UE_LOGF(LogPackFactory, Log, "Copied \"%ls\" to \"%ls\"", *FileToCopy, *DestFilename);
+							UE_LOG(LogPackFactory, Log, TEXT("Copied \"%s\" to \"%s\""), *FileToCopy, *DestFilename);
 						}
 						else
 						{
-							UE_LOGF(LogPackFactory, Error, "Unable to copy file \"%ls\" to \"%ls\".", *FileToCopy, *DestFilename);
+							UE_LOG(LogPackFactory, Error, TEXT("Unable to copy file \"%s\" to \"%s\"."), *FileToCopy, *DestFilename);
 						}
 					}
 					else
 					{
-						UE_LOGF(LogPackFactory, Error, "Unable to create directory \"%ls\".", *DestDirectory);
+						UE_LOG(LogPackFactory, Error, TEXT("Unable to create directory \"%s\"."), *DestDirectory);
 					}
 				}
 			}
@@ -873,7 +873,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					FText ErrorMessage;
 					if (!SourceControlHelpers::CheckoutOrMarkForAdd(Filename, FText::FromString(Filename), NULL, ErrorMessage))
 					{
-						UE_LOGF(LogPackFactory, Error, "%ls", *ErrorMessage.ToString());
+						UE_LOG(LogPackFactory, Error, TEXT("%s"), *ErrorMessage.ToString());
 					}
 				}
 			}
@@ -889,11 +889,11 @@ UObject* UPackFactory::FactoryCreateBinary
 	{
 		if (!PakFile.IsValid())
 		{
-			UE_LOGF(LogPackFactory, Warning, "Invalid pak file.");
+			UE_LOG(LogPackFactory, Warning, TEXT("Invalid pak file."));
 		}
 		else
 		{
-			UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, creation aborted.");
+			UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, creation aborted."));
 		}
 	}
 

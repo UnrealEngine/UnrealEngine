@@ -25,19 +25,19 @@ FAbandonedRenderAssetUpdateManager::FAbandonedRenderAssetUpdateManager()
 
 FAbandonedRenderAssetUpdateManager::~FAbandonedRenderAssetUpdateManager()
 {
-	UE_CLOGF(!AbandonedRenderAssetUpdates.IsEmpty(),
+	UE_CLOG(!AbandonedRenderAssetUpdates.IsEmpty(),
 		LogContentStreaming,
 		Warning,
-		"FAbandonedRenderAssetUpdateManager shutdown before processing %d render asset updates", AbandonedRenderAssetUpdates.Num());
+		TEXT("FAbandonedRenderAssetUpdateManager shutdown before processing %d render asset updates"), AbandonedRenderAssetUpdates.Num());
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 }
 
 void FAbandonedRenderAssetUpdateManager::OnAbandoned(UStreamableRenderAsset* OwningRenderAsset, TRefCountPtr<class FRenderAssetUpdate> RenderAssetUpdate)
 {
-	UE_CLOGF(!IsInGameThread(), LogContentStreaming, Fatal, "FAbandonedRenderAssetUpdateManager::OnAbandoned is expected to only be called on the game thread");
+	UE_CLOG(!IsInGameThread(), LogContentStreaming, Fatal, TEXT("FAbandonedRenderAssetUpdateManager::OnAbandoned is expected to only be called on the game thread"));
 	RenderAssetUpdate->OnAbandoned();
 	AbandonedRenderAssetUpdates.Add(RenderAssetUpdate);
-	UE_LOGF(LogContentStreaming, Log, "FAbandonedRenderAssetUpdateManager Abandoned pending render asset update [Name:%ls]", *OwningRenderAsset->GetName());
+	UE_LOG(LogContentStreaming, Log, TEXT("FAbandonedRenderAssetUpdateManager Abandoned pending render asset update [Name:%s]"), *OwningRenderAsset->GetName());
 }
 
 void FAbandonedRenderAssetUpdateManager::OnPostGarbageCollect()
@@ -55,7 +55,7 @@ void FAbandonedRenderAssetUpdateManager::OnPostGarbageCollect()
 void FAbandonedRenderAssetUpdateManager::TickAbandoned()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAbandonedRenderAssetUpdateManager::TickAbandoned);
-	UE_CLOGF(!IsInGameThread(), LogContentStreaming, Fatal, "FAbandonedRenderAssetUpdateManager::TickAbandoned is expected to only tick on the game thread");
+	UE_CLOG(!IsInGameThread(), LogContentStreaming, Fatal, TEXT("FAbandonedRenderAssetUpdateManager::TickAbandoned is expected to only tick on the game thread"));
 	const int32 OutTotal = AbandonedRenderAssetUpdates.Num();
 	for (auto It = AbandonedRenderAssetUpdates.CreateIterator(); It; ++It)
 	{

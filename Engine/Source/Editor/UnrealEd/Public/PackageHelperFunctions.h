@@ -199,7 +199,7 @@ void DoActionToAllPackages( UCommandlet* Commandlet, const FString& Params )
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
 
-	UE_LOGF(LogPackageHelperFunctions, Warning, "%ls", *Params);
+	UE_LOG(LogPackageHelperFunctions, Warning, TEXT("%s"), *Params);
 
 	const TCHAR* Parms = *Params;
 	UCommandlet::ParseCommandLine(Parms, Tokens, Switches);
@@ -228,7 +228,7 @@ void DoActionToAllPackages( UCommandlet* Commandlet, const FString& Params )
 			const bool bIsReadOnly = IFileManager::Get().IsReadOnly( *Filename );
 			if( bIsReadOnly )
 			{
-				UE_LOGF(LogPackageHelperFunctions, Warning, "Skipping %ls (read-only)", *Filename);			
+				UE_LOG(LogPackageHelperFunctions, Warning, TEXT("Skipping %s (read-only)"), *Filename);			
 				continue;
 			}
 		}
@@ -247,7 +247,7 @@ void DoActionToAllPackages( UCommandlet* Commandlet, const FString& Params )
 
 		if( bVerbose == true )
 		{
-			UE_LOGF(LogPackageHelperFunctions, Warning, "Loading %ls", *Filename );
+			UE_LOG(LogPackageHelperFunctions, Warning, TEXT("Loading %s"), *Filename );
 		}
 
 		UPackage* Package = LoadPackage( NULL, *Filename, LOAD_None );
@@ -258,7 +258,7 @@ void DoActionToAllPackages( UCommandlet* Commandlet, const FString& Params )
 		}
 		else
 		{
-			UE_LOGF(LogPackageHelperFunctions, Error, "Error loading %ls!", *Filename );
+			UE_LOG(LogPackageHelperFunctions, Error, TEXT("Error loading %s!"), *Filename );
 		}
 
 		if( ( (++GCIndex % 10) == 0 ) || ( bGCEveryPackage == true ) )

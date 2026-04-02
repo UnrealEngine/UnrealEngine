@@ -283,12 +283,12 @@ void SerializeToDisk(TEvolution& Evolution)
 	if (File)
 	{
 		FChaosArchive Ar(*File);
-		UE_LOGF(LogChaos, Log, "SerializeToDisk File: %ls", *UseFileName);
+		UE_LOG(LogChaos, Log, TEXT("SerializeToDisk File: %s"), *UseFileName);
 		Evolution.Serialize(Ar);
 	}
 	else
 	{
-		UE_LOGF(LogChaos, Warning, "Could not create file(%ls)", *UseFileName);
+		UE_LOG(LogChaos, Warning, TEXT("Could not create file(%s)"), *UseFileName);
 	}
 }
 #endif
@@ -394,7 +394,7 @@ void FPBDRigidsEvolutionGBF::Advance(const FReal Dt,const FReal MaxStepDt,const 
 			// E.g., for 4 steps this will be: 1/4, 1/2, 3/4, 1
 			const FReal StepFraction = (FReal)(Step + 1) / (FReal)(NumSteps);
 		
-			UE_LOGF(LogChaos, Verbose, "Advance dt = %f [%d/%d]", StepDt, Step + 1, NumSteps);
+			UE_LOG(LogChaos, Verbose, TEXT("Advance dt = %f [%d/%d]"), StepDt, Step + 1, NumSteps);
 
 			AdvanceOneTimeStepImpl(StepDt, FSubStepInfo{ StepFraction, Step, MaxSteps });
 		}

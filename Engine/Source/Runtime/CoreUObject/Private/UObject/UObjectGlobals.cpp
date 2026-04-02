@@ -33,6 +33,7 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/GCScopeLock.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -527,8 +528,8 @@ int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass* Class, TFuncti
 //
 UObject* StaticFindObjectFast(UClass* ObjectClass, UObject* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	UE_CLOGF(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, "Illegal call to StaticFindObjectFast() while serializing object data!");
-	UE_CLOGF(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindObjectFast() while garbage collecting!");
+	UE_CLOG(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindObjectFast() while serializing object data!"));
+	UE_CLOG(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindObjectFast() while garbage collecting!"));
 
 	// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 	ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
@@ -663,7 +664,7 @@ UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, FS
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if( !Result )
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "Failed to find object '%ls %ls.%.*ls'", *ObjectClass->GetName(), ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName.Len(), InName.GetData());
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Failed to find object '%s %s.%.*s'"), *ObjectClass->GetName(), ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName.Len(), InName.GetData());
 	}
 #endif
 	return Result;
@@ -687,7 +688,7 @@ UObject* StaticFindObjectSafe( UClass* ObjectClass, UObject* ObjectParent, FStri
 
 bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	UE_CLOGF(UE::IsSavingPackage(nullptr) || IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjectsFast() while serializing object data or garbage collecting!");
+	UE_CLOG(UE::IsSavingPackage(nullptr) || IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindAllObjectsFast() while serializing object data or garbage collecting!"));
 
 	// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 	ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
@@ -710,8 +711,8 @@ bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass
 {
 	INC_DWORD_STAT(STAT_FindObject);
 
-	UE_CLOGF(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjects() while serializing object data!");
-	UE_CLOGF(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjects() while collecting garbage!");
+	UE_CLOG(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindAllObjects() while serializing object data!"));
+	UE_CLOG(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindAllObjects() while collecting garbage!"));
 
 #if WITH_EDITOR
 	// If the editor is running, and T3D is being imported, ensure any packages referenced are fully loaded.
@@ -836,7 +837,7 @@ UObject* StaticFindFirstObject(UClass* Class, FStringView Name, EFindFirstObject
 					}
 					if (AmbiguousMessageVerbosity == ELogVerbosity::Fatal)
 					{
-						UE_LOGF(LogUObjectGlobals, Fatal, "%ls", Message.ToString());
+						UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s"), Message.ToString());
 					}
 					else if (AmbiguousMessageVerbosity != ELogVerbosity::NoLogging)
 					{
@@ -926,7 +927,7 @@ void StaticTick( float DeltaTime, bool bUseFullTimeLimit, float AsyncLoadingTime
 	extern int32 GNativeDuplicate;
 	if( GNativeDuplicate )
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "Duplicate native registered: %i", GNativeDuplicate );
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Duplicate native registered: %i"), GNativeDuplicate );
 	}
 
 #if STATS
@@ -984,7 +985,7 @@ bool SafeLoadError( UObject* Outer, uint32 LoadFlags, const TCHAR* ErrorMessage)
 	bool bRetVal = false;
 	if( FParse::Param( FCommandLine::Get(), TEXT("TREATLOADWARNINGSASERRORS") ) == true )
 	{
-		UE_LOGF(LogUObjectGlobals, Error, "%ls", ErrorMessage);
+		UE_LOG(LogUObjectGlobals, Error, TEXT("%s"), ErrorMessage);
 		bRetVal = true;
 	}
 	else
@@ -992,7 +993,7 @@ bool SafeLoadError( UObject* Outer, uint32 LoadFlags, const TCHAR* ErrorMessage)
 		// Don't warn here if either quiet or no warn are set
 		if( (LoadFlags & LOAD_Quiet) == 0 && (LoadFlags & LOAD_NoWarn) == 0)
 		{ 
-			UE_LOGF(LogUObjectGlobals, Warning, "%ls", ErrorMessage);
+			UE_LOG(LogUObjectGlobals, Warning, TEXT("%s"), ErrorMessage);
 			bRetVal = true;
 		}
 	}
@@ -1020,7 +1021,7 @@ UPackage* FindPackage( UObject* InOuter, const TCHAR* PackageName )
 	}
 	else
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "Attempted to find a package named 'None' - InName: %ls", PackageName);
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Attempted to find a package named 'None' - InName: %s"), PackageName);
 	}
 	return Result;
 }
@@ -1088,13 +1089,13 @@ UPackage* CreatePackage(const TCHAR* PackageName )
 
 		if( InName.ToView().Contains(TEXT("//")))
 		{
-			UE_LOGF(LogUObjectGlobals, Fatal, "Attempted to create a package with name containing double slashes. PackageName: %ls", PackageName);
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("Attempted to create a package with name containing double slashes. PackageName: %s"), PackageName);
 		}
 
 		if( InName.ToView().EndsWith( TEXT( "." ) ) )
 		{
 			FStringView InName2 = InName.ToView().Left( InName.Len() - 1 );
-			UE_LOGF(LogUObjectGlobals, Log,  "Invalid Package Name entered - '%ls' renamed to '%ls'", *InName, InName2.GetData() );
+			UE_LOG(LogUObjectGlobals, Log,  TEXT( "Invalid Package Name entered - '%s' renamed to '%s'" ), *InName, InName2.GetData() );
 			InName = InName2;
 		}
 	}
@@ -1111,7 +1112,7 @@ UPackage* CreatePackage(const TCHAR* PackageName )
 	UPackage* Result = NULL;
 	if ( InName.Len() == 0 )
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "%ls", TEXT("Attempted to create a package with an empty package name.") );
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s"), TEXT("Attempted to create a package with an empty package name.") );
 	}
 
 	if ( InName.ToView() != TEXT("None") )
@@ -1122,7 +1123,7 @@ UPackage* CreatePackage(const TCHAR* PackageName )
 			FName NewPackageName(*InName, FNAME_Add);
 			if (FPackageName::IsShortPackageName(NewPackageName))
 			{
-				UE_LOGF(LogUObjectGlobals, Warning, "Attempted to create a package with a short package name: %ls Outer: %ls", PackageName, Outer ? *Outer->GetFullName() : TEXT("NullOuter"));
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to create a package with a short package name: %s Outer: %s"), PackageName, Outer ? *Outer->GetFullName() : TEXT("NullOuter"));
 			}
 			else
 			{
@@ -1143,7 +1144,7 @@ UPackage* CreatePackage(const TCHAR* PackageName )
 	}
 	else
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "%ls", TEXT("Attempted to create a package named 'None'") );
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s"), TEXT("Attempted to create a package named 'None'") );
 	}
 
 	return Result;
@@ -1178,7 +1179,7 @@ FString ResolveIniObjectsReference(const FString& ObjectReference, const FString
 	{
 		if (bThrow == true)
 		{
-			UE_LOGF(LogUObjectGlobals, Error, " %ls %ls ", *FString::Printf(TEXT("Can't find '%s' in configuration file section=%s key=%s"), *ObjectReference, *Section, *Key), **IniFilename);
+			UE_LOG(LogUObjectGlobals, Error, TEXT(" %s %s "), *FString::Printf(TEXT("Can't find '%s' in configuration file section=%s key=%s"), *ObjectReference, *Section, *Key), **IniFilename);
 		}
 	}
 
@@ -1448,10 +1449,6 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, FString
 
 			// now, find the object in the package
 			Result = StaticFindObjectFast(ObjectClass, InOuter, *StrName);
-			if (GEventDrivenLoaderEnabled && Result && Result->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_WillBeLoaded))
-			{
-				UE_LOGF(LogUObjectGlobals, Fatal, "Return an object still needing load from StaticLoadObjectInternal %ls", *GetFullNameSafe(Result));
-			}
 
 			// If the object was not found, check for a redirector and follow it if the class matches
 			if (!Result && !(LoadFlags & LOAD_NoRedirects))
@@ -1664,9 +1661,9 @@ public:
 					DebugStackString += TEXT("->");
 				}
 
-				UE_LOGF(LogUObjectGlobals, Warning, "Diff cooked package archive recognized a difference %lld Filename %ls", Pos, *InnerArchive.GetArchiveName());
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("Diff cooked package archive recognized a difference %lld Filename %s"), Pos, *InnerArchive.GetArchiveName());
 
-				UE_LOGF(LogUObjectGlobals, Warning, "debug stack %ls", *DebugStackString);
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("debug stack %s"), *DebugStackString);
 
 
 				FStackTracker TempTracker(nullptr, nullptr, nullptr, true);
@@ -1712,7 +1709,7 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 
 	if (PackagePath.IsEmpty())
 	{
-		UE_LOGF(LogUObjectGlobals, Warning, "Attempted to LoadPackage from empty PackagePath.");
+		UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to LoadPackage from empty PackagePath."));
 		return nullptr;
 	}
 
@@ -1722,7 +1719,7 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 	FName PackageName(InOuter ? InOuter->GetFName() : PackagePath.GetPackageFName());
 	if (PackageName.IsNone())
 	{
-		UE_LOGF(LogUObjectGlobals, Warning, "Attempted to LoadPackage from non-mounted path %ls. This is not supported.", *PackagePath.GetDebugName());
+		UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to LoadPackage from non-mounted path %s. This is not supported."), *PackagePath.GetDebugName());
 		return nullptr;
 	}
 
@@ -1813,7 +1810,7 @@ UPackage* LoadPackage(UPackage* InOuter, const TCHAR* InLongPackageNameOrFilenam
 			FName* ScriptPackageName = FPackageName::FindScriptPackageName(*BufferName);
 			if (ScriptPackageName)
 			{
-				UE_LOGF(LogUObjectGlobals, Warning, "LoadPackage: %ls is a short script package name.", InLongPackageNameOrFilename);
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("LoadPackage: %s is a short script package name."), InLongPackageNameOrFilename);
 				BufferName = ScriptPackageName->ToString();
 				InLongPackageNameOrFilename = *BufferName;
 			}
@@ -1823,14 +1820,14 @@ UPackage* LoadPackage(UPackage* InOuter, const TCHAR* InLongPackageNameOrFilenam
 			}
 			else
 			{
-				UE_CLOGF(bWarnIfMissing, LogUObjectGlobals, Warning, "LoadPackage can't find package %ls.", InLongPackageNameOrFilename);
+				UE_CLOG(bWarnIfMissing, LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
 				return nullptr;
 			}
 		}
 
 		if (!FPackagePath::TryFromMountedName(InLongPackageNameOrFilename, PackagePath))
 		{
-			UE_CLOGF(bWarnIfMissing, LogUObjectGlobals, Warning, "LoadPackage can't find package %ls.", InLongPackageNameOrFilename);
+			UE_CLOG(bWarnIfMissing, LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
 			return nullptr;
 		}
 	}
@@ -1840,7 +1837,7 @@ UPackage* LoadPackage(UPackage* InOuter, const TCHAR* InLongPackageNameOrFilenam
 	}
 	else
 	{
-		UE_LOGF(LogUObjectGlobals, Warning, "Empty name passed to LoadPackage.");
+		UE_LOG(LogUObjectGlobals, Warning, TEXT("Empty name passed to LoadPackage."));
 		return nullptr;
 	}
 	return LoadPackage(InOuter, PackagePath, LoadFlags, InReaderOverride, InstancingContext, DiffPackagePathPtr);
@@ -1892,7 +1889,7 @@ void BeginLoad(FUObjectSerializeContext* LoadContext, const TCHAR* DebugContext)
 	{
 		if (IsAsyncLoading() && (DebugContext != nullptr))
 		{
-			UE_LOGF(LogUObjectGlobals, Log, "BeginLoad(%ls) is flushing async loading", DebugContext);
+			UE_LOG(LogUObjectGlobals, Log, TEXT("BeginLoad(%s) is flushing async loading"), DebugContext);
 		}
 
 		// Make sure we're finishing up all pending async loads, and trigger texture streaming next tick if necessary.
@@ -2225,7 +2222,7 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 	if (OutLoadedPackages)
 	{
 		OutLoadedPackages->Reserve(LoadedPackages.Num());
-		for (UPackage* Package : LoadedPackages) //-V1078
+		for (UPackage* Package : LoadedPackages)
 		{
 			OutLoadedPackages->Add(Package);
 		}
@@ -2368,11 +2365,11 @@ namespace NameReuse
 				{
 					Entry = &Entries[0];
 
-					UE_LOGF(LogUniqueObjectName, Log, "EVICT: %ls", *FName(Entry->BaseName, Entry->BaseName, NAME_NO_NUMBER_INTERNAL).ToString());
+					UE_LOG(LogUniqueObjectName, Log, TEXT("EVICT: %s"), *FName(Entry->BaseName, Entry->BaseName, NAME_NO_NUMBER_INTERNAL).ToString());
 					Entry->Reset(BaseId);
 				}
 
-				UE_LOGF(LogUniqueObjectName, Log, "STORE: %ls", *FName(BaseId, BaseId, NAME_NO_NUMBER_INTERNAL).ToString());
+				UE_LOG(LogUniqueObjectName, Log, TEXT("STORE: %s"), *FName(BaseId, BaseId, NAME_NO_NUMBER_INTERNAL).ToString());
 			}
 
 			Entry->Store(reinterpret_cast<UPTRINT>(Parent), UsedName);
@@ -2428,7 +2425,7 @@ namespace NameReuse
 						FName TestName(BaseId, BaseId, i);
 						if (CanUseNameInOuter(Parent, TestName))
 						{
-							UE_LOGF(LogUniqueObjectName, Log, "HIT: %ls %ls", *Parent->GetPathName(), *TestName.ToString());
+							UE_LOG(LogUniqueObjectName, Log, TEXT("HIT: %s %s"), *Parent->GetPathName(), *TestName.ToString());
 							Iterator = i - 1;
 							return TestName;
 						}
@@ -2458,7 +2455,7 @@ namespace NameReuse
 							Iterator = FirstNewNumber;
 						}
 
-						UE_LOGF(LogUniqueObjectName, Log, "MISS: %ls %ls", *Parent->GetPathName(), *TestName.ToString());
+						UE_LOG(LogUniqueObjectName, Log, TEXT("MISS: %s %s"), *Parent->GetPathName(), *TestName.ToString());
 						return TestName;
 					}
 				}
@@ -2594,7 +2591,7 @@ void RecycleUniqueObjectSuffixAnnotation(UObject* Parent, UClass* ForClass)
 					MaxIndex = Index;
 				}
 			}
-		}, false);
+		}, EGetObjectsFlags::None);
 
 	UpdateSuffixForNextNewObject(Parent, ForClass, [MaxIndex](int32& Index)
 		{
@@ -2942,7 +2939,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		*Parameters.SourceObject->GetClass()->GetName(), Parameters.SourceObject->GetClass()->GetPropertiesSize(),
 		*Parameters.DestClass->GetName(), Parameters.DestClass->GetPropertiesSize());
 	
-	UE_CLOGF(FPlatformProperties::RequiresCookedData() && Parameters.SourceObject->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading), LogUObjectGlobals, Warning, "Duplicating object '%ls' that's still being async loaded", *Parameters.SourceObject->GetFullName());
+	UE_CLOG(FPlatformProperties::RequiresCookedData() && Parameters.SourceObject->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading), LogUObjectGlobals, Warning, TEXT("Duplicating object '%s' that's still being async loaded"), *Parameters.SourceObject->GetFullName());
 	// Make sure we're not duplicating the AsyncLoading, Async or LoaderImport internal flags, they will prevent the object from being gcd.
 	Parameters.InternalFlagMask &= ~(EInternalObjectFlags::Async | EInternalObjectFlags::LoaderImport | EInternalObjectFlags_AsyncLoading 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3066,6 +3063,15 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		int64 ObjectOffset = Writer.Tell();
 		Object->Serialize(Writer);
 		SerializedObjects.Emplace(Object, ObjectOffset);
+
+		// After serialization we may have created default sub-objects (DSO) that we don't want to duplicate on subsequent calls.
+		// e.g. Duplicating an ActorComponent that contains a DSO will have appended the ActorComponent to the UnserializedObjects but not accounted for the 
+		// DSO in the annotation map. We do that here now.
+		FDuplicatedObject DupObj = DuplicatedObjectAnnotation.GetAnnotation(Object);
+		if (!DupObj.IsDefault())
+		{
+			GatherDefaultSubobjectsForDuplication(Object, DupObj.DuplicatedObject.GetEvenIfUnreachable(), DuplicatedObjectAnnotation, Writer);
+		}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		DuplicatedCells.WriteUnserializedCells(Context, Writer);
@@ -3272,7 +3278,7 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 	// Editor-only validation checks, StaticAllocateObject has the simpler checks for packaged builds
 	if( !InClass )
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "Empty class for object %ls", *InName.ToString() );
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Empty class for object %s"), *InName.ToString() );
 		return true;
 	}
 
@@ -3280,7 +3286,7 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Class which was marked abstract was trying to be loaded in Outer %s.  It will be nulled out on save. %s %s"), *GetPathNameSafe(InOuter), *InName.ToString(), *InClass->GetName());
 		// if we are trying instantiate an abstract class in the editor we'll warn the user that it will be nulled out on save
-		UE_LOGF(LogUObjectGlobals, Warning, "%ls", *ErrorMsg);
+		UE_LOG(LogUObjectGlobals, Warning, TEXT("%s"), *ErrorMsg);
 		ensureMsgf(false, TEXT("%s"), *ErrorMsg);
 	}
 
@@ -3288,12 +3294,12 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 	{
 		if ( InClass != UPackage::StaticClass() )
 		{
-			UE_LOGF(LogUObjectGlobals, Fatal, "%ls", *FString::Printf( TEXT("Object is not packaged: %s %s"), *InClass->GetName(), *InName.ToString()) );
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s"), *FString::Printf( TEXT("Object is not packaged: %s %s"), *InClass->GetName(), *InName.ToString()) );
 			return true;
 		}
 		else if ( InName == NAME_None )
 		{
-			UE_LOGF(LogUObjectGlobals, Fatal, "%ls", TEXT("Attempted to create a package named 'None'") );
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s"), TEXT("Attempted to create a package named 'None'") );
 			return true;
 		}
 	}
@@ -3306,7 +3312,7 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 		{
 			// This is also validated in UObject::PreSave
 			const FString ErrorMsg = FString::Printf(TEXT("Object %s of class %s with ClassWithin of %s was created in invalid Outer %s!"), *InName.ToString(), *InClass->GetPathName(), *InClass->ClassWithin->GetPathName(), *InOuter->GetClass()->GetPathName());
-			UE_LOGF(LogUObjectGlobals, Warning, "%ls", *ErrorMsg);
+			UE_LOG(LogUObjectGlobals, Warning, TEXT("%s"), *ErrorMsg);
 			ensureMsgf(false, TEXT("%s"), *ErrorMsg);
 		}
 	}
@@ -3322,7 +3328,17 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 static thread_local FRestoreForUObjectOverwrite* ObjectRestoreAfterInitProps = nullptr;
 
 extern const FName NAME_UniqueObjectNameForCooking("UniqueObjectNameForCooking");
-COREUOBJECT_API bool GOutputCookingWarnings = false;
+static thread_local bool GOutputCookingWarnings = false;
+
+COREUOBJECT_API bool GetOutputCookingWarnings()
+{
+	return GOutputCookingWarnings;
+}
+
+COREUOBJECT_API void SetOutputCookingWarnings(bool bValue)
+{
+	GOutputCookingWarnings = bValue;
+}
 
 // Used by StaticAllocateObject when constructing an object on top of existing object to simulate GC behavior
 class FGCReconstructionGuard
@@ -3478,7 +3494,7 @@ UObject* StaticAllocateObject
 		UE_AUTORTFM_OPEN
 		{
 #if WITH_EDITOR
-			if ( GOutputCookingWarnings && GetTransientPackage() != InOuter->GetOutermost() )
+			if ( GetOutputCookingWarnings() && GetTransientPackage() != InOuter->GetOutermost() )
 			{
 				InName = MakeUniqueObjectName(InOuter, InClass, NAME_UniqueObjectNameForCooking);
 			}
@@ -3509,10 +3525,10 @@ UObject* StaticAllocateObject
 			// This generally happens when calling NewObject with a specific object name and an object already exists at the same path.
 			// If the classes look the same but have different paths, an old version may have been renamed due to plugin unloading or class recompiling.
 			// If the object has the garbage flag set, it was marked as ready to destroy but still exists so it cannot be reallocated before garbage collection clears it.
-			UE_LOGF(LogUObjectGlobals, Fatal,
-				"%lsCannot replace existing object of a different class.\n"
-				     "\tNew Object: %ls %ls.%ls\n"
-				     "\tExisting Object: %ls %ls(0x%08x 0x%08x)",
+			UE_LOG(LogUObjectGlobals, Fatal,
+				TEXT("%sCannot replace existing object of a different class.\n"
+				     "\tNew Object: %s %s.%s\n"
+				     "\tExisting Object: %s %s(0x%08x 0x%08x)"),
 				ErrorPrefix, *InClass->GetPathName(), InOuter ? *InOuter->GetPathName() : TEXT(""), *InName.ToString(),
 				*Obj->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
 				Obj->HasAnyInternalFlags(EInternalObjectFlags::Garbage) ? TEXT("(garbage) ") : TEXT(""),
@@ -3528,6 +3544,7 @@ UObject* StaticAllocateObject
 	int32 TotalSize = InClass->GetPropertiesSize();
 	checkSlow(TotalSize);
 
+	int32 OffsetToObject = -InClass->GetPropertiesStartOffset(); // Start offset for properties can be negative so we want to move object forward in allocation
 	int32 OldIndex = -1;
 	int32 OldSerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3539,7 +3556,7 @@ UObject* StaticAllocateObject
 	if( Obj == nullptr )
 	{	
 		int32 Alignment	= FMath::Max( 4, InClass->GetMinAlignment() );
-		Obj = (UObject *)GUObjectAllocator.AllocateUObject(TotalSize,Alignment,GIsInitialLoad);
+		Obj = (UObject *)GUObjectAllocator.AllocateUObject(TotalSize, Alignment, GIsInitialLoad, OffsetToObject);
 	}
 	else
 	{
@@ -3602,13 +3619,24 @@ UObject* StaticAllocateObject
 #endif
 
 			// It's not safe to access the object from other threads while it's being destroyed and reconstucted so simulate GC behavior and lock
-			if (ensureMsgf(IsInGameThread(), TEXT("GC lock can only be acquired on the game thread. If you hit this ensure then an object is being reconstructed on a worker thread which is not thread-safe")) && GCGuard)
+			if (IsInGameThread() && GCGuard)
 			{
 				// Take the GC lock if the object is still being async loaded to avoid any race condition, otherwise we don't care about the lock
 				if (Obj->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 				{
 					GCGuard->Lock();
 				}
+			}
+			else if (IsInAsyncLoadingThread() && Obj->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+			{
+				// We loosen the restriction a little bit to allow overwrite of UObjects that are still in the construction loading phase,
+				// this only happens for very narrow cases and should be fine as long as the UObject's in question have thread-safe
+				// destructor and destruction virtuals.
+				// No need for the GCGuard here since async loading always has one when its active.
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("GC lock can only be acquired on the game thread. If you hit this ensure then an object is being reconstructed on a worker thread which is not thread-safe"));
 			}
 
 			// Destroy the object.
@@ -3673,7 +3701,7 @@ UObject* StaticAllocateObject
 				if (bPrinted)
 				{
 					const double ThisTime = FPlatformTime::Seconds() - StallStart;
-					UE_LOGF(LogUObjectGlobals, Warning, "Gamethread hitch waiting for resource cleanup on a UObject (%ls) overwrite took %6.2fms. Fix the higher level code so that this does not happen.", *OldName, ThisTime * 1000.0);
+					UE_LOG(LogUObjectGlobals, Warning, TEXT("Gamethread hitch waiting for resource cleanup on a UObject (%s) overwrite took %6.2fms. Fix the higher level code so that this does not happen."), *OldName, ThisTime * 1000.0);
 				}
 				// Finish destroying the object.
 				Obj->ConditionalFinishDestroy();
@@ -3730,7 +3758,7 @@ UObject* StaticAllocateObject
 
 		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
-			FMemory::Memzero((void *)Obj, TotalSize);
+			FMemory::Memzero((uint8 *)Obj - OffsetToObject, TotalSize);
 			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber == 0 ? SerialNumber : OldSerialNumber, 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				OldRemoteId.IsValid() ? OldRemoteId :
@@ -3847,9 +3875,9 @@ UObject::UObject()
 	EnsureNotRetrievingVTablePtr();
 
 	FObjectInitializer* ObjectInitializerPtr = FUObjectThreadContext::Get().TopInitializer();
-	UE_CLOGF(!ObjectInitializerPtr, LogUObjectGlobals, Fatal, "%ls is not being constructed with NewObject.", *GetName());
+	UE_CLOG(!ObjectInitializerPtr, LogUObjectGlobals, Fatal, TEXT("%s is not being constructed with NewObject."), *GetName());
 	FObjectInitializer& ObjectInitializer = *ObjectInitializerPtr;
-	UE_CLOGF(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, "UObject() constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported.");
+	UE_CLOG(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, TEXT("UObject() constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported."));
 	const_cast<FObjectInitializer&>(ObjectInitializer).Obj = this;
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
 }
@@ -3865,7 +3893,7 @@ UObject::UObject(const FObjectInitializer& ObjectInitializer)
 
 	EnsureNotRetrievingVTablePtr();
 
-	UE_CLOGF(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, "UObject(const FObjectInitializer&) constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported.");
+	UE_CLOG(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, TEXT("UObject(const FObjectInitializer&) constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported."));
 	const_cast<FObjectInitializer&>(ObjectInitializer).Obj = this;
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
 }
@@ -4000,7 +4028,7 @@ FObjectInitializer::~FObjectInitializer()
 		{
 			// FObjectInitializer destructor runs after the UObject it initialized has had its constructors called so it's now safe to 
 			// access GetReferencerName() function
-			UE_LOGF(LogUObjectGlobals, Warning, "Class %ls contains an FGCObject (%ls) member or is derived from it", *Obj->GetClass()->GetPathName(), *CreatedObj->GetReferencerName());
+			UE_LOG(LogUObjectGlobals, Warning, TEXT("Class %s contains an FGCObject (%s) member or is derived from it"), *Obj->GetClass()->GetPathName(), *CreatedObj->GetReferencerName());
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -4195,6 +4223,8 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif
 
+	UE::CoreUObject::Private::ConstructPartials(*Class, Obj);
+
 	if (bShouldInitializePropsFromArchetype)
 	{
 		UClass* BaseClass = (bIsCDO && !GIsDuplicatingClassForReinstancing) ? SuperClass : Class;
@@ -4295,7 +4325,7 @@ void FObjectInitializer::PostConstructInit()
 	{
 		if (ThreadContext.PostInitPropertiesCheck.IsEmpty() || ThreadContext.PostInitPropertiesCheck.Pop() != Obj)
 		{
-			UE_LOGF(LogUObjectGlobals, Fatal, "%ls failed to route PostInitProperties. Call Super::PostInitProperties() in %ls::PostInitProperties().", *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s failed to route PostInitProperties. Call Super::PostInitProperties() in %s::PostInitProperties()."), *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
 		}
 	};
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -4414,9 +4444,6 @@ UClass* FObjectInitializer::GetClass() const
 // Binary initialize object properties to zero or defaults.
 void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UObject* DefaultData, bool bCopyTransientsFromClassDefaults)
 {
-	check(!GEventDrivenLoaderEnabled || !DefaultsClass || !DefaultsClass->HasAnyFlags(RF_NeedLoad));
-	check(!GEventDrivenLoaderEnabled || !DefaultData || !DefaultData->HasAnyFlags(RF_NeedLoad));
-
 	SCOPE_CYCLE_COUNTER(STAT_InitProperties);
 
 	check(DefaultsClass && Obj);
@@ -4507,7 +4534,6 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 		bCanUsePostConstructLink &= (DefaultData == Class->GetDefaultObject(false));
 
 		UObject* ClassDefaults = bCopyTransientsFromClassDefaults ? DefaultsClass->GetDefaultObject() : NULL;	
-		check(!GEventDrivenLoaderEnabled || !bCopyTransientsFromClassDefaults || !DefaultsClass->GetDefaultObject()->HasAnyFlags(RF_NeedLoad));
 
 		for (FProperty* P = bCanUsePostConstructLink ? Class->PostConstructLink : Class->PropertyLink; P; P = bCanUsePostConstructLink ? P->PostConstructLinkNext : P->PropertyLinkNext)
 		{
@@ -4579,7 +4605,7 @@ void FObjectInitializer::FOverrides::Add(FName InComponentName, const UClass* In
 			// if a base class is asking for an override, the existing override (which we are going to use) had better be derived
 			if (!IsLegalOverride(Overrides[Index].ComponentClass, InComponentClass))
 			{
-				UE_LOGF(LogUObjectGlobals, Error, "%ls is not a legal override for component %ls because it does not derive from %ls. Will use %ls when constructing component.",
+				UE_LOG(LogUObjectGlobals, Error, TEXT("%s is not a legal override for component %s because it does not derive from %s. Will use %s when constructing component."),
 					*Overrides[Index].ComponentClass->GetFullName(), *GetSubobjectPath(), *InComponentClass->GetFullName(), *InComponentClass->GetFullName());
 
 				Overrides[Index].ComponentClass = InComponentClass;
@@ -4598,12 +4624,12 @@ void FObjectInitializer::FOverrides::Add(FName InComponentName, const UClass* In
 		// Note that even if we report an error, these overrides may still get used if the component is created as non-optional
 		if (Overrides[Index].ComponentClass)
 		{
-			UE_LOGF(LogUObjectGlobals, Error, "%ls is not a legal override for component %ls because a parent class is marking it do not create.",
+			UE_LOG(LogUObjectGlobals, Error, TEXT("%s is not a legal override for component %s because a parent class is marking it do not create."),
 				*Overrides[Index].ComponentClass->GetFullName(), *GetSubobjectPath());
 		}
 		if (Overrides[Index].SubOverrides)
 		{
-			UE_LOGF(LogUObjectGlobals, Error, "Component %ls has recorded nested subobject overrides, but won't be created because a parent class is marking it do not create.",
+			UE_LOG(LogUObjectGlobals, Error, TEXT("Component %s has recorded nested subobject overrides, but won't be created because a parent class is marking it do not create."),
 				*GetSubobjectPath());
 		}
 
@@ -4674,16 +4700,16 @@ FObjectInitializer::FOverrides::FOverrideDetails FObjectInitializer::FOverrides:
 
 			if (Overrides[Index].bDoNotCreate)
 			{
-				UE_LOGF(LogUObjectGlobals, Error, "Ignored DoNotCreateDefaultSubobject for %ls as it's marked as required. Creating %ls.", *InComponentName.ToString(), *Result.Class->GetName());
+				UE_LOG(LogUObjectGlobals, Error, TEXT("Ignored DoNotCreateDefaultSubobject for %s as it's marked as required. Creating %s."), *InComponentName.ToString(), *Result.Class->GetName());
 			}
 		}
 		else
 		{
 			if (Overrides[Index].bDoNotCreate)
 			{
-				UE_LOGF(LogUObjectGlobals, Error, "Ignored DoNotCreateDefaultSubobject for %ls as it's marked as required. Creating %ls.", *InComponentName.ToString(), *ClassToConstructByDefault->GetName());
+				UE_LOG(LogUObjectGlobals, Error, TEXT("Ignored DoNotCreateDefaultSubobject for %s as it's marked as required. Creating %s."), *InComponentName.ToString(), *ClassToConstructByDefault->GetName());
 			}
-			UE_LOGF(LogUObjectGlobals, Error, "%ls is not a legal override for component %ls because it does not derive from %ls. Using %ls to construct component.",
+			UE_LOG(LogUObjectGlobals, Error, TEXT("%s is not a legal override for component %s because it does not derive from %s. Using %s to construct component."),
 				*Overrides[Index].ComponentClass->GetFullName(), *InComponentName.ToString(), *ReturnType->GetFullName(), *ClassToConstructByDefault->GetFullName());
 
 			Result.Class = ClassToConstructByDefault;
@@ -4694,7 +4720,7 @@ FObjectInitializer::FOverrides::FOverrideDetails FObjectInitializer::FOverrides:
 	{
 		if (Overrides[Index].bDoNotCreate)
 		{
-			UE_LOGF(LogUObjectGlobals, Error, "Ignored DoNotCreateDefaultSubobject for %ls as it's marked as required. Creating %ls.", *InComponentName.ToString(), *ClassToConstructByDefault->GetName());
+			UE_LOG(LogUObjectGlobals, Error, TEXT("Ignored DoNotCreateDefaultSubobject for %s as it's marked as required. Creating %s."), *InComponentName.ToString(), *ClassToConstructByDefault->GetName());
 		}
 
 		Result.Class = ClassToConstructByDefault; // Only sub-overrides were overriden, so use the base class' desire
@@ -4714,14 +4740,14 @@ bool FObjectInitializer::FOverrides::IsLegalOverride(const UClass* DerivedCompon
 
 void FObjectInitializer::AssertIfSubobjectSetupIsNotAllowed(const FName SubobjectName) const
 {
-	UE_CLOGF(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
-		"%ls.%ls: Subobject class setup is only allowed in base class constructor call (in the initialization list)", Obj ? *Obj->GetFullName() : TEXT("NULL"), *SubobjectName.GetPlainNameString());
+	UE_CLOG(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
+		TEXT("%s.%s: Subobject class setup is only allowed in base class constructor call (in the initialization list)"), Obj ? *Obj->GetFullName() : TEXT("NULL"), *SubobjectName.GetPlainNameString());
 }
 
 void FObjectInitializer::AssertIfSubobjectSetupIsNotAllowed(const FStringView SubobjectName) const
 {
-	UE_CLOGF(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
-		"%ls.%.*ls: Subobject class setup is only allowed in base class constructor call (in the initialization list)", Obj ? *Obj->GetFullName() : TEXT("NULL"), SubobjectName.Len(), SubobjectName.GetData());
+	UE_CLOG(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
+		TEXT("%s.%.*s: Subobject class setup is only allowed in base class constructor call (in the initialization list)"), Obj ? *Obj->GetFullName() : TEXT("NULL"), SubobjectName.Len(), SubobjectName.GetData());
 }
 
 void FObjectInitializer::AssertIfSubobjectSetupIsNotAllowed(TArrayView<const FName> SubobjectNames) const
@@ -4737,8 +4763,8 @@ void FObjectInitializer::AssertIfSubobjectSetupIsNotAllowed(TArrayView<const FNa
 		return SubobjectPath;
 	};
 
-	UE_CLOGF(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
-		"%ls.%ls: Subobject class setup is only allowed in base class constructor call (in the initialization list)", Obj ? *Obj->GetFullName() : TEXT("NULL"), *MakeSubobjectPath());
+	UE_CLOG(!bSubobjectClassInitializationAllowed, LogUObjectGlobals, Fatal,
+		TEXT("%s.%s: Subobject class setup is only allowed in base class constructor call (in the initialization list)"), Obj ? *Obj->GetFullName() : TEXT("NULL"), *MakeSubobjectPath());
 }
 
 #if DO_CHECK
@@ -4788,7 +4814,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 #if WITH_EDITORONLY_DATA
 	// Check if we can construct the object: you can construct the object if its a package (InOuter is null) or the package the object is created in is not currently saving
 	bool bCanConstruct = InOuter == nullptr || !UE::IsSavingPackage(Params.ExternalPackage ? Params.ExternalPackage : InOuter->GetPackage()); 
-	UE_CLOGF(!bCanConstruct, LogUObjectGlobals, Fatal, "Illegal call to StaticConstructObject() while serializing object data! (Object will not be saved!)");
+	UE_CLOG(!bCanConstruct, LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticConstructObject() while serializing object data! (Object will not be saved!)"));
 #endif
 
 	checkf(!InTemplate || InTemplate->IsA(InClass) || (InFlags & RF_ClassDefaultObject), TEXT("StaticConstructObject %s is not an instance of class %s and it is not a CDO."), *GetFullNameSafe(InTemplate), *GetFullNameSafe(InClass)); // template must be an instance of the class we are creating, except CDOs
@@ -4846,13 +4872,13 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 void FObjectInitializer::AssertIfInConstructor(UObject* Outer, const TCHAR* ErrorMessage)
 {
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	UE_CLOGF(ThreadContext.IsInConstructor && Outer == ThreadContext.ConstructedObject, LogUObjectGlobals, Fatal, "%ls", ErrorMessage);
+	UE_CLOG(ThreadContext.IsInConstructor && Outer == ThreadContext.ConstructedObject, LogUObjectGlobals, Fatal, TEXT("%s"), ErrorMessage);
 }
 
 FObjectInitializer& FObjectInitializer::Get()
 {
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	UE_CLOGF(!ThreadContext.IsInConstructor, LogUObjectGlobals, Fatal, "FObjectInitializer::Get() can only be used inside of UObject-derived class constructor.");
+	UE_CLOG(!ThreadContext.IsInConstructor, LogUObjectGlobals, Fatal, TEXT("FObjectInitializer::Get() can only be used inside of UObject-derived class constructor."));
 	return ThreadContext.TopInitializerChecked();
 }
 
@@ -4940,7 +4966,7 @@ void ConstructorHelpers::CheckFoundViaRedirect(UObject *Object, const FString& P
 void ConstructorHelpers::CheckIfIsInConstructor(const TCHAR* ObjectToFind)
 {
 	auto& ThreadContext = FUObjectThreadContext::Get();
-	UE_CLOGF(!ThreadContext.IsInConstructor, LogUObjectGlobals, Fatal, "FObjectFinders can't be used outside of constructors to find %ls", ObjectToFind);
+	UE_CLOG(!ThreadContext.IsInConstructor, LogUObjectGlobals, Fatal, TEXT("FObjectFinders can't be used outside of constructors to find %s"), ObjectToFind);
 }
 
 void ConstructorHelpers::StripObjectClass( FString& PathName, bool bAssertOnBadPath /*= false */ )
@@ -4957,7 +4983,7 @@ void ConstructorHelpers::StripObjectClass( FString& PathName, bool bAssertOnBadP
 		}
 		else
 		{
-			UE_CLOGF( bAssertOnBadPath, LogUObjectGlobals, Fatal, "Bad path name: %ls, missing \' or an incorrect format", *PathName );
+			UE_CLOG( bAssertOnBadPath, LogUObjectGlobals, Fatal, TEXT("Bad path name: %s, missing \' or an incorrect format"), *PathName );
 		}
 	}
 }
@@ -4979,7 +5005,7 @@ void ConstructorHelpers_StripObjectClass2(FStringBuilderBase& PathName, bool bAs
 		}
 		else
 		{
-			UE_CLOGF( bAssertOnBadPath, LogUObjectGlobals, Fatal, "Bad path name: %ls, missing \' or an incorrect format", *PathName );
+			UE_CLOG( bAssertOnBadPath, LogUObjectGlobals, Fatal, TEXT("Bad path name: %s, missing \' or an incorrect format"), *PathName );
 		}
 	}
 }
@@ -5320,7 +5346,7 @@ void CollectOptionalReference(FReferenceCollector& Collector, FOptionalProperty&
 }
 
 
-// Process FObjectProperty or FObjectPtrProperty reference
+// Process FObjectProperty reference
 template<EPropertyCollectFlags CollectFlags>
 FORCEINLINE_DEBUGGABLE void CollectObjectReference(FReferenceCollector& Collector, FProperty& Property, void* Value, const UObject* Referencer)
 {
@@ -5383,7 +5409,7 @@ void CollectPropertyReferences(FReferenceCollector& Collector, FProperty& Proper
 	const EClassCastFlags CastFlags = static_cast<EClassCastFlags>(Class->GetCastFlags());
 	
 	if (EnumHasAnyFlags(CastFlags, GetCastFlagsToSkip(CollectFlags)) |			//-V792
-		EnumHasAnyFlags(PropertyFlags, GetPropertyFlagsToSkip(CollectFlags)))	//-V792
+		EnumHasAnyFlags(PropertyFlags, GetPropertyFlagsToSkip(CollectFlags)))
 	{
 		return;
 	}
@@ -5593,7 +5619,7 @@ public:
 
 				checkSlow( Object->IsValidLowLevel() );
 				// We cannot use RF_PendingKill on objects that are part of the root set.
-				checkCode( if( !IsValidChecked(Object) ) { UE_LOGF(LogUObjectGlobals, Fatal, "Object %ls is part of root set though is invalid!", *Object->GetFullName() ); } );
+				checkCode( if( !IsValidChecked(Object) ) { UE_LOG(LogUObjectGlobals, Fatal, TEXT("Object %s is part of root set though is invalid!"), *Object->GetFullName() ); } );
 				// Add to list of objects to serialize.
 				ObjectsToSerialize.Add( Object );
 			}
@@ -5652,9 +5678,9 @@ private:
 			UPackage* ReferencingPackage = CurrentObject->GetOutermost();
 			if (!ReferencingPackage->HasAnyPackageFlags(PKG_PlayInEditor) && !ReferencingPackage->HasAnyFlags(RF_Transient))
 			{
-				UE_LOGF(LogGarbage, Warning, "GC detected illegal reference to PIE object from content [possibly via %ls]:", ReferencingProperty != nullptr ? *ReferencingProperty->GetFullName() : *FString());
-				UE_LOGF(LogGarbage, Warning, "      PIE object: %ls", *Object->GetFullName());
-				UE_LOGF(LogGarbage, Warning, "  NON-PIE object: %ls", *CurrentObject->GetFullName());
+				UE_LOG(LogGarbage, Warning, TEXT("GC detected illegal reference to PIE object from content [possibly via %s]:"), ReferencingProperty != nullptr ? *ReferencingProperty->GetFullName() : *FString());
+				UE_LOG(LogGarbage, Warning, TEXT("      PIE object: %s"), *Object->GetFullName());
+				UE_LOG(LogGarbage, Warning, TEXT("  NON-PIE object: %s"), *CurrentObject->GetFullName());
 			}
 		}
 
@@ -5812,10 +5838,10 @@ UScriptStruct* GetFallbackStruct()
 
 UObject* FObjectInitializer::CreateDefaultSubobject(UObject* Outer, FName SubobjectFName, const UClass* ReturnType, const UClass* ClassToCreateByDefault, bool bIsRequired, bool bIsTransient) const
 {
-	UE_CLOGF(!FUObjectThreadContext::Get().IsInConstructor, LogUObjectGlobals, Fatal, "Subobjects cannot be created outside of UObject constructors. UObject constructing subobjects cannot be created using new or placement new operator.");
+	UE_CLOG(!FUObjectThreadContext::Get().IsInConstructor, LogUObjectGlobals, Fatal, TEXT("Subobjects cannot be created outside of UObject constructors. UObject constructing subobjects cannot be created using new or placement new operator."));
 	if (SubobjectFName == NAME_None)
 	{
-		UE_LOGF(LogUObjectGlobals, Fatal, "Illegal default subobject name: %ls", *SubobjectFName.ToString());
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Illegal default subobject name: %s"), *SubobjectFName.ToString());
 	}
 
 	UObject* Result = nullptr;
@@ -5830,7 +5856,7 @@ UObject* FObjectInitializer::CreateDefaultSubobject(UObject* Outer, FName Subobj
 			// Attempts to create an abstract class will return null. If it is not optional or the owning class is not also abstract report a warning.
 			if (!bIsRequired && !Outer->GetClass()->HasAnyClassFlags(CLASS_Abstract))
 			{
-				UE_LOGF(LogUObjectGlobals, Warning, "Required default subobject %ls not created as requested class %ls is abstract. Returning null.", *SubobjectFName.ToString(), *OverrideClass->GetName());
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("Required default subobject %s not created as requested class %s is abstract. Returning null."), *SubobjectFName.ToString(), *OverrideClass->GetName());
 			}
 		}
 		else
@@ -5844,7 +5870,7 @@ UObject* FObjectInitializer::CreateDefaultSubobject(UObject* Outer, FName Subobj
 			// We only need to check the name as ConstructObject would fail anyway if an object of the same name but different class already existed.
 			if (ConstructedSubobjects.Find(SubobjectFName) != INDEX_NONE)
 			{
-				UE_LOGF(LogUObjectGlobals, Fatal, "Default subobject %ls %ls already exists for %ls.", *OverrideClass->GetName(), *SubobjectFName.ToString(), *Outer->GetFullName());
+				UE_LOG(LogUObjectGlobals, Fatal, TEXT("Default subobject %s %s already exists for %s."), *OverrideClass->GetName(), *SubobjectFName.ToString(), *Outer->GetFullName());
 			}
 			else
 			{
@@ -6167,7 +6193,7 @@ namespace UECodeGen_Private
 		return NewProp;
 	}
 
-	void ConstructFProperty(FFieldVariant Outer, const FPropertyParamsBase* const*& PropertyArray, int32& NumProperties)
+	FProperty* ConstructFProperty(FFieldVariant Outer, const FPropertyParamsBase* const*& PropertyArray, int32& NumProperties)
 	{
 		const FPropertyParamsBase* PropBase = *--PropertyArray;
 
@@ -6287,14 +6313,6 @@ namespace UECodeGen_Private
 			}
 			break;
 
-#if WITH_VERSE_BPVM
-			case EPropertyGenFlags::VerseType:
-			{
-				NewProp = NewFProperty<FVerseClassProperty, FVerseClassPropertyParams>(Outer, *PropBase);
-			}
-			break;
-#endif
-
 			case EPropertyGenFlags::SoftClass:
 			{
 				NewProp = NewFProperty<FSoftClassProperty, FSoftClassPropertyParams>(Outer, *PropBase);
@@ -6400,6 +6418,12 @@ namespace UECodeGen_Private
 			}
 			break;
 
+			case EPropertyGenFlags::VerseType:
+			{
+				NewProp = NewFProperty<FVerseClassProperty, FVerseClassPropertyParams>(Outer, *PropBase);
+			}
+			break;
+
 			case EPropertyGenFlags::VerseValue:
 			{
 #if WITH_VERSE_BPVM
@@ -6417,15 +6441,7 @@ namespace UECodeGen_Private
 #if !WITH_VERSE_BPVM
 			case EPropertyGenFlags::VerseCell:
 			{
-				NewProp = NewFProperty<FVCellProperty, FVerseValuePropertyParams>(Outer, *PropBase);
-			}
-			break;
-#endif
-
-#if !WITH_VERSE_BPVM
-			case EPropertyGenFlags::VerseType:
-			{
-				NewProp = NewFProperty<FVRestValueProperty, FVerseClassPropertyParams>(Outer, *PropBase);
+				NewProp = NewFProperty<FVCellProperty, FVerseCellValuePropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif
@@ -6448,6 +6464,16 @@ namespace UECodeGen_Private
 				ReadMore = 1; // Next property is the inner
 			}
 			break;
+
+#if !WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseLegacyValue:
+			{
+				NewProp = NewFProperty<FVRestValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+				ReadMore = 1; // Next property is the legacy value
+			}
+#endif
+			break;
+
 		}
 
 		NewProp->ArrayDim = PropBase->ArrayDim;
@@ -6462,6 +6488,7 @@ namespace UECodeGen_Private
 		{
 			ConstructFProperty(NewProp, PropertyArray, NumProperties);
 		}
+		return NewProp;
 	}
 
 	void ConstructFProperties(UObject* Outer, const FPropertyParamsBase* const* PropertyArray, int32 NumProperties)
@@ -6549,6 +6576,9 @@ namespace UECodeGen_Private
 		ConstructUClassHelper<UClass>(OutClass, Params, [](UClass*, const FClassParams&) {});
 	}
 
+	// It is UB to call `SingletonFunc` below because it can return a `UClass*` not `UObject*` (even though
+	// there is a parent-child relation there). So we suppress UBSan for this function.
+	UE_DISABLE_UBSAN
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)
 	{
 		if (OutPackage)
@@ -6561,7 +6591,7 @@ namespace UECodeGen_Private
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
 		if (!FoundPackage)
 		{
-			UE_LOGF(LogUObjectGlobals, Log, "Creating package on the fly %ls", UTF8_TO_TCHAR(Params.NameUTF8));
+			UE_LOG(LogUObjectGlobals, Log, TEXT("Creating package on the fly %s"), UTF8_TO_TCHAR(Params.NameUTF8));
 			ProcessNewlyLoadedUObjects(FName(UTF8_TO_TCHAR(Params.NameUTF8)), false);
 			FoundPackage = CreatePackage(UTF8_TO_TCHAR(Params.NameUTF8));
 		}
@@ -6583,8 +6613,9 @@ namespace UECodeGen_Private
 		NewPackage->SetPersistentGuid(DeterministicGuid);
 		// Set the initial saved hash to a value based on the CRCs; this is needed for script packages.
 		FIoHash SavedHash;
+		constexpr size_t SavedHashSize = sizeof(SavedHash.GetBytes()); // -V568
 		FMemory::Memcpy(&SavedHash.GetBytes(), &DeterministicGuid,
-			FMath::Min(sizeof(&SavedHash.GetBytes()), sizeof(DeterministicGuid)));
+			FMath::Min(SavedHashSize, sizeof(DeterministicGuid)));
 		NewPackage->SetSavedHash(SavedHash);
 #endif
 
@@ -6592,9 +6623,9 @@ namespace UECodeGen_Private
 		TArray<UFunction*> Delegates;
 		Delegates.Reserve(Params.NumSingletons);
 #endif
-		for (UObject* (*const *SingletonFunc)() = Params.SingletonFuncArray, *(*const *SingletonFuncEnd)() = SingletonFunc + Params.NumSingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
+		for (FTypeConstructFunc*const* SingletonFunc = Params.SingletonFuncArray, *const* SingletonFuncEnd = SingletonFunc + Params.NumSingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
 		{
-			UObject* Object = (*SingletonFunc)();
+			UObject* Object = (*SingletonFunc)(ETypeConstructPhase::Outer);
 #if WITH_RELOAD
 			if (UFunction* Function = Cast<UFunction>(Object))
 			{

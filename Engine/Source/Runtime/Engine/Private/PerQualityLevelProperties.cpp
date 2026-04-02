@@ -152,7 +152,8 @@ namespace QualityLevelProperty
 				int32 Value = FNameToQualityLevel(FName(*MappingStr));
 				if (Value == INDEX_NONE)
 				{
-					UE_LOGF(LogCore, Warning, "Bad QualityLevelMapping input value in %lsEngine.ini. " "Needs to be one of [low,medium,high,epic,cinematic].",
+					UE_LOG(LogCore, Warning, TEXT("Bad QualityLevelMapping input value in %sEngine.ini. ")
+						TEXT("Needs to be one of [low,medium,high,epic,cinematic]."),
 						*EnginePlatformName.ToString());
 					continue;
 				}
@@ -160,7 +161,8 @@ namespace QualityLevelProperty
 			}
 			else
 			{
-				UE_LOGF(LogCore, Warning, "Didn't find QualityLevelMapping in %lsEngine.ini, for platform %ls that was requested by %ls. " "Need to define QualityLevelMapping under the [SystemSettings] section. All perplatform MinLOD will not be converted to PerQuality.",
+				UE_LOG(LogCore, Warning, TEXT("Didn't find QualityLevelMapping in %sEngine.ini, for platform %s that was requested by %s. ")
+					TEXT("Need to define QualityLevelMapping under the [SystemSettings] section. All perplatform MinLOD will not be converted to PerQuality."),
 					*EnginePlatformName.ToString(), *EnginePlatformName.ToString(),
 					(RequestingAsset ? *RequestingAsset->GetPathName() : TEXT("<Unknown>")));
 			}

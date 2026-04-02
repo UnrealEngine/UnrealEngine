@@ -50,7 +50,7 @@ void FIOSAudioDevice::ResumeContext()
 			AudioOutputUnitStart(OutputUnit);
 		}
 		
-		UE_LOGF(LogIOSAudio, Display, "Resuming Audio");
+		UE_LOG(LogIOSAudio, Display, TEXT("Resuming Audio"));
 	}
 }
 
@@ -70,7 +70,7 @@ void FIOSAudioDevice::SuspendContext()
 			AUGraphStop(AudioUnitGraph);
 		}
 		
-		UE_LOGF(LogIOSAudio, Display, "Suspending Audio");
+		UE_LOG(LogIOSAudio, Display, TEXT("Suspending Audio"));
 	}
 }
 
@@ -124,7 +124,7 @@ FAudioPlatformSettings FIOSAudioDevice::GetPlatformSettings() const
 
 bool FIOSAudioDevice::InitializeHardware()
 {
-    UE_LOGF(LogIOSAudio, Warning, "Initializing legacy audio backend for iOS");
+    UE_LOG(LogIOSAudio, Warning, TEXT("Initializing legacy audio backend for iOS"));
 	SIZE_T SampleSize = sizeof(AudioSampleType);
 	double GraphSampleRate = 44100.0;
 
@@ -284,7 +284,7 @@ void FIOSAudioDevice::UpdateHardware()
 
 void FIOSAudioDevice::HandleError(const TCHAR* InLogOutput, bool bTeardown)
 {
-	UE_LOGF(LogIOSAudio, Log, "%ls", InLogOutput);
+	UE_LOG(LogIOSAudio, Log, TEXT("%s"), InLogOutput);
 	if (bTeardown)
 	{
 		Teardown();

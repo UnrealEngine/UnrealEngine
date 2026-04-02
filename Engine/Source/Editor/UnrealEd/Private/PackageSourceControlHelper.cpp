@@ -26,11 +26,11 @@ namespace FPackageSourceControlHelperLog
 	{
 		if (bErrorsAsWarnings)
 		{
-			UE_LOGF(LogCommandletPackageHelper, Warning, "%ls", *Msg);
+			UE_LOG(LogCommandletPackageHelper, Warning, TEXT("%s"), *Msg);
 		}
 		else
 		{
-			UE_LOGF(LogCommandletPackageHelper, Error, "%ls", *Msg);
+			UE_LOG(LogCommandletPackageHelper, Error, TEXT("%s"), *Msg);
 		}
 	}
 }
@@ -101,7 +101,7 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	{
 		const FString& Filename = SourceControlState->GetFilename();
 
-		UE_LOGF(LogCommandletPackageHelper, Verbose, "Deleting %ls", *Filename);
+		UE_LOG(LogCommandletPackageHelper, Verbose, TEXT("Deleting %s"), *Filename);
 
 		if (SourceControlState->IsSourceControlled())
 		{

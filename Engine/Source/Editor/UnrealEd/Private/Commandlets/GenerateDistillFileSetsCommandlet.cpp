@@ -46,7 +46,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 			}
 			else
 			{
-				UE_LOGF(LogGenerateDistillFileSetsCommandlet, Error, "Unable to find package for map %ls.", *Map);
+				UE_LOG(LogGenerateDistillFileSetsCommandlet, Error, TEXT("Unable to find package for map %s."), *Map);
 				return 1;
 			}
 		}
@@ -77,18 +77,18 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 						// @todo plugins add support for plugins?
 						if ( LongPackageName.StartsWith(TEXT("/Game")) )
 						{
-							UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Discovered map package %ls...", *LongPackageName );
+							UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT( "Discovered map package %s..." ), *LongPackageName );
 							MapList.Add(LongPackageName);
 						}
 					}
 					else
 					{
-						UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Skipping map package %ls in TestMaps or NoShip folder", *Filename);
+						UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT("Skipping map package %s in TestMaps or NoShip folder"), *Filename);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogGenerateDistillFileSetsCommandlet, Warning, "Failed to determine package name for map file %ls.", *Filename);
+					UE_LOG(LogGenerateDistillFileSetsCommandlet, Warning, TEXT("Failed to determine package name for map file %s."), *Filename);
 				}
 			}
 		}
@@ -124,7 +124,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 			// Warn about maps in "NoShip" or "TestMaps" folders.
 			if (PackageName.Contains("/NoShip/") || PackageName.Contains("/TestMaps/"))
 			{
-				UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Skipping map package %ls in TestMaps or NoShip folder", *PackageName);
+				UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT("Skipping map package %s in TestMaps or NoShip folder"), *PackageName);
 				continue;
 			}
 			MapList.AddUnique(AssetData.PackageName.ToString());
@@ -163,7 +163,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 			{
 				TemplateFolder += TEXT("/");
 			}
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Using template folder: %ls", *TemplateFolder);
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT("Using template folder: %s"), *TemplateFolder);
 		}
 		else if ( Switch.StartsWith(OutputFolderSwitch) )
 		{
@@ -174,13 +174,13 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 			{
 				OutputFolder += TEXT("/");
 			}
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Using output folder: %ls", *OutputFolder);
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT("Using output folder: %s"), *OutputFolder);
 		}
 	}
 
 	if ( OutputFilename.IsEmpty() )
 	{
-		UE_LOGF(LogGenerateDistillFileSetsCommandlet, Error, "You must supply -Output=OutputFilename. These files are relative to the Game/Build directory.");
+		UE_LOG(LogGenerateDistillFileSetsCommandlet, Error, TEXT("You must supply -Output=OutputFilename. These files are relative to the Game/Build directory."));
 		return 1;
 	}
 	if (OutputFolder.IsEmpty())
@@ -195,7 +195,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 
 	if (TemplateFilename.IsEmpty())
 	{
-		UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "No template specified, assuming a simple txt output.");
+		UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT("No template specified, assuming a simple txt output."));
 		bSimpleTxtOutput = true;
 	}
 	// If no folder was specified, filenames are relative to the build dir.
@@ -209,7 +209,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 
 		if (!FFileHelper::LoadFileToString(TemplateFileContents, *TemplateFilename))
 		{
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Error, "Failed to load template file '%ls'", *TemplateFilename);
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Error, TEXT("Failed to load template file '%s'"), *TemplateFilename);
 			return 1;
 		}
 	}
@@ -225,7 +225,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 		TArray<FString> UIContentPaths;
 		if (GConfig->GetArray(TEXT("UI"), TEXT("ContentDirectories"), UIContentPaths, GEditorIni) > 0)
 		{
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Warning, "The [UI]ContentDirectories is deprecated. You may use DirectoriesToAlwaysCook in your project settings instead.");
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Warning, TEXT("The [UI]ContentDirectories is deprecated. You may use DirectoriesToAlwaysCook in your project settings instead."));
 		}
 	}
 
@@ -234,7 +234,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 		for ( auto MapIt = MapList.CreateConstIterator(); MapIt; ++MapIt )
 		{
 			const FString& MapPackage = *MapIt;
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Loading %ls...", *MapPackage );
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT( "Loading %s..." ), *MapPackage );
 			UPackage* Package = LoadPackage( NULL, *MapPackage, LOAD_None );
 			if( Package != NULL )
 			{
@@ -242,7 +242,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 
 				AllPackageNames.Add(Package->GetName());
 
-				UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Finding content referenced by %ls...", *MapPackage );
+				UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT( "Finding content referenced by %s..." ), *MapPackage );
 
 				auto GatherLoadedPackages = [&]()
 				{
@@ -254,7 +254,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 						if (!AllPackageNames.Contains(OtherName))
 						{
 							AllPackageNames.Add(OtherName);
-							UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "Package: %ls", *OtherName);
+							UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT("Package: %s"), *OtherName);
 						}
 					}
 				};
@@ -272,7 +272,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 						if (!AllPackageNames.Contains(ExternalActorPackage))
 						{
 							AllPackageNames.Add(ExternalActorPackage);
-							UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "Package: %ls", *ExternalActorPackage);
+							UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT("Package: %s"), *ExternalActorPackage);
 
 							FString LongActorPackageName;
 							FPackageName::TryConvertFilenameToLongPackageName(ExternalActorPackage, LongActorPackageName);
@@ -281,7 +281,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 							if (!(++ActorPackageIndex % 50))
 							{
 								GatherLoadedPackages();
-								UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Collecting garbage..." );
+								UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT( "Collecting garbage..." ) );
 								CollectGarbage(RF_NoFlags);
 							}
 						}
@@ -291,7 +291,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 				}
 
 				GatherLoadedPackages();
-				UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Collecting garbage..." );
+				UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT( "Collecting garbage..." ) );
 				CollectGarbage(RF_NoFlags);
 			}
 		}
@@ -303,11 +303,11 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 		FString DirectoryPath;
 		if (!FPackageName::TryConvertGameRelativePackagePathToLocalPath(DirToCook.Path, DirectoryPath))
 		{
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Warning, "'ProjectSettings -> Project -> Packaging -> Directories to always cook' has invalid element '%ls'", *DirToCook.Path);
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Warning, TEXT("'ProjectSettings -> Project -> Packaging -> Directories to always cook' has invalid element '%s'"), *DirToCook.Path);
 			continue;
 		}
 
-		UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "Examining directory to always cook: %ls...", *DirToCook.Path );
+		UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT( "Examining directory to always cook: %s..." ), *DirToCook.Path );
 
 		TArray<FString> Files;
 		IFileManager::Get().FindFilesRecursive(Files, *DirectoryPath, *(FString(TEXT("*")) + FPackageName::GetAssetPackageExtension()), true, false);
@@ -317,7 +317,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 			FPaths::MakeStandardFilename(StdFile);
 			StdFile = FPackageName::FilenameToLongPackageName(StdFile);
 			AllPackageNames.Add(StdFile);
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "Package: %ls", *StdFile );
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT( "Package: %s" ), *StdFile );
 		}
 	}
 
@@ -343,7 +343,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 				{
 					ActualFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ActualFile);
 					AllFileSets += FString::Printf(TEXT("%s") LINE_TERMINATOR, *ActualFile);
-					UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "File: %ls", *ActualFile);
+					UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT("File: %s"), *ActualFile);
 				}
 			}
 			else
@@ -399,7 +399,7 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 		{
 			AdditionalFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*AdditionalFile);
 			AllFileSets += FString::Printf(TEXT("%s") LINE_TERMINATOR, *AdditionalFile);
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Log, "Additional file: %ls", *AdditionalFile);
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Log, TEXT("Additional file: %s"), *AdditionalFile);
 		}
 	}
 
@@ -414,18 +414,18 @@ int32 UGenerateDistillFileSetsCommandlet::Main( const FString& InParams )
 		OutputFileContents = TemplateFileContents.Replace(TEXT("%INSTALLEDCONTENTFILESETS%"), *AllFileSets, ESearchCase::CaseSensitive);
 		if (FApp::HasProjectName())
 		{
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Display, "Replacing %%GAMENAME%% with (%ls)...", FApp::GetProjectName());
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Display, TEXT("Replacing %%GAMENAME%% with (%s)..."), FApp::GetProjectName());
 			OutputFileContents = OutputFileContents.Replace(TEXT("%GAMENAME%"), FApp::GetProjectName(), ESearchCase::CaseSensitive);
 		}
 		else
 		{
-			UE_LOGF(LogGenerateDistillFileSetsCommandlet, Warning, "Failed to replace %%GAMENAME%% since we are running without a game name.");
+			UE_LOG(LogGenerateDistillFileSetsCommandlet, Warning, TEXT("Failed to replace %%GAMENAME%% since we are running without a game name."));
 		}
 	}
 
 	if ( !FFileHelper::SaveStringToFile(OutputFileContents, *OutputFilename) )
 	{
-		UE_LOGF(LogGenerateDistillFileSetsCommandlet, Error, "Failed to save output file '%ls'", *OutputFilename);
+		UE_LOG(LogGenerateDistillFileSetsCommandlet, Error, TEXT("Failed to save output file '%s'"), *OutputFilename);
 		return 1;
 	}
 

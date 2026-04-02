@@ -56,22 +56,22 @@ void FExternalCookOnTheFlyServer::HandleRegisterServiceMessage(const FZenCookOnT
 {
 	if (Message.ServiceId != ServiceId)
 	{
-		UE_LOGF(LogCookOnTheFly, Verbose, "Rejecting service from %ls", *Context->GetSender().ToString());
+		UE_LOG(LogCookOnTheFly, Verbose, TEXT("Rejecting service from %s"), *Context->GetSender().ToString());
 		return;
 	}
-	UE_LOGF(LogCookOnTheFly, Verbose, "Accepting service from %ls", *Context->GetSender().ToString());
+	UE_LOG(LogCookOnTheFly, Verbose, TEXT("Accepting service from %s"), *Context->GetSender().ToString());
 	UE::Cook::FCookOnTheFlyHostOptions HostOptions;
 	HostOptions.Hosts.Add(FString::Printf(TEXT("127.0.0.1:%d"), Message.Port));
 	
 	CookOnTheFlyServerConnection = CookOnTheFlyModule.ConnectToServer(HostOptions);
 	if (CookOnTheFlyServerConnection)
 	{
-		UE_LOGF(LogCookOnTheFly, Display, "Connected to server");
+		UE_LOG(LogCookOnTheFly, Display, TEXT("Connected to server"));
 		AssetRegistry.OnAssetUpdatedOnDisk().AddRaw(this, &FExternalCookOnTheFlyServer::AssetUpdatedOnDisk);
 	}
 	else
 	{
-		UE_LOGF(LogCookOnTheFly, Warning, "Failed connecting to server");
+		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed connecting to server"));
 	}
 }
 
@@ -94,7 +94,7 @@ void FExternalCookOnTheFlyServer::Tick(float DeltaSeconds)
 			UE::Cook::FCookOnTheFlyResponse Response = CookOnTheFlyServerConnection->SendRequest(Request).Get();
 			if (!Response.IsOk())
 			{
-				UE_LOGF(LogCookOnTheFly, Warning, "Failed to send RecookPackages request");
+				UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send RecookPackages request"));
 			}
 		}
 	}
@@ -102,7 +102,7 @@ void FExternalCookOnTheFlyServer::Tick(float DeltaSeconds)
 	{
 		AssetRegistry.OnAssetUpdatedOnDisk().RemoveAll(this);
 		CookOnTheFlyServerConnection.Reset();
-		UE_LOGF(LogCookOnTheFly, Display, "Disconnected from server");
+		UE_LOG(LogCookOnTheFly, Display, TEXT("Disconnected from server"));
 	}
 }
 

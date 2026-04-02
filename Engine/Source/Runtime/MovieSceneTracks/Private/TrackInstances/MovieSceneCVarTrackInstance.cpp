@@ -157,7 +157,7 @@ void UMovieSceneCVarTrackInstance::OnEndUpdateInputs()
 					// Currently we do not support blending with cvars, so this is a warning
 					else if (HierarchicalBias == ExistingInfo->HierarchicalBias)
 					{
-						UE_LOGF(LogMovieScene, Warning, "Multiple sections animating the same CVar '%ls', this is not supported.", *Pair.Key);
+						UE_LOG(LogMovieScene, Warning, TEXT("Multiple sections animating the same CVar '%s', this is not supported."), *Pair.Key);
 					}
 				}
 				else
@@ -178,7 +178,7 @@ void UMovieSceneCVarTrackInstance::OnEndUpdateInputs()
 		}
 		else
 		{
-			UE_LOGF(LogMovieScene, Warning, "Attempting to animate undefined CVar '%ls' with value '%ls'.", *Pair.Key, *Pair.Value.Value);
+			UE_LOG(LogMovieScene, Warning, TEXT("Attempting to animate undefined CVar '%s' with value '%s'."), *Pair.Key, *Pair.Value.Value);
 		}
 	}
 }

@@ -253,26 +253,26 @@ public:
 
 	virtual bool ArePinsReadyToLoad()
 	{
-		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
+		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
 		return false;
 	}
 
 	virtual void LoadARPins(TMap<FName, UARPin*>& LoadedPins)
 	{
-		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
+		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
 	}
 	virtual bool SaveARPin(FName InName, UARPin* InPin)
 	{
-		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
+		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
 		return false;
 	}
 	virtual void RemoveSavedARPin(FName InName)
 	{
-		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
+		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
 	}
 	virtual void RemoveAllSavedARPins()
 	{
-		//UE_LOGF(LogHMD, Log, "Pin Local Store is not supported on this platform");
+		//UE_LOG(LogHMD, Log, TEXT("Pin Local Store is not supported on this platform"));
 	}
 	
 	virtual bool OnGetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics) const { return false; }

@@ -35,7 +35,7 @@ void FMovieSceneToolsProjectSettingsCustomization::OnTakeSeparatorUpdated()
 	FText OutErrorMessage;
 	if (!FName(*TakeSeparator).IsValidXName(INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &OutErrorMessage))
 	{
-		UE_LOGF(LogMovieScene, Warning, "Invalid separator: %ls", *OutErrorMessage.ToString());
+		UE_LOG(LogMovieScene, Warning, TEXT("Invalid separator: %s"), *OutErrorMessage.ToString());
 		ProjectSettings->TakeSeparator = TEXT("_");
 	}
 }

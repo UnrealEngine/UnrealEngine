@@ -274,7 +274,7 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 		}
 		else
 		{
-			UE_LOGF(LogEngine, Warning, "SaveWinPos index %d exceeds the maximum of %d. See cvar GameUserSettings.WindowPositionsMaxSize. Window position won't be saved.", SaveWinPosIndex, MaxSlots - 1);
+			UE_LOG(LogEngine, Warning, TEXT("SaveWinPos index %d exceeds the maximum of %d. See cvar GameUserSettings.WindowPositionsMaxSize. Window position won't be saved."), SaveWinPosIndex, MaxSlots - 1);
 		}
 	}
 
@@ -625,7 +625,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 				}
 				else
 				{
-					UE_LOGF(LogEngine, Warning, "Saved position for SaveWinPos=%d invalid, ignoring.", SaveWinPos);
+					UE_LOG(LogEngine, Warning, TEXT("Saved position for SaveWinPos=%d invalid, ignoring."), SaveWinPos);
 				}
 			}
 		}
@@ -763,7 +763,7 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 			}
 			else
 			{
-				UE_LOGF(LogEngine, Error, "The Game Viewport Widget is invalid.");
+				UE_LOG(LogEngine, Error, TEXT("The Game Viewport Widget is invalid."));
 			}
 
 			// If Scene Viewport is not valid, the window was closed.
@@ -888,7 +888,7 @@ void UGameEngine::OnGPUCrash()
 		}
 		else
 		{
-			UE_LOGF(LogEngine, Warning, "Error saving crash screenshot to file: %ls", *ScreenshotPath);
+			UE_LOG(LogEngine, Warning, TEXT("Error saving crash screenshot to file: %s"), *ScreenshotPath);
 		}
 	}
 #endif
@@ -1174,7 +1174,7 @@ public:
 		}
 		else if (FParse::Command(&Cmd, TEXT("DumpEmbedded")))
 		{
-			UE_LOGF(LogEngine, Display, "Embedded state: %ls", *FEmbeddedCommunication::GetDebugInfo());
+			UE_LOG(LogEngine, Display, TEXT("Embedded state: %s"), *FEmbeddedCommunication::GetDebugInfo());
 			return true;
 		}
 		else if (FParse::Command(&Cmd, TEXT("webcall")))
@@ -1280,7 +1280,7 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		
 		if (GameInstanceClass == nullptr)
 		{
-			UE_LOGF(LogEngine, Error, "Unable to load GameInstance Class '%ls'. Falling back to generic UGameInstance.", *GameInstanceClassName.ToString());
+			UE_LOG(LogEngine, Error, TEXT("Unable to load GameInstance Class '%s'. Falling back to generic UGameInstance."), *GameInstanceClassName.ToString());
 			GameInstanceClass = UGameInstance::StaticClass();
 		}
 
@@ -1325,7 +1325,7 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		bool bWindowAlreadyExists = GameViewportWindow.IsValid();
 		if (!bWindowAlreadyExists)
 		{
-			UE_LOGF(LogEngine, Log, "GameWindow did not exist.  Was created");
+			UE_LOG(LogEngine, Log, TEXT("GameWindow did not exist.  Was created"));
 			GameViewportWindow = CreateGameWindow();
 		}
 
@@ -1339,14 +1339,14 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		FString Error;
 		if(ViewportClient->SetupInitialLocalPlayer(Error) == NULL)
 		{
-			UE_LOGF(LogEngine, Fatal,"%ls",*Error);
+			UE_LOG(LogEngine, Fatal,TEXT("%s"),*Error);
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastOnViewPortCreated);
 		UGameViewportClient::OnViewportCreated().Broadcast();
 	}
 
-	UE_LOGF(LogInit, Display, "Game Engine Initialized." );
+	UE_LOG(LogInit, Display, TEXT("Game Engine Initialized.") );
 
 	// for IsInitialized()
 	bIsInitialized = true;
@@ -1355,14 +1355,14 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 void UGameEngine::Start()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGameEngine::Start);
-	UE_LOGF(LogInit, Display, "Starting Game.");
+	UE_LOG(LogInit, Display, TEXT("Starting Game."));
 
 	GameInstance->StartGameInstance();
 }
 
 void UGameEngine::PreExit()
 {
-	UE_LOGF(LogInit, Display, "PreExit Game.");
+	UE_LOG(LogInit, Display, TEXT("PreExit Game."));
 
 	GetGameUserSettings()->SaveSettings();
 
@@ -1423,7 +1423,7 @@ void UGameEngine::FinishDestroy()
 	if ( !HasAnyFlags(RF_ClassDefaultObject) )
 	{
 		// Game exit.
-		UE_LOGF(LogExit, Log, "Game engine shut down" );
+		UE_LOG(LogExit, Log, TEXT("Game engine shut down") );
 	}
 
 	Super::FinishDestroy();
@@ -1546,7 +1546,7 @@ bool UGameEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	if( FParse::Command( &Cmd,TEXT("REATTACHCOMPONENTS")) || FParse::Command( &Cmd,TEXT("REREGISTERCOMPONENTS")))
 	{
-		UE_LOGF(LogConsoleResponse, Warning, "Deprectated command! Please use 'Reattach.Components' instead.");
+		UE_LOG(LogConsoleResponse, Warning, TEXT("Deprectated command! Please use 'Reattach.Components' instead."));
 		return true;
 	}
 	else if( FParse::Command( &Cmd,TEXT("EXIT")) || FParse::Command(&Cmd,TEXT("QUIT")))
@@ -1803,16 +1803,16 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 #if (UE_BUILD_SHIPPING && WITH_EDITOR)
 		// End users don't have access to the secure parts of UDN.  Regardless, they won't
 		// need the warning because the game ships with AMD drivers that address the issue.
-		UE_LOGF(LogEngine, Fatal,"Negative delta time!");
+		UE_LOG(LogEngine, Fatal,TEXT("Negative delta time!"));
 #else
 		// Send developers to the support list thread.
-		UE_LOGF(LogEngine, Fatal,"Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364");
+		UE_LOG(LogEngine, Fatal,TEXT("Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364"));
 #endif
 	}
 
 	if ((GSlowFrameLoggingThreshold > 0.0f) && (DeltaSeconds > GSlowFrameLoggingThreshold))
 	{
-		UE_LOGF(LogEngine, Log, "Slow GT frame detected (GT frame %u, delta time %f s)", GFrameCounter - 1, DeltaSeconds);
+		UE_LOG(LogEngine, Log, TEXT("Slow GT frame detected (GT frame %u, delta time %f s)"), GFrameCounter - 1, DeltaSeconds);
 	}
 
 	if (IsRunningDedicatedServer())
@@ -1835,7 +1835,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// If all viewports closed, time to exit - unless we're running headless
 	if (GIsClient && (GameViewport == nullptr) && FApp::CanEverRender())
 	{
-		UE_LOGF(LogEngine, Log,  "All Windows Closed" );
+		UE_LOG(LogEngine, Log,  TEXT("All Windows Closed") );
 		FPlatformMisc::RequestExit(false, TEXT("UGameEngine::Tick.ViewportClosed"));
 		return;
 	}
@@ -1949,7 +1949,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			ULocalPlayer* GamePlayer = Context.OwningGameInstance ? Context.OwningGameInstance->GetFirstGamePlayer() : NULL;
 			if( InitialExec && GamePlayer )
 			{
-				UE_LOGF(LogEngine, Log, "Issuing initial cause event passed from URL: %ls", InitialExec);
+				UE_LOG(LogEngine, Log, TEXT("Issuing initial cause event passed from URL: %s"), InitialExec);
 				GamePlayer->Exec( GamePlayer->GetWorld(), *(FString("CAUSEEVENT ") + InitialExec), *GLog );
 			}
 

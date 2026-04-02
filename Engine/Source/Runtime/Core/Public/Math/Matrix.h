@@ -378,7 +378,7 @@ public:
 	/** Output ToString */
 	void DebugPrint() const
 	{
-		UE_LOGF(LogUnrealMath, Log, "%ls", *ToString());
+		UE_LOG(LogUnrealMath, Log, TEXT("%s"), *ToString());
 	}
 
 	/** For debugging purpose, could be changed */
@@ -464,7 +464,7 @@ private:
 	 */
 	static void ErrorEnsure(const TCHAR* Message)
 	{
-		UE_LOGF(LogUnrealMath, Error, "%ls", Message);
+		UE_LOG(LogUnrealMath, Error, TEXT("%s"), Message);
 		ensureMsgf(false, TEXT("%s"), Message);
 	}
 };

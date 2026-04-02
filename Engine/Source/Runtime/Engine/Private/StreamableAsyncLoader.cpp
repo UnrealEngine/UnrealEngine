@@ -26,7 +26,7 @@ void FStreamableAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePa
 		INDEX_NONE /* InPIEInstanceID */,
 		InPriority /* InPackagePriority */);
 	InRequestQueuedDelegate.ExecuteIfBound(RequestID);
-	UE_LOGF(LogStreamableAsyncLoading, Verbose, "FStreamableAsyncLoader queued async load request [Package:%ls] [Priority: %d] [RequestID]:%d", *InPackagePath.GetDebugName(), InPriority, RequestID);
+	UE_LOG(LogStreamableAsyncLoading, Verbose, TEXT("FStreamableAsyncLoader queued async load request [Package:%s] [Priority: %d] [RequestID]:%d"), *InPackagePath.GetDebugName(), InPriority, RequestID);
 }
 
 void FStreamableAsyncLoader::StartAsyncLoadRequests()
@@ -78,7 +78,7 @@ void FStreamableJustInTimeAsyncLoader::StartAsyncLoadRequests()
 		return;
 	}
 
-	UE_CLOGF(OwningHandle.IsValid(), LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader [%ls] started processing async load requests", *OwningHandle.Pin()->GetDebugName());
+	UE_CLOG(OwningHandle.IsValid(), LogStreamableAsyncLoading, Verbose, TEXT("FStreamableJustInTimeAsyncLoader [%s] started processing async load requests"), *OwningHandle.Pin()->GetDebugName());
 
 	check(!ProgressDelegate.IsValid());
 	if (!ProgressDelegate.IsValid())
@@ -98,13 +98,24 @@ void FStreamableJustInTimeAsyncLoader::StartAsyncLoadRequests()
 
 	const float ToBatch = GStreamableJITAsyncLoadingInitialBatchingFactor * AsyncLoadRequests.Num();
 	int32 InitialBatchSize = FMath::Max(FMath::CeilToInt(ToBatch), 1);
+
+	// Dequeue requests from queue before kicking off async loading so as to prevent any contention with the ALT.
+	TArray<FStreamableJITAsyncLoadRequest> InitialBatchRequests;
+	InitialBatchRequests.Reserve(InitialBatchSize);
 	while(InitialBatchSize > 0)
 	{
-		if (!KickNextLoadingRequest())
+		FStreamableJITAsyncLoadRequest AsyncLoadRequest;
+		if (!AsyncLoadRequests.Dequeue(AsyncLoadRequest))
 		{
 			break;
 		}
+		InitialBatchRequests.Emplace(MoveTemp(AsyncLoadRequest));
 		--InitialBatchSize;
+	}
+
+	for (const FStreamableJITAsyncLoadRequest& Request : InitialBatchRequests)
+	{
+		KickLoadingRequest(Request);
 	}
 }
 
@@ -157,21 +168,26 @@ bool FStreamableJustInTimeAsyncLoader::KickNextLoadingRequest()
 	FStreamableJITAsyncLoadRequest AsyncLoadRequest;
 	if(AsyncLoadRequests.Dequeue(AsyncLoadRequest))
 	{
-		const int32 LoadPriority = Priority.load(std::memory_order_relaxed);
-		FLoadPackageAsyncOptionalParams LoadPackageAsyncOptionalParams =
-		{
-			.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(AsyncLoadRequest.CompletionDelegate),
-			.ProgressDelegate = ProgressDelegate,
-			.PackagePriority = LoadPriority // Queue using updated priorities.
-		};
-		int32 RequestID = LoadPackageAsync(AsyncLoadRequest.PackagePath, MoveTemp(LoadPackageAsyncOptionalParams));
-		AsyncLoadRequest.RequestQueuedDelegate.ExecuteIfBound(RequestID);
-		UE_LOGF(LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader queued async load request [Package:%ls] [Priority: %d] [RequestID]:%d", *AsyncLoadRequest.PackagePath.GetDebugName(), LoadPriority, RequestID);
-		TotalRemainingRequests.fetch_sub(1, std::memory_order_relaxed);
+		KickLoadingRequest(AsyncLoadRequest);
 		return true;
 	}
 
 	return false;
+}
+
+void FStreamableJustInTimeAsyncLoader::KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest)
+{
+	const int32 LoadPriority = Priority.load(std::memory_order_relaxed);
+	FLoadPackageAsyncOptionalParams LoadPackageAsyncOptionalParams =
+	{
+		.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(AsyncLoadRequest.CompletionDelegate),
+		.ProgressDelegate = ProgressDelegate,
+		.PackagePriority = LoadPriority // Queue using updated priorities.
+	};
+	int32 RequestID = LoadPackageAsync(AsyncLoadRequest.PackagePath, MoveTemp(LoadPackageAsyncOptionalParams));
+	AsyncLoadRequest.RequestQueuedDelegate.ExecuteIfBound(RequestID);
+	UE_LOG(LogStreamableAsyncLoading, Verbose, TEXT("FStreamableJustInTimeAsyncLoader queued async load request [Package:%s] [Priority: %d] [RequestID]:%d"), *AsyncLoadRequest.PackagePath.GetDebugName(), LoadPriority, RequestID);
+	TotalRemainingRequests.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void FStreamableJustInTimeAsyncLoader::UpdateHandleState()
@@ -202,8 +218,8 @@ void FStreamableJustInTimeAsyncLoader::Cancel()
 	// Expected to be called on the game thread (see case EAsyncLoadingProgress::FullyLoaded and UpdateHandleState).
 	check(IsInGameThread());
 
-	UE_CLOGF(OwningHandle.IsValid(), LogStreamableAsyncLoading, Verbose, 
-		"FStreamableJustInTimeAsyncLoader [%ls] flagging for cancel [Remaining:%d]", 
+	UE_CLOG(OwningHandle.IsValid(), LogStreamableAsyncLoading, Verbose, 
+		TEXT("FStreamableJustInTimeAsyncLoader [%s] flagging for cancel [Remaining:%d]"), 
 		*OwningHandle.Pin()->GetDebugName(), TotalRemainingRequests.load(std::memory_order_relaxed));
 
 #if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
@@ -218,7 +234,7 @@ void FStreamableJustInTimeAsyncLoader::Cleanup()
 	// Expected to be called on the async load thread (see case EAsyncLoadingProgress::Serialized or EAsyncLoadingProgress::Failed).
 	check(IsInAsyncLoadingThread());
 	
-	UE_CLOGF(!AsyncLoadRequests.IsEmpty(), LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader cancelled %d requests", TotalRemainingRequests.load(std::memory_order_relaxed));
+	UE_CLOG(!AsyncLoadRequests.IsEmpty(), LogStreamableAsyncLoading, Verbose, TEXT("FStreamableJustInTimeAsyncLoader cancelled %d requests"), TotalRemainingRequests.load(std::memory_order_relaxed));
 	
 	ProgressDelegate = nullptr;
 }

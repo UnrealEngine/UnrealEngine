@@ -246,7 +246,7 @@ void FMovieSceneSequenceHierarchy::LogHierarchy() const
 
 		if (CurSequenceID == MovieSceneSequenceID::Root)
 		{
-			UE_LOGF(LogMovieScene, Log, "ROOT SEQUENCE");
+			UE_LOG(LogMovieScene, Log, TEXT("ROOT SEQUENCE"));
 		}
 		else
 		{
@@ -254,7 +254,7 @@ void FMovieSceneSequenceHierarchy::LogHierarchy() const
 
 			FString Indent;
 			Indent.Append(TEXT(" "), CurDepth * 2);
-			UE_LOGF(LogMovieScene, Log, "%ls%ls Loop=%ls HBias=%d UnwarpedRange=%ls Transform=%ls", 
+			UE_LOG(LogMovieScene, Log, TEXT("%s%s Loop=%s HBias=%d UnwarpedRange=%s Transform=%s"), 
 					*Indent, *CurData->GetSequence()->GetName(),
 					*LexToString(CurData->bCanLoop),
 					CurData->HierarchicalBias,

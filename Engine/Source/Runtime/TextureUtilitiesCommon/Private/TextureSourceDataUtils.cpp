@@ -109,7 +109,7 @@ namespace Private
 		FImage Image;
 		if (!Texture->Source.GetMipImage(Image, MipIndex))
 		{
-			UE_LOGF(LogTexture,Error,"ResizeTexture2D: Texture GetMipImage failed [%ls]",
+			UE_LOG(LogTexture,Error,TEXT("ResizeTexture2D: Texture GetMipImage failed [%s]"),
 				*Texture->GetFullName());
 			return false;
 		}
@@ -152,7 +152,7 @@ namespace Private
 			bool MadeChanges = false;
 			if ( ! Texture->DownsizeImageUsingTextureSettings(TargetPlatform, Image, MaxSize, LayerIndex, MadeChanges) )
 			{
-				UE_LOGF(LogTexture,Error,"ResizeTexture2D: Texture DownsizeImageUsingTextureSettings failed [%ls]",
+				UE_LOG(LogTexture,Error,TEXT("ResizeTexture2D: Texture DownsizeImageUsingTextureSettings failed [%s]"),
 					*Texture->GetFullName());
 				return false;
 			}
@@ -195,7 +195,7 @@ namespace Private
 		FImage Image;
 		if (!Texture->Source.GetMipImage(Image, MipIndex))
 		{
-			UE_LOGF(LogTexture,Error,"ResizeTexture2D: Texture GetMipImage failed [%ls]",
+			UE_LOG(LogTexture,Error,TEXT("ResizeTexture2D: Texture GetMipImage failed [%s]"),
 				*Texture->GetFullName());
 			return false;
 		}
@@ -287,7 +287,7 @@ namespace Private
 			const int32 MipIndex = 0;
 			if (!Texture->Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
 			{
-				UE_LOGF(LogTexture,Error,"ResizeTexture2DBlocked: Texture GetMipImage failed [%ls]",
+				UE_LOG(LogTexture,Error,TEXT("ResizeTexture2DBlocked: Texture GetMipImage failed [%s]"),
 					*Texture->GetFullName());
 				return false;
 			}
@@ -300,7 +300,7 @@ namespace Private
 			if ( ! Texture->DownsizeImageUsingTextureSettings(TargetPlatform, SourceMip0, BlockMaxSize, LayerIndex, MadeChanges) )
 			{
 				// critical error
-				UE_LOGF(LogTexture,Error,"ResizeTexture2DBlocked: Texture DownsizeImageUsingTextureSettings failed [%ls]",
+				UE_LOG(LogTexture,Error,TEXT("ResizeTexture2DBlocked: Texture DownsizeImageUsingTextureSettings failed [%s]"),
 					*Texture->GetFullName());
 				return false;
 			}
@@ -395,7 +395,7 @@ namespace Private
 			const int32 MipIndex = 0;
 			if (!Texture->Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
 			{
-				UE_LOGF(LogTexture,Error,"ResizeTexture2DBlocked: Texture GetMipImage failed [%ls]",
+				UE_LOG(LogTexture,Error,TEXT("ResizeTexture2DBlocked: Texture GetMipImage failed [%s]"),
 					*Texture->GetFullName());
 				return false;
 			}
@@ -452,7 +452,7 @@ static bool IsTextureResizeSupported(UTexture * Texture)
 
 		// go ahead and do it, but warn:
 
-		UE_LOGF(LogTexture,Warning,"DownsizeTextureSourceData: Texture has LeaveExistingMips ; they will be discarded! [%ls]",
+		UE_LOG(LogTexture,Warning,TEXT("DownsizeTextureSourceData: Texture has LeaveExistingMips ; they will be discarded! [%s]"),
 			*Texture->GetFullName());
 	}
 
@@ -572,7 +572,7 @@ TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceDataNearRenderingSize(UText
 		if ( BeforeSizeX != AfterSizeX ||
 			 BeforeSizeY != AfterSizeY )
 		{
-			UE_LOGF(LogTexture,Warning,"DownsizeTextureSourceDataNearRenderingSize failed to preserve built size; was: %dx%d now: %dx%d on [%ls]",
+			UE_LOG(LogTexture,Warning,TEXT("DownsizeTextureSourceDataNearRenderingSize failed to preserve built size; was: %dx%d now: %dx%d on [%s]"),
 				BeforeSizeX,BeforeSizeY,
 				AfterSizeX,AfterSizeY,
 				*Texture->GetFullName());
@@ -617,7 +617,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 		FImage SourceMip;
 		if (!Texture->Source.GetMipImage(SourceMip, MipIndex))
 		{
-			UE_LOGF(LogTexture,Error,"ChangeTextureSourceFormat: Texture GetMipImage failed [%ls]",
+			UE_LOG(LogTexture,Error,TEXT("ChangeTextureSourceFormat: Texture GetMipImage failed [%s]"),
 				*Texture->GetFullName());
 			return false;
 		}
@@ -657,7 +657,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 				FImage SourceMip;
 				if ( ! Texture->Source.GetMipImage(SourceMip, BlockIndex, LayerIndex, MipIndex) )
 				{
-					UE_LOGF(LogTexture,Error,"ChangeTextureSourceFormat: Texture GetMipImage failed [%ls]",
+					UE_LOG(LogTexture,Error,TEXT("ChangeTextureSourceFormat: Texture GetMipImage failed [%s]"),
 						*Texture->GetFullName());
 
 					return false;
@@ -741,7 +741,7 @@ TEXTUREUTILITIESCOMMON_API bool CompressTextureSourceWithJPEG(UTexture* Texture,
 	FImage Image;
 	if ( ! Texture->Source.GetMipImage(Image,0) )
 	{
-		UE_LOGF(LogTexture,Error,"CompressTextureSourceWithJPEG: Texture GetMipImage failed [%ls]",
+		UE_LOG(LogTexture,Error,TEXT("CompressTextureSourceWithJPEG: Texture GetMipImage failed [%s]"),
 			*Texture->GetFullName());
 		return false;
 	}
@@ -751,7 +751,7 @@ TEXTUREUTILITIESCOMMON_API bool CompressTextureSourceWithJPEG(UTexture* Texture,
 	TArray64<uint8> JPEGData;
 	if ( ! FImageUtils::CompressImage(JPEGData,TEXT(".jpg"),Image,Quality) )
 	{
-		UE_LOGF(LogTexture,Error,"CompressTextureSourceWithJPEG: Texture CompressImage failed [%ls]",
+		UE_LOG(LogTexture,Error,TEXT("CompressTextureSourceWithJPEG: Texture CompressImage failed [%s]"),
 			*Texture->GetFullName());
 		return false;
 	}

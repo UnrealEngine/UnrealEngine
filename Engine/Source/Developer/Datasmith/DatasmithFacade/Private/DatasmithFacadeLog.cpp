@@ -17,7 +17,7 @@ void FDatasmithFacadeLog::AddLine(
 	const TCHAR* InLine
 )
 {
-	UE_LOGF(LogDatasmithFacade, Warning, "Facade: %ls", InLine);
+	UE_LOG(LogDatasmithFacade, Warning, TEXT("Facade: %s"), InLine);
 
 	Log.Append(FString::ChrN(LineIndentation, TEXT('\t')));
 	Log.Append(InLine);

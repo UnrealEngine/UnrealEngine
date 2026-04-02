@@ -57,7 +57,7 @@ void FNavigationSystemModule::ShutdownModule()
 
 //UNavigationSystemBase* FNavigationSystemModule::CreateNavigationSystemInstance(UWorld& World)
 //{
-//	UE_LOGF(LogNavSysModule, Log, "Creating NavigationSystem for world %ls", *World.GetName());
+//	UE_LOG(LogNavSysModule, Log, TEXT("Creating NavigationSystem for world %s"), *World.GetName());
 //	
 //	/*TSubclassOf<UNavigationSystemBase> NavSystemClass = LoadClass<UNavigationSystemBase>(NULL, *UNavigationSystemBase::GetNavigationSystemClassName().ToString(), NULL, LOAD_None, NULL);
 //	return NewObject<UNavigationSystemBase>(&World, NavSystemClass);*/

@@ -213,7 +213,7 @@ namespace Audio
 					}
 					else
 					{
-						UE_LOGF(LogAudioCaptureCore, Warning, "Attempt to write past end of buffer in OpenDefaultStream [%u]", AudioCaptureData.Num() + NumSamples);
+						UE_LOG(LogAudioCaptureCore, Warning, TEXT("Attempt to write past end of buffer in OpenDefaultStream [%u]"), AudioCaptureData.Num() + NumSamples);
 					}
 				}
 			};
@@ -296,7 +296,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOGF(LogAudioCaptureCore, Warning, "Attempt to write past end of buffer in GetAudioData");
+				UE_LOG(LogAudioCaptureCore, Warning, TEXT("Attempt to write past end of buffer in GetAudioData"));
 				return false;
 			}
 

@@ -22,10 +22,10 @@ FRehydrateCommand::FRehydrateCommand(FStringView CommandName)
 
 void FRehydrateCommand::PrintCmdLineHelp()
 {
-	UE_LOGF(LogVirtualizationTool, Display, "<ProjectFilePath> -Mode=Rehydrate -Package=<string>");
-	UE_LOGF(LogVirtualizationTool, Display, "<ProjectFilePath> -Mode=Rehydrate -PackageDir=<string>");
-	UE_LOGF(LogVirtualizationTool, Display, "<ProjectFilePath> -Mode=Rehydrate -Changelist=<number>");
-	UE_LOGF(LogVirtualizationTool, Display, "");
+	UE_LOG(LogVirtualizationTool, Display, TEXT("<ProjectFilePath> -Mode=Rehydrate -Package=<string>"));
+	UE_LOG(LogVirtualizationTool, Display, TEXT("<ProjectFilePath> -Mode=Rehydrate -PackageDir=<string>"));
+	UE_LOG(LogVirtualizationTool, Display, TEXT("<ProjectFilePath> -Mode=Rehydrate -Changelist=<number>"));
+	UE_LOG(LogVirtualizationTool, Display, TEXT(""));
 }
 
 bool FRehydrateCommand::Initialize(const TCHAR* CmdLine)
@@ -59,7 +59,7 @@ bool FRehydrateCommand::Initialize(const TCHAR* CmdLine)
 		if (FParse::Value(*Switch, TEXT("ClientSpecName="), SwitchValue))
 		{
 			ClientSpecName = SwitchValue;
-			UE_LOGF(LogVirtualizationTool, Display, "\tWorkspace name provided '%ls'", *ClientSpecName);
+			UE_LOG(LogVirtualizationTool, Display, TEXT("\tWorkspace name provided '%s'"), *ClientSpecName);
 		}
 		else if (FParse::Value(*Switch, TEXT("Changelist="), SwitchValue))
 		{
@@ -87,20 +87,20 @@ bool FRehydrateCommand::Initialize(const TCHAR* CmdLine)
 				FSourceControlResultInfo Info;
 				if (SCCProvider->SwitchWorkspace(ClientSpecName, Info, nullptr) != ECommandResult::Succeeded)
 				{
-					UE_LOGF(LogVirtualization, Error, "Failed to switch to workspace '%ls'", *ClientSpecName);
+					UE_LOG(LogVirtualization, Error, TEXT("Failed to switch to workspace '%s'"), *ClientSpecName);
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOGF(LogVirtualization, Error, "Count not find a valid workspace for the changelist '%ls'", *SourceChangelistNumber);
+				UE_LOG(LogVirtualization, Error, TEXT("Count not find a valid workspace for the changelist '%s'"), *SourceChangelistNumber);
 				return false;
 			}
 		}
 
 		if (!TryParseChangelist(ClientSpecName, SourceChangelistNumber, Packages, nullptr))
 		{
-			UE_LOGF(LogVirtualization, Error, "Failed to find the files in the changelist '%ls'", *SourceChangelistNumber);
+			UE_LOG(LogVirtualization, Error, TEXT("Failed to find the files in the changelist '%s'"), *SourceChangelistNumber);
 			return false;
 		}
 	}
@@ -128,7 +128,7 @@ bool FRehydrateCommand::ProcessProject(const FProject& Project, TUniquePtr<FComm
 	TStringBuilder<128> ProjectName;
 	ProjectName << Project.GetProjectName();
 
-	UE_LOGF(LogVirtualizationTool, Display, "\tProcessing package(s) for the project '%ls'...", ProjectName.ToString());
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\tProcessing package(s) for the project '%s'..."), ProjectName.ToString());
 
 	FConfigFile EngineConfigWithProject;
 	if (!Project.TryLoadConfig(EngineConfigWithProject))
@@ -151,7 +151,7 @@ bool FRehydrateCommand::ProcessProject(const FProject& Project, TUniquePtr<FComm
 		UE::Virtualization::Shutdown();
 	};
 
-	UE_LOGF(LogVirtualizationTool, Display, "\t\tAttempting to rehydrate packages...", ProjectName.ToString());
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tAttempting to rehydrate packages..."));
 
 	const TArray<FString> ProjectPackages = Project.GetAllPackages();
 
@@ -167,34 +167,34 @@ bool FRehydrateCommand::ProcessProject(const FProject& Project, TUniquePtr<FComm
 	FRehydrationResult Result = UE::Virtualization::IVirtualizationSystem::Get().TryRehydratePackages(ProjectPackages, Options);
 	if (!Result.WasSuccessful())
 	{
-		UE_LOGF(LogVirtualizationTool, Error, "The rehydration process failed with the following errors:");
+		UE_LOG(LogVirtualizationTool, Error, TEXT("The rehydration process failed with the following errors:"));
 		for (const FText& Error : Result.Errors)
 		{
-			UE_LOGF(LogVirtualizationTool, Error, "\t%ls", *Error.ToString());
+			UE_LOG(LogVirtualizationTool, Error, TEXT("\t%s"), *Error.ToString());
 		}
 		return false;
 	}
 
 	if (!Result.RehydratedPackages.IsEmpty())
 	{
-		UE_LOGF(LogVirtualizationTool, Display, "\t\t%d packages were hydrated", Result.RehydratedPackages.Num());
-		UE_LOGF(LogVirtualizationTool, Display, "\t\tTotal hydration increase %ls (%ls -> %ls)",
+		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\t%d packages were hydrated"), Result.RehydratedPackages.Num());
+		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tTotal hydration increase %s (%s -> %s)"),
 			*FText::AsMemory(Result.PostOperationSize - Result.PreOperationSize).ToString(),
 			*FText::AsMemory(Result.PreOperationSize).ToString(),
 			*FText::AsMemory(Result.PostOperationSize).ToString());
 
 		if (bShouldCheckout)
 		{
-			UE_LOGF(LogVirtualizationTool, Display, "\t\t%d packages were checked out of revision control", Result.CheckedOutPackages.Num());
+			UE_LOG(LogVirtualizationTool, Display, TEXT("\t\t%d packages were checked out of revision control"), Result.CheckedOutPackages.Num());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogVirtualizationTool, Display, "\t\tNo package files were hydrated");
+		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tNo package files were hydrated"));
 	}
 
-	UE_LOGF(LogVirtualizationTool, Display, "\t\tTime taken %.2f(s)", Result.TimeTaken);
-	UE_LOGF(LogVirtualizationTool, Display, "\t\tRehyration of project packages complete!", ProjectName.ToString());
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tTime taken %.2f(s)"), Result.TimeTaken);
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tRehyration of project packages complete!"));
 
 	return true;
 }

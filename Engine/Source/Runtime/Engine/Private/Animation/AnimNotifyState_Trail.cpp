@@ -96,7 +96,7 @@ void UAnimNotifyState_Trail::NotifyBegin(class USkeletalMeshComponent * MeshComp
 
 	if(PSTemplate == nullptr)
 	{
-		UE_LOGF(LogParticles, Warning, "Trail Notify: Null PSTemplate for trail notify in anim: %ls", *GetPathNameSafe(Animation));
+		UE_LOG(LogParticles, Warning, TEXT("Trail Notify: Null PSTemplate for trail notify in anim: %s"), *GetPathNameSafe(Animation));
 		return;
 	}
 

@@ -235,12 +235,12 @@ void IStatsWriteFile::Start( const FString& InFilename )
 
 	const FString TempFilename = Filename + STATSFILE_TEMPORARY_FILENAME_SUFFIX;
 
-	UE_LOGF( LogStats, Log, "Opening stats file: %ls", *TempFilename );
+	UE_LOG( LogStats, Log, TEXT( "Opening stats file: %s" ), *TempFilename );
 
 	File = IFileManager::Get().CreateFileWriter( *TempFilename );
 	if (!File)
 	{
-		UE_LOGF( LogStats, Error, "Could not open: %ls", *TempFilename );
+		UE_LOG( LogStats, Error, TEXT( "Could not open: %s" ), *TempFilename );
 	}
 	else
 	{
@@ -269,10 +269,10 @@ void IStatsWriteFile::Stop()
 		const FString TempFilename = ArchiveFilename + STATSFILE_TEMPORARY_FILENAME_SUFFIX;
 		if (!IFileManager::Get().Move( *ArchiveFilename, *TempFilename ))
 		{
-			UE_LOGF( LogStats, Warning, "Could not rename stats file: %ls to final name %ls", *TempFilename, *ArchiveFilename );
+			UE_LOG( LogStats, Warning, TEXT( "Could not rename stats file: %s to final name %s" ), *TempFilename, *ArchiveFilename );
 		}
 
-		UE_LOGF( LogStats, Log, "Wrote stats file: %ls", *ArchiveFilename );
+		UE_LOG( LogStats, Log, TEXT( "Wrote stats file: %s" ), *ArchiveFilename );
 		FCommandStatsFile::Get().LastFileSaved = ArchiveFilename;
 	}
 }
@@ -558,7 +558,7 @@ bool FStatsReadFile::PrepareLoading()
 		const int64 Size = IFileManager::Get().FileSize( *Filename );
 		if (Size < 4)
 		{
-			UE_LOGF( LogStats, Error, "Could not open: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not open: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
@@ -566,14 +566,14 @@ bool FStatsReadFile::PrepareLoading()
 		Reader = IFileManager::Get().CreateFileReader( *Filename );
 		if (!Reader)
 		{
-			UE_LOGF( LogStats, Error, "Could not open: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not open: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
 
 		if (!Stream.ReadHeader( *Reader ))
 		{
-			UE_LOGF( LogStats, Error, "Could not read, header is invalid: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not read, header is invalid: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
@@ -582,7 +582,7 @@ bool FStatsReadFile::PrepareLoading()
 		const bool bValidStatType = Stream.Header.bRawStatsFile == bRawStatsFile;
 		if (!bValidStatType)
 		{
-			UE_LOGF( LogStats, Error, "Could not read, invalid stats type: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not read, invalid stats type: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
@@ -590,14 +590,14 @@ bool FStatsReadFile::PrepareLoading()
 		const bool bIsFinalized = Stream.Header.IsFinalized();
 		if (!bIsFinalized)
 		{
-			UE_LOGF( LogStats, Error, "Could not read, file is not finalized: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not read, file is not finalized: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
 
 		if (Stream.Header.Version < EStatMagicWithHeader::VERSION_6)
 		{
-			UE_LOGF( LogStats, Error, "Could not read, invalid version: %ls, expected %u, was %u", *Filename, (uint32)EStatMagicWithHeader::VERSION_6, Stream.Header.Version );
+			UE_LOG( LogStats, Error, TEXT( "Could not read, invalid version: %s, expected %u, was %u" ), *Filename, (uint32)EStatMagicWithHeader::VERSION_6, Stream.Header.Version );
 			bResult = false;
 			return false;
 		}
@@ -605,7 +605,7 @@ bool FStatsReadFile::PrepareLoading()
 		const bool bHasCompressedData = Stream.Header.HasCompressedData();
 		if (!bHasCompressedData)
 		{
-			UE_LOGF( LogStats, Error, "Could not read, required compressed data: %ls", *Filename );
+			UE_LOG( LogStats, Error, TEXT( "Could not read, required compressed data: %s" ), *Filename );
 			bResult = false;
 			return false;
 		}
@@ -644,7 +644,7 @@ bool FStatsReadFile::PrepareLoading()
 	}
 
 	const double TotalTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOGF( LogStats, Log, "Prepare loading took %.2f sec(s)", TotalTime );
+	UE_LOG( LogStats, Log, TEXT( "Prepare loading took %.2f sec(s)" ), TotalTime );
 
 	if (!bRawStatsFile)
 	{
@@ -693,7 +693,7 @@ void FStatsReadFile::ReadStats()
 	if (!IsProcessingStopped())
 	{
 		const double TotalTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOGF( LogStats, Log, "Reading took %.2f sec(s)", TotalTime );
+		UE_LOG( LogStats, Log, TEXT( "Reading took %.2f sec(s)" ), TotalTime );
 
 		if (bRawStatsFile)
 		{
@@ -702,7 +702,7 @@ void FStatsReadFile::ReadStats()
 	}
 	else
 	{
-		UE_LOGF( LogStats, Warning, "Reading stopped, abandoning" );
+		UE_LOG( LogStats, Warning, TEXT( "Reading stopped, abandoning" ) );
 
 		if (bRawStatsFile)
 		{
@@ -929,7 +929,7 @@ void FStatsReadFile::ProcessStats()
 							{
 								const FName ShortName = Message.NameAndInfo.GetShortName();
 
-								UE_LOGF( LogStats, Warning, "Broken cycle scope end %ls/%ls, current %ls",
+								UE_LOG( LogStats, Warning, TEXT( "Broken cycle scope end %s/%s, current %s" ),
 										*ThreadFName.ToString(),
 										*ShortName.ToString(),
 										*StackState->Current.ToString() );
@@ -969,11 +969,11 @@ void FStatsReadFile::ProcessStats()
 				StageProgress.Set( 100 );
 
 				const double TotalTime = FPlatformTime::Seconds() - StartTime;
-				UE_LOGF( LogStats, Log, "Processing took %.2f sec(s)", TotalTime );
+				UE_LOG( LogStats, Log, TEXT( "Processing took %.2f sec(s)" ), TotalTime );
 			}
 			else
 			{
-				UE_LOGF( LogStats, Warning, "Processing stopped, abandoning" );
+				UE_LOG( LogStats, Warning, TEXT( "Processing stopped, abandoning" ) );
 			}
 
 			// Clear all data. We shouldn't need raw stats data at this moment.
@@ -997,7 +997,7 @@ void FStatsReadFile::UpdateReadStageProgress()
 	{
 		const int32 PercentagePos = int32( 100.0*double(Reader->Tell()) / double(Reader->TotalSize()) );
 		StageProgress.Set( PercentagePos );
-		UE_LOGF( LogStats, Verbose, "UpdateReadStageProgress: %3i%%", PercentagePos );
+		UE_LOG( LogStats, Verbose, TEXT( "UpdateReadStageProgress: %3i%%" ), PercentagePos );
 		LastUpdateTime = CurrentSeconds;
 	}
 
@@ -1023,7 +1023,7 @@ void FStatsReadFile::UpdateCombinedHistoryStats()
 			FrameStatMessages += It2->StatMessages.Num();
 		}
 
-		UE_LOGF( LogStats, Verbose, "Frame: %4i/%2i Size: %5.1f MB / %10i",
+		UE_LOG( LogStats, Verbose, TEXT( "Frame: %4i/%2i Size: %5.1f MB / %10i" ),
 				FrameNum,
 				FramePackets,
 				(float)FramePacketsSize / 1024.0f / 1024.0f,
@@ -1033,7 +1033,7 @@ void FStatsReadFile::UpdateCombinedHistoryStats()
 		FileInfo.TotalPacketsSize += FramePacketsSize;
 	}
 
-	UE_LOGF( LogStats, Warning, "Total PacketSize: %6.1f MB, Max: %2f MB, PacketsNum: %i, StatMessagesNum: %i, Frames: %i",
+	UE_LOG( LogStats, Warning, TEXT( "Total PacketSize: %6.1f MB, Max: %2f MB, PacketsNum: %i, StatMessagesNum: %i, Frames: %i" ),
 			(float)FileInfo.TotalPacketsSize / 1024.0f / 1024.0f,
 			(float)FileInfo.MaximumPacketSize / 1024.0f / 1024.0f,
 			FileInfo.TotalPacketsNum,
@@ -1048,7 +1048,7 @@ void FStatsReadFile::UpdateProcessStageProgress( const int32 CurrentStatMessageI
 	{
 		const int32 PercentagePos = int32( 100.0*CurrentStatMessageIndex / FileInfo.TotalStatMessagesNum );
 		StageProgress.Set( PercentagePos );
-		UE_LOGF( LogStats, Verbose, "Processing %3i%% (%10i/%10i) stat messages [Frame: %3i, Packet: %2i]", PercentagePos, CurrentStatMessageIndex, FileInfo.TotalStatMessagesNum, FrameIndex, PacketIndex );
+		UE_LOG( LogStats, Verbose, TEXT( "Processing %3i%% (%10i/%10i) stat messages [Frame: %3i, Packet: %2i]" ), PercentagePos, CurrentStatMessageIndex, FileInfo.TotalStatMessagesNum, FrameIndex, PacketIndex );
 		LastUpdateTime = CurrentSeconds;
 	}
 
@@ -1136,26 +1136,26 @@ void FCommandStatsFile::TestLastSaved()
 
 		if (Loaded.GetLatestValidFrame() < 0)
 		{
-			UE_LOGF( LogStats, Log, "Failed to stats file: %ls", *FilePath );
+			UE_LOG( LogStats, Log, TEXT( "Failed to stats file: %s" ), *FilePath );
 			return;
 		}
-		UE_LOGF( LogStats, Log, "Loaded stats file: %ls, %lld frame", *FilePath, 1 + Loaded.GetLatestValidFrame() - Loaded.GetOldestValidFrame() );
+		UE_LOG( LogStats, Log, TEXT( "Loaded stats file: %s, %lld frame" ), *FilePath, 1 + Loaded.GetLatestValidFrame() - Loaded.GetOldestValidFrame() );
 		{
 			int64 TestFrame = Loaded.GetOldestValidFrame();
-			UE_LOGF( LogStats, Log, "**************************** Test Frame %lld", TestFrame );
+			UE_LOG( LogStats, Log, TEXT( "**************************** Test Frame %lld" ), TestFrame );
 			DumpHistoryFrame( Loaded, TestFrame );
 		}
 	{
 		int64 TestFrame = (Loaded.GetLatestValidFrame() + Loaded.GetOldestValidFrame()) / 2;
 		if (Loaded.IsFrameValid( TestFrame ))
 		{
-			UE_LOGF( LogStats, Log, "**************************** Test Frame %lld", TestFrame );
+			UE_LOG( LogStats, Log, TEXT( "**************************** Test Frame %lld" ), TestFrame );
 			DumpHistoryFrame( Loaded, TestFrame );
 		}
 	}
 	{
 		int64 TestFrame = Loaded.GetLatestValidFrame();
-		UE_LOGF( LogStats, Log, "**************************** Test Frame %lld", TestFrame );
+		UE_LOG( LogStats, Log, TEXT( "**************************** Test Frame %lld" ), TestFrame );
 		DumpHistoryFrame( Loaded, TestFrame );
 	}
 	}

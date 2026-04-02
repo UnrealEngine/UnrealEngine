@@ -36,15 +36,19 @@ namespace UE::Interchange
 
 				if (ProjectConstraint < MinWorkable)
 				{
-					UE_LOGF(LogInterchangeCore, Error,
-							"Interchange can encounter import issues due to a Content path too long, and an OS limitation on path length.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
+					UE_LOG(LogInterchangeCore, Error,
+							TEXT("Interchange can encounter import issues due to a Content path too long, and an OS limitation on path length.\n")
+							TEXT("Content path: '%s'\n")
+							TEXT("System max path length: %d.\n")
 							, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 				}
 
 				if (GInterchangeMaxAssetPathLength > ProjectConstraint)
 				{
-					UE_LOGF(LogInterchangeCore, Warning,
-							"The Interchange.MaxAssetPathLength value (%d) is too high for the current setup.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
+					UE_LOG(LogInterchangeCore, Warning,
+							TEXT("The Interchange.MaxAssetPathLength value (%d) is too high for the current setup.\n")
+							TEXT("Content path: '%s'\n")
+							TEXT("System max path length: %d.\n")
 							, GInterchangeMaxAssetPathLength, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 				}
 
@@ -143,9 +147,9 @@ namespace UE::Interchange
 		// Arbitrary number to avoid possible name collisions and having a very low char budget
 		if (CharBudget <= 5)
 		{
-			UE_LOGF(LogInterchangeCore,
+			UE_LOG(LogInterchangeCore,
 				   Warning,
-				   "Char budget is too small for generating a new asset name, please adapt the name of the asset manually or try modifying the value of Interchange.MaxAssetPathLength"
+				   TEXT("Char budget is too small for generating a new asset name, please adapt the name of the asset manually or try modifying the value of Interchange.MaxAssetPathLength")
 			);
 			return DesiredAssetName;
 		}

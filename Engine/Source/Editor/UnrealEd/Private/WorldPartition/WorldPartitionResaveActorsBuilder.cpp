@@ -43,27 +43,27 @@ bool UWorldPartitionResaveActorsBuilder::PreRun(UWorld* World, FPackageSourceCon
 	{
 		if (!ActorClassName.IsEmpty())
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "SwitchActorPackagingSchemeToReduced is not compatible with ActorClassName");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("SwitchActorPackagingSchemeToReduced is not compatible with ActorClassName"));
 			return false;
 		}
 		else if (!ActorClassesFromFile.IsEmpty())
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "SwitchActorPackagingSchemeToReduced is not compatible with ActorClassesFromFile");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("SwitchActorPackagingSchemeToReduced is not compatible with ActorClassesFromFile"));
 			return false;
 		}
 		else if (!ActorTags.IsEmpty())
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "SwitchActorPackagingSchemeToReduced is not compatible with ActorTags");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("SwitchActorPackagingSchemeToReduced is not compatible with ActorTags"));
 			return false;
 		}
 		else if (!ActorProperties.IsEmpty())
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "SwitchActorPackagingSchemeToReduced is not compatible with ActorProperties");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("SwitchActorPackagingSchemeToReduced is not compatible with ActorProperties"));
 			return false;
 		}
 		else if (bResaveDirtyActorDescsOnly)
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "SwitchActorPackagingSchemeToReduced is not compatible with ResaveDirtyActorDescsOnly");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("SwitchActorPackagingSchemeToReduced is not compatible with ResaveDirtyActorDescsOnly"));
 			return false;
 		}
 	}
@@ -72,7 +72,7 @@ bool UWorldPartitionResaveActorsBuilder::PreRun(UWorld* World, FPackageSourceCon
 	{
 		if (bResaveDirtyActorDescsOnly)
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "EnableActorFolders is not compatible with ResaveDirtyActorDescsOnly");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("EnableActorFolders is not compatible with ResaveDirtyActorDescsOnly"));
 			return false;
 		}
 	}
@@ -118,7 +118,7 @@ TArray<TSubclassOf<AActor>> UWorldPartitionResaveActorsBuilder::GetActorClassesF
 		}
 		else
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to find Actor Class: %ls.", *ActorClassName);
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to find Actor Class: %s."), *ActorClassName);
 		}
 	}
 	else if (!ActorClassesFromFile.IsEmpty())
@@ -137,18 +137,18 @@ TArray<TSubclassOf<AActor>> UWorldPartitionResaveActorsBuilder::GetActorClassesF
 				}
 				else
 				{
-					UE_LOGF(LogWorldPartitionResaveActorsBuilder, Warning, "Failed to find Actor Class: %ls.", *ClassName);
+					UE_LOG(LogWorldPartitionResaveActorsBuilder, Warning, TEXT("Failed to find Actor Class: %s."), *ClassName);
 				}
 			}
 
 			if (ActorClasses.IsEmpty())
 			{
-				UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to find any valid actor classes in file: %ls.", *ActorClassesFromFile);
+				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to find any valid actor classes in file: %s."), *ActorClassesFromFile);
 			}			
 		}
 		else
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to open/process actor classes in file: %ls.", *ActorClassesFromFile);
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to open/process actor classes in file: %s."), *ActorClassesFromFile);
 		}
 	}
 	else 
@@ -180,19 +180,19 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 	{
 		if (!World->PersistentLevel->bUseExternalActors)
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Cannot work on maps not using one file per actor.");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot work on maps not using one file per actor."));
 			return false;
 		}
 
 		if (bSwitchActorPackagingSchemeToReduced)
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Cannot switch actor packaging scheme on non-partitioned worlds.");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot switch actor packaging scheme on non-partitioned worlds."));
 			return false;
 		}
 
 		if (bEnableActorFolders)
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Cannot enable actor folders non-partitioned worlds.");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot enable actor folders non-partitioned worlds."));
 			return false;
 		}
 
@@ -221,7 +221,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 							DirtyActorDescsNew.Add(NewActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
 						}
 
-						UE_LOGF(LogWorldPartitionResaveActorsBuilder, Log, "Package %ls needs to be resaved.", *Package->GetName());
+						UE_LOG(LogWorldPartitionResaveActorsBuilder, Log, TEXT("Package %s needs to be resaved."), *Package->GetName());
 					}
 
 					if (!bReportOnly)
@@ -245,7 +245,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 		{
 			if (World->PersistentLevel->GetActorPackagingScheme() == EActorPackagingScheme::Reduced)
 			{
-				UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "World is already using the reduced actor packaging scheme.");
+				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using the reduced actor packaging scheme."));
 				return false;
 			}
 
@@ -256,7 +256,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 		{
 			if (World->PersistentLevel->IsUsingActorFolders())
 			{
-				UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "World is already using actor folder objects.");
+				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using actor folder objects."));
 				return false;
 			}
 
@@ -393,7 +393,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 
 						if (!ClassPackage)
 						{
-							UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to load package for class '%ls'", *ClassToResave.ToString());
+							UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to load package for class '%s'"), *ClassToResave.ToString());
 							return false;
 						}
 
@@ -470,7 +470,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 					{
 						if (!Actor->CreateOrUpdateActorFolder())
 						{
-							UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to create actor folder for actor %ls.", *Actor->GetName());
+							UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to create actor folder for actor %s."), *Actor->GetName());
 							return true;
 						}
 					}
@@ -494,7 +494,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 							DirtyActorDescsNew.Add(NewActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
 						}
 
-						UE_LOGF(LogWorldPartitionResaveActorsBuilder, Log, "Package %ls needs to be resaved.", *Package->GetName());
+						UE_LOG(LogWorldPartitionResaveActorsBuilder, Log, TEXT("Package %s needs to be resaved."), *Package->GetName());
 					}
 
 					if (!bReportOnly)
@@ -530,7 +530,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 		}
 		else
 		{
-			UE_LOGF(LogWorldPartitionResaveActorsBuilder, Error, "Failed to write actors desc diff files.");
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to write actors desc diff files."));
 		}
 	}
 

@@ -146,11 +146,11 @@ void FDetourTileLayout::InitFromSizeInfo(const FDetourTileSizeInfo& SizeInfo)
 #if WITH_RECAST
 	// Patch header pointers.
 	HeaderSize = dtAlign(sizeof(dtMeshHeader));
-	VertsSize = dtAlign(sizeof(dtReal) * 3 * SizeInfo.VertCount);
+	VertsSize = dtAlign(sizeof(dtTileVert) * SizeInfo.VertCount);
 	PolysSize = dtAlign(sizeof(dtPoly) * SizeInfo.PolyCount);
 	LinksSize = dtAlign(sizeof(dtLink) * (SizeInfo.MaxLinkCount));
 	DetailMeshesSize = dtAlign(sizeof(dtPolyDetail) * SizeInfo.DetailMeshCount);
-	DetailVertsSize = dtAlign(sizeof(dtReal) * 3 * SizeInfo.DetailVertCount);
+	DetailVertsSize = dtAlign(sizeof(dtTileVert) * SizeInfo.DetailVertCount);
 	DetailTrisSize = dtAlign(sizeof(unsigned char) * 4 * SizeInfo.DetailTriCount);
 	BvTreeSize = dtAlign(sizeof(dtBVNode) * SizeInfo.BvNodeCount);
 	OffMeshConsSize = dtAlign(sizeof(dtOffMeshConnection) * SizeInfo.OffMeshConCount);
@@ -264,6 +264,31 @@ static FAutoConsoleCommandWithWorldAndArgs CmdNavMeshDrawDistance(
 			ARecastNavMesh::SetDrawDistance(DrawDistance);
 		}
 	));
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpNavMeshMemory(
+	TEXT("ai.debug.nav.DumpNavMeshMemory"),
+	TEXT("Dumps detailed tile memory usage statistics for all active navmeshes."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+		[](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+		{
+			if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+			{
+				for (const ANavigationData* NavData : NavSys->NavDataSet)
+				{
+					if (const ARecastNavMesh* RecastNavMesh = Cast<ARecastNavMesh>(NavData))
+					{
+						RecastNavMesh->DumpDetailedMemoryStats();
+					}
+				}
+			}
+			else
+			{
+				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Command failed: unable to find the navigation system."));
+			}
+		}
+	));
+#endif // !UE_BUILD_SHIPPING
 
 FVector::FReal ARecastNavMesh::DrawDistanceSq = 0.;
 float ARecastNavMesh::MinimumSizeForChaosNavMeshInfluenceSq = 0.0f;
@@ -486,6 +511,7 @@ ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer)
 	, bDistinctlyDrawTilesBeingBuilt(true)
 	, DrawOffset(10.f)
 	, TilePoolSize(1024)
+	, AverageLayersPerTile(3)
 	, MaxVerticalMergeError(INT_MAX) // By default, ignore vertical error
 	, MaxSimplificationError(1.3f)	// from RecastDemo
 	, SimplificationElevationRatio(0.f)	// By default, ignore contour simplification from elevation
@@ -630,7 +656,7 @@ void ARecastNavMesh::CleanUp()
 
 void ARecastNavMesh::PostLoad()
 {
-	UE_LOGF(LogNavigation, Verbose, "%s %ls", __FUNCTION__, *GetFullNameSafe(this));
+	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s"), __FUNCTION__, *GetFullNameSafe(this));
 	
 	Super::PostLoad();
 	
@@ -736,7 +762,7 @@ void ARecastNavMesh::CheckToDiscardSubLevelNavData(const UNavigationSystemBase& 
 			// They will be handled at load-time when running.
 			&& (IsRunningCommandlet() == false))
 		{
-			UE_LOGF(LogNavigation, Verbose, "%ls Discarding %ls due to it not being part of PersistentLevel.", ANSI_TO_TCHAR(__FUNCTION__), *GetFullNameSafe(this));
+			UE_LOG(LogNavigation, Verbose, TEXT("%s Discarding %s due to it not being part of PersistentLevel."), ANSI_TO_TCHAR(__FUNCTION__), *GetFullNameSafe(this));
 
 			// Marking self for deletion 
 			CleanUpAndMarkPendingKill();
@@ -758,7 +784,7 @@ void ARecastNavMesh::RegisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& I
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOGF(LogNavLink, Log, "RegisterLinkProxy id: %llu ptr: 0x%p", InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
+				UE_LOG(LogNavLink, Log, TEXT("RegisterLinkProxy id: %llu ptr: 0x%p"), InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
 
 				NavSys->RegisterCustomLink(*InOutNavLinkJumpConfig.LinkProxy);
 				InOutNavLinkJumpConfig.bLinkProxyRegistered = true;
@@ -776,7 +802,7 @@ void ARecastNavMesh::UnregisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig&
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOGF(LogNavLink, Log, "UnregisterLinkProxy id: %llu ptr: 0x%p", InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
+				UE_LOG(LogNavLink, Log, TEXT("UnregisterLinkProxy id: %llu ptr: 0x%p"), InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
 
 				NavSys->UnregisterCustomLink(*InOutNavLinkJumpConfig.LinkProxy);
 				InOutNavLinkJumpConfig.bLinkProxyRegistered = false;
@@ -797,7 +823,7 @@ void ARecastNavMesh::RegisterGeneratedLinksProxy()
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOGF(LogNavLink, Log, "RegisterLinkProxy id: %llu ptr: 0x%p", NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
+				UE_LOG(LogNavLink, Log, TEXT("RegisterLinkProxy id: %llu ptr: 0x%p"), NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
 
 				NavSys->RegisterCustomLink(*NavLinkJumpDownConfig.LinkProxy);
 				NavLinkJumpDownConfig.bLinkProxyRegistered = true;
@@ -818,7 +844,7 @@ void ARecastNavMesh::UnregisterGeneratedLinksProxy()
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOGF(LogNavLink, Log, "UnregisterLinkProxy id: %llu ptr: 0x%p", NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
+				UE_LOG(LogNavLink, Log, TEXT("UnregisterLinkProxy id: %llu ptr: 0x%p"), NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
 
 				NavSys->UnregisterCustomLink(*NavLinkJumpDownConfig.LinkProxy);
 				NavLinkJumpDownConfig.bLinkProxyRegistered = false;
@@ -939,7 +965,7 @@ void ARecastNavMesh::PostInitProperties()
 
 		if (TileSizeUU != DefOb->TileSizeUU)
 		{
-			UE_LOGF(LogNavigation, Warning, "%ls param: TileSizeUU(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
+			UE_LOG(LogNavigation, Warning, TEXT("%s param: TileSizeUU(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
 				*GetNameSafe(this), TileSizeUU, DefOb->TileSizeUU);
 			
 			TileSizeUU = DefOb->TileSizeUU;
@@ -951,7 +977,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectCellSize = DefOb->NavMeshResolutionParams[i].CellSize;
 			if (CurrentCellSize != DefaultObjectCellSize)
 			{
-				UE_LOGF(LogNavigation, Warning, "%ls param: CellSize(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
+				UE_LOG(LogNavigation, Warning, TEXT("%s param: CellSize(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
 					*GetNameSafe(this), CurrentCellSize, DefaultObjectCellSize);
 
 				NavMeshResolutionParams[i].CellSize = DefaultObjectCellSize;
@@ -961,7 +987,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectCellHeight = DefOb->NavMeshResolutionParams[i].CellHeight;
 			if (CurrentCellHeight != DefaultObjectCellHeight)
 			{
-				UE_LOGF(LogNavigation, Warning, "%ls param: CellHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
+				UE_LOG(LogNavigation, Warning, TEXT("%s param: CellHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
 					*GetNameSafe(this), CurrentCellHeight, DefaultObjectCellHeight);
 
 				NavMeshResolutionParams[i].CellHeight = DefaultObjectCellHeight;
@@ -971,7 +997,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectAgentMaxStepHeight = DefOb->NavMeshResolutionParams[i].AgentMaxStepHeight;
 			if (CurrentAgentMaxStepHeight != DefaultObjectAgentMaxStepHeight)
 			{
-				UE_LOGF(LogNavigation, Warning, "%ls param: AgentMaxStepHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
+				UE_LOG(LogNavigation, Warning, TEXT("%s param: AgentMaxStepHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
 					*GetNameSafe(this), CurrentAgentMaxStepHeight, DefaultObjectAgentMaxStepHeight);
 
 				NavMeshResolutionParams[i].AgentMaxStepHeight = DefaultObjectAgentMaxStepHeight;
@@ -980,7 +1006,7 @@ void ARecastNavMesh::PostInitProperties()
 
 		if (AgentMaxSlope != DefOb->AgentMaxSlope)
 		{
-			UE_LOGF(LogNavigation, Warning, "%ls param: AgentMaxSlope(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
+			UE_LOG(LogNavigation, Warning, TEXT("%s param: AgentMaxSlope(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
 				*GetNameSafe(this), AgentMaxSlope, DefOb->AgentMaxSlope);
 
 			AgentMaxSlope = DefOb->AgentMaxSlope;
@@ -1188,7 +1214,7 @@ TSet<FIntPoint>& ARecastNavMesh::GetActiveTileSet()
 
 void ARecastNavMesh::LogRecastTile(const TCHAR* Caller, const FName& Prefix, const FName& OperationName, const dtNavMesh& DetourMesh, const int32 TileX, const int32 TileY, const int32 LayerIndex, const dtTileRef TileRef) const
 {
-	UE_LOGF(LogNavigation, VeryVerbose, "%ls> %ls Tile (%d,%d:%d), %ls TileId: %d, Salt: %d, TileRef: 0x%llx (%ls)",
+	UE_LOG(LogNavigation, VeryVerbose, TEXT("%s> %s Tile (%d,%d:%d), %s TileId: %d, Salt: %d, TileRef: 0x%llx (%s)"),
 		   *GetName(), *Prefix.ToString(),
 		   TileX, TileY, LayerIndex, *OperationName.ToString(),
 		   DetourMesh.decodePolyIdTile(TileRef), DetourMesh.decodePolyIdSalt(TileRef), TileRef, 
@@ -1215,6 +1241,10 @@ void ARecastNavMesh::OnRegistered()
 
 	// This check can fail when the NavMeshVersion indicates the map needs the nav mesh rebuilt
 	ensure(RecastNavMeshImpl->GetRecastMesh() == nullptr || RecastNavMeshImpl->GetRecastMesh()->getBVQuantFactor((uint8)ENavigationDataResolution::Default) != 0);
+
+	// Off-mesh link deferred connection should have been resolved by OnAreaCostChanged
+	// during ProcessNavAreas, which runs before OnRegistered.
+	ensure(RecastNavMeshImpl->GetRecastMesh() == nullptr || !RecastNavMeshImpl->GetRecastMesh()->isDeferringOffMeshLinking());
 
 	Super::OnRegistered();
 
@@ -1265,10 +1295,11 @@ void ARecastNavMesh::SerializeRecastNavMesh(FArchive& Ar, FPImplRecastNavMesh*& 
 
 void ARecastNavMesh::Serialize( FArchive& Ar )
 {
-	UE_LOGF(LogNavigation, Verbose, "%s %ls '%ls'", __FUNCTION__,
+	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s %s, '%s'"), __FUNCTION__,
 		Ar.IsLoading() ? TEXT("'loading'") :
 			(Ar.IsSaving() ? TEXT("'saving'") :
 				(Ar.IsTransacting() ? TEXT("'transacting'") : TEXT("'unknown'"))),
+		*Ar.GetArchiveName(),
 		*GetFullNameSafe(this));
 
 	Super::Serialize(Ar);
@@ -1297,22 +1328,27 @@ void ARecastNavMesh::Serialize( FArchive& Ar )
 
 		if (NavMeshVersion >= NAVMESHVER_MIN_COMPATIBLE && NavMeshVersion < NAVMESHVER_LATEST)
 		{
-			UE_LOGF(LogNavigation, Display, "%ls: ARecastNavMesh: Navmesh version %d is compatible but not at latest (%d). Rebuild navmesh to use the latest features. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
+			UE_LOG(LogNavigation, Display, TEXT("%s: ARecastNavMesh: Navmesh version %d is compatible but not at latest (%d). Rebuild navmesh to use the latest features. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
 		}
 
 		if (NavMeshVersion < NAVMESHVER_MIN_COMPATIBLE)
 		{
-			UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: Navmesh version %d < Min compatible %d. Navmesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
+			UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: Navmesh version %d < Min compatible %d. Navmesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
 			CleanUpBadVersion();
 		}
 		else if (NavMeshVersion > NAVMESHVER_LATEST)
 		{
-			UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: Navmesh version %d > NAVMESHVER_LATEST %d. Newer navmesh should not be loaded by older code. At a minimum the nav mesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
+			UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: Navmesh version %d > NAVMESHVER_LATEST %d. Newer navmesh should not be loaded by older code. At a minimum the nav mesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
 			CleanUpBadVersion();
 		}
 		else if (RecastNavMeshSizeBytes > 4)
 		{
 			SerializeRecastNavMesh(Ar, RecastNavMeshImpl, NavMeshVersion);
+			if (Ar.IsError())
+			{
+				return;
+			}
+
 #if !(UE_BUILD_SHIPPING)
 			RequestDrawingUpdate();
 #endif //!(UE_BUILD_SHIPPING)
@@ -1331,6 +1367,10 @@ void ARecastNavMesh::Serialize( FArchive& Ar )
 	else
 	{
 		SerializeRecastNavMesh(Ar, RecastNavMeshImpl, NavMeshVersion);
+		if (Ar.IsError())
+		{
+			return;
+		}
 
 		if (Ar.IsSaving())
 		{
@@ -1646,7 +1686,9 @@ bool ARecastNavMesh::GetPolysInTile(FNavTileRef TileRef, TArray<FNavPoly>& Polys
 				FVector PolyCenter(0);
 				for (int k = 0; k < Poly->vertCount; ++k)
 				{
-					PolyCenter += Recast2UnrealPoint(&Tile->verts[Poly->verts[k] * 3]);
+					FVector::FReal Vertex[3];
+					Tile->verts[Poly->verts[k]].toWorld(Tile->header->bmin, Vertex);
+					PolyCenter += Recast2UnrealPoint(Vertex);
 				}
 				PolyCenter /= Poly->vertCount;
 
@@ -1689,7 +1731,11 @@ bool ARecastNavMesh::GetNavLinksInTile(const int32 TileIndex, TArray<FNavPoly>& 
 				FNavPoly& OutPoly = Polys[BaseIdx + LinkIndex];
 				const int32 PolyIndex = Tile->header->offMeshBase + LinkIndex;
 				OutPoly.Ref = DetourNavMesh->encodePolyId(Tile->salt, TileIndex, PolyIndex);
-				OutPoly.Center = (Recast2UnrealPoint(&Tile->verts[Poly->verts[0] * 3]) + Recast2UnrealPoint(&Tile->verts[Poly->verts[1] * 3])) / 2;
+				FVector::FReal VertexA[3];
+				FVector::FReal VertexB[3];
+				Tile->verts[Poly->verts[0]].toWorld(Tile->header->bmin, VertexA);
+				Tile->verts[Poly->verts[1]].toWorld(Tile->header->bmin, VertexB);
+				OutPoly.Center = (Recast2UnrealPoint(VertexA) + Recast2UnrealPoint(VertexB)) / 2;
 			}
 		}
 
@@ -2301,7 +2347,9 @@ bool ARecastNavMesh::GetPolysInBox(const FBox& Box, TArray<FNavPoly>& Polys, FSh
 					FVector PolyCenter(0);
 					for (int k = 0; k < Poly->vertCount; ++k)
 					{
-						PolyCenter += Recast2UnrealPoint(&Tile->verts[Poly->verts[k]*3]);
+						FVector::FReal Vertex[3];
+						Tile->verts[Poly->verts[k]].toWorld(Tile->header->bmin, Vertex);
+						PolyCenter += Recast2UnrealPoint(Vertex);
 					}
 					PolyCenter /= Poly->vertCount;
 
@@ -2984,13 +3032,13 @@ void ARecastNavMesh::CreateSegmentLinkConnections(TSet<FNavTileRef>& TilesPendin
 
 		// Process the tile and store the neighbor tiles that were skipped. They will need to be processed if they haven't been already.
 		uint32 NumSkippedNeighborTiles = 0;
-		UE_LOGF(LogSegmentLink, Log, "1) %s and store skipped tiles", __FUNCTION__);
+		UE_LOG(LogSegmentLink, Log, TEXT("1) %hs and store skipped tiles"), __FUNCTION__);
 		RecastNavMeshImpl->ProcessSegmentLinksForTile(TileRef, MaxSkippedNeighborTiles, SkippedNeighborTiles.GetData(), NumSkippedNeighborTiles);
 		ProcessedTiles.Add(TileRef);
 
 		if (NumSkippedNeighborTiles > MaxSkippedNeighborTiles)
 		{
-			UE_LOGF(LogNavigation, Warning, "The number of neighbor tiles skipped (%d) while connecting segment links exceeds the max allowed (%d). Consider increasing ExpectedMaxLayersPerTile in the NavMesh settings.", NumSkippedNeighborTiles, MaxSkippedNeighborTiles);
+			UE_LOG(LogNavigation, Warning, TEXT("The number of neighbor tiles skipped (%d) while connecting segment links exceeds the max allowed (%d). Consider increasing ExpectedMaxLayersPerTile in the NavMesh settings."), NumSkippedNeighborTiles, MaxSkippedNeighborTiles);
 
 			NumSkippedNeighborTiles = MaxSkippedNeighborTiles;
 		}
@@ -3003,7 +3051,7 @@ void ARecastNavMesh::CreateSegmentLinkConnections(TSet<FNavTileRef>& TilesPendin
 			{
 				// No need to worry about skipped neighbors here. This tile was not in the original update
 				// list and only needs to be processed to connect the links in the previously processed tile.
-				UE_LOGF(LogSegmentLink, Log, "2) %s process skipped tileRef %llu", __FUNCTION__, uint64(NeighborTileRef));
+				UE_LOG(LogSegmentLink, Log, TEXT("2) %hs process skipped tileRef %llu"), __FUNCTION__, uint64(NeighborTileRef));
 				RecastNavMeshImpl->ProcessSegmentLinksForTile(NeighborTileRef);
 
 				ProcessedTiles.Add(NeighborTileRef);
@@ -3113,6 +3161,14 @@ void ARecastNavMesh::EnsureBuildCompletion()
 
 void ARecastNavMesh::OnNavMeshGenerationFinished()
 {
+	// If this navmesh was spawned at runtime to fill a missing nav data gap,
+	// the one-time rebuild is now complete. Clear the flag so it behaves
+	// as a Static navmesh going forward.
+	if (RequiresInitialRebuild())
+	{
+		ClearRequiresInitialRebuild();
+	}
+
 	UWorld* World = GetWorld();
 
 	if (IsValid(World))
@@ -3203,11 +3259,234 @@ uint32 ARecastNavMesh::LogMemUsed() const
 		}
 	}
 
-	UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: %u\n    self: %d", *GetName(), MemUsed, sizeof(ARecastNavMesh));	
+	UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: %u\n    self: %d"), *GetName(), MemUsed, sizeof(ARecastNavMesh));	
 
 	return MemUsed + SuperMemUsed;
 }
 
+void ARecastNavMesh::DumpDetailedMemoryStats() const
+{
+#if WITH_RECAST
+	if (!RecastNavMeshImpl || !RecastNavMeshImpl->DetourNavMesh)
+	{
+		UE_LOGF(LogNavigation, Display, "%ls: No Detour navmesh data.", *GetName());
+		return;
+	}
+
+	const dtNavMesh* NavMesh = RecastNavMeshImpl->DetourNavMesh;
+	const int32 MaxTiles = NavMesh->getMaxTiles();
+
+	// Aggregate counters
+	int32 TotalActiveTiles = 0;
+	uint64 TotalTileDataBytes = 0;
+
+	// Per-section aggregates
+	uint64 TotalHeaderBytes = 0;
+	uint64 TotalVertBytes = 0;
+	uint64 TotalPolyBytes = 0;
+	uint64 TotalLinkBytes = 0;
+	uint64 TotalDetailMeshBytes = 0;
+	uint64 TotalDetailVertBytes = 0;
+	uint64 TotalDetailTriBytes = 0;
+	uint64 TotalBvTreeBytes = 0;
+	uint64 TotalOffMeshConBytes = 0;
+	uint64 TotalOffMeshSegBytes = 0;
+	uint64 TotalClusterBytes = 0;
+	uint64 TotalPolyClusterBytes = 0;
+
+	// Count trackers
+	int32 TilesWithBvTree = 0;
+	int32 TilesWithoutBvTree = 0;
+	int32 TotalPolyCount = 0;
+	int32 TotalVertCount = 0;
+	int32 TotalLinkCount = 0;
+	int32 TotalBvNodeCount = 0;
+	int32 TotalDetailVertCount = 0;
+	int32 TotalDetailTriCount = 0;
+	int32 TotalOffMeshConCount = 0;
+	int32 MinPolysPerTile = MAX_int32;
+	int32 MaxPolysPerTile = 0;
+
+	// Histogram: poly count per tile
+	// Buckets: [1-2], [3-4], [5-8], [9-16], [17-32], [33-64], [65-128], [129-256], [257+]
+	static constexpr int32 NumBuckets = 9;
+	static constexpr int32 BucketMaxPolys[NumBuckets] = { 2, 4, 8, 16, 32, 64, 128, 256, MAX_int32 };
+	static const char* BucketLabels[NumBuckets] = {
+		"1-2", "3-4", "5-8", "9-16", "17-32", "33-64", "65-128", "129-256", "257+"
+	};
+	int32 BucketTileCount[NumBuckets] = {};
+	uint64 BucketTotalBytes[NumBuckets] = {};
+	uint64 BucketBvTreeBytes[NumBuckets] = {};
+	uint64 BucketDetailBytes[NumBuckets] = {};
+
+	// Iterate all tiles
+	for (int32 TileIndex = 0; TileIndex < MaxTiles; ++TileIndex)
+	{
+		const dtMeshTile* Tile = NavMesh->getTile(TileIndex);
+		if (!Tile || !Tile->header)
+		{
+			continue;
+		}
+
+		TotalActiveTiles++;
+		const dtMeshHeader* Header = Tile->header;
+		const FDetourTileLayout TileLayout(*Tile);
+
+		TotalTileDataBytes += TileLayout.TileSize;
+		TotalHeaderBytes += TileLayout.HeaderSize;
+		TotalVertBytes += TileLayout.VertsSize;
+		TotalPolyBytes += TileLayout.PolysSize;
+		TotalLinkBytes += TileLayout.LinksSize;
+		TotalDetailMeshBytes += TileLayout.DetailMeshesSize;
+		TotalDetailVertBytes += TileLayout.DetailVertsSize;
+		TotalDetailTriBytes += TileLayout.DetailTrisSize;
+		TotalBvTreeBytes += TileLayout.BvTreeSize;
+		TotalOffMeshConBytes += TileLayout.OffMeshConsSize;
+		TotalOffMeshSegBytes += TileLayout.OffMeshSegsSize;
+		TotalClusterBytes += TileLayout.ClustersSize;
+		TotalPolyClusterBytes += TileLayout.PolyClustersSize;
+
+		TotalPolyCount += Header->polyCount;
+		TotalVertCount += Header->vertCount;
+		TotalLinkCount += Header->maxLinkCount;
+		TotalBvNodeCount += Header->bvNodeCount;
+		TotalDetailVertCount += Header->detailVertCount;
+		TotalDetailTriCount += Header->detailTriCount;
+		TotalOffMeshConCount += Header->offMeshConCount;
+
+		if (Header->bvNodeCount > 0)
+		{
+			TilesWithBvTree++;
+		}
+		else
+		{
+			TilesWithoutBvTree++;
+		}
+
+		MinPolysPerTile = FMath::Min(MinPolysPerTile, (int32)Header->polyCount);
+		MaxPolysPerTile = FMath::Max(MaxPolysPerTile, (int32)Header->polyCount);
+
+		// Bucket by poly count
+		for (int32 Bucket = 0; Bucket < NumBuckets; ++Bucket)
+		{
+			if ((int32)Header->polyCount <= BucketMaxPolys[Bucket])
+			{
+				BucketTileCount[Bucket]++;
+				BucketTotalBytes[Bucket] += TileLayout.TileSize;
+				BucketBvTreeBytes[Bucket] += TileLayout.BvTreeSize;
+				BucketDetailBytes[Bucket] += TileLayout.DetailMeshesSize
+					+ TileLayout.DetailVertsSize + TileLayout.DetailTrisSize;
+				break;
+			}
+		}
+	}
+
+	if (TotalActiveTiles == 0)
+	{
+		UE_LOGF(LogNavigation, Display, "%ls: No active tiles.", *GetName());
+		return;
+	}
+
+	// Tile pool overhead
+	const uint64 TilePoolBytes = (uint64)MaxTiles * sizeof(dtMeshTile);
+	const uint64 LookupTableBytes =
+		(uint64)FMath::Max(1u, dtNextPow2(static_cast<unsigned int>(MaxTiles) / 4)) * sizeof(dtMeshTile*);
+
+	// Log everything
+	constexpr float ToKB = 1.0f / 1024.0f;
+	constexpr float ToMB = 1.0f / (1024.0f * 1024.0f);
+
+	UE_LOGF(LogNavigation, Display, "=======================================================================================================");
+	UE_LOGF(LogNavigation, Display, "  NavMesh Memory Report: %ls", *GetName());
+	UE_LOGF(LogNavigation, Display, "=======================================================================================================");
+	UE_LOGF(LogNavigation, Display, "  Max tiles (pool):    %d", MaxTiles);
+	UE_LOGF(LogNavigation, Display, "  Active tiles:        %d", TotalActiveTiles);
+	UE_LOGF(LogNavigation, Display, "  Pool utilization:    %.1f%%",
+		100.0f * (float)TotalActiveTiles / FMath::Max(MaxTiles, 1.f));
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Overall memory
+	UE_LOGF(LogNavigation, Display, "--- Overall Memory ---");
+	UE_LOGF(LogNavigation, Display, "  Tile data total:     %10llu bytes  (%.2f MB)", TotalTileDataBytes, (float)TotalTileDataBytes * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Tile pool structs:   %10llu bytes  (%.2f MB)", TilePoolBytes, (float)TilePoolBytes * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Lookup table:        %10llu bytes  (%.2f KB)", LookupTableBytes, (float)LookupTableBytes * ToKB);
+	UE_LOGF(LogNavigation, Display, "  TOTAL:               %10llu bytes  (%.2f MB)",
+		(TotalTileDataBytes + TilePoolBytes + LookupTableBytes),
+		(float)(TotalTileDataBytes + TilePoolBytes + LookupTableBytes) * ToMB);
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Per-section breakdown
+	UE_LOGF(LogNavigation, Display, "--- Per-Section Breakdown (tile data only) ---");
+	UE_LOGF(LogNavigation, Display, "  %-20s %9s %7s %6s    %s",
+		"Section", "Bytes", "MB", "%", "Description");
+
+	auto LogSection = [&](const char* Name, uint64 Bytes, const char* Desc)
+	{
+		const float Pct = TotalTileDataBytes > 0
+			? 100.0f * (float)Bytes / (float)TotalTileDataBytes : 0.0f;
+
+		UE_LOGF(LogNavigation, Display, "  %-20s %9llu %7.2f %6.1f%%   %s",
+			Name, Bytes, (float)Bytes * ToMB, Pct, Desc);
+	};
+
+	LogSection("Header",        TotalHeaderBytes,      "");
+	LogSection("Vertices",      TotalVertBytes,
+		TCHAR_TO_ANSI(*FString::Printf(TEXT("%d verts, %d bytes/vert"), TotalVertCount, TotalVertCount > 0 ? (int32)(TotalVertBytes / TotalVertCount) : 0)));
+	LogSection("Polygons",      TotalPolyBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d polys"), TotalPolyCount)));
+	LogSection("Links",         TotalLinkBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d max links allocated"), TotalLinkCount)));
+	LogSection("Detail Meshes", TotalDetailMeshBytes, "");
+	LogSection("Detail Verts",  TotalDetailVertBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d detail verts"), TotalDetailVertCount)));
+	LogSection("Detail Tris",   TotalDetailTriBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d detail tris"), TotalDetailTriCount)));
+	LogSection("BV Tree",       TotalBvTreeBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d nodes, %d/%d tiles have BV tree"), TotalBvNodeCount, TilesWithBvTree, TotalActiveTiles)));
+	LogSection("OffMesh Cons",  TotalOffMeshConBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d connections"), TotalOffMeshConCount)));
+	LogSection("OffMesh Segs",  TotalOffMeshSegBytes, "");
+	LogSection("Clusters",      TotalClusterBytes, "");
+	LogSection("PolyClusters",  TotalPolyClusterBytes, "");
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Per-tile statstistics
+	UE_LOGF(LogNavigation, Display, "--- Per-Tile Statistics ---");
+	const uint64 AvgTileBytes = TotalTileDataBytes / TotalActiveTiles;
+	UE_LOGF(LogNavigation, Display, "  Avg tile data size:  %llu bytes (%.4f MB)", AvgTileBytes, (float)AvgTileBytes * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Min polys/tile:      %d", MinPolysPerTile);
+	UE_LOGF(LogNavigation, Display, "  Max polys/tile:      %d", MaxPolysPerTile);
+	UE_LOGF(LogNavigation, Display, "  Avg polys/tile:      %.1f", (float)TotalPolyCount / (float)TotalActiveTiles);
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Poly count histogram
+	UE_LOGF(LogNavigation, Display, "--- Tile Distribution by Poly Count ---");
+	UE_LOGF(LogNavigation, Display, "  %-16s %6s %6s     %9s  %10s  %10s  %10s   %10s  %10s",
+		"Polys", "Tiles", "%",
+		"Total KB", "Total MB", "BvTree KB", "BvTree MB", "Detail KB", "Detail MB");
+
+	for (int32 Bucket = 0; Bucket < NumBuckets; ++Bucket)
+	{
+		if (BucketTileCount[Bucket] == 0)
+		{
+			continue;
+		}
+		
+		const float TilePercentage = 100.0f * (float)BucketTileCount[Bucket] / (float)TotalActiveTiles;
+		UE_LOGF(LogNavigation, Display,
+			"  %-16hs %6d %6.1f%%     %9.1f  %10.2f  %10.1f  %10.2f   %10.1f  %10.2f",
+			BucketLabels[Bucket],
+			BucketTileCount[Bucket],
+			TilePercentage,
+			(float)BucketTotalBytes[Bucket] * ToKB,
+			(float)BucketTotalBytes[Bucket] * ToMB,
+			(float)BucketBvTreeBytes[Bucket] * ToKB,
+			(float)BucketBvTreeBytes[Bucket] * ToMB,
+			(float)BucketDetailBytes[Bucket] * ToKB,
+			(float)BucketDetailBytes[Bucket] * ToMB);
+	}
+
+	UE_LOGF(LogNavigation, Display, "=======================================================================================================");
+	UE_LOGF(LogNavigation, Display, "");
+
+#else  // WITH_RECAST
+	UE_LOGF(LogNavigation, Display, "%ls: Recast not available.", *GetName());
+#endif // WITH_RECAST
+}
 #endif // !UE_BUILD_SHIPPING
 
 uint16 ARecastNavMesh::GetDefaultForbiddenFlags() const
@@ -3268,7 +3547,7 @@ void ARecastNavMesh::FillNavigationDataChunkActor(const FBox& QueryBounds, ANavi
 		return;
 	}
 
-	UE_LOGF(LogNavigation, Verbose, "%ls Bounds pos: (%ls)  size: (%ls).", ANSI_TO_TCHAR(__FUNCTION__), *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
+	UE_LOG(LogNavigation, Verbose, TEXT("%s Bounds pos: (%s)  size: (%s)."), ANSI_TO_TCHAR(__FUNCTION__), *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
 
 	const TArray<FBox> Boxes({ QueryBounds });
 	TArray<FNavTileRef> TileRefs;
@@ -3561,13 +3840,13 @@ bool ARecastNavMesh::TestHierarchicalPath(const FNavAgentProperties& AgentProper
 					bUseFallbackSearch = true;
 				}
 #else
-				UE_LOGF(LogNavigation, Error, "Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them.");
+				UE_LOG(LogNavigation, Error, TEXT("Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them."));
 				bPathExists = false;
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 			}
 			else
 			{
-				UE_LOGF(LogNavigation, Log, "Hierarchical path finding test failed: filter doesn't match!");
+				UE_LOG(LogNavigation, Log, TEXT("Hierarchical path finding test failed: filter doesn't match!"));
 				bUseFallbackSearch = true;
 			}
 
@@ -3847,7 +4126,7 @@ void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 				// a navmesh will get discarded during navmesh registration with
 				// the navigation system. 
 				// @todo consider hiding it (we might already have a ticket for that).
-				UE_LOGF(LogNavigation, Warning, "Changing AgentRadius directly on RecastNavMesh instance is unsupported. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius");
+				UE_LOG(LogNavigation, Warning, TEXT("Changing AgentRadius directly on RecastNavMesh instance is unsupported. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius"));
 			}
 			else if (PropName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, TileSizeUU))
 			{
@@ -3983,7 +4262,7 @@ bool ARecastNavMesh::NeedsRebuild() const
 bool ARecastNavMesh::SupportsRuntimeGeneration() const
 {
 	// Generator should be disabled for Static navmesh
-	return (RuntimeGeneration != ERuntimeGenerationType::Static);
+	return (RuntimeGeneration != ERuntimeGenerationType::Static) || RequiresInitialRebuild();
 }
 
 bool ARecastNavMesh::SupportsStreaming() const
@@ -4448,7 +4727,7 @@ void ARecastNavMesh::DirtyTilesInBounds(const FBox& Bounds)
 		const float TileSizeInWorldUnits = GetTileSizeUU();
 		const FRcTileBox TileBox(OverlappingBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
 
-		UE_LOGF(LogNavigation, VeryVerbose, "RebuildTilesFromBounds %i tiles: (%i,%i) to (%i,%i)", (TileBox.XMax-TileBox.XMin)*(TileBox.YMax-TileBox.YMin), TileBox.XMin, TileBox.YMin, TileBox.XMax, TileBox.YMax);
+		UE_LOG(LogNavigation, VeryVerbose, TEXT("RebuildTilesFromBounds %i tiles: (%i,%i) to (%i,%i)"), (TileBox.XMax-TileBox.XMin)*(TileBox.YMax-TileBox.YMin), TileBox.XMin, TileBox.YMin, TileBox.XMax, TileBox.YMax);
 
 		for (int32 TileY = TileBox.YMin; TileY <= TileBox.YMax; ++TileY)
 		{

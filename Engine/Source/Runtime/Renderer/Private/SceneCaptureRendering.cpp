@@ -37,7 +37,7 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "ScreenRendering.h"
 #include "PipelineStateCache.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/MotionVectorSimulation.h"
 #include "SceneViewExtension.h"
 #include "GenerateMips.h"
@@ -52,6 +52,10 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Engine/PostProcessUtils.h"
+#include "Components/ReflectionCaptureComponent.h"
+#include "ReflectionEnvironmentCapture.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(
@@ -79,6 +83,19 @@ static FAutoConsoleVariableRef CVarRayTracingSceneCaptures(
 	TEXT(" 1: on"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarCubeReflectionDiffuseIrradiance(
+	TEXT("r.SceneCapture.CubeReflectionDiffuseIrradiance"),
+	true,
+	TEXT("Compute diffuse irradiance in low mip maps for runtime reflection cube captures.\n"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarDiffuseIrradianceReference(
+	TEXT("r.SceneCapture.DiffuseIrradianceReference"),
+	true,
+	TEXT("Compute diffuse irradiance using reference implementation instead of from Spherical Harmonics.  Reference version looks\n")
+	TEXT("much better, and is currently many times faster at the default 8x8 source mip resolution, because the original irradiance\n")
+	TEXT("computation (designed for offline reflection capture builds) is totally unoptimized, and involves many passes.\n"),
+	ECVF_RenderThreadSafe);
 
 #if WITH_EDITOR
 // All scene captures on the given render thread frame will be dumped
@@ -122,6 +139,7 @@ public:
 		DeviceDepth,
 		Normal,
 		BaseColor,
+		ColorOneAlpha,
 		MAX
 	};
 
@@ -129,7 +147,7 @@ public:
 	class FEnable128BitRT : SHADER_PERMUTATION_BOOL("ENABLE_128_BIT");
 	using FPermutationDomain = TShaderPermutationDomain<FSourceModeDimension, FEnable128BitRT>;
 
-	static FPermutationDomain GetPermutationVector(ESceneCaptureSource CaptureSource, bool bUse128BitRT, bool bForwardShadingEnabled)
+	static FPermutationDomain GetPermutationVector(ESceneCaptureSource CaptureSource, bool bUse128BitRT, bool bForwardShadingEnabled, bool bIsReflectionCapture)
 	{
 		ESourceMode SourceMode = ESourceMode::MAX;
 		switch (CaptureSource)
@@ -138,7 +156,7 @@ public:
 			SourceMode = ESourceMode::ColorAndOpacity;
 			break;
 		case SCS_SceneColorHDRNoAlpha:
-			SourceMode = ESourceMode::ColorNoAlpha;
+			SourceMode = bIsReflectionCapture ? ESourceMode::ColorOneAlpha : ESourceMode::ColorNoAlpha;
 			break;
 		case SCS_SceneColorSceneDepth:
 			SourceMode = ESourceMode::ColorAndSceneDepth;
@@ -188,7 +206,8 @@ public:
 			TEXT("SOURCE_MODE_SCENE_DEPTH"),
 			TEXT("SOURCE_MODE_DEVICE_DEPTH"),
 			TEXT("SOURCE_MODE_NORMAL"),
-			TEXT("SOURCE_MODE_BASE_COLOR")
+			TEXT("SOURCE_MODE_BASE_COLOR"),
+			TEXT("SOURCE_MODE_SCENE_COLOR_ONE_ALPHA"),
 		};
 		static_assert(UE_ARRAY_COUNT(ShaderSourceModeDefineName) == (uint32)ESourceMode::MAX, "ESourceMode doesn't match define table.");
 
@@ -287,7 +306,7 @@ void CopySceneCaptureComponentToTarget(
 		}
 
 		const bool bUse128BitRT = PlatformRequires128bitRT(ViewFamilyTexture->Desc.Format);
-		const FSceneCapturePS::FPermutationDomain PixelPermutationVector = FSceneCapturePS::GetPermutationVector(SceneCaptureSource, bUse128BitRT, bForwardShadingEnabled);
+		const FSceneCapturePS::FPermutationDomain PixelPermutationVector = FSceneCapturePS::GetPermutationVector(SceneCaptureSource, bUse128BitRT, bForwardShadingEnabled, View.IsRuntimeReflectionCapture());
 
 		FSceneCapturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSceneCapturePS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
@@ -320,7 +339,7 @@ void CopySceneCaptureComponentToTarget(
 		{
 			// Need to use the extent from the actual target texture for cube captures.  Although perhaps we should use the actual texture
 			// extent across the board?  Would it ever be incorrect to do so?
-			TargetSize = (View.bIsSceneCaptureCube && NumViews == 6) ? ViewFamilyTexture->Desc.Extent : View.UnconstrainedViewRect.Size();
+			TargetSize = View.bIsSceneCaptureCube ? ViewFamilyTexture->Desc.Extent : View.UnconstrainedViewRect.Size();
 		}
 
 		TFunction<void(FRHICommandList& RHICmdList, int32 ViewIndex)> SetViewportLambda;
@@ -349,16 +368,35 @@ void CopySceneCaptureComponentToTarget(
 				SetViewportLambda(RHICmdList, ViewIndex);
 			}
 
-			DrawRectangle(
-				RHICmdList,
-				View.ViewRect.Min.X, View.ViewRect.Min.Y,
-				View.ViewRect.Width(), View.ViewRect.Height(),
-				View.ViewRect.Min.X, View.ViewRect.Min.Y,
-				View.ViewRect.Width(), View.ViewRect.Height(),
-				TargetSize,
-				View.GetSceneTexturesConfig().Extent,
-				VertexShader,
-				EDRF_UseTriangleOptimization);
+			if (View.bIsSceneCaptureCube)
+			{
+				// When using timeslicing, cube capture faces are rendered over multiple frames.  In such cases, ViewRect is pushed to the origin,
+				// while UnscaledViewRect is the actual offset where the output face should be written.  We don't want to use UnscaledViewRect in
+				// the general case, as that will be incorrect if DRS has been inherited from the main view, but cube captures don't support that.
+				DrawRectangle(
+					RHICmdList,
+					View.UnscaledViewRect.Min.X, View.UnscaledViewRect.Min.Y,
+					View.UnscaledViewRect.Width(), View.UnscaledViewRect.Height(),
+					View.ViewRect.Min.X, View.ViewRect.Min.Y,
+					View.ViewRect.Width(), View.ViewRect.Height(),
+					TargetSize,
+					View.GetSceneTexturesConfig().Extent,
+					VertexShader,
+					EDRF_UseTriangleOptimization);
+			}
+			else
+			{
+				DrawRectangle(
+					RHICmdList,
+					View.ViewRect.Min.X, View.ViewRect.Min.Y,
+					View.ViewRect.Width(), View.ViewRect.Height(),
+					View.ViewRect.Min.X, View.ViewRect.Min.Y,
+					View.ViewRect.Width(), View.ViewRect.Height(),
+					TargetSize,
+					View.GetSceneTexturesConfig().Extent,
+					VertexShader,
+					EDRF_UseTriangleOptimization);
+			}
 		});
 	}
 
@@ -420,7 +458,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 	FSceneRenderer* SceneRenderer,
 	const FSceneRenderUpdateInputs* SceneUpdateInputs,
 	FRenderTarget* RenderTarget,
-	FTexture* RenderTargetTexture,
+	FRDGTextureRef OutputTexture,
 	TConstArrayView<FRHICopyTextureInfo> CopyInfos,
 	bool bGenerateMips,
 	const FGenerateMipsParams& GenerateMipsParams,
@@ -429,11 +467,10 @@ static void UpdateSceneCaptureContent_RenderThread(
 {
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneRenderer->Scene->GetFeatureLevel());
 
-	// The target texture is what gets rendered to, while OutputTexture is the final output.  For 2D scene captures, these textures
-	// are the same.  For cube captures, OutputTexture will be a cube map, while TargetTexture will be a 2D render target containing either
-	// one face of the cube map (when GSceneCaptureCubeSinglePass=0) or the six faces of the cube map tiled in a split screen configuration.
+	// TargetTexture (a.k.a. RenderTarget) is what gets rendered to, while OutputTexture is the final output.  For 2D scene captures, these
+	// textures are the same.  For cube captures, OutputTexture will be a cube map, while TargetTexture will be a 2D render target containing
+	// either one face of the cube map (when GSceneCaptureCubeSinglePass=0) or the six faces of the cube map tiled in a split screen configuration.
 	FRDGTextureRef TargetTexture = RegisterExternalTexture(GraphBuilder, RenderTarget->GetRenderTargetTexture(), TEXT("SceneCaptureTarget"));
-	FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, RenderTargetTexture->TextureRHI, TEXT("SceneCaptureTexture"));
 
 	if (bClearRenderTarget)
 	{
@@ -443,7 +480,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 	// The lambda below applies to tiled orthographic rendering, where the captured result is blitted from the origin in a scene texture
 	// to a viewport on a larger output texture.  It specifically doesn't apply to cube maps, where the output texture has the same tiling
 	// as the scene textures, and no viewport remapping is required.
-	if (!CopyInfos[0].Size.IsZero() && !OutputTexture->Desc.IsTextureCube())
+	if (CopyInfos.Num() && !CopyInfos[0].Size.IsZero() && !OutputTexture->Desc.IsTextureCube())
 	{
 		// Fix for static analysis warning -- lambda lifetime exceeds lifetime of CopyInfos.  Technically, the lambda is consumed in the
 		// scene render call below and not used afterwards, but static analysis doesn't know that, so we make a copy.
@@ -474,7 +511,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 		View.bIgnoreExistingQueries = true;
 	}
 
-	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Running UpdateSceneCaptureContent_RenderThread.");
+	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdateSceneCaptureContent_RenderThread."));
 
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
@@ -507,8 +544,6 @@ static void UpdateSceneCaptureContent_RenderThread(
 	{
 		FGenerateMips::Execute(GraphBuilder, SceneRenderer->FeatureLevel, OutputTexture, GenerateMipsParams);
 	}
-
-	GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
 }
 
 static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, int32 InTileID, int32 InNumXTiles, int32 InNumYTiles, FMatrix& OutProjectionMatrix)
@@ -645,7 +680,7 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 
 		if (!bWarned)
 		{
-			UE_LOGF(LogRenderer, Log, "Scene Capture has ShowOnlyComponents or ShowOnlyActors ignored by the PrimitiveRenderMode setting! %ls", *SceneCaptureComponent->GetPathName());
+			UE_LOG(LogRenderer, Log, TEXT("Scene Capture has ShowOnlyComponents or ShowOnlyActors ignored by the PrimitiveRenderMode setting! %s"), *SceneCaptureComponent->GetPathName());
 			bWarned = true;
 		}
 	}
@@ -664,13 +699,14 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
 	const AActor* ViewActor,
-	int32 CubemapFaceIndex)
+	int32 CubemapFaceIndex,
+	int32 CubemapFaceOffset)
 {
 	check(!ViewFamily.GetScreenPercentageInterface());
 
 	// For cube map capture, CubeMapFaceIndex takes precedence over view index, so we must have only one view for that case.
 	// Or if CubemapFaceIndex == CubeFace_MAX (6), it's a renderer for all 6 cube map faces.
-	check(CubemapFaceIndex == INDEX_NONE || Views.Num() == 1 || (CubemapFaceIndex == CubeFace_MAX && Views.Num() == CubeFace_MAX));
+	check(CubemapFaceIndex == INDEX_NONE || Views.Num() == 1 || CubemapFaceIndex == CubeFace_MAX);
 
 	// Initialize frame number
 	ViewFamily.FrameNumber = ViewFamily.Scene->GetFrameNumber();
@@ -698,8 +734,10 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 		ViewInitOptions.StereoPass = SceneCaptureViewInfo.StereoPass;
 		ViewInitOptions.StereoViewIndex = SceneCaptureViewInfo.StereoViewIndex;
 		ViewInitOptions.ProjectionMatrix = SceneCaptureViewInfo.ProjectionMatrix;
+		ViewInitOptions.SkylightScale = SceneCaptureComponent ? SceneCaptureComponent->SkylightScale : FLinearColor::White;
 		ViewInitOptions.bIsSceneCapture = true;
 		ViewInitOptions.bIsPlanarReflection = EnumHasAnyFlags(Flags, ESetupViewFamilyFlags::IsPlanarReflection);
+		ViewInitOptions.bIsReflectionCapture = EnumHasAnyFlags(Flags, ESetupViewFamilyFlags::IsReflectionCapture);
 		ViewInitOptions.FOV = SceneCaptureViewInfo.FOV;
 		ViewInitOptions.DesiredFOV = SceneCaptureViewInfo.FOV;
 
@@ -717,7 +755,7 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 		if (SceneCaptureComponent)
 		{
 			// Use CubemapFaceIndex if in range [0..CubeFace_MAX), otherwise use ViewIndex.  Casting to unsigned treats -1 as a large value, choosing ViewIndex.
-			ViewInitOptions.SceneViewStateInterface = SceneCaptureComponent->GetViewState((uint32)CubemapFaceIndex < CubeFace_MAX ? CubemapFaceIndex : ViewIndex);
+			ViewInitOptions.SceneViewStateInterface = SceneCaptureComponent->GetViewState((uint32)CubemapFaceIndex < CubeFace_MAX ? CubemapFaceIndex : ViewIndex + CubemapFaceOffset);
 			ViewInitOptions.LODDistanceFactor = FMath::Clamp(SceneCaptureComponent->LODDistanceFactor, .01f, 100.0f);
 			ViewInitOptions.bIsSceneCaptureCube = SceneCaptureComponent->IsCube();
 			ViewInitOptions.bSceneCaptureUsesRayTracing = GRayTracingSceneCaptures == -1 ? SceneCaptureComponent->bUseRayTracingIfEnabled : GRayTracingSceneCaptures > 0;
@@ -901,7 +939,8 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 		InheritedMainViewPostProcessSettings,
 		PostProcessBlendWeight,
 		ViewActor,
-		CubemapFaceIndex);
+		CubemapFaceIndex,
+		0);
 
 	// Scene capture source is used to determine whether to disable occlusion queries inside FSceneRenderer constructor
 	ViewFamily.SceneCaptureSource = SceneCaptureComponent->CaptureSource;
@@ -1124,7 +1163,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 			if (CaptureComponent->GetEnableOrthographicTiling() && CaptureComponent->ProjectionType == ECameraProjectionMode::Orthographic && !bUseSceneColorTexture)
 			{
-				UE_LOGF(LogRenderer, Warning, "SceneCapture - Orthographic and tiling with CaptureSource not using SceneColor (i.e FinalColor) not compatible. SceneCapture render will not be tiled");
+				UE_LOG(LogRenderer, Warning, TEXT("SceneCapture - Orthographic and tiling with CaptureSource not using SceneColor (i.e FinalColor) not compatible. SceneCapture render will not be tiled"));
 			}
 		}
 
@@ -1133,8 +1172,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			const FSceneView* MainView = CaptureComponent->MainViewFamily->Views[0];
 
 			ViewLocation = MainView->ViewMatrices.GetViewOrigin();
-			ViewRotationMatrix = MainView->ViewMatrices.GetViewMatrix().RemoveTranslation();
-			ProjectionMatrix = MainView->ViewMatrices.GetProjectionMatrix();
+			ViewRotationMatrix = MainView->ViewMatrices.GetWorldToView().RemoveTranslation();
+			ProjectionMatrix = MainView->ViewMatrices.GetViewToClip();
 		}
 		else
 		{
@@ -1545,17 +1584,20 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			// Don't clear the render target when compositing, or in a tiling mode that fills in the render target in multiple passes.
 			const bool bClearRenderTarget = !bIsCompositing && !bEnableOrthographicTiling;
 
+			FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTargetResource->TextureRHI, TEXT("SceneCaptureTexture"));
 			UpdateSceneCaptureContent_RenderThread(
 				GraphBuilder,
 				Inputs.Renderer,
 				Inputs.SceneUpdateInputs,
 				TextureRenderTargetResource,
-				TextureRenderTargetResource,
+				OutputTexture,
 				MakeArrayView({ CopyInfo }),
 				bGenerateMips,
 				GenerateMipsParams,
 				bClearRenderTarget,
 				bOrthographicCamera);
+
+			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
 
 		#if WITH_EDITOR
 			if (const FSceneViewState* ViewState = Inputs.Renderer->Views[0].ViewState)
@@ -1565,7 +1607,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 					const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
 					if (bLogSizes)
 					{
-						UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCapture\t%ls\t%ls\t%dx%d", Inputs.FullPath, *TargetName.ToString(), TextureRenderTargetResource->GetSizeX(), TextureRenderTargetResource->GetSizeY());
+						UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCapture\t%s\t%s\t%dx%d"), Inputs.FullPath, *TargetName.ToString(), TextureRenderTargetResource->GetSizeX(), TextureRenderTargetResource->GetSizeY());
 					}
 					CaptureMemorySize->Size = ViewState->GetGPUSizeBytes(bLogSizes);
 				}
@@ -1651,322 +1693,469 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		Transform.SetScale3D(FVector::OneVector);
 	}
 
-	UTextureRenderTargetCube* const TextureTarget = CaptureComponent->TextureTarget;
+	bool bIsReflectionCapture = CaptureComponent->ReflectionComponent != nullptr;
 
-	if (TextureTarget)
+	UTextureRenderTargetCube* TextureTarget = nullptr;
+	FTextureRenderTargetCubeResource* TextureRenderTarget = nullptr;
+	bool bGenerateMips;
+	FGenerateMipsParams GenerateMipsParams;
+	FIntPoint CaptureSize;
+
+	if (bIsReflectionCapture)
 	{
-		FTextureRenderTargetCubeResource* TextureRenderTarget = static_cast<FTextureRenderTargetCubeResource*>(TextureTarget->GameThread_GetRenderTargetResource());
+		uint32 ReflectionCaptureSize = UReflectionCaptureComponent::GetReflectionCaptureSize();
+		bGenerateMips = true;
+		CaptureSize = FIntPoint(ReflectionCaptureSize, ReflectionCaptureSize);
+	}
+	else if (CaptureComponent->TextureTarget)
+	{
+		TextureTarget = CaptureComponent->TextureTarget;
+		TextureRenderTarget = static_cast<FTextureRenderTargetCubeResource*>(TextureTarget->GameThread_GetRenderTargetResource());
+		bGenerateMips = TextureTarget->bAutoGenerateMips;
+		GenerateMipsParams = FGenerateMipsParams{ TextureTarget->MipsSamplerFilter == TF_Nearest ? SF_Point : (TextureTarget->MipsSamplerFilter == TF_Trilinear ? SF_Trilinear : SF_Bilinear), AM_Clamp, AM_Clamp };
+		CaptureSize = FIntPoint(TextureTarget->GetSurfaceWidth(), TextureTarget->GetSurfaceHeight());
+	}
+	else
+	{
+		return;
+	}
 
-		FString EventName;
-		if (!CaptureComponent->ProfilingEventName.IsEmpty())
+	FString EventName;
+	if (!CaptureComponent->ProfilingEventName.IsEmpty())
+	{
+		EventName = CaptureComponent->ProfilingEventName;
+	}
+	else
+	{
+		AActor* Owner = nullptr;
+		if (bIsReflectionCapture)
 		{
-			EventName = CaptureComponent->ProfilingEventName;
+			// For reflection captures, use the reflection capture actor name (reflection captures use a singleton CaptureComponent)
+			Owner = CaptureComponent->ReflectionComponent->GetOwner();
 		}
-		else if (CaptureComponent->GetOwner())
+		else
+		{
+			Owner = CaptureComponent->GetOwner();
+		}
+
+		if (Owner)
 		{
 			// The label might be non-unique, so include the actor name as well
-			EventName = CaptureComponent->GetOwner()->GetActorNameOrLabel();
+			EventName = Owner->GetActorNameOrLabel();
 
-			FName ActorName = CaptureComponent->GetOwner()->GetFName();
+			FName ActorName = Owner->GetFName();
 			if (ActorName != EventName)
 			{
 				EventName.Appendf(TEXT(" (%s)"), *ActorName.ToString());
 			}
 		}
+	}
 
-		const bool bGenerateMips = TextureTarget->bAutoGenerateMips;
-		FGenerateMipsParams GenerateMipsParams{ TextureTarget->MipsSamplerFilter == TF_Nearest ? SF_Point : (TextureTarget->MipsSamplerFilter == TF_Trilinear ? SF_Trilinear : SF_Bilinear), AM_Clamp, AM_Clamp };
+	const float FOVInDegrees = 90.f;
+	const float FOVInRadians = FOVInDegrees * (float)PI / 360.0f;
 
-		FIntPoint CaptureSize(TextureTarget->GetSurfaceWidth(), TextureTarget->GetSurfaceHeight());
-		const float FOVInDegrees = 90.f;
-		const float FOVInRadians = FOVInDegrees * (float)PI / 360.0f;
-
-		auto ComputeProjectionMatrix = [CaptureComponent, Transform, CaptureSize, FOVInRadians](ECubeFace TargetFace, FMatrix& OutViewRotationMatrix, FMatrix& OutProjectionMatrix)
+	auto ComputeProjectionMatrix = [CaptureComponent, Transform, CaptureSize, FOVInRadians](ECubeFace TargetFace, FMatrix& OutViewRotationMatrix, FMatrix& OutProjectionMatrix)
+	{
+		if (CaptureComponent->bCaptureRotation)
 		{
-			if (CaptureComponent->bCaptureRotation)
-			{
-				OutViewRotationMatrix = Transform.ToInverseMatrixWithScale() * FLocal::CalcCubeFaceTransform(TargetFace);
-			}
-			else
-			{
-				OutViewRotationMatrix = FLocal::CalcCubeFaceTransform(TargetFace);
-			}
-			BuildProjectionMatrix(CaptureSize, FOVInRadians, GNearClippingPlane, OutProjectionMatrix);
-		};
-
-		const FVector Location = CaptureComponent->GetComponentToWorld().GetTranslation();
-
-		ESceneRendererCreationFlags SceneRendererCreationFlags = ESceneRendererCreationFlags::None;
-
-		if (CaptureNeedsSceneColor(CaptureComponent->CaptureSource))
-		{
-			SceneRendererCreationFlags |= ESceneRendererCreationFlags::CaptureSceneColor;
-		}
-
-		if (CaptureComponent->bOverrideVirtualTextureThrottle)
-		{
-			SceneRendererCreationFlags |= ESceneRendererCreationFlags::OverrideVirtualTextureThrottle;
-		}
-
-		SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, MoveTemp(EventName), SceneRenderGroupFlags);
-
-		if (GSceneCaptureCubeSinglePass == false)
-		{
-			for (int32 FaceIndex = 0; FaceIndex < (int32)ECubeFace::CubeFace_MAX; FaceIndex++)
-			{
-				const ECubeFace TargetFace = (ECubeFace)FaceIndex;
-
-				FMatrix ViewRotationMatrix;
-				FMatrix ProjectionMatrix;
-				ComputeProjectionMatrix(TargetFace, ViewRotationMatrix, ProjectionMatrix);
-
-				FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
-					SceneRenderBuilder,
-					this,
-					CaptureComponent,
-					TextureTarget->GameThread_GetRenderTargetResource(),
-					CaptureSize,
-					ViewRotationMatrix,
-					Location,
-					ProjectionMatrix,
-					CaptureComponent->MaxViewDistanceOverride,
-					FOVInDegrees,
-					SceneRendererCreationFlags,
-					&CaptureComponent->PostProcessSettings,
-					CaptureComponent->PostProcessBlendWeight,
-					CaptureComponent->GetViewOwner(),
-					FaceIndex);
-
-				SceneRenderBuilder.AddRenderer(SceneRenderer, FString::Printf(TEXT("CubeFace[%d]"), FaceIndex),
-					[
-						  TextureRenderTarget
-						, TargetFace
-						, bGenerateMips
-						, GenerateMipsParams
-					] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
-				{
-					// We need to generate mips on last cube face
-					const bool bLastCubeFace = ((int32)TargetFace == (int32)ECubeFace::CubeFace_MAX - 1);
-					const bool bClearRenderTarget = true;
-					const bool bOrthographicCamera = false;
-
-					FRHICopyTextureInfo CopyInfo;
-					CopyInfo.DestSliceIndex = TargetFace;
-					UpdateSceneCaptureContent_RenderThread(
-						GraphBuilder,
-						Inputs.Renderer,
-						Inputs.SceneUpdateInputs,
-						TextureRenderTarget,
-						TextureRenderTarget,
-						MakeArrayView({ CopyInfo }),
-						bGenerateMips && bLastCubeFace,
-						GenerateMipsParams,
-						bClearRenderTarget,
-						bOrthographicCamera);
-
-#if WITH_EDITOR
-					if (const FSceneViewState* ViewState = Inputs.Renderer->Views[0].ViewState)
-					{
-						const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
-						if (bLogSizes)
-						{
-							UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCaptureCube[%d]\t%ls\t%dx%d", TargetFace, Inputs.FullPath, TextureRenderTarget->GetSizeX(), TextureRenderTarget->GetSizeY());
-							ViewState->GetGPUSizeBytes(bLogSizes);
-						}
-					}
-#endif  // WITH_EDITOR
-
-					return true;
-				});
-			}
+			OutViewRotationMatrix = Transform.ToInverseMatrixWithScale() * FLocal::CalcCubeFaceTransform(TargetFace);
 		}
 		else
 		{
-			TStaticArray<FSceneCaptureViewInfo, (int32)ECubeFace::CubeFace_MAX> SceneCaptureViewInfos;
-			for (int32 faceidx = 0; faceidx < (int32)ECubeFace::CubeFace_MAX; faceidx++)
-			{
-				const ECubeFace TargetFace = (ECubeFace)faceidx;
+			OutViewRotationMatrix = FLocal::CalcCubeFaceTransform(TargetFace);
+		}
+		BuildProjectionMatrix(CaptureSize, FOVInRadians, GNearClippingPlane, OutProjectionMatrix);
+	};
 
-				FMatrix ViewRotationMatrix;
-				FMatrix ProjectionMatrix;
-				ComputeProjectionMatrix(TargetFace, ViewRotationMatrix, ProjectionMatrix);
+	const FVector Location = CaptureComponent->GetComponentToWorld().GetTranslation();
 
-				FIntPoint ViewportOffset(GCubeFaceViewportOffsets[faceidx][0] * CaptureSize.X, GCubeFaceViewportOffsets[faceidx][1] * CaptureSize.Y);
+	ESceneRendererCreationFlags SceneRendererCreationFlags = ESceneRendererCreationFlags::None;
 
-				SceneCaptureViewInfos[faceidx].ViewRotationMatrix = ViewRotationMatrix;
-				SceneCaptureViewInfos[faceidx].ViewOrigin = ViewLocation;
-				SceneCaptureViewInfos[faceidx].ProjectionMatrix = ProjectionMatrix;
-				SceneCaptureViewInfos[faceidx].StereoPass = EStereoscopicPass::eSSP_FULL;
-				SceneCaptureViewInfos[faceidx].StereoViewIndex = INDEX_NONE;
-				SceneCaptureViewInfos[faceidx].ViewRect = FIntRect(ViewportOffset.X, ViewportOffset.Y, ViewportOffset.X + CaptureSize.X, ViewportOffset.Y + CaptureSize.Y);
-				SceneCaptureViewInfos[faceidx].FOV = 90.f;
-			}
+	if (CaptureNeedsSceneColor(CaptureComponent->CaptureSource))
+	{
+		SceneRendererCreationFlags |= ESceneRendererCreationFlags::CaptureSceneColor;
+	}
 
-			// Render target that includes all six tiled faces of the cube map
-			class FCubeFaceRenderTarget final : public FRenderTarget
-			{
-			public:
-				FCubeFaceRenderTarget(FTextureRenderTargetCubeResource* InTextureRenderTarget)
-				{
-					// Cache a pointer to the output texture so we can get the pixel format later (InitRHI may not have been called on InTextureRenderTarget)
-					TextureRenderTarget = InTextureRenderTarget;
+	if (CaptureComponent->bOverrideVirtualTextureThrottle)
+	{
+		SceneRendererCreationFlags |= ESceneRendererCreationFlags::OverrideVirtualTextureThrottle;
+	}
+	
+	if (bIsReflectionCapture)
+	{
+		SceneRendererCreationFlags |= ESceneRendererCreationFlags::IsReflectionCapture;
+	}
 
-					// Assume last cube face viewport offset is the furthest corner of the tiled cube face render target.
-					// Add one to include the dimensions of the tile in addition to the offset.
-					FIntPoint Size;
-					Size.X = InTextureRenderTarget->GetSizeX() * (GCubeFaceViewportOffsets[(int32)ECubeFace::CubeFace_MAX - 1][0] + 1);
-					Size.Y = InTextureRenderTarget->GetSizeY() * (GCubeFaceViewportOffsets[(int32)ECubeFace::CubeFace_MAX - 1][1] + 1);
+	SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, MoveTemp(EventName), SceneRenderGroupFlags);
 
-					CubeFaceDesc = FPooledRenderTargetDesc::Create2DDesc(
-						Size,
-						PF_Unknown,							// Initialized in InitRHI below
-						FClearValueBinding::Green,
-						TexCreate_None,
-						TexCreate_ShaderResource | TexCreate_RenderTargetable,
-						false);
-				}
+	// Reflection captures only support the single pass render case below, which uses a separately allocated render target for the six faces.  The reflection
+	// environment cube map array isn't configured to be used as a render target, and direct individual face rendering would require that.
+	if (GSceneCaptureCubeSinglePass == false && !bIsReflectionCapture)
+	{
+		for (int32 FaceIndex = 0; FaceIndex < (int32)ECubeFace::CubeFace_MAX; FaceIndex++)
+		{
+			const ECubeFace TargetFace = (ECubeFace)FaceIndex;
 
-				void InitRHI(FRHICommandListImmediate& RHICmdList)
-				{
-					// Set the format now that it's available
-					CubeFaceDesc.Format = TextureRenderTarget->GetRenderTargetTexture()->GetFormat();
+			FMatrix ViewRotationMatrix;
+			FMatrix ProjectionMatrix;
+			ComputeProjectionMatrix(TargetFace, ViewRotationMatrix, ProjectionMatrix);
 
-					GRenderTargetPool.FindFreeElement(RHICmdList, CubeFaceDesc, RenderTarget, TEXT("SceneCaptureTarget"));
-					check(RenderTarget);
-
-					RenderTargetTexture = RenderTarget->GetRHI();
-				}
-
-				// FRenderTarget interface
-				const FTextureRHIRef& GetRenderTargetTexture() const override
-				{
-					return RenderTargetTexture;
-				}
-
-				FIntPoint GetSizeXY() const override { return CubeFaceDesc.Extent; }
-				float GetDisplayGamma() const override { return 1.0f; }
-
-			private:
-				FTextureRenderTargetCubeResource* TextureRenderTarget;
-				FPooledRenderTargetDesc CubeFaceDesc;
-				TRefCountPtr<IPooledRenderTarget> RenderTarget;
-				FTextureRHIRef RenderTargetTexture;
-			};
-
-			TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget);
-
-			// Copied from CreateSceneRendererForSceneCapture
-			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
-				CubeFaceTarget.Get(),
+			FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
+				SceneRenderBuilder,
 				this,
-				CaptureComponent->ShowFlags)
-				.SetResolveScene(!EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CaptureSceneColor))
-				.SetRealtimeUpdate(CaptureComponent->bCaptureEveryFrame || CaptureComponent->bAlwaysPersistRenderingState));
-
-			FSceneViewExtensionContext ViewExtensionContext(this);
-			ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
-
-			ESetupViewFamilyFlags SetupViewFamilyFlags = ESetupViewFamilyFlags::None;
-			if (EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CaptureSceneColor))
-			{
-				SetupViewFamilyFlags |= ESetupViewFamilyFlags::CaptureSceneColor;
-			}
-
-			TArray<FSceneView*> Views = SetupViewFamilyForSceneCapture(
-				ViewFamily,
 				CaptureComponent,
-				SceneCaptureViewInfos,
+				TextureRenderTarget,
+				CaptureSize,
+				ViewRotationMatrix,
+				Location,
+				ProjectionMatrix,
 				CaptureComponent->MaxViewDistanceOverride,
-				SetupViewFamilyFlags,
+				FOVInDegrees,
+				SceneRendererCreationFlags,
 				&CaptureComponent->PostProcessSettings,
-				nullptr,
 				CaptureComponent->PostProcessBlendWeight,
 				CaptureComponent->GetViewOwner(),
-				(int32)ECubeFace::CubeFace_MAX);			// Passing max cube face count indicates a view family with all faces
+				FaceIndex);
 
-			// Scene capture source is used to determine whether to disable occlusion queries inside FSceneRenderer constructor
-			ViewFamily.SceneCaptureSource = CaptureComponent->CaptureSource;
-
-			// Screen percentage is still not supported in scene capture.
-			ViewFamily.EngineShowFlags.ScreenPercentage = false;
-			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
-				ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
-
-			// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
-			SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
-
-			FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
-
-			// Need view state interface to be allocated for Lumen, as it requires persistent data.  This means
-			// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
-			FSceneViewStateInterface* ViewStateInterface = CaptureComponent->GetViewState(0);
-
-			if (ViewStateInterface &&
-				(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
-				 SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
-			{
-				// It's OK to call these every frame -- they are no-ops if the correct data is already there
-				ViewStateInterface->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
-			}
-			else if (ViewStateInterface)
-			{
-				ViewStateInterface->RemoveLumenSceneData(this);
-			}
-
-			SceneRenderBuilder.AddRenderer(SceneRenderer,
+			SceneRenderBuilder.AddRenderer(SceneRenderer, FString::Printf(TEXT("CubeFace[%d]"), FaceIndex),
 				[
-					  CubeFaceTarget = MoveTemp(CubeFaceTarget)
-					, TextureRenderTarget
-					, CaptureSize
+					TextureRenderTarget
+					, TargetFace
 					, bGenerateMips
 					, GenerateMipsParams
 				] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 			{
-				CubeFaceTarget->InitRHI(GraphBuilder.RHICmdList);
-
-				TStaticArray<FRHICopyTextureInfo, (int32)ECubeFace::CubeFace_MAX> CopyInfos;
-
-				for (int32 FaceIndex = 0; FaceIndex < (int32)ECubeFace::CubeFace_MAX; FaceIndex++)
-				{
-					CopyInfos[FaceIndex].Size.X = CaptureSize.X;
-					CopyInfos[FaceIndex].Size.Y = CaptureSize.Y;
-					CopyInfos[FaceIndex].SourcePosition.X = GCubeFaceViewportOffsets[FaceIndex][0] * CaptureSize.X;
-					CopyInfos[FaceIndex].SourcePosition.Y = GCubeFaceViewportOffsets[FaceIndex][1] * CaptureSize.Y;
-					CopyInfos[FaceIndex].DestSliceIndex = FaceIndex;
-				}
-
+				// We need to generate mips on last cube face
+				const bool bLastCubeFace = ((int32)TargetFace == (int32)ECubeFace::CubeFace_MAX - 1);
 				const bool bClearRenderTarget = true;
 				const bool bOrthographicCamera = false;
 
+				FRHICopyTextureInfo CopyInfo;
+				CopyInfo.DestSliceIndex = TargetFace;
+
+				FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"));
 				UpdateSceneCaptureContent_RenderThread(
 					GraphBuilder,
 					Inputs.Renderer,
 					Inputs.SceneUpdateInputs,
-					CubeFaceTarget.Get(),
 					TextureRenderTarget,
-					CopyInfos,
-					bGenerateMips,
+					OutputTexture,
+					MakeArrayView({ CopyInfo }),
+					bGenerateMips && bLastCubeFace,
 					GenerateMipsParams,
 					bClearRenderTarget,
 					bOrthographicCamera);
 
-		#if WITH_EDITOR
-				if (Inputs.Renderer->Views[0].ViewState)
+				GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
+
+#if WITH_EDITOR
+				if (const FSceneViewState* ViewState = Inputs.Renderer->Views[0].ViewState)
 				{
 					const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
 					if (bLogSizes)
 					{
-						UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCaptureCube\t%ls\t%dx%d", Inputs.FullPath, CubeFaceTarget->GetSizeXY().X, CubeFaceTarget->GetSizeXY().Y);
-						for (int32 FaceIdx = 0; FaceIdx < (int32)ECubeFace::CubeFace_MAX; FaceIdx++)
-						{
-							Inputs.Renderer->Views[FaceIdx].ViewState->GetGPUSizeBytes(bLogSizes);
-						}
+						UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCaptureCube[%d]\t%s\t%dx%d"), TargetFace, Inputs.FullPath, TextureRenderTarget->GetSizeX(), TextureRenderTarget->GetSizeY());
+						ViewState->GetGPUSizeBytes(bLogSizes);
 					}
 				}
-		#endif  // WITH_EDITOR
+#endif  // WITH_EDITOR
 
 				return true;
 			});
 		}
+	}
+	else
+	{
+		int32 TimeSliceFirst = 0;
+		int32 TimeSliceMask = (1 << CubeFace_MAX) - 1;		// All faces rendered
+		if (bIsReflectionCapture)
+		{
+			int32 TimeSliceCount = FMath::Clamp(CaptureComponent->ReflectionTimeSliceCount, 1, CubeFace_MAX);
+			TimeSliceFirst = FMath::Clamp(CaptureComponent->ReflectionTimeSliceFirst, 0, CubeFace_MAX - 1);
+			TimeSliceMask &= ((1 << TimeSliceCount) - 1) << TimeSliceFirst;
+		}
+
+		TArray<FSceneCaptureViewInfo, TFixedAllocator<ECubeFace::CubeFace_MAX>> SceneCaptureViewInfos;
+		for (int32 faceidx = 0; faceidx < (int32)ECubeFace::CubeFace_MAX; faceidx++)
+		{
+			if (!(TimeSliceMask & (1 << faceidx)))
+			{
+				continue;
+			}
+
+			const ECubeFace TargetFace = (ECubeFace)faceidx;
+
+			FMatrix ViewRotationMatrix;
+			FMatrix ProjectionMatrix;
+			ComputeProjectionMatrix(TargetFace, ViewRotationMatrix, ProjectionMatrix);
+
+			FIntPoint ViewportOffset(GCubeFaceViewportOffsets[faceidx][0] * CaptureSize.X, GCubeFaceViewportOffsets[faceidx][1] * CaptureSize.Y);
+
+			FSceneCaptureViewInfo& SceneCaptureViewInfo = SceneCaptureViewInfos.AddDefaulted_GetRef();
+			SceneCaptureViewInfo.ViewRotationMatrix = ViewRotationMatrix;
+			SceneCaptureViewInfo.ViewOrigin = ViewLocation;
+			SceneCaptureViewInfo.ProjectionMatrix = ProjectionMatrix;
+			SceneCaptureViewInfo.StereoPass = EStereoscopicPass::eSSP_FULL;
+			SceneCaptureViewInfo.StereoViewIndex = INDEX_NONE;
+			SceneCaptureViewInfo.ViewRect = FIntRect(ViewportOffset.X, ViewportOffset.Y, ViewportOffset.X + CaptureSize.X, ViewportOffset.Y + CaptureSize.Y);
+			SceneCaptureViewInfo.FOV = 90.f;
+		}
+
+		// Render target that includes all six tiled faces of the cube map
+		class FCubeFaceRenderTarget final : public FRenderTarget
+		{
+		public:
+			FCubeFaceRenderTarget(FTextureRenderTargetCubeResource* InTextureRenderTarget, TRefCountPtr<IPooledRenderTarget>* InExternalTarget, FIntPoint CaptureSize)
+			{
+				// Cache a pointer to the output texture so we can get the pixel format later (InitRHI may not have been called on InTextureRenderTarget)
+				TextureRenderTarget = InTextureRenderTarget;
+				ExternalTarget = InExternalTarget;
+
+				// Assume last cube face viewport offset is the furthest corner of the tiled cube face render target.
+				// Add one to include the dimensions of the tile in addition to the offset.
+				FIntPoint Size;
+				Size.X = CaptureSize.X * (GCubeFaceViewportOffsets[(int32)ECubeFace::CubeFace_MAX - 1][0] + 1);
+				Size.Y = CaptureSize.Y * (GCubeFaceViewportOffsets[(int32)ECubeFace::CubeFace_MAX - 1][1] + 1);
+
+				CubeFaceDesc = FPooledRenderTargetDesc::Create2DDesc(
+					Size,
+					PF_Unknown,							// Initialized in InitRHI below
+					FClearValueBinding::Green,
+					TexCreate_None,
+					TexCreate_ShaderResource | TexCreate_RenderTargetable,
+					false);
+			}
+
+			void InitRHI(FRHICommandListImmediate& RHICmdList)
+			{
+				// Set the format now that it's available.  If no render target was specified, we are rendering a reflection capture, which is 16-bit float RGBA.
+				CubeFaceDesc.Format = TextureRenderTarget ? TextureRenderTarget->GetRenderTargetTexture()->GetFormat() : PF_FloatRGBA;
+
+				if (ExternalTarget && ExternalTarget->IsValid())
+				{
+					RenderTarget = *ExternalTarget;
+				}
+				else
+				{
+					GRenderTargetPool.FindFreeElement(RHICmdList, CubeFaceDesc, RenderTarget, TEXT("SceneCaptureTarget"));
+					check(RenderTarget);
+
+					if (ExternalTarget)
+					{
+						*ExternalTarget = RenderTarget;
+					}
+				}
+
+				RenderTargetTexture = RenderTarget->GetRHI();
+			}
+
+			// FRenderTarget interface
+			const FTextureRHIRef& GetRenderTargetTexture() const override
+			{
+				return RenderTargetTexture;
+			}
+
+			FIntPoint GetSizeXY() const override { return CubeFaceDesc.Extent; }
+			float GetDisplayGamma() const override { return 1.0f; }
+
+		private:
+			FTextureRenderTargetCubeResource* TextureRenderTarget;
+			TRefCountPtr<IPooledRenderTarget>* ExternalTarget;
+			FPooledRenderTargetDesc CubeFaceDesc;
+			TRefCountPtr<IPooledRenderTarget> RenderTarget;
+			FTextureRHIRef RenderTargetTexture;
+		};
+
+		TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget, bIsReflectionCapture ? &ReflectionSceneData.RuntimeCaptureTarget : nullptr, CaptureSize);
+
+		// Copied from CreateSceneRendererForSceneCapture
+		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+			CubeFaceTarget.Get(),
+			this,
+			CaptureComponent->ShowFlags)
+			.SetResolveScene(!EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CaptureSceneColor))
+			.SetRealtimeUpdate(CaptureComponent->bCaptureEveryFrame || CaptureComponent->bAlwaysPersistRenderingState));
+
+		FSceneViewExtensionContext ViewExtensionContext(this);
+		ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+
+		ESetupViewFamilyFlags SetupViewFamilyFlags = ESetupViewFamilyFlags::None;
+		if (EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CaptureSceneColor))
+		{
+			SetupViewFamilyFlags |= ESetupViewFamilyFlags::CaptureSceneColor;
+		}
+
+		if (EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::IsReflectionCapture))
+		{
+			SetupViewFamilyFlags |= ESetupViewFamilyFlags::IsReflectionCapture;
+		}
+
+		TArray<FSceneView*> Views = SetupViewFamilyForSceneCapture(
+			ViewFamily,
+			CaptureComponent,
+			SceneCaptureViewInfos,
+			CaptureComponent->MaxViewDistanceOverride,
+			SetupViewFamilyFlags,
+			&CaptureComponent->PostProcessSettings,
+			nullptr,
+			CaptureComponent->PostProcessBlendWeight,
+			CaptureComponent->GetViewOwner(),
+			(int32)ECubeFace::CubeFace_MAX,			// Passing max cube face count indicates a view family with all faces
+			TimeSliceFirst);
+
+		// Scene capture source is used to determine whether to disable occlusion queries inside FSceneRenderer constructor
+		ViewFamily.SceneCaptureSource = CaptureComponent->CaptureSource;
+
+		// Screen percentage is still not supported in scene capture.
+		ViewFamily.EngineShowFlags.ScreenPercentage = false;
+		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
+			ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
+
+		// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
+		SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
+
+		FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
+
+		// Need view state interface to be allocated for Lumen, as it requires persistent data.  This means
+		// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
+		FSceneViewStateInterface* ViewStateInterface = CaptureComponent->GetViewState(0);
+
+		if (ViewStateInterface &&
+			(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
+				SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
+		{
+			// It's OK to call these every frame -- they are no-ops if the correct data is already there
+			ViewStateInterface->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
+		}
+		else if (ViewStateInterface)
+		{
+			ViewStateInterface->RemoveLumenSceneData(this);
+		}
+
+		SceneRenderBuilder.AddRenderer(SceneRenderer,
+			[
+				CubeFaceTarget = MoveTemp(CubeFaceTarget)
+				, TextureRenderTarget
+				, CaptureSize
+				, bGenerateMips
+				, GenerateMipsParams
+				, ReflectionComponent = CaptureComponent->ReflectionComponent
+				, TimeSliceMask
+				, TimeSliceFirst
+			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
+		{
+			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->ReflectionSceneData;
+			int32 ReflectionCaptureIndex = INDEX_NONE;
+			if (ReflectionComponent)
+			{
+				// Assume allocation of the reflection state may have failed, and skip rendering
+				FCaptureComponentSceneState* CaptureSceneState = ReflectionSceneData.AllocatedReflectionCaptureState.Find(ReflectionComponent);
+				if (!CaptureSceneState)
+				{
+					return false;
+				}
+				ReflectionCaptureIndex = CaptureSceneState->CubemapIndex;
+			}
+
+			CubeFaceTarget->InitRHI(GraphBuilder.RHICmdList);
+
+			const bool bIncludesLastFace = TimeSliceMask & (1 << (CubeFace_MAX - 1));
+
+			TArray<FRHICopyTextureInfo, TFixedAllocator<ECubeFace::CubeFace_MAX>> CopyInfos;
+
+			if (bIncludesLastFace)
+			{
+				for (int32 FaceIndex = 0; FaceIndex < (int32)ECubeFace::CubeFace_MAX; FaceIndex++)
+				{
+					FRHICopyTextureInfo& CopyInfo = CopyInfos.AddDefaulted_GetRef();
+					CopyInfo.Size.X = CaptureSize.X;
+					CopyInfo.Size.Y = CaptureSize.Y;
+					CopyInfo.SourcePosition.X = GCubeFaceViewportOffsets[FaceIndex][0] * CaptureSize.X;
+					CopyInfo.SourcePosition.Y = GCubeFaceViewportOffsets[FaceIndex][1] * CaptureSize.Y;
+					CopyInfo.DestSliceIndex = FaceIndex;
+				}
+			}
+
+			const bool bClearRenderTarget = (TimeSliceFirst == 0);
+			const bool bOrthographicCamera = false;
+
+			FRDGTextureRef OutputTexture;
+			if (TextureRenderTarget)
+			{
+				OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"));
+			}
+			else
+			{
+				OutputTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::CreateCube(
+					CaptureSize.X,
+					PF_FloatRGBA,
+					FClearValueBinding::None,
+					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
+					ReflectionSceneData.CubemapArray.GetRenderTarget()->GetDesc().NumMips), TEXT("SceneCaptureTexture"));
+			}
+
+			UpdateSceneCaptureContent_RenderThread(
+				GraphBuilder,
+				Inputs.Renderer,
+				Inputs.SceneUpdateInputs,
+				CubeFaceTarget.Get(),
+				OutputTexture,
+				CopyInfos,
+				bGenerateMips && bIncludesLastFace,
+				GenerateMipsParams,
+				bClearRenderTarget,
+				bOrthographicCamera);
+
+			if (ReflectionCaptureIndex >= 0)
+			{
+				// If we failed to properly render shadows due to the timesliced shadow atlas going invalid (typically due to an edit operation
+				// causing the light render proxy to be recreated), skip copying it back to the reflection cube map array, to avoid a glitch.
+				// jhoerner_todo:  Communicate this back to the game thread to indicate that it should retry the capture immediately, rather than
+				// wait on its next timeslice.
+				if (bIncludesLastFace && !Inputs.Renderer->Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
+				{
+					if (CVarCubeReflectionDiffuseIrradiance.GetValueOnRenderThread())
+					{
+						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
+						{
+							// Uses exhaustive convolution to 8x8 cube map mips and below
+							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->FeatureLevel, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutputTexture);
+						}
+						else
+						{
+							// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below
+							ComputeDiffuseIrradiance(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, nullptr);
+						}
+					}
+
+					FRHICopyTextureInfo ReflectionCopyInfo;
+					ReflectionCopyInfo.DestSliceIndex = ReflectionCaptureIndex * 6;
+					ReflectionCopyInfo.NumSlices = 6;
+					ReflectionCopyInfo.NumMips = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetDesc().NumMips;
+					AddCopyTexturePass(GraphBuilder, OutputTexture, GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget()), ReflectionCopyInfo);
+				}
+			}
+			else
+			{
+				GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::SRVMask);
+			}
+
+	#if WITH_EDITOR
+			if (Inputs.Renderer->Views[0].ViewState)
+			{
+				const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
+				if (bLogSizes)
+				{
+					UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCaptureCube\t%s\t%dx%d"), Inputs.FullPath, CubeFaceTarget->GetSizeXY().X, CubeFaceTarget->GetSizeXY().Y);
+					for (int32 FaceIdx = 0; FaceIdx < Inputs.Renderer->Views.Num(); FaceIdx++)
+					{
+						Inputs.Renderer->Views[FaceIdx].ViewState->GetGPUSizeBytes(bLogSizes);
+					}
+				}
+			}
+	#endif  // WITH_EDITOR
+
+			return true;
+		});
 	}
 }

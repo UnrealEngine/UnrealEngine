@@ -243,7 +243,7 @@ void FUbaHordeConfigParser::ParseConfigFromIniFile()
 	// Also check [UbaController]:Enabled for compatibility
 	if (GetUbaConfigString(TEXT("UbaController"), TEXT("Enabled"), ProviderEnabled))
 	{
-		UE_LOGF(LogUbaHorde, Warning, "Configuration '[UbaController]:Enabled' is deprecated since UE 5.6; Add an enabled Horde provider to '[UbaController]:+Providers' instead");
+		UE_LOG(LogUbaHorde, Warning, TEXT("Configuration '[UbaController]:Enabled' is deprecated since UE 5.6; Add an enabled Horde provider to '[UbaController]:+Providers' instead"));
 	}
 
 	// Read all configurations from provider section
@@ -366,7 +366,7 @@ void FUbaHordeConfig::Initialize()
 	{
 		if (ConfigParser.ParseConfigFromXmlFile(*ConfigFilePath))
 		{
-			UE_LOGF(LogUbaHorde, Verbose, "Read UBA/Horde settings from %ls", *ConfigFilePath);
+			UE_LOG(LogUbaHorde, Verbose, TEXT("Read UBA/Horde settings from %s"), *ConfigFilePath);
 		}
 	}
 
@@ -421,9 +421,19 @@ void FUbaHordeConfig::Initialize()
 				return InSource && *InSource != TEXT('\0') ? InSource : TEXT("Default");
 			};
 
-		UE_LOGF(
+		UE_LOG(
 			LogUbaHorde, Display,
-			"UBA/Horde Configuration [%ls]:" "\n  Server:            %ls (%ls)" "\n  Pool:              %ls (%ls)" "\n  Condition:         %ls (%ls)" "\n  Cluster:           %ls (%ls)" "\n  Host:              %ls (%ls)" "\n  MaxCores:          %d (%ls)" "\n  MaxWorkers:        %d (%ls)" "\n  Allow Wine:        %ls (%ls)" "\n  Mode:              %ls (%ls)" "\n  Encryption:        %ls (%ls)"
+			TEXT("UBA/Horde Configuration [%s]:")
+			TEXT("\n  Server:            %s (%s)")
+			TEXT("\n  Pool:              %s (%s)")
+			TEXT("\n  Condition:         %s (%s)")
+			TEXT("\n  Cluster:           %s (%s)")
+			TEXT("\n  Host:              %s (%s)")
+			TEXT("\n  MaxCores:          %d (%s)")
+			TEXT("\n  MaxWorkers:        %d (%s)")
+			TEXT("\n  Allow Wine:        %s (%s)")
+			TEXT("\n  Mode:              %s (%s)")
+			TEXT("\n  Encryption:        %s (%s)")
 			, *Provider
 			, GetConfigValue(*HordeServer), GetConfigSource(ConfigParser.Server.Source)
 			, GetConfigValue(*GetHordePool()), GetConfigSource(ConfigParser.Pool.Source)
@@ -439,7 +449,7 @@ void FUbaHordeConfig::Initialize()
 	}
 	else
 	{
-		UE_LOGF(LogUbaHorde, Display, "UBA/Horde Configuration [%ls]: Not Enabled", *Provider);
+		UE_LOG(LogUbaHorde, Display, TEXT("UBA/Horde Configuration [%s]: Not Enabled"), *Provider);
 	}
 }
 

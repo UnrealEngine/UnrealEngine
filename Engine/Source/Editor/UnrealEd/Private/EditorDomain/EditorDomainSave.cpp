@@ -239,14 +239,16 @@ bool FEditorDomainSaveServer::TryInitialize()
 	ProcessLock = CreateProcessLock();
 	if (!ProcessLock)
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "Could not create InterprocessSynchObject %ls, " "EditorDomain saving is not enabled.", *GetLockName());
+		UE_LOG(LogEditorDomainSave, Error, TEXT("Could not create InterprocessSynchObject %s, ")
+			TEXT("EditorDomain saving is not enabled."), *GetLockName());
 		return false;
 	}
 
 	FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenBlocking);
 	if (!ProcessScopeLock.IsLocked())
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "Could not lock InterprocessSynchObject %ls for %lf seconds, " "aborting creation of EditorDomainSaveServer.",
+		UE_LOG(LogEditorDomainSave, Error, TEXT("Could not lock InterprocessSynchObject %s for %lf seconds, ")
+			TEXT("aborting creation of EditorDomainSaveServer."),
 			*GetLockName(), Constants::ProcessLockTimeoutSecondsWhenBlocking);
 		return false;
 	}
@@ -261,7 +263,7 @@ bool FEditorDomainSaveServer::TryInitialize()
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "No SocketSubsystem, aborting creation of EditorDomainServer.");
+		UE_LOG(LogEditorDomainSave, Error, TEXT("No SocketSubsystem, aborting creation of EditorDomainServer."));
 		return false;
 	}
 	TSharedRef<FInternetAddr> ListenAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
@@ -270,7 +272,7 @@ bool FEditorDomainSaveServer::TryInitialize()
 		ListenAddr->GetProtocolType());
 	if (!ListenSocket)
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "CreateSocket failed, aborting creation of EditorDomainServer.");
+		UE_LOG(LogEditorDomainSave, Error, TEXT("CreateSocket failed, aborting creation of EditorDomainServer."));
 		return false;
 	}
 
@@ -278,28 +280,28 @@ bool FEditorDomainSaveServer::TryInitialize()
 	ListenSocket->SetNonBlocking(true);
 	if (!ListenSocket->Bind(*ListenAddr))
 	{
-		UE_LOGF(LogEditorDomainSave, Error,
-			"Failed to bind listen socket %ls, aborting creation of EditorDomainServer.",
+		UE_LOG(LogEditorDomainSave, Error,
+			TEXT("Failed to bind listen socket %s, aborting creation of EditorDomainServer."),
 			*ListenAddr->ToString(true));
 		return false;
 	}
 	if (!ListenSocket->Listen(16))
 	{
-		UE_LOGF(LogEditorDomainSave, Warning,
-			"Failed to listen to socket %ls, aborting creation of EditorDomainServer.",
+		UE_LOG(LogEditorDomainSave, Warning,
+			TEXT("Failed to listen to socket %s, aborting creation of EditorDomainServer."),
 			*ListenAddr->ToString(true));
 		return false;
 	}
 	ListenPort = ListenSocket->GetPortNo();
 	ListenAddr->SetPort(ListenPort);
-	UE_LOGF(LogEditorDomainSave, Display, "EditorDomainSaveServer is listening for client connections on %ls.",
+	UE_LOG(LogEditorDomainSave, Display, TEXT("EditorDomainSaveServer is listening for client connections on %s."),
 		*ListenAddr->ToString(true));
 
 	SettingsObject->SetNumberField(SettingNames::ListenPortFieldName, ListenPort);
 	if (!TryWriteServerSettings(SettingsObject))
 	{
-		UE_LOGF(LogEditorDomainSave, Warning,
-			"Failed to write ServerSettings file %ls, aborting creation of EditorDomainServer.",
+		UE_LOG(LogEditorDomainSave, Warning,
+			TEXT("Failed to write ServerSettings file %s, aborting creation of EditorDomainServer."),
 			*GetServerSettingsFilename());
 		return false;
 	}
@@ -338,13 +340,13 @@ bool FEditorDomainSaveServer::TryRefreshAuthority(bool* bOutOwnsSettingsFile, TS
 		TryReadServerSettings(RootObject, SettingsTimestamp);
 		if (!RootObject)
 		{
-			UE_LOGF(LogEditorDomainSave, Error, "Could not read settings file %ls, %ls.",
+			UE_LOG(LogEditorDomainSave, Error, TEXT("Could not read settings file %s, %s."),
 				*GetServerSettingsFilename(), ErrorActionDesc);
 			return false;
 		}
 		if (!RootObject->TryGetNumberField(SettingNames::ProcessIdFieldName, ServerProcessId))
 		{
-			UE_LOGF(LogEditorDomainSave, Error, "Could not read %ls out of settings file %ls, %ls.",
+			UE_LOG(LogEditorDomainSave, Error, TEXT("Could not read %s out of settings file %s, %s."),
 				SettingNames::ProcessIdFieldName, *GetServerSettingsFilename(), ErrorActionDesc);
 				return false;
 		}
@@ -357,7 +359,8 @@ bool FEditorDomainSaveServer::TryRefreshAuthority(bool* bOutOwnsSettingsFile, TS
 
 	if (ServerProcessId != FPlatformProcess::GetCurrentProcessId())
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "EditorDomainSave:Server Another process %d is registered as " "the singleton EditorDomainSaveServer in settings file %ls, this process %d is %ls.",
+		UE_LOG(LogEditorDomainSave, Error, TEXT("EditorDomainSave:Server Another process %d is registered as ")
+			TEXT("the singleton EditorDomainSaveServer in settings file %s, this process %d is %s."),
 			ServerProcessId, *GetServerSettingsFilename(), FPlatformProcess::GetCurrentProcessId(), ErrorActionDesc);
 		return false;
 	}
@@ -368,8 +371,8 @@ bool FEditorDomainSaveServer::TryRefreshAuthority(bool* bOutOwnsSettingsFile, TS
 
 	if (!bIsInitialAcquisition && LocalListenPort != ListenPort)
 	{
-		UE_LOGF(LogEditorDomainSave, Error,
-			"Listen port has changed from %d to %d. Change in listen port is unsupported; %ls.",
+		UE_LOG(LogEditorDomainSave, Error,
+			TEXT("Listen port has changed from %d to %d. Change in listen port is unsupported; %s."),
 			ListenPort, LocalListenPort, ErrorActionDesc);
 		return false;
 	}
@@ -426,16 +429,16 @@ bool FEditorDomainSaveServer::TryAbdicate()
 		return false;
 	}
 
-	UE_LOGF(LogEditorDomainSave, Display,
-		"EditorDomainSaveServer has no remaining connections and is shutting down.");
+	UE_LOG(LogEditorDomainSave, Display,
+		TEXT("EditorDomainSaveServer has no remaining connections and is shutting down."));
 	bAbdicated = true;
 	ShutdownSocket();
 	bool bOwnsSettingsFile;
 	TryRefreshAuthority(&bOwnsSettingsFile);
 	if (bOwnsSettingsFile && !TryDeleteSettingsFile())
 	{
-		UE_LOGF(LogEditorDomainSave, Warning,
-			"Unable to delete server settings file %ls. Future clients will have to delete the file.",
+		UE_LOG(LogEditorDomainSave, Warning,
+			TEXT("Unable to delete server settings file %s. Future clients will have to delete the file."),
 			*GetServerSettingsFilename());
 	}
 	return true;
@@ -483,8 +486,8 @@ bool FEditorDomainSaveServer::PollShouldRun()
 				ShutdownSocket();
 				if (bOwnsSettingsFile && !TryDeleteSettingsFile())
 				{
-					UE_LOGF(LogEditorDomainSave, Warning,
-						"Unable to delete server settings file %ls. Future clients will have to delete the file.",
+					UE_LOG(LogEditorDomainSave, Warning,
+						TEXT("Unable to delete server settings file %s. Future clients will have to delete the file."),
 						*GetServerSettingsFilename());
 				}
 				return false;
@@ -502,8 +505,9 @@ void FEditorDomainSaveServer::PollIncomingConnections(bool& bInOutIsIdle)
 		FSocket* ClientSocket = ListenSocket->Accept(TEXT("Client Connection"));
 		if (!ClientSocket)
 		{
-			UE_LOGF(LogEditorDomainSave, Warning,
-				"Listen socket received a pending connection event but ListenSocket->Accept " "failed to create a ClientSocket.");
+			UE_LOG(LogEditorDomainSave, Warning,
+				TEXT("Listen socket received a pending connection event but ListenSocket->Accept ")
+				TEXT("failed to create a ClientSocket."));
 		}
 		else
 		{
@@ -604,7 +608,8 @@ void FEditorDomainSaveServer::ProcessMessage(FClientConnection& ClientConnection
 		Reader << NumPackages;
 		if (Reader.IsError() || NumPackages < 0 || NumPackages > MessageBuffer.Num() / MinSizePerPackage)
 		{
-			UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with invalid " "NumPackages %d from client, closing the connection", NumPackages);
+			UE_LOG(LogEditorDomainSave, Warning, TEXT("EditorDomainServer received corrupt save message with invalid ")
+				TEXT("NumPackages %d from client, closing the connection"), NumPackages);
 			bOutStillAlive = false;
 		}
 		else
@@ -615,7 +620,8 @@ void FEditorDomainSaveServer::ProcessMessage(FClientConnection& ClientConnection
 				Reader << PackageName;
 				if (Reader.IsError())
 				{
-					UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with " "invalid PackageName instance %d from client, closing the connection", n);
+					UE_LOG(LogEditorDomainSave, Warning, TEXT("EditorDomainServer received corrupt save message with ")
+						TEXT("invalid PackageName instance %d from client, closing the connection"), n);
 					bOutStillAlive = false;
 					break;
 				}
@@ -625,13 +631,13 @@ void FEditorDomainSaveServer::ProcessMessage(FClientConnection& ClientConnection
 		break;
 	}
 	case EMessageType::CloseConnection:
-		UE_LOGF(LogEditorDomainSave, Display,
-			"EditorDomainServer received CloseConnection message from client, closing the connection");
+		UE_LOG(LogEditorDomainSave, Display,
+			TEXT("EditorDomainServer received CloseConnection message from client, closing the connection"));
 		bOutStillAlive = false;
 		break;
 	default:
-		UE_LOGF(LogEditorDomainSave, Warning,
-			"EditorDomainServer received invalid messagetype %u from client, closing the connection",
+		UE_LOG(LogEditorDomainSave, Warning,
+			TEXT("EditorDomainServer received invalid messagetype %u from client, closing the connection"),
 			static_cast<uint32>(MessageType));
 		bOutStillAlive = false;
 		break;
@@ -666,11 +672,11 @@ void FEditorDomainSaveServer::TickPendingPackages(bool& bInOutIsIdle)
 		FString ErrorMessage;
 		if (!TrySavePackage(PackageName, ErrorMessage))
 		{
-			UE_LOGF(LogEditorDomainSave, Warning, "%ls", *ErrorMessage);
+			UE_LOG(LogEditorDomainSave, Warning, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
-			UE_LOGF(LogEditorDomainSave, Display, "Saved package %ls into the EditorDomain", *PackageName);
+			UE_LOG(LogEditorDomainSave, Display, TEXT("Saved package %s into the EditorDomain"), *PackageName);
 		}
 	}
 }
@@ -790,8 +796,8 @@ void FEditorDomainSaveServer::FClientConnection::Poll(FEditorDomainSaveServer& S
 				check(BytesRead == sizeof(FMessageHeader));
 				if (!MessageHeader.IsValid())
 				{
-					UE_LOGF(LogEditorDomainSave, Warning,
-						"EditorDomainServer received invalid message header %ls from client, closing the connection.",
+					UE_LOG(LogEditorDomainSave, Warning,
+						TEXT("EditorDomainServer received invalid message header %s from client, closing the connection."),
 						*MessageHeader.ToString());
 					bOutStillAlive = false;
 					return;
@@ -918,8 +924,8 @@ bool FEditorDomainSaveClient::TryInitializeCommunication()
 	
 	if (!ISocketSubsystem::Get())
 	{
-		UE_LOGF(LogEditorDomainSave, Error,
-			"Platform does not support network sockets, EditorDomain saving is not enabled.");
+		UE_LOG(LogEditorDomainSave, Error,
+			TEXT("Platform does not support network sockets, EditorDomain saving is not enabled."));
 		Shutdown();
 		bEnabled = false;
 		return false;
@@ -928,8 +934,8 @@ bool FEditorDomainSaveClient::TryInitializeCommunication()
 	ProcessLock = CreateProcessLock();
 	if (!ProcessLock)
 	{
-		UE_LOGF(LogEditorDomainSave, Error,
-			"Could not create InterprocessSynchObject %ls, EditorDomain saving is not enabled.", *LockName);
+		UE_LOG(LogEditorDomainSave, Error,
+			TEXT("Could not create InterprocessSynchObject %s, EditorDomain saving is not enabled."), *LockName);
 		Shutdown();
 		bEnabled = false;
 		return false;
@@ -975,8 +981,8 @@ void FEditorDomainSaveClient::RunCommunication()
 			}
 			if (FPlatformTime::Seconds() - FlushStartTime > Constants::ClosingFlushBudgetSeconds)
 			{
-				UE_LOGF(LogEditorDomainSave, Warning,
-					"Could not flush all results before shutting down. Failing to save %d remaining requests.",
+				UE_LOG(LogEditorDomainSave, Warning,
+					TEXT("Could not flush all results before shutting down. Failing to save %d remaining requests."),
 					Requests.Num());
 				FScopeLock ScopeLock(&Lock);
 				bAsyncActive = false;
@@ -1182,8 +1188,8 @@ bool FEditorDomainSaveClient::TryConnectSocket()
 		}
 		else if (FPlatformTime::Seconds() - ConnectionAttemptSocketStartTime > Constants::SocketUnresponsiveTimeoutSeconds)
 		{
-			UE_LOGF(LogEditorDomainSave, Verbose,
-				"EditorDomainSaveClient: Could not connect to %ls which should be opened by process %d",
+			UE_LOG(LogEditorDomainSave, Verbose,
+				TEXT("EditorDomainSaveClient: Could not connect to %s which should be opened by process %d"),
 				*ServerAddr->ToString(true), ServerProcessId);
 			DisconnectProcess(); // Reverify that the process is running
 			ConnectionAttemptSocketStartTime = 0;
@@ -1230,8 +1236,8 @@ bool FEditorDomainSaveClient::TryConnectSocket()
 		}
 	}
 
-	UE_LOGF(LogEditorDomainSave, Display,
-		"EditorDomainSaveClient: Connected to EditorDomainSaveServer with pid %d at %ls",
+	UE_LOG(LogEditorDomainSave, Display,
+		TEXT("EditorDomainSaveClient: Connected to EditorDomainSaveServer with pid %d at %s"),
 		ServerProcessId, *ServerAddr->ToString(true));
 	return true;
 }
@@ -1390,7 +1396,7 @@ void FEditorDomainSaveClient::ConnectionWarning(FStringView Message, FStringView
 		{
 			Consequence = DefaultConsequence;
 		}
-		UE_LOGF(LogEditorDomainSave, Warning, "%.*ls. %.*ls.", Message.Len(), Message.GetData(), Consequence.Len(),
+		UE_LOG(LogEditorDomainSave, Warning, TEXT("%.*s. %.*s."), Message.Len(), Message.GetData(), Consequence.Len(),
 			Consequence.GetData());
 	}
 }

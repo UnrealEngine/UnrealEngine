@@ -17,7 +17,7 @@ DEFINE_LOG_CATEGORY(MP4);
 bool FWmfMp4Writer::Initialize(const TCHAR* Filename)
 {
 	CHECK_HR(MFCreateSinkWriterFromURL(Filename, nullptr, nullptr, Writer.GetInitReference()));
-	UE_LOGF(WMF, Verbose, "Initialised Mp4Writer for %ls", Filename);
+	UE_LOG(WMF, Verbose, TEXT("Initialised Mp4Writer for %s"), Filename);
 	return true;
 }
 
@@ -40,7 +40,7 @@ TOptional<DWORD> FWmfMp4Writer::CreateAudioStream(const FString& Codec, const AV
 #endif
 	else
 	{
-		UE_LOGF(WMF, Error, "FWmfMp4Writer doesn't support codec %ls", *Codec);
+		UE_LOG(WMF, Error, TEXT("FWmfMp4Writer doesn't support codec %s"), *Codec);
 		return {};
 	}
 
@@ -77,7 +77,7 @@ TOptional<DWORD> FWmfMp4Writer::CreateVideoStream(const FString& Codec, const AV
 #endif
 	else
 	{
-		UE_LOGF(WMF, Error, "FWmfMp4Writer doesn't support codec %ls", *Codec);
+		UE_LOG(WMF, Error, TEXT("FWmfMp4Writer doesn't support codec %s"), *Codec);
 		return {};
 	}
 
@@ -133,7 +133,7 @@ bool FWmfMp4Writer::Write(const AVEncoder::FMediaPacket& InSample, DWORD StreamI
 
 	CHECK_HR(Writer->WriteSample(StreamIndex, const_cast<IMFSample*>(Sample.GetSample())));
 
-	UE_LOGF(MP4, VeryVerbose, "stream #%d: time %.3f, duration %.3f%ls", StreamIndex, Sample.GetTime().GetTotalSeconds(), Sample.GetDuration().GetTotalSeconds(), InSample.IsVideoKeyFrame() ? TEXT(", key-frame") : TEXT(""));
+	UE_LOG(MP4, VeryVerbose, TEXT("stream #%d: time %.3f, duration %.3f%s"), StreamIndex, Sample.GetTime().GetTotalSeconds(), Sample.GetDuration().GetTotalSeconds(), InSample.IsVideoKeyFrame() ? TEXT(", key-frame") : TEXT(""));
 
 	return true;
 }
@@ -142,7 +142,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool FWmfMp4Writer::Finalize()
 {
 	CHECK_HR(Writer->Finalize());
-	UE_LOGF(WMF, VeryVerbose, "Closed .mp4");
+	UE_LOG(WMF, VeryVerbose, TEXT("Closed .mp4"));
 
 	return true;
 }

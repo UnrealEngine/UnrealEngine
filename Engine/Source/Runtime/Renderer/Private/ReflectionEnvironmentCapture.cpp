@@ -5,53 +5,84 @@
 =============================================================================*/
 
 #include "ReflectionEnvironmentCapture.h"
+#include "CoreMinimal.h"
+
+#include "CommonRenderResources.h"
+#include "Components/ActorComponent.h"
+#include "Components/PlaneReflectionCaptureComponent.h"
+#include "Components/ReflectionCaptureComponent.h"
+#include "Components/SceneCaptureComponent.h"
+#include "Components/SceneCaptureComponentCube.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Containers/SetUtilities.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DynamicRHI.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/MapBuildDataRegistry.h"
+#include "Engine/SceneCaptureCube.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "EngineModule.h"
+#include "GameFramework/Actor.h"
+#include "GameTime.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "Logging/LogMacros.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Math/Color.h"
+#include "Math/Float16Color.h"
+#include "Math/SHMath.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/Guid.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Misc/ScopeExit.h"
+#include "MobileReflectionEnvironmentCapture.h"
+#include "OneColorShader.h"
+#include "PipelineStateCache.h"
+#include "PixelShaderUtils.h"
+#include "PostProcess/SceneFilterRendering.h"
+#include "ReflectionEnvironment.h"
+#include "RenderCommandTag.h"
+#include "RendererInterface.h"
+#include "LogRenderer.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RenderResource.h"
-#include "ShowFlags.h"
-#include "UnrealClient.h"
-#include "ShaderParameters.h"
-#include "RendererInterface.h"
+#include "RenderUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIPipeline.h"
+#include "RHIResources.h"
 #include "RHIStaticStates.h"
-#include "SceneView.h"
-#include "SceneViewExtension.h"
-#include "LegacyScreenPercentageDriver.h"
-#include "Shader.h"
-#include "TextureResource.h"
-#include "StaticBoundShaderState.h"
-#include "SceneUtils.h"
-#include "PrimitiveDrawingUtils.h"
-#include "Components/SkyLightComponent.h"
-#include "Components/ReflectionCaptureComponent.h"
-#include "Engine/TextureCube.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "GlobalShader.h"
-#include "SceneRenderTargetParameters.h"
-#include "SceneRendering.h"
-#include "SceneViewExtension.h"
+#include "RHIStats.h"
+#include "RHITypes.h"
+#include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "PostProcess/SceneFilterRendering.h"
-#include "PostProcess/PostProcessing.h"
-#include "ScreenRendering.h"
-#include "ReflectionEnvironment.h"
-#include "OneColorShader.h"
-#include "PipelineStateCache.h"
-#include "MobileReflectionEnvironmentCapture.h"
-#include "Engine/MapBuildDataRegistry.h"
-#include "Engine/Texture2D.h"
-#include "EngineUtils.h"
-#include "UObject/UObjectIterator.h"
-#include "EngineModule.h"
-#include "ClearQuad.h"
-#include "VolumetricCloudRendering.h"
-#include "VolumetricCloudProxy.h"
-#include "RenderGraphUtils.h"
-#include "PixelShaderUtils.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "UnrealEngine.h"
 #include "SceneRenderBuilder.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShadowRendering.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "TextureResource.h"
+#include "UnrealClient.h"
+#include "VisualizeTexture.h"
 
 /** Near plane to use when capturing the scene. */
 float GReflectionCaptureNearPlane = 5;
@@ -76,6 +107,40 @@ static FAutoConsoleVariableRef CVarSkylightCaptureLODDistanceScale(
 	TEXT("LODDistanceScale for the Sky Light Capture. Default is 1")
 	TEXT("Negative values will be clamped to 1"),
 	ECVF_Scalability);
+
+TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeTimeslice(
+	TEXT("r.ReflectionCapture.Runtime.Timeslice"),
+	1,
+	TEXT("Number of timesliced faces to render per frame (1 - 6)\n")
+);
+
+TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeTimesliceEditor(
+	TEXT("r.ReflectionCapture.Runtime.TimesliceEditor"),
+	3,
+	TEXT("Number of timesliced faces to render per frame (1 - 6), in the editor.\n")
+	TEXT("Setting to 6 may be useful for debugging, at a cost in editor performance.")
+);
+
+int32 GReflectionCaptureRuntimeDebugLock = INDEX_NONE;
+static FAutoConsoleVariableRef CVarReflectionCaptureRuntimeDebugLock(
+	TEXT("r.ReflectionCapture.Runtime.DebugLock"),
+	GReflectionCaptureRuntimeDebugLock,
+	TEXT("If positive, number is decremented per frame.  When it reaches zero, timesliced rendering is locked on the current face")
+	TEXT("or faces being rendered.  Useful for graphical debugging of a specific timeslice.  Decrements to allow cycling around")
+	TEXT("to the same face again by setting a count equal to the number of timeslices, or set to one to advance a single face.")
+);
+
+static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeFoliage(
+	TEXT("r.ReflectionCapture.Runtime.Foliage"),
+	false,
+	TEXT("Whether foliage should be enabled for runtime reflection captures.\n")
+);
+
+static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeDFShadows(
+	TEXT("r.ReflectionCapture.Runtime.DFShadows"),
+	false,
+	TEXT("Whether distance field shadows should be enabled for runtime reflection captures.\n")
+);
 
 /** 
  * Mip map used by a Roughness of 0, counting down from the lowest resolution mip (MipCount - 1).  
@@ -558,7 +623,7 @@ void CaptureSceneToScratchCubemap(
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
-	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Starting CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d", CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
+	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Starting CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d"), CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
 
 	// Render the scene normally for one face of the cubemap
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
@@ -606,7 +671,7 @@ void CaptureSceneToScratchCubemap(
 
 		PassParameters->SkyLightCaptureParameters = SkyLightParametersValue;
 
-		UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Ending CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d", CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
+		UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Ending CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d"), CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
 	}
 
 	const FMinimalSceneTextures& SceneTextures = View.GetSceneTextures();
@@ -726,7 +791,7 @@ void CopyCubemapToScratchCubemap(
 
 	if (SourceCubemapResource == nullptr)
 	{
-		UE_LOGF(LogEngine, Warning, "Unable to copy from cubemap %ls, it's RHI resource is null", *SourceCubemap->GetPathName());
+		UE_LOG(LogRenderer, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
 		return;
 	}
 
@@ -841,14 +906,145 @@ int32 NumUniqueReflectionCaptures(const TSparseArray<UReflectionCaptureComponent
  */
 void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick)
 {
-	if (NewCaptures.Num() > 0)
+	// We potentially need to add to the NewCaptures list if the runtime capture state changed for a given component
+	TArray<UReflectionCaptureComponent*> NewCapturesLocal = NewCaptures;
+
+	UReflectionCaptureComponent* RuntimeCaptureToUpdate = nullptr;
+	int32 RuntimeCaptureTimesliceFirst = 0;
+	int32 RuntimeCaptureTimesliceCount = CubeFace_MAX;
+
+	static const auto CVarReflectionCaptureRuntime = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime"));
+	int32 ReflectionCaptureRuntime = CVarReflectionCaptureRuntime ? CVarReflectionCaptureRuntime->GetValueOnGameThread() : 0;
+
+	if (bInsideTick)
+	{
+		// Reset the tracked time slice component, if we rendered the last of the faces, and we aren't locked.  This handles the case
+		// where rendering was locked rendering the last face on the previous frame, but is no longer locked (the capture is locked when
+		// GReflectionCaptureRuntimeDebugLock == 0).
+		if (ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT >= CubeFace_MAX && GReflectionCaptureRuntimeDebugLock)
+		{
+			ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+		}
+
+		uint32 FramesSinceUpdate = 0;
+		for (UReflectionCaptureComponent* Capture : ReflectionSceneData.AllocatedReflectionCapturesGameThread)
+		{
+			if (Capture && Capture->SceneProxy && !Capture->IsA<UPlaneReflectionCaptureComponent>())
+			{
+				if (ReflectionCaptureRuntime && (Capture->IsRuntimeCapture() || ReflectionCaptureRuntime == 2))
+				{
+					// If VisualizeTexture is active for this runtime reflection capture, always render it, to avoid flickering when debugging reflection captures.
+					// Or if this capture is already being rendered, keep it.
+					if (GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()) || Capture == ReflectionSceneData.RuntimeCaptureTimesliceComponent)
+					{
+						// Setting FramesSinceUpdate to the maximum possible value guarantees it's the one that will update.
+						RuntimeCaptureToUpdate = Capture;
+						FramesSinceUpdate = UINT32_MAX;
+					}
+					else
+					{
+						uint32 TestFramesSinceUpdate = GFrameNumber - Capture->RuntimeLastRenderedFrame;
+						if (!RuntimeCaptureToUpdate || TestFramesSinceUpdate > FramesSinceUpdate)
+						{
+							RuntimeCaptureToUpdate = Capture;
+							FramesSinceUpdate = TestFramesSinceUpdate;
+						}
+					}
+				}
+				else if (Capture->RuntimeLastRenderedFrame)
+				{
+					// If the state of this capture changed from runtime to not runtime, it will have a frame set where it last rendered, and we need to update it
+					// back to being a baked reflection capture.
+					NewCapturesLocal.AddUnique(Capture);
+					Capture->RuntimeLastRenderedFrame = 0;
+				}
+			}
+		}
+
+		if (RuntimeCaptureToUpdate)
+		{
+			RuntimeCaptureToUpdate->RuntimeLastRenderedFrame = GFrameNumber;
+
+			int32 TimesliceCount = FMath::Clamp(bIsEditorScene ? CVarReflectionCaptureRuntimeTimesliceEditor.GetValueOnGameThread() : CVarReflectionCaptureRuntimeTimeslice.GetValueOnGameThread(), 1, 6);
+			bool bShadowsOnlyFirstTimeslice = false;
+
+			// Start up the new tracked time slice component, if it changed
+			if (ReflectionSceneData.RuntimeCaptureTimesliceComponent != RuntimeCaptureToUpdate)
+			{
+				ReflectionSceneData.RuntimeCaptureTimesliceComponent = RuntimeCaptureToUpdate;
+
+				// If we are sharing shadow cascades across frames, and only rendering a single timeslice, we do a separate shadows only render as a first timeslice.
+				// To indicate this to downstream code, the count of faces rendered is set to zero (instead of TimesliceCount) on this first frame.
+				bShadowsOnlyFirstTimeslice = TimesliceCount == 1 && IsSceneCaptureCubeShareCascadesEnabled(GetShaderPlatform());
+
+				RuntimeCaptureTimesliceFirst = 0;
+				RuntimeCaptureTimesliceCount = bShadowsOnlyFirstTimeslice ? 0 : TimesliceCount;
+				
+				ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT = RuntimeCaptureTimesliceCount;
+
+				// Mark runtime capture shadows as not rendered yet for this new capture we are starting, and propagate the face count to the render thread.
+				// The face count is primarily used on the render thread to detect that a shadows only render should be done for the current timeslice,
+				// when the face count is zero.
+				ENQUEUE_RENDER_COMMAND(BeginRuntimeCaptureShadows)([this, FaceCount = ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT](FRHICommandListImmediate& RHICmdList)
+				{
+					ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = 0;
+					ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed = false;
+					ReflectionSceneData.RuntimeCaptureShadows.Shadows.Empty();
+					ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = FaceCount;
+				});
+
+				// If this isn't INDEX_NONE (-1 or any negative for that matter), decrement it each frame -- when it gets to zero, it will lock the capture on the current face.
+				if (GReflectionCaptureRuntimeDebugLock > 0)
+				{
+					GReflectionCaptureRuntimeDebugLock--;
+				}
+			}
+			else
+			{
+				if (GReflectionCaptureRuntimeDebugLock == 0)
+				{
+					// Repeat the same timeslices we did last frame when capture is locked.  This is useful for graphical debugging of a specific frame of a multi-frame
+					// timesliced render.  Note that RuntimeCaptureTimesliceFaceCount_GT will be zero when the first timeslice is a shadows only render, in which case
+					// both RuntimeCaptureTimesliceFirst and RuntimeCaptureTimesliceCount will end up zero here.
+					RuntimeCaptureTimesliceFirst = FMath::Max(ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT - TimesliceCount, 0);
+					RuntimeCaptureTimesliceCount = ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT - RuntimeCaptureTimesliceFirst;
+				}
+				else
+				{
+					RuntimeCaptureTimesliceFirst = ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT;
+					RuntimeCaptureTimesliceCount = TimesliceCount;
+
+					ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT += TimesliceCount;
+
+					ENQUEUE_RENDER_COMMAND(UpdateRuntimeCaptureFaceCount)([this, FaceCount = ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT](FRHICommandListImmediate& RHICmdList)
+					{
+						ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = FaceCount;
+					});
+
+					// If this isn't INDEX_NONE (-1 or any negative for that matter), decrement it each frame -- when it gets to zero, it will lock the capture on the current face.
+					if (GReflectionCaptureRuntimeDebugLock > 0)
+					{
+						GReflectionCaptureRuntimeDebugLock--;
+					}
+
+					// Reset the tracked time slice component, if we're rendering the last of the faces.  Don't reset if we have the capture locked on the last face.
+					if (ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT >= CubeFace_MAX && GReflectionCaptureRuntimeDebugLock)
+					{
+						ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+					}
+				}
+			}
+		}
+	}
+
+	if (NewCapturesLocal.Num() > 0 || RuntimeCaptureToUpdate)
 	{
 		// Create encoded HDR texture resources if platform requires it
 		// This has to be done before capture data is uploaded to GPU and discarded, see UpdateAllReflectionCaptures
 		EShaderPlatform Platform = GetShaderPlatform();
 		if (UReflectionCaptureComponent::IsEncodedHDRCubemapTextureRequired(Platform))
 		{
-			for (UReflectionCaptureComponent* Component : NewCaptures)
+			for (UReflectionCaptureComponent* Component : NewCapturesLocal)
 			{
 				if (Component)
 				{
@@ -861,7 +1057,7 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 		{
 			int32_t PlatformMaxNumReflectionCaptures = FMath::Min(FMath::FloorToInt(GMaxTextureArrayLayers / 6.0f), GetMaxNumReflectionCaptures(GetShaderPlatform()));
 
-			for (int32 CaptureIndex = 0; CaptureIndex < NewCaptures.Num(); CaptureIndex++)
+			for (int32 CaptureIndex = 0; CaptureIndex < NewCapturesLocal.Num(); CaptureIndex++)
 			{
 				bool bAlreadyExists = false;
 
@@ -870,7 +1066,7 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				{
 					UReflectionCaptureComponent* OtherComponent = *It;
 
-					if (OtherComponent == NewCaptures[CaptureIndex])
+					if (OtherComponent == NewCapturesLocal[CaptureIndex])
 					{
 						bAlreadyExists = true;
 					}
@@ -879,7 +1075,7 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				// Add the capture to the allocated list
 				if (!bAlreadyExists && ReflectionSceneData.AllocatedReflectionCapturesGameThread.Num() < PlatformMaxNumReflectionCaptures)
 				{
-					ReflectionSceneData.AllocatedReflectionCapturesGameThread.Add(NewCaptures[CaptureIndex]);
+					ReflectionSceneData.AllocatedReflectionCapturesGameThread.Add(NewCapturesLocal[CaptureIndex]);
 				}
 			}
 
@@ -902,14 +1098,14 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 			if (ReflectionCaptureSize != DesiredCaptureSize)
 			{
-				UE_LOGF(LogEngine, Error, "Requested reflection capture cube size of %d with %d elements results in too large a resource for host machine, limiting reflection capture cube size to %d", DesiredCaptureSize, DesiredMaxCubemaps, ReflectionCaptureSize);
+				UE_LOG(LogRenderer, Error, TEXT("Requested reflection capture cube size of %d with %d elements results in too large a resource for host machine, limiting reflection capture cube size to %d"), DesiredCaptureSize, DesiredMaxCubemaps, ReflectionCaptureSize);
 			}
 #else
 			// When not in editor, let the code proceed with the desired size and number, but warn the user an OOM failure is likely and why
 			int32 MaxCapturesAtSize = GetMaxReflectionCapturesAtSize(ReflectionCaptureSize);
 			if (MaxCapturesAtSize < DesiredMaxCubemaps)
 			{
-				UE_LOGF(LogEngine, Error, "Reflection capture of size %d with %d elements exceeds estimated GPU memory limit of %d elements, OOM likely", DesiredCaptureSize, DesiredMaxCubemaps, MaxCapturesAtSize);
+				UE_LOG(LogRenderer, Error, TEXT("Reflection capture of size %d with %d elements exceeds estimated GPU memory limit of %d elements, OOM likely"), DesiredCaptureSize, DesiredMaxCubemaps, MaxCapturesAtSize);
 				
 				// We expect an OOM, but set the limit to the exact number desired to give the best chance of it succeeding anyway
 				MaxCapturesAtSize = DesiredMaxCubemaps;
@@ -922,18 +1118,30 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				//   So remove any probes that can no longer be referenced from the cache
 
 				TSet<FGuid> ToKeep;
+				TArray<const UReflectionCaptureComponent*> RuntimeCaptures;
 				ToKeep.Reserve(DesiredMaxCubemaps);
 				for (TSparseArray<UReflectionCaptureComponent*>::TIterator It(ReflectionSceneData.AllocatedReflectionCapturesGameThread); It; ++It)
 				{
-					if (IsValid(*It) && (*It)->MapBuildDataId.IsValid())
+					if (IsValid(*It) && (*It)->SceneProxy)
 					{
-						ToKeep.Add((*It)->MapBuildDataId);
+						if ((*It)->IsRuntimeCapture() || ReflectionCaptureRuntime == 2)
+						{
+							if ((*It)->RuntimeLastRenderedFrame)
+							{
+								RuntimeCaptures.Add(*It);
+							}
+						}
+
+						if ((*It)->MapBuildDataId.IsValid() && (!(*It)->IsRuntimeCapture() || ReflectionCaptureRuntime > 0))
+						{
+							ToKeep.Add((*It)->MapBuildDataId);
+						}
 					}
 				}
 
 				FScene* Scene = this;
 				ENQUEUE_RENDER_COMMAND(PruneReflectionCaptures)(
-					[Scene, ToKeep = MoveTemp(ToKeep)](FRHICommandListImmediate& RHICmdList)
+					[Scene, ToKeep = MoveTemp(ToKeep), RuntimeCaptures = MoveTemp(RuntimeCaptures)](FRHICommandListImmediate& RHICmdList)
 				{
 					TArray<int32> ReleasedIndices;
 					Scene->ReflectionSceneData.AllocatedReflectionCaptureState.Prune(ToKeep, ReleasedIndices);
@@ -941,6 +1149,14 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 					for (int32 Index : ReleasedIndices)
 					{
 						Scene->ReflectionSceneData.CubemapArraySlotsUsed[Index] = false;
+					}
+
+					// Ensure a cubemap slot is allocated for all runtime captures.  This is necessary for undo of deletion,
+					// which reregisters an existing component in the undo stack, bypassing the creation logic that normally
+					// triggers captures.
+					for (const UReflectionCaptureComponent* Component : RuntimeCaptures)
+					{
+						FindOrAllocateCubemapIndex(Scene, Component);
 					}
 				});
 			}
@@ -999,15 +1215,15 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				// Recapture all reflection captures now that we have reallocated the cubemap array
 				UpdateAllReflectionCaptures(CaptureReason, ReflectionCaptureSize, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
 			}
-			else
+			else if (NewCapturesLocal.Num())
 			{
-				const int32 NumCapturesForStatus = bVerifyOnlyCapturing ? NewCaptures.Num() : 0;
+				const int32 NumCapturesForStatus = bVerifyOnlyCapturing ? NewCapturesLocal.Num() : 0;
 				BeginReflectionCaptureSlowTask(NumCapturesForStatus, CaptureReason);
 
 				// No teardown of the cubemap array was needed, just update the captures that were requested
-				for (int32 CaptureIndex = 0; CaptureIndex < NewCaptures.Num(); CaptureIndex++)
+				for (int32 CaptureIndex = 0; CaptureIndex < NewCapturesLocal.Num(); CaptureIndex++)
 				{
-					UReflectionCaptureComponent* CurrentComponent = NewCaptures[CaptureIndex];
+					UReflectionCaptureComponent* CurrentComponent = NewCapturesLocal[CaptureIndex];
 					UpdateReflectionCaptureSlowTask(CaptureIndex, NumCapturesForStatus);
 
 					bool bAllocated = false;
@@ -1028,11 +1244,90 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 				EndReflectionCaptureSlowTask(NumCapturesForStatus);
 			}
+			else
+			{
+				check(RuntimeCaptureToUpdate);
+
+				if (!ReflectionSceneData.RuntimeCaptureActor)
+				{
+					FVector Location(0, 0, 0);
+					FRotator Rotation(0, 0, 0);
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.ObjectFlags = RF_Transient;
+#if WITH_EDITOR
+					SpawnParams.bHideFromSceneOutliner = true;
+					SpawnParams.bCreateActorPackage = false;
+#endif
+
+					ReflectionSceneData.RuntimeCaptureActor = World->SpawnActor<ASceneCaptureCube>(Location, Rotation, SpawnParams);
+
+					// Can this fail?
+					if (ReflectionSceneData.RuntimeCaptureActor)
+					{
+						ASceneCaptureCube* CaptureActor = ReflectionSceneData.RuntimeCaptureActor.Get();
+						USceneCaptureComponentCube* CaptureComponent = CaptureActor->GetCaptureComponentCube();
+						CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+						CaptureComponent->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDRNoAlpha;
+						CaptureComponent->bCaptureEveryFrame = false;
+						CaptureComponent->bCaptureOnMovement = false;
+						CaptureComponent->bAlwaysPersistRenderingState = false;
+						CaptureComponent->ShowFlags.GlobalIllumination = false;
+						CaptureComponent->ShowFlags.LightFunctions = false;
+						CaptureComponent->ShowFlags.LumenReflections = false;
+						CaptureComponent->ShowFlags.Particles = false;
+						CaptureComponent->ShowFlags.ReflectionEnvironment = false;			// Disable the reflection environment, to avoid feedback
+						CaptureComponent->ShowFlags.ScreenSpaceReflections = false;
+						CaptureComponent->ShowFlags.SetCompositeEditorPrimitives(false);
+						CaptureComponent->ShowFlags.SkeletalMeshes = false;
+						CaptureComponent->ShowFlags.Translucency = false;					// Needed to disable sky / fog rendering
+						CaptureComponent->ShowFlags.DisableOcclusionQueries = true;			// Timesliced one cube face at a time, occlusion queries aren't useful
+						CaptureComponent->bCaptureRotation = false;
+					}
+				}
+
+				if (ReflectionSceneData.RuntimeCaptureActor)
+				{
+					USceneCaptureComponentCube* SceneCaptureComponent = ReflectionSceneData.RuntimeCaptureActor->GetCaptureComponentCube();
+					SceneCaptureComponent->ReflectionComponent = RuntimeCaptureToUpdate;
+					SceneCaptureComponent->ReflectionTimeSliceFirst = RuntimeCaptureTimesliceFirst;
+					SceneCaptureComponent->ReflectionTimeSliceCount = RuntimeCaptureTimesliceCount;
+					SceneCaptureComponent->SkylightScale = RuntimeCaptureToUpdate->RuntimeSkylightScale;
+
+					// Propagate post process material to the scene capture's PostProcessSettings
+					SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.Reset();
+					SceneCaptureComponent->PostProcessBlendWeight = 0.0f;
+
+					if (RuntimeCaptureToUpdate->PostProcessMaterial)
+					{
+						UMaterialInterface* PostMaterial = RuntimeCaptureToUpdate->PostProcessMaterial;
+						UMaterial* BaseMaterial = PostMaterial->GetMaterial();
+
+						if (BaseMaterial->IsPostProcessMaterial() &&
+							PostMaterial->GetUserSceneTextureOutput(BaseMaterial).IsNone() &&
+							PostMaterial->GetBlendableLocation(BaseMaterial) == BL_SceneColorBeforeBloom)
+						{
+							FWeightedBlendable& Blendable = SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.AddDefaulted_GetRef();
+							Blendable.Weight = 1.0f;
+							Blendable.Object = PostMaterial;
+							SceneCaptureComponent->PostProcessBlendWeight = 1.0f;
+						}
+					}
+
+					// Set these every frame, to allow for the CVars to be changed at runtime
+					SceneCaptureComponent->ShowFlags.InstancedFoliage = CVarReflectionCaptureRuntimeFoliage.GetValueOnGameThread();
+					SceneCaptureComponent->ShowFlags.InstancedGrass = SceneCaptureComponent->ShowFlags.InstancedFoliage;
+					SceneCaptureComponent->ShowFlags.RayTracedDistanceFieldShadows = CVarReflectionCaptureRuntimeDFShadows.GetValueOnGameThread();
+
+					ReflectionSceneData.RuntimeCaptureActor->SetActorLocation(RuntimeCaptureToUpdate->GetOwner()->GetActorLocation());
+
+					SceneCaptureComponent->CaptureScene();
+				}
+			}
 		}
 
-		for (int32 CaptureIndex = 0; CaptureIndex < NewCaptures.Num(); CaptureIndex++)
+		for (int32 CaptureIndex = 0; CaptureIndex < NewCapturesLocal.Num(); CaptureIndex++)
 		{
-			UReflectionCaptureComponent* Component = NewCaptures[CaptureIndex];
+			UReflectionCaptureComponent* Component = NewCapturesLocal[CaptureIndex];
 
 			Component->SetCaptureCompleted();
 
@@ -1507,7 +1802,7 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 
 			if (FPlatformProperties::RequiresCookedData())
 			{
-				UE_LOGF(LogEngine, Warning, "No built data for %ls, skipping generation in cooked build.", *CaptureComponent->GetPathName());
+				UE_LOG(LogRenderer, Warning, TEXT("No built data for %s, skipping generation in cooked build."), *CaptureComponent->GetPathName());
 				return;
 			}
 
@@ -1652,7 +1947,7 @@ void ComputeSpecifiedCubemapColorScale(
 	const FTexture* SourceCubemapResource = SourceCubemap->GetResource();
 	if (SourceCubemapResource == nullptr)
 	{
-		UE_LOGF(LogEngine, Warning, "Unable to copy from cubemap %ls, it's RHI resource is null", *SourceCubemap->GetPathName());
+		UE_LOG(LogRenderer, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
 		return;
 	}
 ;
@@ -1770,12 +2065,10 @@ void FScene::UpdateSkyCaptureContents(
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateSkyCaptureContents);
 
-		World = GetWorld();
-
-		if (World)
+		if (UWorld* CurrentWorld = GetWorld())
 		{
 			//guarantee that all render proxies are up to date before kicking off this render
-			World->SendAllEndOfFrameUpdates();
+			CurrentWorld->SendAllEndOfFrameUpdates();
 		}
 
 		const int32 CubemapResolution = CaptureComponent->CubemapResolution;

@@ -430,7 +430,7 @@ public:
 
 	bool DumpStatusToFile(FStringView StatusString)
 	{
-		UE_LOGF(LogDumpGPU, Display, "DumpGPU status = %ls", StatusString.GetData());
+		UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU status = %s"), StatusString.GetData());
 		return DumpStringToFile(StatusString, FString(FRDGResourceDumpContext::kBaseDir) / TEXT("Status.txt"));
 	}
 
@@ -556,7 +556,7 @@ public:
 
 		if (ResourcesDumpExecutedPasses % 10 == 0)
 		{
-			UE_LOGF(LogDumpGPU, Display, "Dumped %d / %d resources", ResourcesDumpExecutedPasses, ResourcesDumpPasses);
+			UE_LOG(LogDumpGPU, Display, TEXT("Dumped %d / %d resources"), ResourcesDumpExecutedPasses, ResourcesDumpPasses);
 		}
 	}
 
@@ -640,11 +640,11 @@ public:
 
 		if (bSuccess)
 		{
-			UE_LOGF(LogDumpGPU, Display, "DumpGPU dumped rendering cvars to %ls.", *FileName);
+			UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU dumped rendering cvars to %s."), *FileName);
 		}
 		else
 		{
-			UE_LOGF(LogDumpGPU, Error, "DumpGPU had a file error when dumping rendering cvars to %ls.", *FileName);
+			UE_LOG(LogDumpGPU, Error, TEXT("DumpGPU had a file error when dumping rendering cvars to %s."), *FileName);
 		}
 	}
 
@@ -1308,12 +1308,12 @@ public:
 
 				if (!bDumpSucceeded)
 				{
-					UE_LOGF(LogDumpGPU, Warning, "DumpResourceBinaryToFile() to dump texture %ls failed.", TextureDebugName);
+					UE_LOG(LogDumpGPU, Warning, TEXT("DumpResourceBinaryToFile() to dump texture %s failed."), TextureDebugName);
 				}
 			}
 			else
 			{
-				UE_LOGF(LogDumpGPU, Warning, "RHICmdList.MapStagingSurface() to dump texture %ls failed.", TextureDebugName);
+				UE_LOG(LogDumpGPU, Warning, TEXT("RHICmdList.MapStagingSurface() to dump texture %s failed."), TextureDebugName);
 			}
 		}
 	}
@@ -1368,7 +1368,7 @@ public:
 		// Verify there is enough available memory to dump the resource.
 		if (IsUnsafeToDumpResource(SubresourceDumpDesc.ByteSize, 2.2f + (SubresourceDumpDesc.bPreprocessForStaging ? 1.0f : 0.0f)))
 		{
-			UE_LOGF(LogDumpGPU, Warning, "Not dumping %ls because of insuficient memory available for staging texture.", SubresourceDesc.Texture->Name);
+			UE_LOG(LogDumpGPU, Warning, TEXT("Not dumping %s because of insuficient memory available for staging texture."), SubresourceDesc.Texture->Name);
 			return;
 		}
 
@@ -1389,7 +1389,7 @@ public:
 			{
 				if (!(SubresourceDesc.Texture->Desc.Flags & TexCreate_ShaderResource))
 				{
-					UE_LOGF(LogDumpGPU, Warning, "Not dumping %ls because requires copy to staging texture using compute, but is missing TexCreate_ShaderResource.", *UniqueResourceSubResourceName);
+					UE_LOG(LogDumpGPU, Warning, TEXT("Not dumping %s because requires copy to staging texture using compute, but is missing TexCreate_ShaderResource."), *UniqueResourceSubResourceName);
 					return;
 				}
 
@@ -1688,14 +1688,14 @@ public:
 
 			if (IsUnsafeToDumpResource(StagingResourceByteSize, 1.2f))
 			{
-				UE_LOGF(LogDumpGPU, Warning, "Not dumping %ls because of insuficient memory available for staging buffer.", *DumpFilePath);
+				UE_LOG(LogDumpGPU, Warning, TEXT("Not dumping %s because of insuficient memory available for staging buffer."), *DumpFilePath);
 				return;
 			}
 
 			// Verify the texture is able to do resource transitions.
 			if (EnumHasAnyFlags(Buffer->Flags, ERDGBufferFlags::SkipTracking))
 			{
-				UE_LOGF(LogDumpGPU, Warning, "Not dumping %ls because has ERDGBufferFlags::SkipTracking.", Buffer->Name);
+				UE_LOG(LogDumpGPU, Warning, TEXT("Not dumping %s because has ERDGBufferFlags::SkipTracking."), Buffer->Name);
 				return;
 			}
 
@@ -1783,7 +1783,7 @@ public:
 						}
 						else
 						{
-							UE_LOGF(LogDumpGPU, Warning, "RHICmdList.LockStagingBuffer() to dump buffer %ls failed.", Buffer->Name);
+							UE_LOG(LogDumpGPU, Warning, TEXT("RHICmdList.LockStagingBuffer() to dump buffer %s failed."), Buffer->Name);
 							break;
 						}
 					}
@@ -2147,7 +2147,7 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 			}
 			else
 			{
-				UE_LOGF(LogDumpGPU, Warning, "Invalid unified filter format: %ls. Expected Pass@Resource", *RawFilter);
+				UE_LOG(LogDumpGPU, Warning, TEXT("Invalid unified filter format: %s. Expected Pass@Resource"), *RawFilter);
 			}
 		}
 	}
@@ -2162,11 +2162,11 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 	{
 		if (!IDumpGPUUploadServiceProvider::GProvider || !NewResourceDumpContext->bEnableDiskWrite)
 		{
-			UE_LOGF(LogDumpGPU, Warning, "DumpGPU upload services are not set up.");
+			UE_LOG(LogDumpGPU, Warning, TEXT("DumpGPU upload services are not set up."));
 		}
 		else if (GDumpGPUUploadCVar.GetValueOnGameThread() == 0)
 		{
-			UE_LOGF(LogDumpGPU, Warning, "DumpGPU upload services are not available because r.DumpGPU.Upload=0.");
+			UE_LOG(LogDumpGPU, Warning, TEXT("DumpGPU upload services are not available because r.DumpGPU.Upload=0."));
 		}
 		else
 		{
@@ -2205,16 +2205,16 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 	if (GDumpGPUDelay.GetValueOnGameThread() > 0.0f)
 	{
 		GNextDumpingRemainingTime = GDumpGPUDelay.GetValueOnGameThread();
-		UE_LOGF(LogDumpGPU, Display, "DumpGPU to %ls armed for %d frames starting in %f seconds.", *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount, GNextDumpingRemainingTime);
+		UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU to %s armed for %d frames starting in %f seconds."), *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount, GNextDumpingRemainingTime);
 	}
 	else if (GDumpGPUFrameDelay.GetValueOnGameThread() > 0)
 	{
 		GNextDumpingRemaingFrames = GDumpGPUFrameDelay.GetValueOnGameThread();
-		UE_LOGF(LogDumpGPU, Display, "DumpGPU to %ls armed for %d frames starting in %d frames.", *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount, GNextDumpingRemaingFrames);
+		UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU to %s armed for %d frames starting in %d frames."), *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount, GNextDumpingRemaingFrames);
 	}
 	else
 	{
-		UE_LOGF(LogDumpGPU, Display, "Dump to %ls armed for %d frames starting next frame.", *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount);
+		UE_LOG(LogDumpGPU, Display, TEXT("Dump to %s armed for %d frames starting next frame."), *NewResourceDumpContext->DumpingDirectoryPath, NewResourceDumpContext->FrameCount);
 	}
 
 	if (NewResourceDumpContext->bEnableDiskWrite)
@@ -2234,7 +2234,7 @@ void FRDGResourceDumpContext::Start()
 	FThreadHeartBeat::Get().SuspendHeartBeat(true);
 	SuspendRenderThreadTimeout();
 
-	UE_LOGF(LogDumpGPU, Display, "DumpGPU to %ls starting this frame", *DumpingDirectoryPath);
+	UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU to %s starting this frame"), *DumpingDirectoryPath);
 	MemoryConstants = FPlatformMemory::GetConstants();
 	MemoryStats = FPlatformMemory::GetStats();
 
@@ -2273,7 +2273,7 @@ void FRDGResourceDumpContext::Start()
 		FApp::SetFixedDeltaTime(1.0f / GDumpGPUFixedTickRate.GetValueOnGameThread());
 		FApp::SetUseFixedTimeStep(true);
 
-		UE_LOGF(LogDumpGPU, Display, "DumpGPU overriding tick rate to %fs", float(FApp::GetFixedDeltaTime()));
+		UE_LOG(LogDumpGPU, Display, TEXT("DumpGPU overriding tick rate to %fs"), float(FApp::GetFixedDeltaTime()));
 	}
 
 	// Output informations
@@ -2381,7 +2381,7 @@ void FRDGResourceDumpContext::Finish()
 	
 	// Wait all rendering commands are completed to finish with GRDGResourceDumpContext.
 	{
-		UE_LOGF(LogDumpGPU, Display, "Stalling game thread until render thread finishes to dump resources");
+		UE_LOG(LogDumpGPU, Display, TEXT("Stalling game thread until render thread finishes to dump resources"));
 
 		ENQUEUE_RENDER_COMMAND(FEndGPUDump)(
 			[this](FRHICommandListImmediate& ImmediateRHICmdList)
@@ -2413,26 +2413,26 @@ void FRDGResourceDumpContext::Finish()
 		double ResourceBinaryFileWriteSeconds = TimingBucket[int32(FRDGResourceDumpContext::ETimingBucket::ResourceBinaryFileWrite)];
 		double RHIReleaseResourcesTimeSeconds = TimingBucket[int32(FRDGResourceDumpContext::ETimingBucket::RHIReleaseResources)];
 
-		UE_LOGF(LogDumpGPU, Display, "Dumped %d resources in %.3f s to %ls", ResourcesDumpPasses, float(TotalDumpSeconds), *AbsDumpingDirectoryPath);
-		UE_LOGF(LogDumpGPU, Display, "Dumped GPU readback commands: %.3f s", float(RHIReadbackCommandsSeconds));
-		UE_LOGF(LogDumpGPU, Display, "Dumped GPU wait: %.3f s", float(GPUWaitSeconds));
-		UE_LOGF(LogDumpGPU, Display, "Dumped CPU resource binary post processing: %.3f s", float(CPUPostProcessingSeconds));
-		UE_LOGF(LogDumpGPU, Display, "Dumped metadata: %.3f MB in %d files under %.3f s at %.3f MB/s",
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped %d resources in %.3f s to %s"), ResourcesDumpPasses, float(TotalDumpSeconds), *AbsDumpingDirectoryPath);
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped GPU readback commands: %.3f s"), float(RHIReadbackCommandsSeconds));
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped GPU wait: %.3f s"), float(GPUWaitSeconds));
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped CPU resource binary post processing: %.3f s"), float(CPUPostProcessingSeconds));
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped metadata: %.3f MB in %d files under %.3f s at %.3f MB/s"),
 			float(MetadataFilesWriteBytes) / float(1024 * 1024),
 			int32(MetadataFilesOpened),
 			float(MetadataFileWriteSeconds),
 			float(MetadataFilesWriteBytes) / (float(1024 * 1024) * float(MetadataFileWriteSeconds)));
-		UE_LOGF(LogDumpGPU, Display, "Dumped parameters: %.3f MB in %d files under %.3f s at %.3f MB/s",
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped parameters: %.3f MB in %d files under %.3f s at %.3f MB/s"),
 			float(ParametersFilesWriteBytes) / float(1024 * 1024),
 			int32(ParametersFilesOpened),
 			float(ParametersFileWriteSeconds),
 			float(ParametersFilesWriteBytes) / (float(1024 * 1024) * float(ParametersFileWriteSeconds)));
-		UE_LOGF(LogDumpGPU, Display, "Dumped resource binary: %.3f MB in %d files under %.3f s at %.3f MB/s",
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped resource binary: %.3f MB in %d files under %.3f s at %.3f MB/s"),
 			float(ResourceBinaryWriteBytes) / float(1024 * 1024),
 			int32(ResourceBinaryFilesOpened),
 			float(ResourceBinaryFileWriteSeconds),
 			float(ResourceBinaryWriteBytes) / (float(1024 * 1024) * float(ResourceBinaryFileWriteSeconds)));
-		UE_LOGF(LogDumpGPU, Display, "Dumped GPU readback resource release: %.3f s", float(RHIReleaseResourcesTimeSeconds));
+		UE_LOG(LogDumpGPU, Display, TEXT("Dumped GPU readback resource release: %.3f s"), float(RHIReleaseResourcesTimeSeconds));
 	}
 
 	// Dump the log into the dump directory.
@@ -2561,7 +2561,7 @@ void DumpReferencedStructs(const FShaderParametersMetadata* Metadata, const uint
 			}
 			else
 			{
-				UE_LOGF(LogDumpGPU, Warning, "Unable to dump referenced struct %ls as content could not be found. Please make sure to enable r.RHI.UniformBufferContentMap.Enable.", Member.GetShaderType());
+				UE_LOG(LogDumpGPU, Warning, TEXT("Unable to dump referenced struct %s as content could not be found. Please make sure to enable r.RHI.UniformBufferContentMap.Enable."), Member.GetShaderType());
 			}
 		}
 	}
@@ -2630,7 +2630,7 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 				}
 				else
 				{
-					UE_LOGF(LogDumpGPU, Warning, "Dumping texture %ls's meta data unsupported", SRV->Desc.Texture->Name);
+					UE_LOG(LogDumpGPU, Warning, TEXT("Dumping texture %s's meta data unsupported"), SRV->Desc.Texture->Name);
 				}
 			}
 		}
@@ -2653,7 +2653,7 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 				}
 				else
 				{
-					UE_LOGF(LogDumpGPU, Warning, "Dumping texture %ls's meta data unsupported", UAV->Desc.Texture->Name);
+					UE_LOG(LogDumpGPU, Warning, TEXT("Dumping texture %s's meta data unsupported"), UAV->Desc.Texture->Name);
 				}
 			}
 		}
@@ -2903,7 +2903,7 @@ void TickEndFrame()
 			ENQUEUE_RENDER_COMMAND(FDumpGPULogRemaingFrames)(
 				[RemainingFrameCount](FRHICommandListImmediate& ImmediateRHICmdList)
 			{
-				UE_LOGF(LogDumpGPU, Display, "Remaining frames %d", RemainingFrameCount);
+				UE_LOG(LogDumpGPU, Display, TEXT("Remaining frames %d"), RemainingFrameCount);
 
 				if (GRDGResourceDumpContext_RenderThread->bStream)
 				{

@@ -56,7 +56,6 @@ public:
 	// ILegacyCacheStore Interface
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	// IMemoryCacheStore Interface
 
@@ -73,7 +72,7 @@ private:
 	};
 
 	/** Name of this cache (used for debugging) */
-	FString Name;
+	FSharedString Name;
 
 	ICacheStoreOwner* StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
@@ -114,8 +113,6 @@ private:
 	bool bCanBeDisabled = false;
 	bool bShuttingDown  = false;
 
-protected:
-	FBackendDebugOptions DebugOptions;
 };
 
 FMemoryCacheStore::FMemoryCacheStore(
@@ -152,7 +149,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 		{
 			Flags |= ECacheStoreFlags::StopGetStore;
 		}
-		StoreOwner->Add(this, Flags);
+		StoreOwner->Add(Name, this, Flags);
 		if (!FParse::Param(InConfig, TEXT("NoStats")))
 		{
 			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
@@ -183,12 +180,6 @@ void FMemoryCacheStore::Disable()
 void FMemoryCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 {
 	checkNoEntry();
-}
-
-bool FMemoryCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
 }
 
 void FMemoryCacheStore::Put(
@@ -232,13 +223,6 @@ void FMemoryCacheStore::Put(
 		};
 
 		FRequestTimer RequestTimer(RequestStats);
-
-		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
-		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for put of %ls from '%ls'",
-				*Name, *WriteToString<96>(Key), *Request.Name);
-			continue;
-		}
 
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::QueryLocal);
 
@@ -432,12 +416,7 @@ void FMemoryCacheStore::Get(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Key))
-		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-				*Name, *WriteToString<96>(Key), *Request.Name);
-		}
-		else if (FReadScopeLock ScopeLock(SynchronizationObject); const FCacheRecordComponents* FoundComponents = CacheRecords.Find(Key))
+		if (FReadScopeLock ScopeLock(SynchronizationObject); const FCacheRecordComponents* FoundComponents = CacheRecords.Find(Key))
 		{
 			if (!FoundComponents->Values.IsEmpty())
 			{
@@ -544,13 +523,6 @@ void FMemoryCacheStore::PutValue(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
-		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for put of %ls from '%ls'",
-				*Name, *WriteToString<96>(Key), *Request.Name);
-			continue;
-		}
-
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy, ECachePolicy::QueryLocal);
 
 		FWriteScopeLock ScopeLock(SynchronizationObject);
@@ -579,7 +551,7 @@ void FMemoryCacheStore::PutValue(
 		CurrentCacheSize += RequiredSize;
 		if (!Value.HasData())
 		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put missing data for put of %ls from '%ls'",
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put missing data for put of %s from '%s'"),
 				*Name, *WriteToString<96>(Key), *Request.Name);
 			continue;
 		}
@@ -634,12 +606,7 @@ void FMemoryCacheStore::GetValue(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Key))
-		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-				*Name, *WriteToString<96>(Key), *Request.Name);
-		}
-		else if (bExistsOnly && bCanBeDisabled)
+		if (bExistsOnly && bCanBeDisabled)
 		{
 		}
 		else if (FReadScopeLock ScopeLock(SynchronizationObject); const FValue* CacheValue = CacheValues.Find(Key))
@@ -701,12 +668,7 @@ void FMemoryCacheStore::GetChunks(
 
 		bool bProcessHit = false;
 		const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Request.Key))
-		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-				*Name, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-		}
-		else if (bHasValue && (ValueKey == Request.Key) && (ValueId == Request.Id) && (bExistsOnly || Reader.HasSource()))
+		if (bHasValue && (ValueKey == Request.Key) && (ValueId == Request.Id) && (bExistsOnly || Reader.HasSource()))
 		{
 			// Value matches the request.
 			bProcessHit = true;

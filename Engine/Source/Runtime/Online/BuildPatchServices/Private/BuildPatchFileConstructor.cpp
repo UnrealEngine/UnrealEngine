@@ -2,15 +2,19 @@
 
 #include "BuildPatchFileConstructor.h"
 #include "IBuildManifestSet.h"
+#include "Algo/Transform.h"
 #include "HAL/UESemaphore.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/RunnableThread.h"
 #include "Hash/xxhash.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ConfigCacheIni.h"
 #include "BuildPatchServicesPrivate.h"
 #include "Interfaces/IBuildInstaller.h"
 #include "Data/ChunkData.h"
@@ -30,6 +34,14 @@
 #include "Templates/Greater.h"
 #include "BuildPatchUtil.h"
 #include "ProfilingDebugging/CountersTrace.h"
+
+#if PLATFORM_MAC
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+DECLARE_LOG_CATEGORY_EXTERN(LogBuildPatchFileConstructor, Log, All);
+DEFINE_LOG_CATEGORY(LogBuildPatchFileConstructor);
 
 using namespace BuildPatchServices;
 
@@ -72,6 +84,18 @@ namespace FileConstructorHelpers
 		{
 			FPlatformProcess::Sleep(0.5f);
 		}
+	}
+
+	TOptional<FDiskSpaceInfo> GetRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired)
+	{
+		bool bContinueConstruction = true;
+		uint64 TotalSize = 0;
+		uint64 AvailableDiskSpace = 0;
+		if (!FPlatformMisc::GetDiskTotalAndFreeSpace(InstallDirectory, TotalSize, AvailableDiskSpace))
+		{
+			return TOptional<FDiskSpaceInfo>{};
+		}
+		return TOptional<FDiskSpaceInfo>{FDiskSpaceInfo{ AvailableDiskSpace, AvailableDiskSpace >= RemainingBytesRequired }};
 	}
 
 	uint64 CalculateRequiredDiskSpace(const FBuildPatchAppManifestPtr& CurrentManifest, const FBuildPatchAppManifestRef& BuildManifest, const EInstallMode& InstallMode, const TSet<FString>& InInstallTags)
@@ -118,6 +142,24 @@ namespace FileConstructorHelpers
 		}
 		return FMath::Max<int64>(DiskSpaceDeltaPeak, 0);
 	}
+
+	static float ReadRWDurationThresholdSec()
+	{
+		float RWDurationThresholdSec = 4.0;
+		GConfig->GetFloat(TEXT("BuildPatchServices"), TEXT("ConstructionRWDurationThresholdSec"), RWDurationThresholdSec, GEngineIni);
+		return RWDurationThresholdSec;
+	}
+
+	static void LogLowRWDurationTime(const ISpeedRecorder::FRecord& ActivityRecord, const TCHAR* ProcedureType)
+	{
+		// We've seen reports of abnormally poor HDD response times so we log when things are truly bad (e.g. multiple seconds for an access).
+		static const double RWDurationThresholdSec = ReadRWDurationThresholdSec();
+		const double Duration = FStatsCollector::CyclesToSeconds(ActivityRecord.CyclesEnd - ActivityRecord.CyclesStart);
+		if (Duration > RWDurationThresholdSec)
+		{
+			UE_LOG(LogBuildPatchServices, Warning, TEXT("FBuildPatchFileConstructor: %s time of %.3f seconds (%d bytes)"), ProcedureType, Duration, ActivityRecord.Size);
+		}
+	}
 }
 
 
@@ -143,9 +185,11 @@ struct FReadScope
 {
 	ISpeedRecorder::FRecord ActivityRecord;
 	IFileConstructorStat* FileConstructorStat;
-	FReadScope(IFileConstructorStat* InFileConstructorStat, int64 Size)
+	const TCHAR* LogDetails = nullptr;
+	FReadScope(IFileConstructorStat* InFileConstructorStat, int64 Size, const TCHAR* InLogDetails)
 	{
-		FileConstructorStat = InFileConstructorStat;		
+		LogDetails = InLogDetails;
+		FileConstructorStat = InFileConstructorStat;
 		ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
 		ActivityRecord.Size = Size;
 		FileConstructorStat->OnBeforeRead();
@@ -153,6 +197,7 @@ struct FReadScope
 	~FReadScope()
 	{
 		ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+		FileConstructorHelpers::LogLowRWDurationTime(ActivityRecord, LogDetails);
 		FileConstructorStat->OnAfterRead(ActivityRecord);
 	}
 };
@@ -170,7 +215,16 @@ enum class EConstructionError : uint8
 	InternalConsistencyError,
 	Aborted,
 	MissingFileInfo,
+	InvalidSymlink,
 	CloseError
+};
+
+enum class EFileStage : uint8
+{
+	Unknown,	 // The file stage is unknown due to a failure (FFileConstructionState::bSuccess is false).
+	Complete,    // The file is complete; it exists and contains the expected data size.
+	Incomplete,  // The file is incomplete; it exists but does not contain the expected data size. Resume the operation.
+	New          // The file is missing; a new file should be created and populated from the start.
 };
 
 
@@ -211,7 +265,9 @@ struct FFileConstructionState
 	int32 ConstructionIndex = -1;
 	const FFileManifest* FileManifest;
 	const FString& BuildFilename; // name as it is in the manifest, references the ConstructList in the configuration.
-	FString NewFilename; // with output path and such
+	const FString NewFilename; // with output path and such
+
+	EFileStage Stage = EFileStage::Unknown;
 
 	FFileConstructionState(const FFileManifest* InFileManifest, const FString& InBuildFilename, FString&& InNewFilename) 
 	: FileManifest(InFileManifest)
@@ -227,7 +283,7 @@ struct FFileConstructionState
 
 	void SetAttributes()
 	{
-#if PLATFORM_MAC
+#if PLATFORM_MAC || PLATFORM_LINUX
 		if (bSuccess && 
 			EnumHasAllFlags(FileManifest->FileMetaFlags, EFileMetaFlags::UnixExecutable))
 		{
@@ -238,7 +294,7 @@ struct FFileConstructionState
 				bSuccess = chmod(TCHAR_TO_UTF8(*NewFilename), FileInfo.st_mode | S_IXUSR | S_IXGRP | S_IXOTH) == 0;
 				if (!bSuccess)
 				{
-					UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Failed to set exec bit %ls", *BuildFilename);
+					UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed to set exec bit %s"), *BuildFilename);
 				}
 			}
 		}
@@ -276,14 +332,8 @@ public:
 	// The resume ids that we loaded from disk
 	TSet<FString> LoadedResumeIds;
 
-	// The set of files that were started
-	TSet<FString> FilesStarted;
-
-	// The set of files that were completed, determined by expected file size
-	TSet<FString> FilesCompleted;
-
-	// The set of files that exist but are not able to assume resumable
-	TSet<FString> FilesIncompatible;
+	// Maps each resumed file to its current stage: Complete or Incomplete. Files not found on disk or treated as New are not present in this map.
+	TMap<FString, EFileStage> FilesStage;
 
 	// Whether we have any resume data for this install
 	bool bHasResumeData = false;
@@ -349,10 +399,23 @@ public:
 	}
 
 	/**
+	 * Deletes the resume data
+	 */
+	void RemoveResumeData()
+	{
+		if (bResumeEnabled)
+		{
+			bHasResumeData = false;
+			FileSystem->DeleteFile(*ResumeDataFilename);
+		}
+	}
+
+	/**
 	 * Checks whether the file was completed during last install attempt and adds it to FilesCompleted if so
 	 * @param Filename    The filename to check
+	 * @return A flag indicating that the file is incompatible and should be removed and constracted from scratch.
 	 */
-	void CheckFile(const FString& Filename)
+	bool CheckFile(const FString& Filename)
 	{
 		// If we had resume data, check if this file might have been resumable
 		if (bHasResumeData)
@@ -369,25 +432,27 @@ public:
 				if (NewFileManifest && bFileExists)
 				{
 					const uint64 UnsignedDiskFileSize = DiskFileSize;
-					if (UnsignedDiskFileSize > 0 && UnsignedDiskFileSize <= NewFileManifest->FileSize)
-					{
-						FilesStarted.Add(Filename);
-					}
 					if (UnsignedDiskFileSize == NewFileManifest->FileSize)
 					{
-						FilesCompleted.Add(Filename);
+						FilesStage.Add(Filename, EFileStage::Complete);
 					}
-					if (UnsignedDiskFileSize > NewFileManifest->FileSize)
+					else if (UnsignedDiskFileSize > 0 && UnsignedDiskFileSize < NewFileManifest->FileSize)
 					{
-						FilesIncompatible.Add(Filename);
+						FilesStage.Add(Filename, EFileStage::Incomplete);
 					}
+					else if (UnsignedDiskFileSize > NewFileManifest->FileSize)
+					{
+						return true;
+					}
+					// If the file size is zero, we just treat it as EFileStage::New
 				}
 			}
 			else if (bFileExists)
 			{
-				FilesIncompatible.Add(Filename);
+				return true;
 			}
 		}
+		return false;
 	}
 };
 
@@ -473,12 +538,12 @@ class FChunkBackingStore : IConstructorChunkSource
 
 	void DumpFreeDiskSpans()
 	{
-		UE_LOGF(LogBuildPatchServices, Display, "Backing Store (Entries / Max): %d / %d", BackingStoreEntryCount, BackingStoreMaxEntries);
-		UE_LOGF(LogBuildPatchServices, Display, "Dumping Free Disk Spans...");		
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Backing Store (Entries / Max): %d / %d"), BackingStoreEntryCount, BackingStoreMaxEntries);
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Dumping Free Disk Spans..."));		
 
 		for (int32 FreeIndex = 0; FreeIndex < FreeDiskSpans.Num(); FreeIndex++)
 		{
-			UE_LOGF(LogBuildPatchServices, Display, "   %d/%d: %d - %d", FreeIndex, FreeDiskSpans.Num(), FreeDiskSpans[FreeIndex].StartEntryIndex, FreeDiskSpans[FreeIndex].EndEntryIndex);
+			UE_LOG(LogBuildPatchServices, Display, TEXT("   %d/%d: %d - %d"), FreeIndex, FreeDiskSpans.Num(), FreeDiskSpans[FreeIndex].StartEntryIndex, FreeDiskSpans[FreeIndex].EndEntryIndex);
 		}
 	}
 	// false means consistency failure
@@ -505,17 +570,17 @@ class FChunkBackingStore : IConstructorChunkSource
 
 			if (Span.Size() == 0)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "BackingStore FreeList Merge Fail: empty entry failed to get deleted");
+				UE_LOG(LogBuildPatchServices, Error, TEXT("BackingStore FreeList Merge Fail: empty entry failed to get deleted"));
 				bSuccess = false;
 			}
 			if (Span.EndEntryIndex > BackingStoreEntryCount)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "BackingStore FreeList Merge Fail: entry exceeds backing store size");
+				UE_LOG(LogBuildPatchServices, Error, TEXT("BackingStore FreeList Merge Fail: entry exceeds backing store size"));
 				bSuccess = false;
 			}
 			if (Span.StartEntryIndex > Span.EndEntryIndex)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "BackingStore FreeList Merge Fail: negative sized entry");
+				UE_LOG(LogBuildPatchServices, Error, TEXT("BackingStore FreeList Merge Fail: negative sized entry"));
 				bSuccess = false;
 			}
 
@@ -523,12 +588,12 @@ class FChunkBackingStore : IConstructorChunkSource
 			{
 				if (Span.StartEntryIndex == FreeDiskSpans[FreeIndex-1].EndEntryIndex)
 				{
-					UE_LOGF(LogBuildPatchServices, Error, "BackingStore FreeList Merge Fail: adjacent entries failed to merge");
+					UE_LOG(LogBuildPatchServices, Error, TEXT("BackingStore FreeList Merge Fail: adjacent entries failed to merge"));
 					bSuccess = false;
 				}
 				if (Span.StartEntryIndex < FreeDiskSpans[FreeIndex-1].EndEntryIndex)
 				{
-					UE_LOGF(LogBuildPatchServices, Error, "BackingStore FreeList Merge Fail: adjacent entries overlap or are out of order");
+					UE_LOG(LogBuildPatchServices, Error, TEXT("BackingStore FreeList Merge Fail: adjacent entries overlap or are out of order"));
 					bSuccess = false;
 				}
 			}
@@ -543,15 +608,15 @@ class FChunkBackingStore : IConstructorChunkSource
 			UsedEntryUsedBytes != BackingStoreUsedSpace ||
 			CurrentDiskLoad() - UsedEntryReservedBytes != FreeBytes)
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Disk Backing Store Consistency Fail:");
-			UE_LOGF(LogBuildPatchServices, Error, "Actual:");
-			UE_LOGF(LogBuildPatchServices, Error, "    ReservedBytes: %ls", *FormatNumber(UsedEntryReservedBytes));
-			UE_LOGF(LogBuildPatchServices, Error, "    WastedBytes: %ls", *FormatNumber(UsedEntryReservedBytes - UsedEntryUsedBytes));
-			UE_LOGF(LogBuildPatchServices, Error, "    FreeBytes: %ls", *FormatNumber(FreeBytes));
-			UE_LOGF(LogBuildPatchServices, Error, "Expected:");
-			UE_LOGF(LogBuildPatchServices, Error, "    ReservedBytes: %ls", *FormatNumber(BackingStoreUsedSpace + BackingStoreWastedSpace));
-			UE_LOGF(LogBuildPatchServices, Error, "    WastedBytes: %ls", *FormatNumber(BackingStoreWastedSpace));
-			UE_LOGF(LogBuildPatchServices, Error, "    FreeBytes: %ls", *FormatNumber(CurrentDiskLoad() - BackingStoreUsedSpace - BackingStoreWastedSpace));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Disk Backing Store Consistency Fail:"));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Actual:"));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    ReservedBytes: %s"), *FormatNumber(UsedEntryReservedBytes));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    WastedBytes: %s"), *FormatNumber(UsedEntryReservedBytes - UsedEntryUsedBytes));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    FreeBytes: %s"), *FormatNumber(FreeBytes));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Expected:"));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    ReservedBytes: %s"), *FormatNumber(BackingStoreUsedSpace + BackingStoreWastedSpace));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    WastedBytes: %s"), *FormatNumber(BackingStoreWastedSpace));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("    FreeBytes: %s"), *FormatNumber(CurrentDiskLoad() - BackingStoreUsedSpace - BackingStoreWastedSpace));
 			bSuccess = false;
 		}
 
@@ -577,7 +642,7 @@ class FChunkBackingStore : IConstructorChunkSource
 			return true;
 		}
 
-		UE_LOGF(LogBuildPatchServices, VeryVerbose, "Paging out: %ls", *WriteToString<40>(InGuid));
+		UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Paging out: %s"), *WriteToString<40>(InGuid));
 
 		uint32 EntriesRequired = Align(InChunk.ChunkSize, (1 << BitsPerEntry)) >> BitsPerEntry;
 
@@ -663,7 +728,7 @@ class FChunkBackingStore : IConstructorChunkSource
 		if (!UsedSpan.Hash.IsZero())
 		{
 			// Can't be paging out twice!
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency failure: Backing store used entry already existed for %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency failure: Backing store used entry already existed for %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 
@@ -691,13 +756,13 @@ class FChunkBackingStore : IConstructorChunkSource
 			TRACE_CPUPROFILER_EVENT_SCOPE(BSPO_Write);
 			if (!BackingStoreFileHandle->Seek(UsedSpan.Offset()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to seek disk backing store to %llu", UsedSpan.Offset());
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to seek disk backing store to %llu"), UsedSpan.Offset());
 				return false;
 			}
 
 			if (!BackingStoreFileHandle->Write(InChunk.ChunkData.GetData(), InChunk.ChunkData.Num()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %llu bytes to disk backing store at %llu", InChunk.ChunkData.Num(), UsedSpan.Offset());
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to write %llu bytes to disk backing store at %llu"), InChunk.ChunkData.Num(), UsedSpan.Offset());
 				return false;
 			}
 		}
@@ -715,7 +780,7 @@ class FChunkBackingStore : IConstructorChunkSource
 			Zeroes.AddZeroed(Wastage);
 			if (!BackingStoreFileHandle->Write(Zeroes.GetData(), Zeroes.Num()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %llu bytes of zeroes to disk backing store at %llu", Zeroes.Num(), UsedSpan.Offset());
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to write %llu bytes of zeroes to disk backing store at %llu"), Zeroes.Num(), UsedSpan.Offset());
 				return false;
 			}
 		}
@@ -822,7 +887,7 @@ class FChunkBackingStore : IConstructorChunkSource
 	{
 		if (InStoredChunk->LockCount == 0)
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Releasing memory entry that isn't locked! %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Releasing memory entry that isn't locked! %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 		else
@@ -846,7 +911,7 @@ public:
 
 		if (ParentConstructor->Configuration.bInstallToMemory)
 		{
-			UE_LOGF(LogBuildPatchServices, Display, "Disabling backing store due to InstallToMemory");
+			UE_LOG(LogBuildPatchServices, Display, TEXT("Disabling backing store due to InstallToMemory"));
 			bUseDiskOverflowStore = false;
 		}
 		
@@ -878,19 +943,19 @@ public:
 
 		if (bUseDiskOverflowStore)
 		{
-			IFileManager::Get().MakeDirectory(*InParentConstructor->Configuration.BackingStoreDirectory);
+			IFileManager::Get().MakeDirectory(*InParentConstructor->Configuration.BackingStoreDirectory, true);
 			BackingStoreFileHandle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*BackingStoreFileName, false, true));
 		}
 
 		if (!BackingStoreFileHandle)
 		{
 			// Prevent any pageouts.
-			UE_CLOGF(bUseDiskOverflowStore, LogBuildPatchServices, Warning, "Unable to open disk backing store at %ls", *BackingStoreFileName);
-			UE_LOGF(LogBuildPatchServices, Warning, "Disk backing store will be disabled");
+			UE_CLOG(bUseDiskOverflowStore, LogBuildPatchServices, Warning, TEXT("Unable to open disk backing store at %s"), *BackingStoreFileName);
+			UE_LOG(LogBuildPatchServices, Warning, TEXT("Disk backing store will be disabled"));
 			MaxDiskSpaceBytes = 0;
 		}
 
-		UE_LOGF(LogBuildPatchServices, Display, "DiskOverflowStore is: %ls - MaxSize = %ls, Additional Headroom = %ls", 
+		UE_LOG(LogBuildPatchServices, Display, TEXT("DiskOverflowStore is: %s - MaxSize = %s, Additional Headroom = %s"), 
 			BackingStoreFileHandle ? TEXT("Enabled") : TEXT("Disabled"),
 			*FormatNumber(MaxDiskSpaceBytes),
 			*FormatNumber(AdditionalDiskSpaceHeadroomBytes)
@@ -906,7 +971,7 @@ public:
 			const bool bLoadedStoreSize = GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkStoreMemorySize"), ChunkStoreMemorySizeChunks, GEngineIni);
 			if (bLoadedStoreSize)
 			{
-				UE_LOGF(LogBuildPatchServices, Warning, "Outdated memory size limitation found: ChunkStoreMemorySize. Assuming chunk size is 1MB, use ChunkStoreMemorySizeMB instead.");
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Outdated memory size limitation found: ChunkStoreMemorySize. Assuming chunk size is 1MB, use ChunkStoreMemorySizeMB instead."));
 				ChunkStoreMemoryLimit = (uint64)FMath::Max(ChunkStoreMemorySizeChunks, 0) << 20;
 			}
 
@@ -916,8 +981,8 @@ public:
 			const bool bLoadedInstallSize = GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("InstallChunkStoreMemorySize"), InstallChunkStoreMemorySizeChunks, GEngineIni);
 			if (bLoadedCloudSize || bLoadedInstallSize)
 			{
-				UE_LOGF(LogBuildPatchServices, Warning, "Outdated memory size limitations found: CloudChunkStoreMemorySize or InstallChunkStoreMemorySize. Assuming chunk size is 1MB.");
-				UE_LOGF(LogBuildPatchServices, Warning, "Use ChunkStoreMemorySizeMB and/or ChunkStoreMemoryHeadRoomMB.");
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Outdated memory size limitations found: CloudChunkStoreMemorySize or InstallChunkStoreMemorySize. Assuming chunk size is 1MB."));
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Use ChunkStoreMemorySizeMB and/or ChunkStoreMemoryHeadRoomMB."));
 				uint64 OldMemoryLimit = FMath::Max(CloudChunkStoreMemorySizeChunks + InstallChunkStoreMemorySizeChunks, 0);
 				OldMemoryLimit <<= 20;
 				ChunkStoreMemoryLimit = OldMemoryLimit;
@@ -955,7 +1020,7 @@ public:
 			}
 			else if (ChunkStoreMemoryHeadRoomMB < 500)
 			{
-				UE_LOGF(LogBuildPatchServices, Warning, "ChunkStoreMemoryHeadRoomMB too low (%d), using min (500)", ChunkStoreMemoryHeadRoomMB);
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("ChunkStoreMemoryHeadRoomMB too low (%d), using min (500)"), ChunkStoreMemoryHeadRoomMB);
 				ChunkStoreMemoryHeadRoomMB = 500;
 			}
 		}		
@@ -998,11 +1063,11 @@ public:
 
 		if (ChunkStoreMemoryLimit == ChunkStoreMemoryLimitDisabledSentinel)
 		{
-			UE_LOGF(LogBuildPatchServices, Display, "ChunkStoreMemoryLimits are disabled");
+			UE_LOG(LogBuildPatchServices, Display, TEXT("ChunkStoreMemoryLimits are disabled"));
 		}
 		else
 		{
-			UE_LOGF(LogBuildPatchServices, Display, "ChunkStoreMemoryLimits: %ls using headroom of %ls (%ls available memory, %ls used physical, %ls used virtual)", 
+			UE_LOG(LogBuildPatchServices, Display, TEXT("ChunkStoreMemoryLimits: %s using headroom of %s (%s available memory, %s used physical, %s used virtual)"), 
 				*FormatNumber(ChunkStoreMemoryLimit),
 				ChunkStoreMemoryHeadRoomMB >= 0 ? *FormatNumber((uint64)ChunkStoreMemoryHeadRoomMB << 20) : TEXT("<disabled>"),
 				*FormatNumber(AvailableMem),
@@ -1022,9 +1087,9 @@ public:
 			BackingStoreFileHandle.Reset(); // have to close the file before we try to delete it.
 			if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*BackingStoreFileName))
 			{
-				UE_LOGF(LogBuildPatchServices, Warning, "Unable to delete disk backing store: %ls", *BackingStoreFileName);
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Unable to delete disk backing store: %s"), *BackingStoreFileName);
 			}
-			UE_LOGF(LogBuildPatchServices, Verbose, "BackingStore Reads: %d Writes: %d", ReadCount, WriteCount);
+			UE_LOG(LogBuildPatchServices, Verbose, TEXT("BackingStore Reads: %d Writes: %d"), ReadCount, WriteCount);
 		}
 	}
 
@@ -1044,8 +1109,8 @@ public:
 		{
 			if (StoredChunk->bCommitted || StoredChunk->bBackedByDisk)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, 
-					"Consistency Failure: deserve memory entry that's uncommitted or paged out! %ls, paged out = %d committed = %d", 
+				UE_LOG(LogBuildPatchServices, Error, 
+					TEXT("Consistency Failure: deserve memory entry that's uncommitted or paged out! %s, paged out = %d committed = %d"), 
 					*WriteToString<40>(InGuid), StoredChunk->bBackedByDisk, StoredChunk->bCommitted);
 				return false;
 			}
@@ -1055,7 +1120,7 @@ public:
 		}
 		else
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Cleared memory entry that doesn't exist! %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Cleared memory entry that doesn't exist! %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 		return true;
@@ -1072,7 +1137,7 @@ public:
 		}
 		else
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Releasing memory entry that doesn't exist! %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Releasing memory entry that doesn't exist! %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 	}
@@ -1086,7 +1151,7 @@ public:
 		{
 			if (StoredChunk->bCommitted)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Committing memory entry that is already committed! %ls", *WriteToString<40>(InGuid));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Committing memory entry that is already committed! %s"), *WriteToString<40>(InGuid));
 				return false;
 			}
 			StoredChunk->bCommitted = true;
@@ -1094,7 +1159,7 @@ public:
 		}
 		else
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Committed memory entry that doesn't exist! %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Committed memory entry that doesn't exist! %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 	}
@@ -1106,7 +1171,7 @@ public:
 		FStoredChunk* StoredChunk = StoredChunks.Find(InGuid);
 		if (!StoredChunk)
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: locking memory entry that doesn't exist! %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: locking memory entry that doesn't exist! %s"), *WriteToString<40>(InGuid));
 			return false;
 		}
 		else
@@ -1200,7 +1265,7 @@ public:
 		//
 		if (StoredChunk.ChunkData.Num())
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency failure: Reserving read space for a chunk already in memory: %ls", *WriteToString<40>(InGuid));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency failure: Reserving read space for a chunk already in memory: %s"), *WriteToString<40>(InGuid));
 			return FMutableMemoryView();
 		}
 		else
@@ -1251,7 +1316,7 @@ public:
 
 			if (Chunk->LockCount)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Retiring memory entry with lock count! %ls %d", *WriteToString<40>(ToDelete), Chunk->LockCount);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Retiring memory entry with lock count! %s %d"), *WriteToString<40>(ToDelete), Chunk->LockCount);
 				return false;
 			}
 			
@@ -1259,7 +1324,7 @@ public:
 			{
 				if (!Chunk->bCommitted)
 				{
-					UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Retiring memory entry that never got committed! %ls", *WriteToString<40>(ToDelete));
+					UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Retiring memory entry that never got committed! %s"), *WriteToString<40>(ToDelete));
 					return false;
 				}
 
@@ -1291,7 +1356,7 @@ public:
 
 		if (bSuccess && !StoredChunk->bBackedByDisk)
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Trying to page in a chunk that isn't paged out! %ls", *WriteToString<40>(DataId));
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Trying to page in a chunk that isn't paged out! %s"), *WriteToString<40>(DataId));
 			bSuccess = false;
 		}
 
@@ -1301,7 +1366,7 @@ public:
 			UsedEntry = UsedDiskSpans.Find(DataId);
 			if (!UsedEntry)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Backing store entry not found for paged out chunk! %ls", *WriteToString<40>(DataId));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Backing store entry not found for paged out chunk! %s"), *WriteToString<40>(DataId));
 				bSuccess = false;
 			}
 		}
@@ -1312,7 +1377,7 @@ public:
 			BackingStoreFileHandle->Seek(UsedEntry->Offset());
 			if (!BackingStoreFileHandle->Read((uint8*)DestinationBuffer.GetData(), DestinationBuffer.GetSize()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Backing store page-in failed read! %ls", *WriteToString<40>(DataId));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Backing store page-in failed read! %s"), *WriteToString<40>(DataId));
 				bSuccess = false;
 			}
 		}
@@ -1322,7 +1387,7 @@ public:
 			TRACE_CPUPROFILER_EVENT_SCOPE(BSR_Hash);
 			if (FXxHash64::HashBuffer(DestinationBuffer) != UsedEntry->Hash)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Consistency Failure: Backing store page-in failed hash check! %ls", *WriteToString<40>(DataId));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency Failure: Backing store page-in failed hash check! %s"), *WriteToString<40>(DataId));
 				bSuccess = false;
 			}
 		}
@@ -1348,7 +1413,7 @@ public:
 		{
 			if (Chunk.Value.LockCount)
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Chunk %ls locked with count %d after %ls!", *WriteToString<40>(Chunk.Key), Chunk.Value.LockCount, bIsHarvest ? TEXT("harvest") : TEXT("file completion"));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Chunk %s locked with count %d after %s!"), *WriteToString<40>(Chunk.Key), Chunk.Value.LockCount, bIsHarvest ? TEXT("harvest") : TEXT("file completion"));
 				bSuccess = false;
 			}
 		}
@@ -1409,7 +1474,7 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	bStallWhenFileSystemThrottled = bCVarStallWhenFileSystemThrottled;
 	if (Configuration.StallWhenFileSystemThrottled.IsSet())
 	{
-		UE_LOGF(LogBuildPatchServices, Display, "Overridding StallWhenFileSystemThrottled to: %d, cvar was %d", Configuration.StallWhenFileSystemThrottled.GetValue(), bStallWhenFileSystemThrottled);
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Overridding StallWhenFileSystemThrottled to: %d, cvar was %d"), Configuration.StallWhenFileSystemThrottled.GetValue(), bStallWhenFileSystemThrottled);
 		bStallWhenFileSystemThrottled = Configuration.StallWhenFileSystemThrottled.GetValue();
 	}
 
@@ -1440,11 +1505,19 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 		// we guarantee a 1:1 mapping with the arrays we are filling here so we use invalid data for those
 		// slots (which won't get used).
 		// Maybe we should fail immediately? Need to review whether we can fail in the constructor or we need
-		// to delay until Run().		
+		// to delay until Run().
 		if (FileManifest)
 		{
+			if (Configuration.bUseSHA1StageFilenames)
+			{
+				FBuildPatchUtils::SHAToBase32(FileManifest->SHA1Hash, FileToConstruct.StagingFilename);
+			}
+			else
+			{
+				FileToConstruct.StagingFilename = FileToConstructName;
+			}
 			TotalJobSize += FileManifest->FileSize;
-		
+
 			// We will be advancing the chunk reference tracker by this many chunks.
 			int32 AdvanceCount = FileManifest->ChunkParts.Num();
 			CurrentPosition += AdvanceCount;
@@ -1521,7 +1594,7 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 
 				if (FileToConstruct.LatestDependentInstallSource >= 0)
 				{
-					UE_LOGF(LogBuildPatchServices, Display, "File: %ls can't start until %ls finishes", 
+					UE_LOG(LogBuildPatchServices, Display, TEXT("File: %s can't start until %s finishes"), 
 						*Configuration.ConstructList[FileConstructIndex],
 						*Configuration.ConstructList[FileToConstruct.LatestDependentInstallSource]);
 				}
@@ -1544,13 +1617,13 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	bool bSpawnAdditionalIOThreads = Configuration.bDefaultSpawnAdditionalIOThreads;
 	if (GConfig->GetBool(TEXT("Portal.BuildPatch"), TEXT("ConstructorSpawnAdditionalIOThreads"), bSpawnAdditionalIOThreads, GEngineIni))
 	{
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got INI ConstructorSpawnAdditionalIOThreads = %d", bSpawnAdditionalIOThreads);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got INI ConstructorSpawnAdditionalIOThreads = %d"), bSpawnAdditionalIOThreads);
 	}
 
 	if (Configuration.SpawnAdditionalIOThreads.IsSet())
 	{
 		bSpawnAdditionalIOThreads = Configuration.SpawnAdditionalIOThreads.Get(bSpawnAdditionalIOThreads);
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got override ConstructorSpawnAdditionalIOThreads = %d", bSpawnAdditionalIOThreads);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got override ConstructorSpawnAdditionalIOThreads = %d"), bSpawnAdditionalIOThreads);
 	}
 
 	// For now we have to strictly assign jobs to threads so that we don't accidentally
@@ -1600,7 +1673,6 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 
 		Threads[ThreadIndex]->RunTask([this, ThreadIndex]() { GenericThreadFn(ThreadIndex); });
 	}
-
 }
 
 FBuildPatchFileConstructor::~FBuildPatchFileConstructor()
@@ -1640,7 +1712,7 @@ void FBuildPatchFileConstructor::Abort()
 {
 	bool bAlreadyAborted = bShouldAbort.AtomicSet(true);
 
-	UE_LOGF(LogBuildPatchServices, Verbose, "Issuing abort (previously aborted: %d)", bAlreadyAborted)
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Issuing abort (previously aborted: %d)"), bAlreadyAborted)
 
 	if (bAlreadyAborted)
 	{
@@ -1671,7 +1743,7 @@ void FBuildPatchFileConstructor::SetChunkLocation(const FGuid& InGuid, EConstruc
 	EConstructorChunkLocation* Location = ChunkLocations.Find(InGuid);
 	if (!Location)
 	{
-		UE_LOGF(LogBuildPatchServices, Error, "Consistency failure: setting chunk location for non existent chunk %ls", *WriteToString<40>(InGuid));
+		UE_LOG(LogBuildPatchServices, Error, TEXT("Consistency failure: setting chunk location for non existent chunk %s"), *WriteToString<40>(InGuid));
 	}
 	else
 	{
@@ -1680,7 +1752,7 @@ void FBuildPatchFileConstructor::SetChunkLocation(const FGuid& InGuid, EConstruc
 		{
 			uint64 ChunkSize = Configuration.ManifestSet->GetDownloadSize(InGuid);
 
-			UE_LOGF(LogBuildPatchServices, VeryVerbose, "Migrating chunk to cloud: %ls, %llu bytes", *WriteToString<40>(InGuid), ChunkSize);
+			UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Migrating chunk to cloud: %s, %llu bytes"), *WriteToString<40>(InGuid), ChunkSize);
 
 			DownloadRequirement += ChunkSize;
 			CloudSource->PostRequiredByteCount(DownloadRequirement);
@@ -1720,35 +1792,25 @@ void FBuildPatchFileConstructor::QueueGenericThreadTask(int32 ThreadIndex, ICons
 
 void FBuildPatchFileConstructor::GenericThreadFn(int32 ThreadIndex)
 {
-	for (;;)
+	bool bLastShouldAbort = false;
+	do
 	{
 		ThreadWakeups[ThreadIndex]->Wait();
 
 		TArray<IConstructorChunkSource::FRequestProcessFn> GrabbedJobs;
-		
 		{
-			ThreadJobPostingLocks[ThreadIndex].Lock();
+			const UE::TScopeLock Lock(ThreadJobPostingLocks[ThreadIndex]);
 			GrabbedJobs = MoveTemp(ThreadJobPostings[ThreadIndex]);
-			ThreadJobPostingLocks[ThreadIndex].Unlock();
 		}
 
-		if (bShouldAbort)
+		bLastShouldAbort = bShouldAbort;
+		for (const IConstructorChunkSource::FRequestProcessFn& Job : GrabbedJobs)
 		{
-			for (IConstructorChunkSource::FRequestProcessFn& AbortJob : GrabbedJobs)
-			{
-				AbortJob(true);
-			}
-			WakeUpDispatchThreadEvent->Trigger();
-			break;
-		}
-
-		for (IConstructorChunkSource::FRequestProcessFn& Job : GrabbedJobs)
-		{
-			Job(false);
+			Job(bLastShouldAbort);
 		}
 
 		WakeUpDispatchThreadEvent->Trigger();
-	}
+	} while (!bLastShouldAbort);
 
 	ThreadCompleteEvents[ThreadIndex]->Trigger();
 }
@@ -1780,7 +1842,7 @@ void FBuildPatchFileConstructor::ChunkHarvestCompletedFn(const FGuid& Guid, bool
 
 bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& InstallationDirectory, const FString& FilenameInManifest)
 {
-	UE_LOGF(LogBuildPatchServices, Verbose, "Harvesting source: %ls / %ls", *InstallationDirectory, *FilenameInManifest);
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Harvesting source: %s / %s"), *InstallationDirectory, *FilenameInManifest);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Harvest);
 	// We need to grab any chunks from install sources that are no longer available.
@@ -1802,6 +1864,7 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 	{
 		FRWScopeLock ChunkLock(ChunkLocationsLock, SLT_ReadOnly);
 
+		
 		int32 CurrentUsageIndex = ChunkReferenceTracker->GetCurrentUsageIndex();
 		for (const FGuid& FileChunk : FileChunks)
 		{
@@ -1819,14 +1882,14 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 					continue;
 				}
 
-				int32 ChunkSize = Configuration.ManifestSet->GetChunkInfo(FileChunk)->WindowSize;
+				int32 ChunkSize = Configuration.ManifestSet->GetChunkInfo(FileChunk)->DataSizeUncompressed;
 
 				ChunksFromFileWeNeed.Add({FileChunk, LastUsageIndex, NextUsageIndex, ChunkSize});
 			}
 		}
 	}
 
-	UE_LOGF(LogBuildPatchServices, Verbose, "    Chunks Needed: %d", ChunksFromFileWeNeed.Num());
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("    Chunks Needed: %d"), ChunksFromFileWeNeed.Num());
 	if (ChunksFromFileWeNeed.Num() == 0)
 	{
 		return true;
@@ -1865,7 +1928,7 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 		FChunkHarvestContext ChunkHarvestContext;
 		ChunkHarvestContext.HarvestsCompleteLock.Lock();
 		ChunkHarvestContext.PendingHarvestRequests.store(ChunkEndIndex - ChunkIndex, std::memory_order_release);
-		UE_LOGF(LogBuildPatchServices, Verbose, "    Harvesting %d chunks", ChunkEndIndex - ChunkIndex);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("    Harvesting %d chunks"), ChunkEndIndex - ChunkIndex);
 		for (int32 DispatchIndex = ChunkIndex; DispatchIndex < ChunkEndIndex; DispatchIndex++)
 		{
 			FNeededChunk& Chunk = ChunksFromFileWeNeed[DispatchIndex];
@@ -1890,9 +1953,9 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 		// The read is synchronous but the verification is not, so we still need to do the wait.
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HarvestWait);
-			UE_LOGF(LogBuildPatchServices, Verbose, "    Waiting...");
+			UE_LOG(LogBuildPatchServices, Verbose, TEXT("    Waiting..."));
 			ChunkHarvestContext.HarvestsCompleteLock.Lock();
-			UE_LOGF(LogBuildPatchServices, Verbose, "    Done.");
+			UE_LOG(LogBuildPatchServices, Verbose, TEXT("    Done."));
 		}
 
 		if (bHarvestSuccess)
@@ -1952,7 +2015,7 @@ void FBuildPatchFileConstructor::Run()
 	for (const TPair<FGuid, EConstructorChunkLocation>& ChunkLocation : ChunkLocations)
 	{
 		FChunkInfo const* ChunkInfo = Configuration.ManifestSet->GetChunkInfo(ChunkLocation.Key);
-		WindowSizes.FindOrAdd(ChunkInfo->WindowSize)++;
+		WindowSizes.FindOrAdd(ChunkInfo->DataSizeUncompressed)++;
 
 		if (ChunkLocation.Value == EConstructorChunkLocation::Cloud)
 		{
@@ -1975,11 +2038,11 @@ void FBuildPatchFileConstructor::Run()
 
 		if (ExpectedChunkSize)
 		{
-			UE_LOGF(LogBuildPatchServices, Log, "Expected chunk size: %d count %d", ExpectedChunkSize, LargestWindowCount);
+			UE_LOG(LogBuildPatchServices, Log, TEXT("Expected chunk size: %d count %d"), ExpectedChunkSize, LargestWindowCount);
 		}
 		else
 		{
-			UE_LOGF(LogBuildPatchServices, Log, "Can't find largest chunk size, using 1MB");
+			UE_LOG(LogBuildPatchServices, Log, TEXT("Can't find largest chunk size, using 1MB"));
 			ExpectedChunkSize = 1 << 20;
 		}
 	}
@@ -1992,14 +2055,14 @@ void FBuildPatchFileConstructor::Run()
 		int64 DisableResumeBelowBytes = ((int64)Configuration.DisableResumeBelowMB.Get(CVarDisableResumeBelowMB)) << 20;
 		if (DisableResumeBelowBytes > TotalJobSize)
 		{
-			UE_LOGF(LogBuildPatchServices, Log, "Disabling resume: JobSize = %ls, Disable = %ls, from %ls", *FormatNumber(TotalJobSize), *FormatNumber(DisableResumeBelowBytes), Configuration.DisableResumeBelowMB.IsSet() ? TEXT("config") : TEXT("cvar"));
+			UE_LOG(LogBuildPatchServices, Log, TEXT("Disabling resume: JobSize = %s, Disable = %s, from %s"), *FormatNumber(TotalJobSize), *FormatNumber(DisableResumeBelowBytes), Configuration.DisableResumeBelowMB.IsSet() ? TEXT("config") : TEXT("cvar"));
 			bResumeEnabled = false;
 		}
 	}
 
 	if (Configuration.bInstallToMemory)
 	{
-		UE_LOGF(LogBuildPatchServices, Log, "Disabling resume: install to memory");
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Disabling resume: install to memory"));
 		bResumeEnabled = false;
 	}
 
@@ -2021,26 +2084,35 @@ void FBuildPatchFileConstructor::Run()
 
 		ResumeData.InitResume();
 
-		// Remove incompatible files
+		// Check the stage of resumed files and remove any incompatible files.
 		if (ResumeData.bHasResumeData)
 		{
-			for (const FString& FileToConstruct : Configuration.ConstructList)
+			if (!Configuration.bUseSHA1StageFilenames)
 			{
-				ResumeData.CheckFile(FileToConstruct);
-				const bool bFileIncompatible = ResumeData.FilesIncompatible.Contains(FileToConstruct);
-				if (bFileIncompatible)
+				for (const FString& FileToConstruct : Configuration.ConstructList)
 				{
-					GLog->Logf(TEXT("FBuildPatchFileConstructor: Deleting incompatible stage file %s"), *FileToConstruct);
-					FileSystem->DeleteFile(*(Configuration.StagingDirectory / FileToConstruct));
+					const bool bFileIncompatible = ResumeData.CheckFile(FileToConstruct);
+					if (bFileIncompatible)
+					{
+						UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("Deleting incompatible stage file %s"), *FileToConstruct);
+						FileSystem->DeleteFile(*(Configuration.StagingDirectory / FileToConstruct));
+					}
 				}
 			}
 
 			if (Configuration.bConstructInMemory)
 			{
-				UE_LOGF(LogBuildPatchServices, Log, "Emptying Resume Data FilesStarted: construct in memory");
-				ResumeData.FilesStarted.Empty();
+				UE_LOG(LogBuildPatchServices, Log, TEXT("Removing incomplete entries from resume data: construct in memory"));
+				ResumeData.FilesStage = ResumeData.FilesStage.FilterByPredicate([](const TPair<FString, EFileStage>& Entry) { return Entry.Value != EFileStage::Incomplete; });
 			}
 
+			// Uninstall should not have any files to construct
+			const bool bIsUninstall = Configuration.ConstructList.IsEmpty();
+			if (!bIsUninstall)
+			{
+				// For uninstall, we will remove staged files at an upper level
+				RemoveUnnecessaryStagedFiles(Configuration.StagingDirectory);
+			}
 		}
 
 		// Save for started versions
@@ -2062,6 +2134,12 @@ void FBuildPatchFileConstructor::Run()
 	{
 		FileConstructorStat->OnResumeCompleted();
 	}
+
+	if (InstallerError->HasError() == false)
+	{
+		ResumeData.RemoveResumeData();
+	}
+
 	FileConstructorStat->OnConstructionCompleted();
 }
 
@@ -2075,9 +2153,19 @@ uint64 FBuildPatchFileConstructor::GetAvailableDiskSpace()
 	return AvailableDiskSpace.load(std::memory_order_relaxed);
 }
 
+bool FBuildPatchFileConstructor::HasCorruptFiles() const
+{
+	return !CorruptFiles.IsEmpty();
+}
+
 FBuildPatchFileConstructor::FOnBeforeDeleteFile& FBuildPatchFileConstructor::OnBeforeDeleteFile()
 {
 	return BeforeDeleteFileEvent;
+}
+
+FBuildPatchFileConstructor::FOnFileIsStaged& FBuildPatchFileConstructor::OnFileIsStaged()
+{
+	return FileIsStagedEvent;
 }
 
 void FBuildPatchFileConstructor::CountBytesProcessed( const int64& ByteCount )
@@ -2111,6 +2199,9 @@ uint64 FBuildPatchFileConstructor::CalculateInProgressDiskSpaceRequired(const FF
 {
 	if (Configuration.InstallMode == EInstallMode::DestructiveInstall)
 	{
+		TSet<FString> MissedCurrentFiles; // Files that were not installed, possibly due to filtering by tags.
+		Configuration.ManifestSet->GetMissedFiles(Configuration.InstallDirectory, MissedCurrentFiles);
+
 		// The simplest method will be to run through each high level file operation, tracking peak disk usage delta.
 
 		// We know we need enough space to finish writing this file
@@ -2149,8 +2240,8 @@ uint64 FBuildPatchFileConstructor::CalculateInProgressDiskSpaceRequired(const FF
 			{
 				DiskSpaceDeltaPeak = DiskSpaceDelta;
 			}
-			// Then we can remove the current existing file.
-			if (OldFileManifest)
+			// Then we can remove the currently existing file if it was previously created.
+			if (OldFileManifest && !MissedCurrentFiles.Contains(Configuration.ConstructList[ConstructionIndex]))
 			{
 				DiskSpaceDelta -= OldFileManifest->FileSize;
 			}
@@ -2166,19 +2257,15 @@ uint64 FBuildPatchFileConstructor::CalculateInProgressDiskSpaceRequired(const FF
 	}
 }
 
-uint64 FBuildPatchFileConstructor::CalculateDiskSpaceRequirementsWithDeleteDuringInstall()
+uint64 FBuildPatchFileConstructor::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(int64 InProgressFileSize)
 {
-	if (ChunkDbSource == nullptr)
-	{
-		// invalid use.
-		return 0;
-	}
+	checkf(ChunkDbSource, TEXT("CalculateDiskSpaceRequirementsWithDeleteDuringInstall can't be called without valid ChunkDbSource"));
 
 	// These are the sizes at after each file that we _started_ with. This is the size after retirement for the
 	// file at those positions.
 	TArray<uint64> ChunkDbSizesAtPosition;
-	uint64 TotalChunkDbSize = ChunkDbSource->GetChunkDbSizesAtIndexes(FileCompletionPositions, ChunkDbSizesAtPosition);
-
+	ChunkDbSizesAtPosition.Reserve(FileCompletionPositions.Num());
+	const uint64 TotalChunkDbSize = ChunkDbSource->GetChunkDbSizesAtIndexes(FileCompletionPositions, ChunkDbSizesAtPosition);
 	// Strip off the files we've completed.
 	int32 CompletedFileCount = NextIndexToConstruct.load(std::memory_order_acquire);
 
@@ -2188,12 +2275,12 @@ uint64 FBuildPatchFileConstructor::CalculateDiskSpaceRequirementsWithDeleteDurin
 	{
 		CompletedFileCount--;
 	}
-
-	uint64 MaxDiskSize = FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
-		Configuration.ConstructList, CompletedFileCount, Configuration.ManifestSet, ChunkDbSizesAtPosition, TotalChunkDbSize);
+	const uint64 MaxDiskSize = FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
+		Configuration.ConstructList, CompletedFileCount, InProgressFileSize, Configuration.ManifestSet, ChunkDbSizesAtPosition,
+		Configuration.InstallDirectory, Configuration.InstallMode);
 
 	// Strip off the data we already have on disk.
-	uint64 PostDlSize = 0;
+	uint64 PostDlSize = 0; // Zero means no additional free space is needed for action, as it will be freed by removing chunks.
 	if (MaxDiskSize > TotalChunkDbSize)
 	{
 		PostDlSize = MaxDiskSize - TotalChunkDbSize;
@@ -2278,6 +2365,9 @@ struct FBatchState
 
 	// Set by the completing threads when the batch is done.
 	std::atomic<bool> bIsFinished = true;
+
+	// Number of chunk parts remaining in the tracker at the moment of batch read completion.
+	std::atomic<int32> RemainingChunkCount = TNumericLimits<int32>::Max();
 	
 	FBatchState()
 	{
@@ -2372,7 +2462,7 @@ void FBuildPatchFileConstructor::RequestCompletedFn(const FGuid& Guid, bool bAbo
 			Request->File->Progress += TotalToDestinationBuffer;
 			Request->File->ProgressLock.Unlock();
 		}
-		
+		Request->Batch->RemainingChunkCount.store(RemainingChunkCount, std::memory_order_relaxed);
 		if (Request->Batch->PendingRequestCount.fetch_add(-1, std::memory_order_relaxed) == 1)
 		{
 			Request->Batch->bIsFinished.store(true, std::memory_order_release);
@@ -2403,7 +2493,7 @@ IConstructorChunkSource::FRequestProcessFn FBuildPatchFileConstructor::CreateWri
 			uint64 AvailableBytes = FileSystem->GetAllowedBytesToWriteThrottledStorage(*File->GetArchiveName());
 			while (WriteBuffer.GetSize() > AvailableBytes)
 			{
-				UE_LOGF(LogBuildPatchServices, Display, "Avaliable write bytes to write throttled storage exhausted (%ls).  Sleeping %ds.  Bytes needed: %llu, bytes available: %llu"
+				UE_LOG(LogBuildPatchServices, Display, TEXT("Avaliable write bytes to write throttled storage exhausted (%s).  Sleeping %ds.  Bytes needed: %llu, bytes available: %llu")
 					, *File->GetArchiveName(), SleepTimeWhenFileSystemThrottledSeconds, WriteBuffer.GetSize(), AvailableBytes);
 				FPlatformProcess::Sleep(SleepTimeWhenFileSystemThrottledSeconds);
 				AvailableBytes = FileSystem->GetAllowedBytesToWriteThrottledStorage(*File->GetArchiveName());
@@ -2426,6 +2516,8 @@ IConstructorChunkSource::FRequestProcessFn FBuildPatchFileConstructor::CreateWri
 
 		ActivityRecord.Size = WriteBuffer.GetSize();
 		ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+		FileConstructorHelpers::LogLowRWDurationTime(ActivityRecord, TEXT("Write"));
+
 		FileConstructorStat->OnAfterWrite(ActivityRecord);
 		
 		Batch->bIsFinished.store(true, std::memory_order_release);
@@ -2443,7 +2535,7 @@ void FBuildPatchFileConstructor::CompleteReadBatch(const FFileManifest& FileMani
 		Batch.Error = EConstructionError::MissingChunk;
 	}
 
-	UE_LOGF(LogBuildPatchServices, Verbose, "Completing ReadBatch: %d", Batch.BatchId);
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Completing ReadBatch: %d"), Batch.BatchId);
 
 	// We have to copy the memory source chunks after the reads are done
 	// because if we have two buffer's reads queued, the first one could be
@@ -2515,6 +2607,7 @@ void FBuildPatchFileConstructor::CompleteReadBatch(const FFileManifest& FileMani
 				Batch.ErrorContextGuid = FileManifest.ChunkParts[Batch.StartChunkPartIndex + i].Guid;
 			}
 		}
+		RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
 	}
 
 	if (Batch.Error == EConstructionError::None)
@@ -2554,7 +2647,7 @@ void FBuildPatchFileConstructor::StartReadBatch(FFileConstructionState& CurrentF
 			FRequestInfo& Request = Batch.Requests.FindOrAdd(ChunkPart.Guid);
 			Request.Guid = ChunkPart.Guid;
 			Request.Batch = &Batch;
-			Request.ChunkSize = Configuration.ManifestSet->GetChunkInfo(ChunkPart.Guid)->WindowSize;
+			Request.ChunkSize = Configuration.ManifestSet->GetChunkInfo(ChunkPart.Guid)->DataSizeUncompressed;
 			Request.File = &CurrentFile;
 			Request.ChunkIndexInFile = EndChunkIdx;
 			
@@ -2700,15 +2793,110 @@ void FBuildPatchFileConstructor::StartReadBatch(FFileConstructionState& CurrentF
 				IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateRaw(this, &FBuildPatchFileConstructor::RequestCompletedFn));
 						
 			QueueGenericThreadTask(ThreadAssignments[ChunkLocation], MoveTemp(RequestProcess));
+
+			if (ThisChunkSource == ChunkDbSource)
+			{
+				IConstructorChunkSource::FRequestProcessFn TruncateTask = [this](bool bIsAborted) {
+					if (!bIsAborted)
+					{
+						ChunkDbSource->TryTruncateFiles(RemainingChunkCount);
+					}
+				};
+				// Execute the truncating on the same thread that reads chunks from chunkdb to make archive access lock-free.
+				QueueGenericThreadTask(ThreadAssignments[ChunkLocation], MoveTemp(TruncateTask));
+
+			}
 		}
 	}
 
 	CurrentFile.NextChunkPartToRead = EndChunkIdx;
 }
 
+
+void FBuildPatchFileConstructor::StartTruncateChunkDbForCompletedBatch(const FBatchState& Batch)
+{
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Starting async truncating request"));
+	checkf(Batch.bIsWriting && Batch.bIsFinished || Batch.bIsEmptyFileSentinel, TEXT("Batch must be finished or be an empty file sentinel before truncating chunkdb"));
+	for (const TPair<FGuid, FRequestInfo>& RequestPair : Batch.Requests)
+	{
+		const FRequestInfo& Request = RequestPair.Value;
+		if (Request.bSourceIsMemoryStore)
+		{
+			// Doesn't make sense to continue for data cached in memory.
+			continue;
+		}
+
+		const EConstructorChunkLocation* ChunkLocationPtr = ChunkLocations.Find(Request.Guid);
+		if (ChunkLocationPtr == nullptr)
+		{
+			continue;
+		}
+
+		EConstructorChunkLocation ChunkLocation = *ChunkLocationPtr;
+		if (*ChunkLocationPtr != EConstructorChunkLocation::ChunkDb)
+		{
+			continue; // Only chunk db sources can be truncated.
+		}
+
+
+		IConstructorChunkSource::FRequestProcessFn TruncateTask = [this, BatchRemainingChunkCount = Batch.RemainingChunkCount.load(std::memory_order_acquire)](bool bIsAborted) {
+			if (!bIsAborted)
+			{
+				ChunkDbSource->TryTruncateFiles(BatchRemainingChunkCount);
+			}
+		};
+		// Execute the truncating on the same thread that reads chunks from chunkdb to make archive access lock-free.
+		QueueGenericThreadTask(ThreadAssignments[ChunkLocation], MoveTemp(TruncateTask));
+	}
+}
+
 void FBuildPatchFileConstructor::WakeUpDispatch()
 {
 	WakeUpDispatchThreadEvent->Trigger();
+}
+
+EFileStage FBuildPatchFileConstructor::GetFileStage(const FFileConstructionState& CurrentFile, const FResumeData& ResumeData) const
+{
+	if (!CurrentFile.bSuccess)
+	{
+		return EFileStage::Unknown;
+	}
+
+	if (Configuration.bUseSHA1StageFilenames)
+	{
+		// We have to check file existence here
+		int64 DiskFileSize;
+		if (const bool bFileExists = FileSystem->GetFileSize(*CurrentFile.NewFilename, DiskFileSize))
+		{
+			const uint64 UnsignedDiskFileSize = DiskFileSize;
+			if (UnsignedDiskFileSize == CurrentFile.FileManifest->FileSize)
+			{
+				return EFileStage::Complete;
+			}
+			
+			if (UnsignedDiskFileSize > 0 && UnsignedDiskFileSize < CurrentFile.FileManifest->FileSize) // we only want to resume if the file hasn't been completed.
+			{
+				return EFileStage::Incomplete;
+			}
+			
+			if (UnsignedDiskFileSize > CurrentFile.FileManifest->FileSize)
+			{
+				UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("Deleting incompatible stage file %s (%s)"), *CurrentFile.BuildFilename, *CurrentFile.NewFilename);
+				FileSystem->DeleteFile(*CurrentFile.NewFilename);
+			}
+			// A zero-size file is treated as EFileStage::New.
+		}
+	}
+	else if(const EFileStage * StagePtr = ResumeData.FilesStage.Find(CurrentFile.BuildFilename))
+	{
+		// Can only be EFileStage::Complete or EFileStage::Incomplete.
+		const EFileStage Stage = *StagePtr; // Avoid SA C6269
+		ensure((Stage == EFileStage::Complete) || (Stage == EFileStage::Incomplete));
+		return Stage;
+	}
+
+	// Treat the file as new.
+	return EFileStage::New;
 }
 
 void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, const FResumeData& ResumeData)
@@ -2718,17 +2906,13 @@ void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, c
 		return;
 	}
 
-	const int64 FileSize = CurrentFile.FileManifest->FileSize;
-
-	// Check resume status for this file.
-	const bool bFilePreviouslyComplete = ResumeData.FilesCompleted.Contains(CurrentFile.BuildFilename);	
-
 	// Construct or skip the file.
-	if (bFilePreviouslyComplete)
+	if (CurrentFile.Stage == EFileStage::Complete)
 	{
+		const int64 FileSize = CurrentFile.FileManifest->FileSize;
 		CountBytesProcessed(FileSize);
 
-		UE_LOGF(LogBuildPatchServices, Display, "Skipping completed file %ls", *CurrentFile.BuildFilename);
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Skipping completed file %s"), *CurrentFile.BuildFilename);
 		// Go through each chunk part, and dereference it from the reference tracker.
 		for (const FChunkPart& ChunkPart : CurrentFile.FileManifest->ChunkParts)
 		{
@@ -2739,26 +2923,26 @@ void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, c
 				break;
 			}
 		}
+		RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
 
-		CurrentFile.bSkippedConstruction = true;
+		// Can't skip if we are failing.
+		CurrentFile.bSkippedConstruction = CurrentFile.bSuccess;
 		return;
 	}
 
-	if (!CurrentFile.bSuccess &&
+	if (CurrentFile.bSuccess &&
 		!CurrentFile.FileManifest->SymlinkTarget.IsEmpty())
 	{
-#if PLATFORM_MAC
-		CurrentFile.bSuccess = true;
-		if (!Configuration.bInstallToMemory && !Configuration.bConstructInMemory)
+		// Symlinks are handled separately from file construction
+		if (Configuration.bRejectSymlinks)
 		{
-			CurrentFile.bSuccess = symlink(TCHAR_TO_UTF8(*CurrentFile.FileManifest->SymlinkTarget), TCHAR_TO_UTF8(*CurrentFile.NewFilename)) == 0;
+			CurrentFile.bSuccess = false;
+			CurrentFile.ConstructionError = EConstructionError::InvalidSymlink;
 		}
-		CurrentFile.bSkippedConstruction = true;
-#else
-		const bool bSymlinkNotImplemented = false;
-		check(bSymlinkNotImplemented);
-		CurrentFile.bSuccess = false;
-#endif
+
+		// Can't skip if we are failing.
+		CurrentFile.bSkippedConstruction = CurrentFile.bSuccess;
+		return;
 	}
 
 	if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
@@ -2785,42 +2969,44 @@ bool FBuildPatchFileConstructor::HandleInitialDiskSizeCheck(const FFileManifest&
 	{
 		bInitialDiskSizeCheck = true;
 
+		if (Configuration.bInstallToMemory || Configuration.bSkipInitialDiskSizeCheck)
+		{
+			UE_LOG(LogBuildPatchServices, Log, TEXT("Initial Disk Size check skipped due to the flags: bInstallToMemory: %s, bSkipInitialDiskSizeCheck: %s"), *LexToString(Configuration.bInstallToMemory), *LexToString(Configuration.bSkipInitialDiskSizeCheck));
+			return true;
+		}
+
 		// Normal operation can just use the classic calculation
-		uint64 LocalDiskSpaceRequired = CalculateInProgressDiskSpaceRequired(FileManifest, StartPosition);
+		uint64 LocalDiskSpaceRequired = 0;
 
 		// If we are delete-during-install this gets more complicated because we'll be freeing up
 		// space as we add.
-		if (Configuration.bDeleteChunkDBFilesAfterUse)
+		if (Configuration.bDeleteChunkDBFilesAfterUse && ChunkDbSource)
 		{
-			LocalDiskSpaceRequired = CalculateDiskSpaceRequirementsWithDeleteDuringInstall();
+			LocalDiskSpaceRequired = CalculateDiskSpaceRequirementsWithDeleteDuringInstall(StartPosition);
+		}
+		else
+		{
+			// Normal operation can just use the classic calculation
+			LocalDiskSpaceRequired = CalculateInProgressDiskSpaceRequired(FileManifest, StartPosition);
 		}
 
-		bool bHaveSufficientFreeSpace = false;
-		bool bGotValidFreeSpace = false;
-		uint64 LocalDiskSpaceAvailable = 0;
+		const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, LocalDiskSpaceRequired);
+		if (DiskSpaceInfo.IsSet())
 		{
-			uint64 TotalSize = 0;
-			uint64 AvailableSpace = 0;
-			bGotValidFreeSpace = FPlatformMisc::GetDiskTotalAndFreeSpace(Configuration.InstallDirectory, TotalSize, AvailableSpace);
-			if (bGotValidFreeSpace)
-			{
-				bHaveSufficientFreeSpace = AvailableSpace > LocalDiskSpaceRequired;
-				LocalDiskSpaceAvailable = AvailableSpace;
-				BackingStore->SetDynamicDiskSpaceHeadroom(LocalDiskSpaceRequired);
-			}
+			BackingStore->SetDynamicDiskSpaceHeadroom(LocalDiskSpaceRequired);
 		}
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Initial Disk Sizes: Required: %s Available: %s"), *FormatNumber(LocalDiskSpaceRequired), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 
-		UE_LOGF(LogBuildPatchServices, Display, "Initial Disk Sizes: Required: %ls Available: %ls", *FormatNumber(LocalDiskSpaceRequired), bGotValidFreeSpace ? *FormatNumber(LocalDiskSpaceAvailable) : TEXT("<failed>"));
-
+		const uint64 LocalDiskSpaceAvailable = DiskSpaceInfo.IsSet() ? DiskSpaceInfo->AvailableDiskSpace : 0;
 		AvailableDiskSpace.store(LocalDiskSpaceAvailable, std::memory_order_release);
 		RequiredDiskSpace.store(LocalDiskSpaceRequired, std::memory_order_release);	
 
-		if (!bGotValidFreeSpace || !bHaveSufficientFreeSpace)
+		if (!DiskSpaceInfo.IsSet() || !DiskSpaceInfo->bHaveSufficientFreeSpace)
 		{
-			UE_LOGF(LogBuildPatchServices, Error, "Insufficient disk space on initial check.");
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Insufficient disk space on initial check."));
 			InstallerError->SetError(
 				EBuildPatchInstallError::OutOfDiskSpace,
-				DiskSpaceErrorCodes::InitialSpaceCheck,
+				StartPosition != 0 ? DiskSpaceErrorCodes::DuringInstallation : DiskSpaceErrorCodes::InitialSpaceCheck,
 				0,
 				BuildPatchServices::GetDiskSpaceMessage(Configuration.InstallDirectory, LocalDiskSpaceRequired, LocalDiskSpaceAvailable));
 			return false;
@@ -2870,7 +3056,7 @@ void FBuildPatchFileConstructor::ResumeFile(FFileConstructionState& FileToResume
 			ReadBuffer.SetNumUninitialized(ChunkPart.Size, EAllowShrinking::No);
 
 			{
-				FReadScope _(FileConstructorStat, ChunkPart.Size);
+				FReadScope _(FileConstructorStat, ChunkPart.Size, TEXT("ReadResume"));
 				NewFileReader->Serialize(ReadBuffer.GetData(), ChunkPart.Size);
 			}
 
@@ -2900,6 +3086,7 @@ void FBuildPatchFileConstructor::ResumeFile(FFileConstructionState& FileToResume
 			break;
 		}
 	}
+	RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
 
 	NewFileReader->Close();
 	FileToResume.bIsResumedFile = true;
@@ -2942,9 +3129,9 @@ void FBuildPatchFileConstructor::OpenFileToConstruct(FFileConstructionState& Cur
 }
 
 
-void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState& CurrentFile)
+void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState& CurrentFile, FResumeData& ResumeData)
 {
-	UE_LOGF(LogBuildPatchServices, Display, "Completing: %ls", *CurrentFile.BuildFilename);
+	UE_LOG(LogBuildPatchServices, Display, TEXT("Completing: %s"), *CurrentFile.BuildFilename);
 	bShouldLogNextDependencyWait = true;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Constructor_CompleteFile);
@@ -2955,7 +3142,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 			if (CurrentFile.bSuccess && CurrentFile.NewFile->IsError())
 			{
 				// This should aleady have been caught during the write!
-				UE_LOGF(LogBuildPatchServices, Warning, "Got serialize error during CompleteConstructedFile! Should have already been caught.");
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Got serialize error during CompleteConstructedFile! Should have already been caught."));
 				CurrentFile.ConstructionError = EConstructionError::SerializeError;
 				CurrentFile.bSuccess = false;
 			}
@@ -2997,7 +3184,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 
 			FSHAHash HashValue;
 			CurrentFile.HashState.GetHash(HashValue.Hash);
-			CurrentFile.bSuccess = HashValue == CurrentFile.FileManifest->FileHash;
+			CurrentFile.bSuccess = HashValue == CurrentFile.FileManifest->SHA1Hash;
 			if (!CurrentFile.bSuccess)
 			{
 				CurrentFile.ConstructionError = EConstructionError::OutboundDataError;
@@ -3125,9 +3312,10 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		CurrentFile.SetAttributes();
 	}
 
-	if (CurrentFile.bSuccess)
+	RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
+	if (CurrentFile.bSuccess && ChunkDbSource)
 	{
-		ChunkDbSource->ReportFileCompletion(ChunkReferenceTracker->GetRemainingChunkCount());
+		ChunkDbSource->ReportFileCompletion(RemainingChunkCount);
 	}
 
 	FileConstructorStat->OnFileCompleted(CurrentFile.BuildFilename, CurrentFile.bSuccess);
@@ -3140,13 +3328,8 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		{
 		case EConstructionError::OutboundDataError:
 			{
-				// Only report if the first error
-				if (bReportAnalytic)
-				{
-					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Serialised Verify Fail"));
-				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Verify failed after constructing %ls", *CurrentFile.BuildFilename);
-				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::OutboundCorrupt);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Verify failed after constructing %s"), *CurrentFile.BuildFilename);
+				CorruptFiles.Add(CurrentFile.BuildFilename);
 				break;
 			}
 		case EConstructionError::FailedWrite:
@@ -3157,20 +3340,19 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				// tell them we failed, and to verify disk space. It's not useful to share the actual value we
 				// get back from the operating system since we are either in a write media failure mode, or so
 				// close to the edge of free space that values can look like we have enough, but don't.
-				uint64 TotalSize, AvailableSpace;
-				bool bGotFreeSpace = FPlatformMisc::GetDiskTotalAndFreeSpace(Configuration.InstallDirectory, TotalSize, AvailableSpace);
 
 				uint64 LocalDiskSpaceRequired;
-				if (Configuration.bDeleteChunkDBFilesAfterUse)
+				if (Configuration.bDeleteChunkDBFilesAfterUse && ChunkDbSource)
 				{
-					LocalDiskSpaceRequired = CalculateDiskSpaceRequirementsWithDeleteDuringInstall();
+					LocalDiskSpaceRequired = CalculateDiskSpaceRequirementsWithDeleteDuringInstall(CurrentFile.Progress);
 				}
 				else
 				{
 					LocalDiskSpaceRequired = CalculateInProgressDiskSpaceRequired(*CurrentFile.FileManifest, CurrentFile.Progress);
 				}
 
-				UE_LOGF(LogBuildPatchServices, Error, "Write failure during installation. FreeSpace: Valid=%ls, Available=%llu", bGotFreeSpace ? TEXT("true") : TEXT("false"), AvailableSpace);
+				const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, LocalDiskSpaceRequired);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Write failure during installation. Required: %s Available: %s"), *FormatNumber(LocalDiskSpaceRequired), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 
 				const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions()
 					.SetMinimumFractionalDigits(2)
@@ -3194,7 +3376,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, CurrentFile.CreateFilePlatformLastError, TEXT("Could Not Create File"));
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Could not create %ls (LastError=%d)", *CurrentFile.BuildFilename, CurrentFile.CreateFilePlatformLastError);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Could not create %s (LastError=%d)"), *CurrentFile.BuildFilename, CurrentFile.CreateFilePlatformLastError);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::FileCreateFail, CurrentFile.CreateFilePlatformLastError);
 				break;
 			}
@@ -3204,7 +3386,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Could Not Close File"));
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Could not close %ls", *CurrentFile.BuildFilename);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Could not close %s"), *CurrentFile.BuildFilename);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::CloseFileError);
 				break;
 			}
@@ -3215,7 +3397,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Missing Chunk"));
 				}
 
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Failed %ls due to missing chunk %ls (can be 0000 if unknown)", *CurrentFile.BuildFilename, *WriteToString<64>(CurrentFile.ErrorContextGuid));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed %s due to missing chunk %s (can be 0000 if unknown)"), *CurrentFile.BuildFilename, *WriteToString<64>(CurrentFile.ErrorContextGuid));
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::MissingChunkData);
 				break;
 			}
@@ -3225,7 +3407,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Serialization Error"));
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Failed %ls due to serialization error", *CurrentFile.BuildFilename);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed %s due to serialization error"), *CurrentFile.BuildFilename);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::SerializationError);
 				break;
 			}
@@ -3235,8 +3417,18 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Tracking Error"));
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Failed %ls due to untracked chunk %ls (can be 0000 if unknown)", *CurrentFile.BuildFilename, *WriteToString<64>(CurrentFile.ErrorContextGuid));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed %s due to untracked chunk %s (can be 0000 if unknown)"), *CurrentFile.BuildFilename, *WriteToString<64>(CurrentFile.ErrorContextGuid));
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::TrackingError);
+				break;
+			}
+		case EConstructionError::InvalidSymlink:
+			{
+				if (bReportAnalytic)
+				{
+					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Symlink present when not allowed"));
+				}
+				UE_LOG(LogBuildPatchFileConstructor, Error, TEXT("File manifest includes symlinks when they are forbidden %s"), *CurrentFile.BuildFilename);
+				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::SymlinkCreateForbidden);
 				break;
 			}
 		case EConstructionError::InternalConsistencyError:
@@ -3245,7 +3437,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Internal Consistency Error"));
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Failed %ls due to internal consistency checking failure", *CurrentFile.BuildFilename);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed %s due to internal consistency checking failure"), *CurrentFile.BuildFilename);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::InternalConsistencyFailure);
 				break;
 			}
@@ -3255,13 +3447,22 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				{
 					InstallerAnalytics->RecordConstructionError(CurrentFile.BuildFilename, INDEX_NONE, TEXT("Missing File Manifest"));					
 				}
-				UE_LOGF(LogBuildPatchServices, Error, "FBuildPatchFileConstructor: Missing file manifest for %ls", *CurrentFile.BuildFilename);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Missing file manifest for %s"), *CurrentFile.BuildFilename);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::MissingFileInfo);
 				break;
 			}
 		case EConstructionError::FailedInitialSizeCheck:
 			{
 				// Error already set back when we had the info.
+
+				// If we failed the initial disk space check before we did anything,
+				// delete the resume data so that we don't leave any trash. We know there wasn't any existing resume
+				// data because we failed on the first file at the beginning of the file.
+				if (CurrentFile.ConstructionIndex == 0 &&
+					CurrentFile.StartPosition == 0)
+				{
+					ResumeData.RemoveResumeData();
+				}
 				break;
 			}
 		case EConstructionError::Aborted:
@@ -3292,14 +3493,22 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 			{
 				if (!FileSystem->DeleteFile(*CurrentFile.NewFilename))
 				{
-					UE_LOGF(LogBuildPatchServices, Warning, "FBuildPatchFileConstructor: Error deleting file: %ls (Error Code %i)", *CurrentFile.NewFilename, FPlatformMisc::GetLastError());
+					UE_LOG(LogBuildPatchServices, Warning, TEXT("FBuildPatchFileConstructor: Error deleting file: %s (Error Code %i)"), *CurrentFile.NewFilename, FPlatformMisc::GetLastError());
 				}
 				break;
 			}
 		}
 
-		// Stop trying to install further files.
-		Abort();
+		// Before aborting the installation, we need to identify and process all corrupted files.
+		if (CurrentFile.ConstructionError != EConstructionError::OutboundDataError)
+		{
+			// Stop trying to install further files.
+			Abort();
+		}
+	}
+	else
+	{
+		OnFileIsStaged().Broadcast(CurrentFile.BuildFilename);
 	}
 }
 
@@ -3314,7 +3523,7 @@ void FBuildPatchFileConstructor::StartFile(FFileConstructionState& CurrentFile, 
 		return;
 	}
 
-	if (ResumeData.FilesStarted.Contains(CurrentFile.BuildFilename))
+	if (CurrentFile.Stage == EFileStage::Incomplete && CurrentFile.bSuccess)
 	{
 		ResumeFile(CurrentFile);
 
@@ -3359,29 +3568,29 @@ void FBuildPatchFileConstructor::StartFile(FFileConstructionState& CurrentFile, 
 
 }
 
-void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
+void FBuildPatchFileConstructor::ConstructFiles(FResumeData& ResumeData)
 {
 	MaxWriteBatchSize = FFileConstructorConfig::DefaultIOBatchSizeMB;
 	if (GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ConstructorIOBatchSizeMB"), (int32&)MaxWriteBatchSize, GEngineIni))
 	{
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got INI ConstructorIOBatchSizeMB = %d", MaxWriteBatchSize);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got INI ConstructorIOBatchSizeMB = %d"), MaxWriteBatchSize);
 	}
 	if (Configuration.IOBatchSizeMB.IsSet())
 	{
 		MaxWriteBatchSize = FMath::Max(1, Configuration.IOBatchSizeMB.Get(MaxWriteBatchSize));
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got override ConstructorIOBatchSizeMB = %d", MaxWriteBatchSize);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got override ConstructorIOBatchSizeMB = %d"), MaxWriteBatchSize);
 	}
 	MaxWriteBatchSize <<= 20; // to MB;
 
 	IOBufferSize = FFileConstructorConfig::DefaultIOBufferSizeMB;
 	if (GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ConstructorIOBufferSizeMB"), (int32&)IOBufferSize, GEngineIni))
 	{
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got INI ConstructorIOBufferSizeMB = %d", IOBufferSize);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got INI ConstructorIOBufferSizeMB = %d"), IOBufferSize);
 	}
 	if (Configuration.IOBufferSizeMB.IsSet())
 	{
 		IOBufferSize = FMath::Max(1, Configuration.IOBufferSizeMB.Get(IOBufferSize));
-		UE_LOGF(LogBuildPatchServices, Verbose, "Got override ConstructorIOBufferSizeMB = %d", IOBufferSize);
+		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got override ConstructorIOBufferSizeMB = %d"), IOBufferSize);
 	}
 	IOBufferSize <<= 20; // to MB;
 
@@ -3411,12 +3620,12 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 		if (LargestChunkSize > MaxWriteBatchSize)
 		{
 			MaxWriteBatchSize = LargestChunkSize;
-			UE_LOGF(LogBuildPatchServices, Display, "Increasing batch size to fit any chunk size: %u bytes", MaxWriteBatchSize);
+			UE_LOG(LogBuildPatchServices, Display, TEXT("Increasing batch size to fit any chunk size: %u bytes"), MaxWriteBatchSize);
 
 			if (MaxWriteBatchSize > IOBufferSize)
 			{
 				IOBufferSize = MaxWriteBatchSize;
-				UE_LOGF(LogBuildPatchServices, Display, "Increasing IO buffer size to fit batch size: %u bytes", IOBufferSize);
+				UE_LOG(LogBuildPatchServices, Display, TEXT("Increasing IO buffer size to fit batch size: %u bytes"), IOBufferSize);
 			}
 		}
 
@@ -3513,6 +3722,10 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 						// conversion.
 						File->ConstructionError = EConstructionError::FailedWrite;
 					}
+					else
+					{
+						StartTruncateChunkDbForCompletedBatch(*Batches[0]);
+					}
 				}
 
 				Batches.RemoveAt(0);
@@ -3522,9 +3735,9 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 				if (File->NextChunkPartToRead == File->FileManifest->ChunkParts.Num() &&
 					File->OutstandingBatches == 0)
 				{
-					CompleteConstructedFile(*File);
+					CompleteConstructedFile(*File, ResumeData);
 
-					UE_LOGF(LogBuildPatchServices, Verbose, "Completed file: %ls, New ActiveFileCount = %d", *File->BuildFilename, ActiveFiles.Num() - 1);
+					UE_LOG(LogBuildPatchServices, Verbose, TEXT("Completed file: %s, New ActiveFileCount = %d"), *File->BuildFilename, ActiveFiles.Num() - 1);
 
 					// Since we write in order, we must be the first in the queue.
 					check (ActiveFiles[0].Get() == File);
@@ -3709,7 +3922,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 										{
 											bShouldLogNextDependencyWait = false;
 
-											UE_LOGF(LogBuildPatchServices, Display, "Delaying %ls, active head is %ls, waiting for %ls %d/%d", 
+											UE_LOG(LogBuildPatchServices, Display, TEXT("Delaying %s, active head is %s, waiting for %s %d/%d"), 
 												*Configuration.ConstructList[IndexToConstruct],
 												*Configuration.ConstructList[ActiveFiles[0]->ConstructionIndex],
 												*Configuration.ConstructList[ConstructionList[IndexToConstruct].LatestDependentInstallSource],
@@ -3724,49 +3937,66 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 
 								if (!bDelayForDependencies)
 								{
-									// Now commit this file since we are starting it.
-									NextIndexToConstruct.fetch_add(1, std::memory_order_acq_rel);
+									const FString &StagingFileName = ConstructionList[IndexToConstruct].StagingFilename;
+									TUniquePtr<FFileConstructionState> AnotherFileCandidate = MakeUnique<FFileConstructionState>(
+										ConstructionList[IndexToConstruct].FileManifest,
+										Configuration.ConstructList[IndexToConstruct],
+										Configuration.StagingDirectory / StagingFileName);
 
-									FString StagingFileName = Configuration.StagingDirectory / Configuration.ConstructList[IndexToConstruct];
-									TUniquePtr<FFileConstructionState> AnotherFile = MakeUnique<FFileConstructionState>(
-										ConstructionList[IndexToConstruct].FileManifest, 
-										Configuration.ConstructList[IndexToConstruct], 
-										MoveTemp(StagingFileName));
+									AnotherFileCandidate->Stage = GetFileStage(*AnotherFileCandidate, ResumeData);
+									
+									// The complete file will modify ChunkReferenceTracker, which should be done sequentially after processing active files.
+									const bool bDelayForCompleteFile = AnotherFileCandidate->Stage == EFileStage::Complete && ActiveFiles.Num() > 0;
 
-									AnotherFile->BaseReferenceIndex = 0;
-									if (IndexToConstruct)
+									if (!bDelayForCompleteFile)
 									{
-										AnotherFile->BaseReferenceIndex = FileCompletionPositions[IndexToConstruct-1];
-									}
+										// Now commit this file since we are starting it.
+										NextIndexToConstruct.fetch_add(1, std::memory_order_acq_rel);
 
-									AnotherFile->ConstructionIndex = IndexToConstruct;
+										// This log has to be here for tests to succeed, but we don't want spam so we make it Verbose.
+										UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("Constructing file %s (%s)"), *Configuration.ConstructList[IndexToConstruct], *StagingFileName);
 
-									TRACE_BOOKMARK(TEXT("Starting File: %s [%u]"), *AnotherFile->BuildFilename, AnotherFile->FileManifest->ChunkParts.Num());
+										TUniquePtr<FFileConstructionState> AnotherFile = MoveTemp(AnotherFileCandidate);
 
-									UE_LOGF(LogBuildPatchServices, Display, "Starting File: %ls [%ls bytes, %d chunks], New ActiveFileCount = %d", 
-										   *AnotherFile->BuildFilename, 
-										   *FormatNumber(AnotherFile->FileManifest->FileSize),
-										   AnotherFile->FileManifest->ChunkParts.Num(),
-										   ActiveFiles.Num() + 1);
+										AnotherFile->BaseReferenceIndex = 0;
+										if (IndexToConstruct)
+										{
+											AnotherFile->BaseReferenceIndex = FileCompletionPositions[IndexToConstruct - 1];
+										}
 
-									StartFile(*AnotherFile.Get(), ResumeData);
+										AnotherFile->ConstructionIndex = IndexToConstruct;
 
-									if (AnotherFile->bSkippedConstruction)
-									{
-										// Nothing else needs to happen with this file - we'll loop around to try for another.
-										bCheckForAnotherRead = true;
+										TRACE_BOOKMARK(TEXT("Starting File: %s [%u]"), *AnotherFile->BuildFilename, AnotherFile->FileManifest->ChunkParts.Num());
+
+										UE_LOG(LogBuildPatchServices, Display, TEXT("Starting File: %s [%s bytes, %d chunks], New ActiveFileCount = %d"),
+											*AnotherFile->BuildFilename,
+											*FormatNumber(AnotherFile->FileManifest->FileSize),
+											AnotherFile->FileManifest->ChunkParts.Num(),
+											ActiveFiles.Num() + 1);
+
+										StartFile(*AnotherFile.Get(), ResumeData);
+
+										if (AnotherFile->bSkippedConstruction)
+										{
+											// Nothing else needs to happen with this file - we'll loop around to try for another.
+											bCheckForAnotherRead = true;
+										}
+										else
+										{
+											// Only start the file if there's not currently an active file - otherwise we
+											// do it when the current one finishes.
+											if (ActiveFileCount == 0)
+											{
+												FileConstructorStat->OnFileStarted(AnotherFile->BuildFilename, AnotherFile->FileManifest->FileSize);
+											}
+
+											FileToStart = AnotherFile.Get();
+											ActiveFiles.Push(MoveTemp(AnotherFile));
+										}
 									}
 									else
 									{
-										// Only start the file if there's not currently an active file - otherwise we
-										// do it when the current one finishes.
-										if (ActiveFileCount == 0)
-										{
-											FileConstructorStat->OnFileStarted(AnotherFile->BuildFilename, AnotherFile->FileManifest->FileSize);
-										}
-
-										FileToStart = AnotherFile.Get();
-										ActiveFiles.Push(MoveTemp(AnotherFile));
+										UE_LOG(LogBuildPatchServices, Verbose, TEXT("Delaying %s due to it complete and should be processed after active files."), *Configuration.ConstructList[IndexToConstruct]);
 									}
 								} // end if not delaying for dependencies
 
@@ -3835,7 +4065,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 									FileToStart->ConstructionError = EConstructionError::InternalConsistencyError;
 									bHasAnyFileFailed = true;
 																	
-									UE_LOGF(LogBuildPatchServices, Error, "Memory construction setup failed - batch buffer didn't fill entirely: Expected %llu, got %llu. File %ls",
+									UE_LOG(LogBuildPatchServices, Error, TEXT("Memory construction setup failed - batch buffer didn't fill entirely: Expected %llu, got %llu. File %s"),
 										FileToStart->FileManifest->FileSize,
 										Batch->BatchBuffer.GetSize(),
 										*FileToStart->BuildFilename);
@@ -3883,7 +4113,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 								{
 									FileToStart->bSuccess = false;
 									FileToStart->ConstructionError = EConstructionError::InternalConsistencyError;
-									UE_LOGF(LogBuildPatchServices, Error, "Chunk size encountered larger than batch buffer size! %u vs %u", NextChunkSize, MaxBufferSize);
+									UE_LOG(LogBuildPatchServices, Error, TEXT("Chunk size encountered larger than batch buffer size! %u vs %u"), NextChunkSize, MaxBufferSize);
 									bHasAnyFileFailed = true;
 
 									// We'll fail the next conditional below and then start the failure process on the next loop.
@@ -3911,7 +4141,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 
 									bCheckForAnotherRead = true;
 								
-									UE_LOGF(LogBuildPatchServices, VeryVerbose, "Starting ReadBatch: %d, Chunks=%d, Bytes=%ls, Batches=%d", 
+									UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Starting ReadBatch: %d, Chunks=%d, Bytes=%s, Batches=%d"), 
 										Batch->BatchId, 
 										Batch->ChunkCount, 
 										*FormatNumber(Batch->BatchBuffer.GetSize()),
@@ -3952,7 +4182,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 						Batches[0]->bIsFinished.store(false, std::memory_order_release);
 
 						// Launch the write and hash the buffer on this thread.
-						UE_LOGF(LogBuildPatchServices, VeryVerbose, "Writing Batch: %d, file %ls [%d - %d]",
+						UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Writing Batch: %d, file %s [%d - %d]"),
 							Batches[0]->BatchId, 
 							*FirstFile->BuildFilename,
 							Batches[0]->StartChunkPartIndex,
@@ -4090,7 +4320,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 		{
 			if (!File->bSuccess && File->ConstructionError != EConstructionError::Aborted)
 			{
-				CompleteConstructedFile(*File.Get());
+				CompleteConstructedFile(*File.Get(), ResumeData);
 			}
 		}
 
@@ -4107,15 +4337,22 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 				File->bSuccess = false;
 				File->ConstructionError = EConstructionError::Aborted;
 			}
-			CompleteConstructedFile(*File.Get());
+			CompleteConstructedFile(*File.Get(), ResumeData);
 		}
+	}
+
+	if (CorruptFiles.Num() > 0)
+	{
+		Abort();
+		UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: The %d files are corrupt."), CorruptFiles.Num());
+		InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::OutboundCorrupt);
 	}
 
 	uint64 ConstructCycles = FPlatformTime::Cycles64() - ConstructStartCycles;
 	uint64 UnaccountedForCycles = ConstructCycles - HashCycles - WaitCycles - ReadCheckCycles - ReadDoneCycles - WriteStartCycles - WriteDoneCycles - CloudTickCycles;
 
 	double ConstructSec = FPlatformTime::ToSeconds64(ConstructCycles);
-	UE_LOGF(LogBuildPatchServices, Display, "Construction done: %.2f sec. Hash %.1f%% Wait %.1f%% ReadCheck %.1f%% WriteStart %.1f%% ReadDone %.1f%% WriteDone %.1f%% CloudTick %.1f%% Unaccounted %.1f%%",
+	UE_LOG(LogBuildPatchServices, Display, TEXT("Construction done: %.2f sec. Hash %.1f%% Wait %.1f%% ReadCheck %.1f%% WriteStart %.1f%% ReadDone %.1f%% WriteDone %.1f%% CloudTick %.1f%% Unaccounted %.1f%%"),
 		ConstructSec,
 		100.0 * HashCycles / ConstructCycles,
 		100.0 * WaitCycles / ConstructCycles,
@@ -4127,3 +4364,31 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 		100.0 * UnaccountedForCycles / ConstructCycles
 		);
 }
+
+void FBuildPatchFileConstructor::RemoveUnnecessaryStagedFiles(const FString& StagingDirectory) const
+{
+	// Read staging folder to get the list of existing staged files
+	TSet<FString> AllStagedFiles;
+	IFileManager::Get().IterateDirectory(*StagingDirectory, [&AllStagedFiles, StagingDirectory](const TCHAR* Filename, bool) {
+			AllStagedFiles.Add(FString(Filename).Mid(StagingDirectory.Len() + 1)); // get relative path.
+			return true;
+		});
+
+	// Get a set of potentially staged files based on ConstructionList
+	TSet<FString> NecessaryStagedFiles;
+	Algo::Transform(ConstructionList, NecessaryStagedFiles, [](const FFileToConstruct& FileToConstruct)
+		{
+			return FileToConstruct.StagingFilename;
+		});
+
+	const TSet<FString> UnnecessaryFiles = AllStagedFiles.Difference(NecessaryStagedFiles);
+	for (const FString& Filename : UnnecessaryFiles)
+	{
+		UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("RemoveUnnecessaryStagedFiles: Deleting unnecessary staged file %s"), *Filename);
+		if (!FileSystem->DeleteFile(*(StagingDirectory / Filename)))
+		{
+			UE_LOG(LogBuildPatchServices, Error, TEXT("RemoveUnnecessaryStagedFiles: Error deleting file: %s (Error Code %i)"), *Filename, FPlatformMisc::GetLastError());
+		}
+	}
+}
+

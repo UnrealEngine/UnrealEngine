@@ -56,12 +56,12 @@ TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> FMediaSampleCache::GetAudioSa
 	}
 
 #if 1
-	UE_LOGF(LogMediaUtils, Log, "---------------------------------------------------------- %d", Time.GetTicks());
+	UE_LOG(LogMediaUtils, Log, TEXT("---------------------------------------------------------- %d"), Time.GetTicks());
 	for (const TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& Sample : AudioSamples)
 	{
-		UE_LOGF(LogMediaUtils, Log, "%d - %d (%d)", Sample->GetTime().GetTicks(), (Sample->GetTime() + Sample->GetDuration()).GetTicks() - 1, Sample->GetFrames());
+		UE_LOG(LogMediaUtils, Log, TEXT("%d - %d (%d)"), Sample->GetTime().GetTicks(), (Sample->GetTime() + Sample->GetDuration()).GetTicks() - 1, Sample->GetFrames());
 	}
-	UE_LOGF(LogMediaUtils, Log, "----------------------------------------------------------");
+	UE_LOG(LogMediaUtils, Log, TEXT("----------------------------------------------------------"));
 #endif
 
 	return nullptr;*/

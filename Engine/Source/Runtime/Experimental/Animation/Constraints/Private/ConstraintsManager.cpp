@@ -391,12 +391,12 @@ void UConstraintsManager::Clear(UWorld* InWorld)
 }
 void UConstraintsManager::Dump() const
 {
-	UE_LOGF(LogTemp, Error, "nb consts = %d", Constraints.Num());
+	UE_LOG(LogTemp, Error, TEXT("nb consts = %d"), Constraints.Num());
 	for (const TObjectPtr<UTickableConstraint>& Constraint: Constraints)
 	{
 		if (IsValid(Constraint))
 		{
-			UE_LOGF(LogTemp, Warning, "\t%ls (target hash = %u)",
+			UE_LOG(LogTemp, Warning, TEXT("\t%s (target hash = %u)"),
 				*Constraint->GetName(), Constraint->GetTargetHash());
 		}
 	}

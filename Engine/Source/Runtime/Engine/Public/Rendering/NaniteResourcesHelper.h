@@ -108,6 +108,28 @@ namespace Nanite
 		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object);
 	}
 
+#if !(UE_BUILD_SHIPPING) || WITH_EDITOR
+	// Non-template dedup function shared across all AuditMaterials instantiations.
+	// Uses 64-bit XXHash to avoid storing full strings while keeping collision probability negligible.
+	// The set is capped to bound memory in long-running processes; resetting may re-emit some warnings.
+	inline bool ShouldLogMaterialWarning(const FString& MaterialName, const FString& MeshName)
+	{
+		constexpr uint32 MaxEntries = 4096;
+		static TSet<uint64> WarnedCombinations;
+		if (WarnedCombinations.Num() >= MaxEntries)
+		{
+			WarnedCombinations.Reset();
+		}
+		FXxHash64Builder HashBuilder;
+		HashBuilder.Update(MaterialName.GetCharArray().GetData(), MaterialName.GetCharArray().Num() * sizeof(FString::ElementType));
+		HashBuilder.Update(MeshName.GetCharArray().GetData(), MeshName.GetCharArray().Num() * sizeof(FString::ElementType));
+		const uint64 Hash = HashBuilder.Finalize().Hash;
+		bool bAlreadyInSet = false;
+		WarnedCombinations.Add(Hash, &bAlreadyInSet);
+		return !bAlreadyInSet;
+	}
+#endif //!(UE_BUILD_SHIPPING) || WITH_EDITOR
+
 	template<class T>
 	bool FNaniteResourcesHelper::ShouldCreateNaniteProxy(const T& Component, FMaterialAudit* OutNaniteMaterials)
 	{
@@ -279,14 +301,15 @@ namespace Nanite
 #if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 				if (!bUsingCookedEditorData && !bNaniteForceEnableMeshes)
 				{
-					if (Entry.bHasUnsupportedBlendMode)
+					if (Entry.bHasUnsupportedBlendMode && ShouldLogMaterialWarning(Entry.Material->GetName(), Audit.AssetName))
 					{
 						const FString BlendModeName = GetBlendModeString(Entry.Material->GetBlendMode());
 						if (Private::IsMaterialSkeletalMesh(*Component))
 						{
-							UE_LOGF(
+							UE_LOG
+							(
 								LogSkeletalMesh, Warning,
-								"Invalid material [%ls] used on Nanite skeletal mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified.",
+								TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified."),
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*BlendModeName
@@ -294,23 +317,25 @@ namespace Nanite
 						}
 						else
 						{
-							UE_LOGF(
+							UE_LOG
+							(
 								LogStaticMesh, Warning,
-								"Invalid material [%ls] used on Nanite static mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
+								TEXT("1 Invalid material [%s] used on Nanite static mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*BlendModeName
 							);
 						}
 					}
-					if (Entry.bHasUnsupportedShadingModel)
+					if (Entry.bHasUnsupportedShadingModel && ShouldLogMaterialWarning(Entry.Material->GetName(), Audit.AssetName))
 					{
 						const FString ShadingModelString = GetShadingModelFieldString(Entry.Material->GetShadingModels());
 						if (Private::IsMaterialSkeletalMesh(*Component))
 						{
-							UE_LOGF(
+							UE_LOG
+							(
 								LogSkeletalMesh, Warning,
-								"Invalid material [%ls] used on Nanite skeletal mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified.",
+								TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified."),
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString
@@ -318,9 +343,10 @@ namespace Nanite
 						}
 						else
 						{
-							UE_LOGF(
+							UE_LOG
+							(
 								LogStaticMesh, Warning,
-								"Invalid material [%ls] used on Nanite static mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
+								TEXT("2 Invalid material [%s] used on Nanite static mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString

@@ -228,7 +228,7 @@ TSharedPtr< FInternationalizationManifest > FTranslationDataManager::ReadManifes
 
 	if (!FJsonInternationalizationManifestSerializer::DeserializeManifestFromFile(ManifestFilePathToRead, InternationalizationManifest.ToSharedRef()))
 	{
-		UE_LOGF(LogTranslationEditor, Error, "Could not read manifest file %ls.", *ManifestFilePathToRead);
+		UE_LOG(LogTranslationEditor, Error, TEXT("Could not read manifest file %s."), *ManifestFilePathToRead);
 		InternationalizationManifest.Reset();
 	}
 
@@ -241,7 +241,7 @@ TSharedPtr< FInternationalizationArchive > FTranslationDataManager::ReadArchive(
 
 	if (!FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromFile(ArchiveFilePath, InternationalizationArchive.ToSharedRef(), ManifestAtHeadRevisionPtr, nullptr))
 	{
-		UE_LOGF(LogTranslationEditor, Error, "Could not read archive file %ls.", *ArchiveFilePath);
+		UE_LOG(LogTranslationEditor, Error, TEXT("Could not read archive file %s."), *ArchiveFilePath);
 		InternationalizationArchive.Reset();
 	}
 

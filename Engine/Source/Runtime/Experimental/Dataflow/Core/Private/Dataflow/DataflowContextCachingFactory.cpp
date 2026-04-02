@@ -17,9 +17,9 @@ namespace UE::Dataflow
 	{
 		if (CachingMap.Contains(Type))
 		{
-			UE_LOGF(LogDataflowContextCachingFactory, Warning,
-				"Warning : Dataflow output caching registration conflicts with "
-					"existing type(%ls)", *Type.ToString());
+			UE_LOG(LogDataflowContextCachingFactory, Warning,
+				TEXT("Warning : Dataflow output caching registration conflicts with "
+					"existing type(%s)"), *Type.ToString());
 		}
 		else
 		{
@@ -45,8 +45,8 @@ namespace UE::Dataflow
 		}
 		else
 		{
-			UE_LOGF(LogDataflowContextCachingFactory, Warning,
-				"Warning : Dataflow missing context chaching callback type(%ls)", *Element.Type.ToString());
+			UE_LOG(LogDataflowContextCachingFactory, Warning,
+				TEXT("Warning : Dataflow missing context chaching callback type(%s)"), *Element.Type.ToString());
 		}
 		return RetVal;
 	}

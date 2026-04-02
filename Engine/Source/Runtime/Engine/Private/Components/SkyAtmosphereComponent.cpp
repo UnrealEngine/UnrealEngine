@@ -37,15 +37,6 @@ constexpr bool UseSkyAtmosphereStateStream = true;
 
 DEFINE_LOG_CATEGORY(LogSkyAtmosphereComponent)
 
-////////////////////////////////////////////////////////////////////////// Race Condition Diagnostics
-
-static bool GSkyAtmosphereRaceConditionFatalLog = true;
-FAutoConsoleVariableRef CVarSkyAtmosphereRaceConditionFatalLog(
-	TEXT("r.SkyAtmosphere.RaceConditionFatalLog"), 
-	GSkyAtmosphereRaceConditionFatalLog,
-	TEXT("Log race conditions as fatal errors for diagnostics purposes."),
-	ECVF_Default);
-
 
 /*=============================================================================
 	USkyAtmosphereComponent implementation.
@@ -100,9 +91,6 @@ FOverrideAtmosphericLight ConvertAtmosphericLightOverride(bool* Enabled, FVector
 USkyAtmosphereComponent::USkyAtmosphereComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, SkyAtmosphereSceneProxy(nullptr)
-#if SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS
-	, bIsDestroying(false)
-#endif
 {
 	// All distance here are in kilometer and scattering/absorptions coefficient in 1/kilometers.
 	const float EarthBottomRadius = 6360.0f;
@@ -218,10 +206,6 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 	Super::CreateRenderState_Concurrent(Context);
 	// If one day we need to look up lightmass built data, lookup it up here using the guid from the correct MapBuildData.
 
-#if SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS
-	bIsDestroying.store(false);
-#endif
-
 	bool bHidden = false;
 #if WITH_EDITORONLY_DATA
 	bHidden = GetOwner() ? GetOwner()->bHiddenEdLevel : false;
@@ -259,39 +243,12 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 
 void USkyAtmosphereComponent::SendRenderTransform_Concurrent()
 {
-#if SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS
-	if (bIsDestroying.load())
-	{
-		if (GSkyAtmosphereRaceConditionFatalLog)
-		{
-			UE_LOGF(LogSkyAtmosphereComponent, Fatal, "SendRenderTransform_Concurrent attempted while DestroyRenderState_Concurrent is being executed");
-		}
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
-		ensureMsgf(0, TEXT("SendRenderTransform_Concurrent attempted while DestroyRenderState_Concurrent is being executed"));
-		return;
-	}
-#endif
-
 	Super::SendRenderTransform_Concurrent();
 	SendRenderTransformCommand();
 }
 
 void USkyAtmosphereComponent::DestroyRenderState_Concurrent()
 {
-#if SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS
-	bool Expected = false;
-	if (!bIsDestroying.compare_exchange_strong(Expected, true))
-	{
-		if (GSkyAtmosphereRaceConditionFatalLog)
-		{
-			UE_LOGF(LogSkyAtmosphereComponent, Fatal, "DestroyRenderState_Concurrent called multiple times");
-		}
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
-		ensureMsgf(0, TEXT("DestroyRenderState_Concurrent called multiple times"));
-		return;
-	}
-#endif
-
 	Super::DestroyRenderState_Concurrent();
 
 	#if WITH_STATE_STREAM_ACTOR
@@ -641,6 +598,7 @@ ASkyAtmosphere::ASkyAtmosphere(const FObjectInitializer& ObjectInitializer)
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(*InComponent)
 	, bHoldout(InComponent->bHoldout > 0)
 	, bRenderInMainPass(InComponent->bRenderInMainPass > 0)
@@ -657,6 +615,7 @@ FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const FSkyAtmosphereDynamicState& Ds)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(Ds)
 	, bHoldout(Ds.bHoldout > 0)
 	, bRenderInMainPass(Ds.bRenderInMainPass > 0)

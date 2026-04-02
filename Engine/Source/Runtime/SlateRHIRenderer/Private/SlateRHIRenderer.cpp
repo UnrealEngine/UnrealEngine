@@ -29,18 +29,17 @@
 #include "Rendering/ElementBatcher.h"
 #include "Rendering/SlateRenderer.h"
 #include "RenderResource.h"
+#include "RenderTimer.h"
 #include "RenderingThread.h"
 #include "RHIResources.h"
 #include "RHIUtilities.h"
 #include "StereoRendering.h"
 #include "SlateNativeTextureResource.h"
-#include "SceneUtils.h"
 #include "TextureResource.h"
 #include "VolumeRendering.h"
 #include "PipelineStateCache.h"
 #include "EngineModule.h"
 #include "Interfaces/ISlate3DRenderer.h"
-#include "SlateRHIRenderingPolicy.h"
 #include "Interfaces/SlateRHIRenderingPolicyInterface.h"
 #include "Slate/SlateTextureAtlasInterface.h"
 #include "Types/ReflectionMetadata.h"
@@ -56,9 +55,16 @@
 #include "SlatePostProcessor.h"
 #include "Stats/ThreadIdleStats.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include "Engine/RendererSettings.h"
+#include "Slate/SlateViewportProvider.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITORONLY_DATA
 #include "ShaderCompiler.h"
+#endif
+
+#if PLATFORM_MAC
+#include "Misc/ScopeRWLock.h"
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Total Render Thread time including dependent waits"), STAT_RenderThreadCriticalPath, STATGROUP_Threading);
@@ -191,52 +197,20 @@ static bool IsVSyncRequired(const FSlateElementBatcher& ElementBatcher)
 	return bLockToVsync;
 }
 
-struct FSlateViewportInfo : public FRenderResource
+static bool ShouldPresent(const bool IsCameraCut)
 {
-	FViewportRHIRef ViewportRHI;
-	void* OSWindow = nullptr;
-	FMatrix ProjectionMatrix;
-	FIntPoint Extent = FIntPoint::ZeroValue;
-	FIntPoint ExtentToResizeTo = FIntPoint::ZeroValue;
-	EPixelFormat PixelFormat = EPixelFormat::PF_Unknown;
-	EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
-	EDisplayOutputFormat HDRDisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
-	float HDRPaperWhiteInNits = 203.f;
-	bool bDisplayFormatIsHDR = false;
-	bool bFullscreen = false;
+	bool bPresent = true;
 
-	void ReleaseRHI() override
 	{
-		// Full GPU sync here to simplify memory lifetime of the underlying resource.
-		FRHICommandListImmediate::Get().BlockUntilGPUIdle();
-		ViewportRHI.SafeRelease();
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkipPresentOnCameraCut"));
+		if ((CVar->GetInt() != 0) && IsCameraCut)
+		{
+			bPresent = false;
+		}
 	}
-};
 
-struct FSlateDrawWindowPassInputs
-{
-	FSlateRHIRenderer* Renderer = nullptr;
-	FSlateWindowElementList* WindowElementList = nullptr;
-	SWindow* Window = nullptr;
-	FSlateViewportInfo* ViewportInfo = nullptr;
-	FIntPoint CursorPosition = FIntPoint::ZeroValue;
-	FIntRect SceneViewRect;
-	float ViewportScaleUI = 0.0f;
-	ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
-#if WANTS_DRAW_MESH_EVENTS
-	FString WindowTitle;
-#endif
-	FGameTime Time;
-	bool bLockToVsync = false;
-	bool bClear = false;
-};
-
-struct FSlateDrawWindowPassOutputs
-{
-	FRHIViewport* ViewportRHI = nullptr;
-	FRHITexture* ViewportTextureRHI = nullptr;
-	FRHITexture* OutputTextureRHI = nullptr;
-};
+	return bPresent;
+}
 
 FMatrix CreateSlateProjectionMatrix(uint32 Width, uint32 Height)
 {
@@ -256,6 +230,378 @@ FMatrix CreateSlateProjectionMatrix(uint32 Width, uint32 Height)
 		)
 	);
 }
+
+struct FSlateViewportInfo final : public FRenderResource, public ISlateViewportProvider
+{
+	struct FLayerInfo
+	{
+		TSet<int32> NativeLayers;
+		TArray<TInterval<int32>> Ranges;
+	} Layers;
+
+	FSlateRHIRenderer& Renderer;
+	TSharedRef<SWindow> Window;
+	TVariant<FViewportRHIRef, FTextureRHIRef> ViewportOrTextureRHI;
+
+	EPixelFormat PixelFormat = EPixelFormat::PF_Unknown;
+	FIntPoint Extent = FIntPoint::ZeroValue;
+	FMatrix ProjectionMatrix;
+
+	bool bFullscreen = false;
+
+	FHDRMetaData HDRMetaData;
+
+	FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSharedRef<SWindow> InWindow, FIntPoint InExtent);
+
+	bool IsDisplayFormatHDR() const;
+	void ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFullscreen);
+	void ReleaseRHI() override;
+
+	bool IsViewportRHI() const
+	{
+		return ViewportOrTextureRHI.IsType<FViewportRHIRef>();
+	}
+
+	bool IsTextureRHI() const
+	{
+		return !IsViewportRHI();
+	}
+
+	FViewportRHIRef      & GetViewportRHI()       { return ViewportOrTextureRHI.Get<FViewportRHIRef>(); }
+	FViewportRHIRef const& GetViewportRHI() const { return ViewportOrTextureRHI.Get<FViewportRHIRef>(); }
+	FTextureRHIRef       & GetTextureRHI ()       { return ViewportOrTextureRHI.Get<FTextureRHIRef >(); }
+	FTextureRHIRef const & GetTextureRHI () const { return ViewportOrTextureRHI.Get<FTextureRHIRef >(); }
+
+	FRHITexture* GetBackBufferResource(TOptional<int32> LayerIndex) const;
+	FRHITexture* GetBackBufferResource() const override;
+	void SetCustomPresent(FRHICustomPresent* CustomPresent) override;
+
+	void CreateNativeLayer(int32 NativeLayer, void* NativeViewHandle);
+	void DeleteNativeLayer(int32 NativeLayer);
+
+private:
+	static FIntPoint ClampExtent(FIntPoint Extent)
+	{
+		// Windows are allowed to be zero sized (sometimes they are animating to/from zero for example) but not viewports.
+		Extent = Extent.ComponentMax(FIntPoint(MIN_VIEWPORT_SIZE, MIN_VIEWPORT_SIZE));
+
+		if (Extent.X > MAX_VIEWPORT_SIZE)
+		{
+			UE_LOG(LogSlate, Warning, TEXT("Tried to set viewport width size to %d.  Clamping size to max allowed size of %d instead."), Extent.X, MAX_VIEWPORT_SIZE);
+			Extent.X = MAX_VIEWPORT_SIZE;
+		}
+
+		if (Extent.Y > MAX_VIEWPORT_SIZE)
+		{
+			UE_LOG(LogSlate, Warning, TEXT("Tried to set viewport height size to %d.  Clamping size to max allowed size of %d instead."), Extent.Y, MAX_VIEWPORT_SIZE);
+			Extent.Y = MAX_VIEWPORT_SIZE;
+		}
+
+		return Extent;
+	}
+
+	void CreateTexture2D();
+};
+
+FSlateViewportInfo::FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSharedRef<SWindow> InWindow, FIntPoint InExtent)
+	: Renderer(InRenderer)
+	, Window(InWindow)
+	, ViewportOrTextureRHI(TInPlaceType<FViewportRHIRef>(), nullptr)
+	, Extent(ClampExtent(InExtent))
+	, ProjectionMatrix(CreateSlateProjectionMatrix(Extent.X, Extent.Y))
+	, bFullscreen(Renderer.IsViewportFullscreen(*Window))
+{
+	void* OSWindow = Window->GetNativeWindow()->GetOSWindowHandle();
+
+	HDRGetMetaDataForWindow(HDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), OSWindow);
+
+	PixelFormat = Renderer.GetViewportPixelFormat(*Window, HDRMetaData.bHDRSupported);
+
+	if (Window->GetNativeWindow()->IsRenderingOffScreen())
+	{
+		ViewportOrTextureRHI.Emplace<FTextureRHIRef>();
+		CreateTexture2D();
+	}
+	else
+	{
+		GetViewportRHI() = RHICreateViewport(OSWindow, Extent.X, Extent.Y, bFullscreen, PixelFormat);
+	}
+
+	BeginInitResource(this);
+
+	Window->SetIsHDR(IsDisplayFormatHDR());
+
+	// Create the very base "native layer" used exclusively if we need no interoperability with native UI elements.
+	// (i.e. only rendering to one native view for Slate)
+	CreateNativeLayer(std::numeric_limits<int32>::min(), nullptr);
+}
+
+void FSlateViewportInfo::CreateTexture2D()
+{
+	check(IsTextureRHI());
+
+	ENQUEUE_RENDER_COMMAND(CreateOffScreenTexture)([this](FRHICommandListImmediate& RHICmdList)
+	{
+		FRHITextureCreateDesc CreateDesc = FRHITextureCreateDesc::Create2D(TEXT("SlateOffScreenViewportTexture"), Extent, PixelFormat)
+			.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable)
+			.SetClearValue(FClearValueBinding::Transparent)
+			.SetInitialState(ERHIAccess::SRVMask);
+
+		GetTextureRHI() = RHICmdList.CreateTexture(CreateDesc);
+	});
+
+	FlushRenderingCommands();
+}
+
+void FSlateViewportInfo::CreateNativeLayer(int32 NativeLayer, void* NativeViewHandle)
+{
+	// this flush is needed to make sure that the rendering thread is finished and not
+	// using any of the NativeLayer resources to prevent race conditions.
+	FlushRenderingCommands();
+	
+	bool bAlreadyCreated = false;
+	Layers.NativeLayers.Add(NativeLayer, &bAlreadyCreated);
+
+	// Rebuild the layer ranges
+	TArray<int32> NativeLayersSorted = Layers.NativeLayers.Array();
+	NativeLayersSorted.Sort([](const int32& A, const int32& B) 
+	{
+		return A > B;
+	});
+	
+	Layers.Ranges.Empty();
+	for (int32 Index = 0; NativeLayersSorted.Num() > Index; ++Index)
+	{
+		TInterval<int32>& Range = Layers.Ranges.Emplace_GetRef();
+
+		if (Index == 0)
+		{
+			Range.Min = NativeLayersSorted[Index];
+			Range.Max = std::numeric_limits<int32>::max();
+		}
+		else if (Index == Layers.NativeLayers.Num() - 1)
+		{
+			check(NativeLayersSorted[Index] == std::numeric_limits<int32>::min());
+				
+			Range.Min = std::numeric_limits<int32>::min();
+			Range.Max = NativeLayersSorted[Index - 1];
+		}
+		else
+		{
+			Range.Min = NativeLayersSorted[Index];
+			Range.Max = NativeLayersSorted[Index - 1];
+		}
+	}
+
+	if (!bAlreadyCreated)
+	{
+		if (IsViewportRHI())
+		{
+			GetViewportRHI()->CreateNativeLayer(NativeLayer, NativeViewHandle, Layers.Ranges);
+		}
+		else
+		{
+			// @todo - Not currently implemented for off-screen rendering
+			checkf(NativeLayer == std::numeric_limits<int32>::min(), TEXT("Layered viewports are not currently implemented for off-screen rendering."));
+		}
+	}
+}
+
+void FSlateViewportInfo::DeleteNativeLayer(int32 NativeLayer)
+{
+	// this flush is needed to make sure that the rendering thread is finished and not
+	// using any of the NativeLayer resources to prevent race conditions.
+	FlushRenderingCommands();
+	
+	// Make sure we aren't deleting the bottom most layer
+	check(NativeLayer != std::numeric_limits<int32>::min());
+
+	check(Layers.NativeLayers.Contains(NativeLayer));
+	Layers.NativeLayers.Remove(NativeLayer);
+
+	if (IsViewportRHI())
+	{
+		GetViewportRHI()->DeleteNativeLayer(NativeLayer);
+	}
+	else
+	{
+		// @todo - Not currently implemented for off-screen rendering
+		checkf(false, TEXT("Layered viewports are not currently implemented for off-screen rendering."));
+	}
+
+	bool FoundLayerRangeToRemove = false;
+
+	// Skip the lowest layer, we can't delete it
+	for (int32 Index = Layers.Ranges.Num() - 2; 0 <= Index; --Index)
+	{
+		if (NativeLayer == Layers.Ranges[Index].Min)
+		{
+			// these are reverse sorted (lowest layer, highest layer)
+			check(Layers.Ranges[Index + 1].Max == NativeLayer);
+
+			Layers.Ranges[Index + 1].Max = Layers.Ranges[Index].Max;
+			Layers.Ranges.RemoveAt(Index);
+			FoundLayerRangeToRemove = true;
+
+			break;
+		}
+	}
+
+	check(FoundLayerRangeToRemove);
+}
+
+FRHITexture* FSlateViewportInfo::GetBackBufferResource(TOptional<int32> LayerIndex) const
+{
+	check(IsInRenderingThread());
+	if (IsViewportRHI())
+	{
+		if (Layers.NativeLayers.Num() > 1)
+		{
+			return LayerIndex.IsSet()
+				? RHIGetViewportBackBufferAtLayerIndex(GetViewportRHI(), LayerIndex.GetValue())
+				: RHIGetViewportBackBuffer(GetViewportRHI());
+		}
+		else
+		{
+			check(!LayerIndex.IsSet() || LayerIndex.GetValue() == std::numeric_limits<int32>::min());
+			return RHIGetViewportBackBuffer(GetViewportRHI());
+		}
+	}
+	else
+	{
+		checkf(!LayerIndex.IsSet() || LayerIndex.GetValue() == std::numeric_limits<int32>::min(), TEXT("Layers not currently implemented for off-screen rendering"));
+		return GetTextureRHI();
+	}
+}
+
+FRHITexture* FSlateViewportInfo::GetBackBufferResource() const
+{
+	return GetBackBufferResource({});
+}
+
+void FSlateViewportInfo::SetCustomPresent(FRHICustomPresent* CustomPresent)
+{
+	check(IsInRenderingThread());
+	if (IsViewportRHI())
+	{
+		FRHICommandListImmediate::Get().EnqueueLambda(TEXT("SetCustomPresent"),
+			[ViewportRHI = GetViewportRHI(), CustomPresent](FRHICommandListImmediate&)
+			{
+				ViewportRHI->SetCustomPresent(CustomPresent);
+			});
+	}
+}
+
+void FSlateViewportInfo::ReleaseRHI()
+{
+	// Full GPU sync here to simplify memory lifetime of the underlying resource.
+	FRHICommandListImmediate::Get().BlockUntilGPUIdle();
+
+	if (IsViewportRHI())
+	{
+		GetViewportRHI() = nullptr;
+	}
+	else
+	{
+		GetTextureRHI() = nullptr;
+	}
+}
+
+bool FSlateViewportInfo::IsDisplayFormatHDR() const
+{
+	return HDRMetaData.bHDRSupported;
+}
+
+void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFullscreen)
+{
+	check(IsThreadSafeForSlateRendering());
+	if (!IsInGameThread() || IsInSlateThread())
+	{
+		return;
+	}
+
+	ExtentToResizeTo = ClampExtent(ExtentToResizeTo);
+
+	FHDRMetaData NewHDRMetaData;
+	HDRGetMetaDataForWindow(NewHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+
+	bool bHDRStale = false;
+	bHDRStale |= NewHDRMetaData.DisplayOutputFormat != HDRMetaData.DisplayOutputFormat;
+	bHDRStale |= NewHDRMetaData.DisplayColorGamut   != HDRMetaData.DisplayColorGamut;
+	bHDRStale |= NewHDRMetaData.HDRPaperWhiteInNits != HDRMetaData.HDRPaperWhiteInNits;
+	bHDRStale |= NewHDRMetaData.bHDRSupported       != HDRMetaData.bHDRSupported;
+
+	if (bHDRStale || Extent != ExtentToResizeTo || bFullscreen != bInFullscreen)
+	{
+		// Prevent the texture update logic to use the RHI while the viewport is resized. 
+		// This could happen if a streaming IO request completes and throws a callback.
+		// @todo : this does not in fact stop texture tasks from using the RHI while the viewport is resized
+		//		because they can be running in other threads, or even in retraction on this thread inside the D3D Wait
+		//		this should be removed and whatever streaming thread safety is needed during a viewport resize should be done correctly
+		SuspendTextureStreamingRenderTasks();
+
+		// Wait for any pending async cleanup
+		ENQUEUE_RENDER_COMMAND(FAsyncCleanup)([](FRHICommandListImmediate&)
+		{
+			FRDGBuilder::WaitForAsyncDeleteTask();
+		});
+
+		// cannot resize the viewport while potentially using it.
+		FlushRenderingCommands();
+
+		Extent = ExtentToResizeTo;
+		ProjectionMatrix = CreateSlateProjectionMatrix(Extent.X, Extent.Y);
+		bFullscreen = bInFullscreen;
+		HDRMetaData = NewHDRMetaData;
+
+		PixelFormat = Renderer.GetViewportPixelFormat(*Window, HDRMetaData.bHDRSupported);
+
+		if (IsViewportRHI())
+		{
+			ensureMsgf(GetViewportRHI()->GetRefCount() == 1, TEXT("Viewport backbuffer was not properly released"));
+			RHIResizeViewport(GetViewportRHI(), Extent.X, Extent.Y, bFullscreen, PixelFormat);
+		}
+		else
+		{
+			CreateTexture2D();
+		}
+
+		// Reset texture streaming texture updates.
+		ResumeTextureStreamingRenderTasks();
+
+		// when the window's state for HDR changed, we need to invalidate the window to make sure the viewport will end up in the appropriate FSlateBatchData, see FSlateElementBatcher::AddViewportElement
+		if (bHDRStale)
+		{
+			Window->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+}
+
+struct FSlateDrawWindowPassInputs
+{
+	FSlateRHIRenderer* Renderer = nullptr;
+	FSlateWindowElementList* WindowElementList = nullptr;
+	SWindow* Window = nullptr;
+	FSlateViewportInfo* ViewportInfo = nullptr;
+	FIntPoint CursorPosition = FIntPoint::ZeroValue;
+	FIntRect SceneViewRect;
+	float ViewportScaleUI = 0.0f;
+	ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
+#if WANTS_DRAW_MESH_EVENTS
+	FString WindowTitle;
+#endif
+	FGameTime Time;
+	bool bLockToVsync = false;
+	bool bClear = false;
+	bool bPresent = true;
+};
+
+struct FSlateDrawWindowPassOutputs
+{
+	FSlateViewportInfo& ViewportInfo;
+	FRHITexture* ViewportTextureRHI = nullptr;
+	FRHITexture* OutputTextureRHI = nullptr;
+};
 
 FSlateRHIRenderer::FSlateRHIRenderer(TSharedRef<FSlateFontServices> InSlateFontServices, TSharedRef<FSlateRHIResourceManager> InResourceManager)
 	: FSlateRenderer(InSlateFontServices)
@@ -379,129 +725,11 @@ void FSlateRHIRenderer::CreateViewport(const TSharedRef<SWindow> Window)
 
 	const FVector2f ViewportSize = Window->GetViewportSize();
 
-	FIntPoint ExtentToResizeTo;
-	ExtentToResizeTo.X = FMath::CeilToInt(ViewportSize.X);
-	ExtentToResizeTo.Y = FMath::CeilToInt(ViewportSize.Y);
-	ExtentToResizeTo = ExtentToResizeTo.ComponentMax(FIntPoint(MIN_VIEWPORT_SIZE));
+	FIntPoint Extent;
+	Extent.X = FMath::CeilToInt(ViewportSize.X);
+	Extent.Y = FMath::CeilToInt(ViewportSize.Y);
 
-	if (!ensureMsgf(ExtentToResizeTo.X <= MAX_VIEWPORT_SIZE && ExtentToResizeTo.Y <= MAX_VIEWPORT_SIZE, TEXT("Invalid window with Width=%u and Height=%u"), ExtentToResizeTo.X, ExtentToResizeTo.Y))
-	{
-		ExtentToResizeTo = ExtentToResizeTo.ComponentMin(FIntPoint(MAX_VIEWPORT_SIZE));
-	}
-
-	FSlateViewportInfo* ViewInfo = new FSlateViewportInfo();
-	ViewInfo->OSWindow = Window->GetNativeWindow()->GetOSWindowHandle();
-	ViewInfo->ProjectionMatrix = CreateSlateProjectionMatrix(ExtentToResizeTo.X, ExtentToResizeTo.Y);
-	ViewInfo->Extent = ExtentToResizeTo;
-	ViewInfo->ExtentToResizeTo = ExtentToResizeTo;
-
-	FHDRMetaData OutHDRMetaData;
-	HDRGetMetaDataForWindow(OutHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
-	ViewInfo->HDRDisplayOutputFormat = OutHDRMetaData.DisplayOutputFormat;
-	ViewInfo->HDRDisplayColorGamut = OutHDRMetaData.DisplayColorGamut;
-	ViewInfo->HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
-	ViewInfo->bDisplayFormatIsHDR = OutHDRMetaData.bHDRSupported;
-
-	const bool bFullscreen = IsViewportFullscreen(*Window);
-	ViewInfo->PixelFormat = GetViewportPixelFormat(*Window, ViewInfo->bDisplayFormatIsHDR);
-	ViewInfo->ViewportRHI = RHICreateViewport(ViewInfo->OSWindow, ExtentToResizeTo.X, ExtentToResizeTo.Y, bFullscreen, ViewInfo->PixelFormat);
-	ViewInfo->bFullscreen = bFullscreen;
-	BeginInitResource(ViewInfo);
-
-	WindowToViewportInfo.Add(&Window.Get(), ViewInfo);
-	Window->SetIsHDR(ViewInfo->bDisplayFormatIsHDR);
-}
-
-void FSlateRHIRenderer::ResizeViewportIfNeeded(FSlateViewportInfo* ViewInfo, FIntPoint ExtentToResizeTo, bool bFullscreen, SWindow* Window)
-{
-	checkSlow(IsThreadSafeForSlateRendering());
-
-	if (!IsInGameThread() || IsInSlateThread() || !ViewInfo)
-	{
-		return;
-	}
-
-	FHDRMetaData OutHDRMetaData;
-	OutHDRMetaData.DisplayOutputFormat = HDRGetDefaultDisplayOutputFormat();
-	OutHDRMetaData.DisplayColorGamut = HDRGetDefaultDisplayColorGamut();
-	OutHDRMetaData.bHDRSupported = false;
-	HDRGetMetaDataForWindow(OutHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
-	const EDisplayOutputFormat HDROutputDevice = OutHDRMetaData.DisplayOutputFormat;
-	const EDisplayColorGamut HDRColorGamut = OutHDRMetaData.DisplayColorGamut;
-	const float HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
-	const bool bHDREnabled = OutHDRMetaData.bHDRSupported;
-
-	bool bHDRStale = false;
-	bHDRStale |= HDROutputDevice     != ViewInfo->HDRDisplayOutputFormat;
-	bHDRStale |= HDRColorGamut       != ViewInfo->HDRDisplayColorGamut;
-	bHDRStale |= HDRPaperWhiteInNits != ViewInfo->HDRPaperWhiteInNits;
-	bHDRStale |= bHDREnabled         != ViewInfo->bDisplayFormatIsHDR;
-
-	if (bHDRStale || ViewInfo->Extent != ExtentToResizeTo || ViewInfo->bFullscreen != bFullscreen || !IsValidRef(ViewInfo->ViewportRHI))
-	{
-		// Prevent the texture update logic to use the RHI while the viewport is resized. 
-		// This could happen if a streaming IO request completes and throws a callback.
-		// @todo : this does not in fact stop texture tasks from using the RHI while the viewport is resized
-		//		because they can be running in other threads, or even in retraction on this thread inside the D3D Wait
-		//		this should be removed and whatever streaming thread safety is needed during a viewport resize should be done correctly
-		SuspendTextureStreamingRenderTasks();
-
-		// Wait for any pending async cleanup
-		ENQUEUE_RENDER_COMMAND(FAsyncCleanup)([](FRHICommandListImmediate&)
-		{
-			FRDGBuilder::WaitForAsyncDeleteTask();
-		});
-
-		// cannot resize the viewport while potentially using it.
-		FlushRenderingCommands();
-
-		// Windows are allowed to be zero sized (sometimes they are animating to/from zero for example) but not viewports.
-		ExtentToResizeTo = ExtentToResizeTo.ComponentMax(FIntPoint(MIN_VIEWPORT_SIZE, MIN_VIEWPORT_SIZE));
-
-		if (ExtentToResizeTo.X > MAX_VIEWPORT_SIZE)
-		{
-			UE_LOGF(LogSlate, Warning, "Tried to set viewport width size to %d.  Clamping size to max allowed size of %d instead.", ExtentToResizeTo.X, MAX_VIEWPORT_SIZE);
-			ExtentToResizeTo.X = MAX_VIEWPORT_SIZE;
-		}
-
-		if (ExtentToResizeTo.Y > MAX_VIEWPORT_SIZE)
-		{
-			UE_LOGF(LogSlate, Warning, "Tried to set viewport height size to %d.  Clamping size to max allowed size of %d instead.", ExtentToResizeTo.Y, MAX_VIEWPORT_SIZE);
-			ExtentToResizeTo.Y = MAX_VIEWPORT_SIZE;
-		}
-
-		ViewInfo->ProjectionMatrix = CreateSlateProjectionMatrix(ExtentToResizeTo.X, ExtentToResizeTo.Y);
-		ViewInfo->Extent = ExtentToResizeTo;
-		ViewInfo->ExtentToResizeTo = ExtentToResizeTo;
-		ViewInfo->bFullscreen = bFullscreen;
-		ViewInfo->HDRDisplayColorGamut = HDRColorGamut;
-		ViewInfo->HDRDisplayOutputFormat = HDROutputDevice;
-		ViewInfo->HDRPaperWhiteInNits = HDRPaperWhiteInNits;
-		ViewInfo->bDisplayFormatIsHDR = bHDREnabled;
-		ViewInfo->PixelFormat = GetViewportPixelFormat(*Window, bHDREnabled);
-
-		PreResizeBackBufferDelegate.Broadcast(&ViewInfo->ViewportRHI);
-		if (IsValidRef(ViewInfo->ViewportRHI))
-		{
-			ensureMsgf(ViewInfo->ViewportRHI->GetRefCount() == 1, TEXT("Viewport backbuffer was not properly released"));
-			RHIResizeViewport(ViewInfo->ViewportRHI, ExtentToResizeTo.X, ExtentToResizeTo.Y, bFullscreen, ViewInfo->PixelFormat);
-		}
-		else
-		{
-			ViewInfo->ViewportRHI = RHICreateViewport(ViewInfo->OSWindow, ExtentToResizeTo.X, ExtentToResizeTo.Y, bFullscreen, ViewInfo->PixelFormat);
-		}
-
-		PostResizeBackBufferDelegate.Broadcast(&ViewInfo->ViewportRHI);
-
-		// Reset texture streaming texture updates.
-		ResumeTextureStreamingRenderTasks();
-
-		// when the window's state for HDR changed, we need to invalidate the window to make sure the viewport will end up in the appropriate FSlateBatchData, see FSlateElementBatcher::AddViewportElement
-		if (bHDRStale)
-		{
-			Window->Invalidate(EInvalidateWidgetReason::Paint);
-		}
-	}
+	WindowToViewportInfo.Add(&Window.Get(), new FSlateViewportInfo(*this, Window, Extent));
 }
 
 EPixelFormat FSlateRHIRenderer::GetViewportPixelFormat(const SWindow& Window, bool bDisplayFormatIsHDR)
@@ -515,15 +743,16 @@ EPixelFormat FSlateRHIRenderer::GetViewportPixelFormat(const SWindow& Window, bo
 	// Use a known default format in VR / Mobile / Transparent Window SDR configurations.
 	if (bIsStandaloneStereoOnlyDevice
 #if ALPHA_BLENDED_WINDOWS
-		|| Window.GetTransparencySupport() == EWindowTransparency::PerPixel
+		|| ((Window.GetTransparencySupport() == EWindowTransparency::PerPixel) && !IsDefaultBackBufferLinearSDR())
 #endif
 		)
 	{
 		return GetSlateRecommendedColorFormat();
 	}
 
-	// Let the RHI decide.
-	return PF_Unknown;
+	// Use the renderer default.
+	static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
+	return EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
 }
 
 void FSlateRHIRenderer::OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric)
@@ -554,10 +783,10 @@ void FSlateRHIRenderer::UpdateFullscreenState(const TSharedRef<SWindow> Window, 
 
 		if ((GIsEditor && Window->IsViewportSizeDrivenByWindow()) || (Window->GetWindowMode() == EWindowMode::WindowedFullscreen) || bIsRenderingStereo)
 		{
-			ExtentToResizeTo = ViewInfo->ExtentToResizeTo;
+			ExtentToResizeTo = ViewInfo->Extent;
 		}
 
-		ResizeViewportIfNeeded(ViewInfo, ExtentToResizeTo, bFullscreen, &Window.Get());
+		ViewInfo->ResizeViewport(ExtentToResizeTo, bFullscreen);
 	}
 }
 
@@ -584,8 +813,6 @@ void FSlateRHIRenderer::OnWindowDestroyed(const TSharedRef<SWindow>& InWindow)
 	{
 		FSlateViewportInfo* ViewportInfo = *ViewportInfoPtr;
 
-		OnSlateWindowDestroyedDelegate.Broadcast(&ViewportInfo->ViewportRHI);
-
 		// Perform the release in lock-step with the render thread to simplify resource lifetimes.
 		FlushRenderingCommands();
 		BeginReleaseResource(ViewportInfo);
@@ -594,12 +821,6 @@ void FSlateRHIRenderer::OnWindowDestroyed(const TSharedRef<SWindow>& InWindow)
 
 		WindowToViewportInfo.Remove(&InWindow.Get());
 	}
-}
-
-void FSlateRHIRenderer::OnWindowFinishReshaped(const TSharedPtr<SWindow>& InWindow)
-{
-	FSlateViewportInfo* ViewInfo = WindowToViewportInfo.FindRef(InWindow.Get());
-	RHICheckViewportHDRStatus(ViewInfo->ViewportRHI);
 }
 
 // Limited platform support for HDR UI composition
@@ -706,303 +927,361 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FCompositeCS, "/Engine/Private/CompositeUIPixelShader.usf", "CompositeUICS", SF_Compute);
 
-FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs)
+void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
+	ISlateViewport* SlateViewport, FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs,
+	FRHITexture** ViewportTextureRHI, FRHITexture** OutputTextureRHI, FSlateViewportInfo& ViewportInfo,
+	FSlateBatchData& BatchData, FSlateBatchData& BatchDataHDR,
+	TOptional<int32> NativeLayer, TInterval<int32> LayerRange)
 {
-	LLM_SCOPE(ELLMTag::SceneRender);
+	// The viewport texture is an optional user-allocated render target. This is rendered to if valid.
+	*ViewportTextureRHI = SlateViewport && SlateViewport->UseSeparateRenderTarget() ? static_cast<FSlateRenderTargetRHI*>(SlateViewport->GetViewportRenderTargetTexture())->GetTypedResource() : nullptr;
 
-	FSlateViewportInfo& ViewportInfo = *Inputs.ViewportInfo;
-	FSlateWindowElementList& WindowElementList = *Inputs.WindowElementList;
+	// The swap chain is the final output. This is rendered to if no viewport render target is provided.
+	FRHITexture* SwapChainTextureRHI = ViewportInfo.GetBackBufferResource(NativeLayer);
 
-	FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(GraphBuilder.RHICmdList);
-	GetRendererModule().InitializeSystemTextures(GraphBuilder.RHICmdList);
-
-	FRHITexture* ViewportTextureRHI;
-	FRHITexture* OutputTextureRHI;
-
-	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(RHIGetViewportNextPresentGPUIndex(ViewportInfo.ViewportRHI)));
-#if WANTS_DRAW_MESH_EVENTS
-		RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder,  Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = <none>");
-		RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, !Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = %s", *Inputs.WindowTitle);
-#else
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, SlateUI, "SlateUI");
-#endif
-		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, Slate);
-		TRACE_CPUPROFILER_EVENT_SCOPE(Slate::DrawWindow_RenderThread);
-
-		ISlateViewport* SlateViewport = Inputs.Window->GetViewport().Get();
-
-		// The viewport texture is an optional user-allocated render target. This is rendered to if valid.
-		ViewportTextureRHI = SlateViewport && SlateViewport->UseSeparateRenderTarget() ? static_cast<FSlateRenderTargetRHI*>(SlateViewport->GetViewportRenderTargetTexture())->GetTypedResource() : nullptr;
-
-		// The swap chain is the final output. This is rendered to if no viewport render target is provided.
-		FRHITexture* SwapChainTextureRHI = RHIGetViewportBackBuffer(ViewportInfo.ViewportRHI);
-
-		// Only render to the intermediate viewport render target if stereo rendering is enabled, which we'll then composite later.
-		const bool bCompositeStereoToSwapChain = ViewportTextureRHI && GEngine && GEngine->StereoRenderingDevice.IsValid() && SlateViewport && SlateViewport->IsStereoscopic3D();
-
-		// The output texture is what we ultimately render or composite slate elements into.
-		OutputTextureRHI = bCompositeStereoToSwapChain ? ViewportTextureRHI : SwapChainTextureRHI;
-		FRDGTexture* OutputTexture = RegisterExternalTexture(GraphBuilder, OutputTextureRHI, TEXT("SlateOutputTexture"));
-
-		// The elements texture contains UI elements. It can be the same as the output or allocated separately and composited.
-		FRDGTexture* ElementsTexture = OutputTexture;
-		const FIntPoint OutputExtent = OutputTexture->Desc.Extent;
-
-		const bool bCompositeUIWithSceneHDR = ViewportInfo.bDisplayFormatIsHDR && CompositeUIWithSceneHDR();
-
-		bool bClearElementsTexture = Inputs.bClear || GSlateWireframe;
+	// Only render to the intermediate viewport render target if stereo rendering is enabled, which we'll then composite later.
+	const bool bCompositeStereoToSwapChain = *ViewportTextureRHI && GEngine && GEngine->StereoRenderingDevice.IsValid() && SlateViewport && SlateViewport->IsStereoscopic3D();
 	
+	// The output texture is what we ultimately render or composite slate elements into.
+	*OutputTextureRHI = bCompositeStereoToSwapChain ? *ViewportTextureRHI : SwapChainTextureRHI;
+	
+	FString OutputTextureString = NativeLayer.IsSet() ? FString::Printf(TEXT("SlateOutputTexture-%d"), NativeLayer.GetValue()) : FString("SlateOutputTexture");
+	
+	FRDGTexture* OutputTexture = RegisterExternalTexture(GraphBuilder, *OutputTextureRHI, *OutputTextureString);
+
+	// The elements texture contains UI elements. It can be the same as the output or allocated separately and composited.
+	FRDGTexture* ElementsTexture = OutputTexture;
+	const FIntPoint OutputExtent = OutputTexture->Desc.Extent;
+
+	const bool bCompositeUIWithSceneHDR = ViewportInfo.IsDisplayFormatHDR() && CompositeUIWithSceneHDR();
+
+	bool bClearElementsTexture = Inputs.bClear || GSlateWireframe;
+
 #if WITH_SLATE_VISUALIZERS
-		bClearElementsTexture |= CVarShowSlateBatching.GetValueOnRenderThread() != 0 || CVarShowSlateOverdraw.GetValueOnRenderThread() != 0;
+	bClearElementsTexture |= CVarShowSlateBatching.GetValueOnRenderThread() != 0 || CVarShowSlateOverdraw.GetValueOnRenderThread() != 0;
 #endif
 
-		if (bCompositeUIWithSceneHDR)
-		{
-			const ETextureCreateFlags WriteMaskFlags = RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform) ? ETextureCreateFlags::NoFastClearFinalize | ETextureCreateFlags::DisableDCC : ETextureCreateFlags::None;
+	if (bCompositeUIWithSceneHDR)
+	{
+		const ETextureCreateFlags WriteMaskFlags = RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform) ? ETextureCreateFlags::NoFastClearFinalize | ETextureCreateFlags::DisableDCC : ETextureCreateFlags::None;
 
-			ElementsTexture = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(
-					OutputExtent,
-					GetSlateRecommendedColorFormat(),
-					FClearValueBinding::Transparent,
-					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | WriteMaskFlags),
-				TEXT("CompositeUIWithSceneHDRTexture"));
+		ElementsTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				OutputExtent,
+				GetSlateRecommendedColorFormat(),
+				FClearValueBinding::Transparent,
+				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | WriteMaskFlags),
+			TEXT("CompositeUIWithSceneHDRTexture"));
 
-			// Force a clear of the UI elements texture to black
-			bClearElementsTexture = true;
-		}
+		// Force a clear of the UI elements texture to black
+		bClearElementsTexture = true;
+	}
 
-		FSlateBatchData& BatchData = WindowElementList.GetBatchData();
-		FSlateBatchData& BatchDataHDR = WindowElementList.GetBatchDataHDR();
+	const bool bRequiresVirtualTextureFeedback = BatchData.IsVirtualTextureFeedbackRequired() || BatchDataHDR.IsVirtualTextureFeedbackRequired();
+	if (bRequiresVirtualTextureFeedback)
+	{
+		VirtualTexture::BeginFeedback(GraphBuilder);
+	}
 
-		const bool bRequiresVirtualTextureFeedback = BatchData.IsVirtualTextureFeedbackRequired() || BatchDataHDR.IsVirtualTextureFeedbackRequired();
-		if (bRequiresVirtualTextureFeedback)
-		{
-			VirtualTexture::BeginFeedback(GraphBuilder);
-		}
+	const FSlateElementsBuffers SlateElementsBuffers = BuildSlateElementsBuffers(GraphBuilder, BatchData);
+	const FSlateElementsBuffers SlateElementsBuffersHDR = BuildSlateElementsBuffers(GraphBuilder, BatchDataHDR);
 
-		const FSlateElementsBuffers SlateElementsBuffers = BuildSlateElementsBuffers(GraphBuilder, BatchData);
-		const FSlateElementsBuffers SlateElementsBuffersHDR = BuildSlateElementsBuffers(GraphBuilder, BatchDataHDR);
+	FRDGTexture* SlateStencilTexture = nullptr;
 
-		FRDGTexture* SlateStencilTexture = nullptr;
-
-		if (BatchData.IsStencilClippingRequired() || BatchDataHDR.IsStencilClippingRequired())
-		{
-			SlateStencilTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputExtent, PF_DepthStencil, FClearValueBinding::DepthZero, GetSlateTransientDepthStencilFlags()), TEXT("SlateDepthStencil"));
-		}
-
-		FSlateDrawElementsPassInputs DrawElementsInputs =
-		{
-			  .SceneViewportTexture         = OutputTexture
-			, .ElementsMatrix               = FMatrix44f(ViewportInfo.ProjectionMatrix)
-			, .SceneViewRect                = Inputs.SceneViewRect
-			, .CursorPosition               = Inputs.CursorPosition
-			, .Time                         = Inputs.Time
-			, .HDRDisplayColorGamut         = ViewportInfo.HDRDisplayColorGamut
-			, .HDRPaperWhiteInNits          = ViewportInfo.HDRPaperWhiteInNits
-			, .UsedSlatePostBuffers         = Inputs.UsedSlatePostBuffers
-			, .ViewportScaleUI              = Inputs.ViewportScaleUI
-			, .bWireframe                   = GSlateWireframe
-			, .bElementsTextureIsHDRDisplay = ViewportInfo.bDisplayFormatIsHDR
-		};
-
-		if (bCompositeUIWithSceneHDR)
-		{
-			// Color deficiency correction is performed inside of the CompositeUI pass instead.
-			DrawElementsInputs.bAllowColorDeficiencyCorrection = false;
-
-			if (!BatchDataHDR.GetRenderBatches().IsEmpty())
-			{
-				DrawElementsInputs.ElementsTexture = OutputTexture;
-				DrawElementsInputs.ElementsLoadAction = ERenderTargetLoadAction::EClear;
-				DrawElementsInputs.ElementsBuffers = SlateElementsBuffersHDR;
-				DrawElementsInputs.StencilTexture = BatchDataHDR.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
-
-				AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, BatchDataHDR.GetRenderBatches(), BatchDataHDR.GetFirstRenderBatchIndex());
-			}
-
-			DrawElementsInputs.bElementsTextureIsHDRDisplay = false;
-		}
-
-		DrawElementsInputs.ElementsTexture = ElementsTexture;
-		DrawElementsInputs.ElementsLoadAction = bClearElementsTexture ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
-		DrawElementsInputs.ElementsBuffers = SlateElementsBuffers;
-		DrawElementsInputs.StencilTexture = BatchData.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
-
-		AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex());
-
-		if (bCompositeUIWithSceneHDR)
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "CompositeUI");
-
-			FRDGTexture* ElementsWriteMaskTexture = nullptr;
-
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-
-			if (RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
-			{
-				FRenderTargetWriteMask::Decode(GraphBuilder, ShaderMap, MakeArrayView({ ElementsTexture }), ElementsWriteMaskTexture, ETextureCreateFlags::None, TEXT("ElementsWriteMaskTexture"));
-			}
-
-			static const auto CVarOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
-
-			FCompositeShader::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(ViewportInfo.HDRDisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || ViewportInfo.HDRDisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB);
-			PermutationVector.Set<FCompositeShader::FApplyColorDeficiency>(GSlateColorDeficiencyType != EColorVisionDeficiency::NormalVision && GSlateColorDeficiencySeverity > 0);
-
-			FCompositeShaderCommonParameters CommonParameters;
-			CommonParameters.UIWriteMaskTexture = ElementsWriteMaskTexture;
-			CommonParameters.UITexture = ElementsTexture;
-			CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
-			CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
-			CommonParameters.UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
-					? CVarHDRUILuminance.GetValueOnRenderThread()
-					: ViewportInfo.HDRPaperWhiteInNits;
-			CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
-			CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
-			CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();
-			const float UICompositeBlendGamma = CVarHDRUICompositeBlendGamma.GetValueOnRenderThread();
-			CommonParameters.UICompositeBlendGamma = UICompositeBlendGamma;
-			CommonParameters.UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
-			CommonParameters.ColorVisionDeficiencySeverity = (float)GSlateColorDeficiencySeverity;
-			CommonParameters.ColorVisionDeficiencyType = (float)GSlateColorDeficiencyType;
-			CommonParameters.bSimulateCorrectionWithDeficiency = GSlateShowColorDeficiencyCorrectionWithDeficiency ? 1.0f : 0.0f;
-			CommonParameters.bCorrectDeficiency = GSlateColorDeficiencyCorrection ? 1.0f : 0.0f;
-
-			if (FCompositeCS::IsShaderSupported(GMaxRHIShaderPlatform))
-			{
-				FCompositeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCS::FParameters>();
-				PassParameters->Common = CommonParameters;
-				PassParameters->RWSceneTexture = GraphBuilder.CreateUAV(OutputTexture);
-				PassParameters->SceneTextureDimensions = FVector4f((float)OutputExtent.X, (float)OutputExtent.Y, 1.0f/(float)OutputExtent.X, 1.0f/(float)OutputExtent.Y);
-
-				TShaderMapRef<FCompositeCS> ComputeShader(ShaderMap, PermutationVector);
-
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("CompositeUI"),
-					ComputeShader,
-					PassParameters,
-					FIntVector(
-						FMath::DivideAndRoundUp<int32>(OutputExtent.X, FCompositeCS::NUM_THREADS_PER_GROUP),
-						FMath::DivideAndRoundUp<int32>(OutputExtent.Y, FCompositeCS::NUM_THREADS_PER_GROUP),
-						1));
-			}
-			else
-			{
-				FRDGTexture* ViewportCopyTexture = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create2D(
-						OutputExtent,
-						OutputTexture->Desc.Format,
-						FClearValueBinding::Transparent,
-						GetSlateTransientRenderTargetFlags()),
-					TEXT("SlateViewportCopyTexture"));
-
-				AddCopyTexturePass(GraphBuilder, OutputTexture, ViewportCopyTexture);
-					
-				const FScreenPassTextureViewport Viewport(OutputTexture);
-
-				FCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePS::FParameters>();
-				PassParameters->Common = CommonParameters;
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
-				PassParameters->SceneTexture = ViewportCopyTexture;
-				PassParameters->SceneSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-				TShaderMapRef<FCompositePS> PixelShader(ShaderMap, PermutationVector);
-
-				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeUI"), FScreenPassViewInfo(), Viewport, Viewport, PixelShader, PassParameters);
-			}
-		}
+	if (BatchData.IsStencilClippingRequired() || BatchDataHDR.IsStencilClippingRequired())
+	{
+		SlateStencilTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputExtent, PF_DepthStencil, FClearValueBinding::DepthZero, GetSlateTransientDepthStencilFlags()), TEXT("SlateDepthStencil"));
+	}
 	
-		if (bCompositeStereoToSwapChain)
+	FSlateDrawElementsPassInputs DrawElementsInputs =
+	{
+		  .SceneViewportTexture         = OutputTexture
+		, .ElementsMatrix               = FMatrix44f(ViewportInfo.ProjectionMatrix)
+		, .SceneViewRect                = Inputs.SceneViewRect
+		, .CursorPosition               = Inputs.CursorPosition
+		, .Time                         = Inputs.Time
+		, .HDRDisplayColorGamut         = ViewportInfo.HDRMetaData.DisplayColorGamut
+		, .HDRPaperWhiteInNits          = ViewportInfo.HDRMetaData.HDRPaperWhiteInNits
+		, .UsedSlatePostBuffers         = Inputs.UsedSlatePostBuffers
+		, .ViewportScaleUI              = Inputs.ViewportScaleUI
+		, .bWireframe                   = GSlateWireframe
+		, .bElementsTextureIsHDRDisplay = ViewportInfo.HDRMetaData.bHDRSupported
+	};
+	
+	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	{
+		// we are in a screenshot, render everything to the base draw layer
+		LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max());
+	}
+
+	if (bCompositeUIWithSceneHDR)
+	{
+		// Color deficiency correction is performed inside of the CompositeUI pass instead.
+		DrawElementsInputs.bAllowColorDeficiencyCorrection = false;
+
+		if (!BatchDataHDR.GetRenderBatches().IsEmpty())
 		{
-			FRDGTexture* SwapChainTexture = RegisterExternalTexture(GraphBuilder, SwapChainTextureRHI, TEXT("StereoSpectatorSwapChainTexture"));
-			GraphBuilder.SetTextureAccessFinal(SwapChainTexture, ERHIAccess::Present);
-			GEngine->StereoRenderingDevice->RenderTexture_RenderThread(GraphBuilder, SwapChainTexture, OutputTexture, WindowElementList.GetWindowSize());
+			DrawElementsInputs.ElementsTexture = OutputTexture;
+			DrawElementsInputs.ElementsLoadAction = ERenderTargetLoadAction::EClear;
+			DrawElementsInputs.ElementsBuffers = SlateElementsBuffersHDR;
+			DrawElementsInputs.StencilTexture = BatchDataHDR.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
+
+			AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, 
+									 BatchDataHDR.GetRenderBatches(), BatchDataHDR.GetFirstRenderBatchIndex(), 
+									 LayerRange);
+		}
+
+		DrawElementsInputs.bElementsTextureIsHDRDisplay = false;
+	}
+
+	DrawElementsInputs.ElementsTexture = ElementsTexture;
+	DrawElementsInputs.ElementsLoadAction = bClearElementsTexture ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+	DrawElementsInputs.ElementsBuffers = SlateElementsBuffers;
+	DrawElementsInputs.StencilTexture = BatchData.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
+	
+	AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, 
+							 BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex(),
+							 LayerRange);
+
+	if (bCompositeUIWithSceneHDR)
+	{
+		RDG_EVENT_SCOPE(GraphBuilder, "CompositeUI");
+
+		FRDGTexture* ElementsWriteMaskTexture = nullptr;
+
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+
+		if (RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
+		{
+			FRenderTargetWriteMask::Decode(GraphBuilder, ShaderMap, MakeArrayView({ ElementsTexture }), ElementsWriteMaskTexture, ETextureCreateFlags::None, TEXT("ElementsWriteMaskTexture"));
+		}
+
+		static const auto CVarOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
+
+		FCompositeShader::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(ViewportInfo.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || ViewportInfo.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB);
+		PermutationVector.Set<FCompositeShader::FApplyColorDeficiency>(GSlateColorDeficiencyType != EColorVisionDeficiency::NormalVision && GSlateColorDeficiencySeverity > 0);
+
+		FCompositeShaderCommonParameters CommonParameters;
+		CommonParameters.UIWriteMaskTexture = ElementsWriteMaskTexture;
+		CommonParameters.UITexture = ElementsTexture;
+		CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
+		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
+		CommonParameters.UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
+				? CVarHDRUILuminance.GetValueOnRenderThread()
+				: ViewportInfo.HDRMetaData.HDRPaperWhiteInNits;
+		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
+		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
+		CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();
+		const float UICompositeBlendGamma = CVarHDRUICompositeBlendGamma.GetValueOnRenderThread();
+		CommonParameters.UICompositeBlendGamma = UICompositeBlendGamma;
+		CommonParameters.UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
+		CommonParameters.ColorVisionDeficiencySeverity = (float)GSlateColorDeficiencySeverity;
+		CommonParameters.ColorVisionDeficiencyType = (float)GSlateColorDeficiencyType;
+		CommonParameters.bSimulateCorrectionWithDeficiency = GSlateShowColorDeficiencyCorrectionWithDeficiency ? 1.0f : 0.0f;
+		CommonParameters.bCorrectDeficiency = GSlateColorDeficiencyCorrection ? 1.0f : 0.0f;
+
+		if (FCompositeCS::IsShaderSupported(GMaxRHIShaderPlatform))
+		{
+			FCompositeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCS::FParameters>();
+			PassParameters->Common = CommonParameters;
+			PassParameters->RWSceneTexture = GraphBuilder.CreateUAV(OutputTexture);
+			PassParameters->SceneTextureDimensions = FVector4f((float)OutputExtent.X, (float)OutputExtent.Y, 1.0f/(float)OutputExtent.X, 1.0f/(float)OutputExtent.Y);
+
+			TShaderMapRef<FCompositeCS> ComputeShader(ShaderMap, PermutationVector);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("CompositeUI"),
+				ComputeShader,
+				PassParameters,
+				FIntVector(
+					FMath::DivideAndRoundUp<int32>(OutputExtent.X, FCompositeCS::NUM_THREADS_PER_GROUP),
+					FMath::DivideAndRoundUp<int32>(OutputExtent.Y, FCompositeCS::NUM_THREADS_PER_GROUP),
+					1));
 		}
 		else
 		{
-			GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::Present);
-		}
+			FRDGTexture* ViewportCopyTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(
+					OutputExtent,
+					OutputTexture->Desc.Format,
+					FClearValueBinding::Transparent,
+					GetSlateTransientRenderTargetFlags()),
+				TEXT("SlateViewportCopyTexture"));
 
-		if (bRequiresVirtualTextureFeedback)
-		{
-			VirtualTexture::EndFeedback(GraphBuilder);
-		}
+			AddCopyTexturePass(GraphBuilder, OutputTexture, ViewportCopyTexture);
+				
+			const FScreenPassTextureViewport Viewport(OutputTexture);
 
-		OnAddBackBufferReadyToPresentPassDelegate.Broadcast(GraphBuilder, *Inputs.Window, OutputTexture);
+			FCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePS::FParameters>();
+			PassParameters->Common = CommonParameters;
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
+			PassParameters->SceneTexture = ViewportCopyTexture;
+			PassParameters->SceneSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-		if (ScreenshotState.ViewportToCapture == &ViewportInfo)
-		{
-			// Sanity check to make sure the user specified a valid screenshot rect.
-			FIntRect ViewRectClamped;
-			ViewRectClamped.Min = ScreenshotState.ViewRect.Min;
-			ViewRectClamped.Max = ScreenshotState.ViewRect.Max.ComponentMin(OutputExtent);
-			ViewRectClamped.Max = ScreenshotState.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
+			TShaderMapRef<FCompositePS> PixelShader(ShaderMap, PermutationVector);
 
-			if (ViewRectClamped != ScreenshotState.ViewRect)
-			{
-				UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
-			}
-
-			if (!ViewRectClamped.IsEmpty())
-			{
-				AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("ScreenshotReadback"), OutputTexture,
-					[this, OutputTexture, ViewRectClamped, ColorDataHDR = ScreenshotState.ColorDataHDR, ColorData = ScreenshotState.ColorData] (FRHICommandListImmediate& RHICmdList)
-				{
-					if (ColorDataHDR)
-					{
-						RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorDataHDR, FReadSurfaceDataFlags(RCM_MinMax));
-					}
-					else
-					{
-						check(ColorData);
-						RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorData, FReadSurfaceDataFlags());
-					}
-				});
-			}
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeUI"), FScreenPassViewInfo(), Viewport, Viewport, PixelShader, PassParameters);
 		}
 	}
 
-	FSlateDrawWindowPassOutputs Outputs;
-	Outputs.ViewportRHI = ViewportInfo.ViewportRHI;
-	Outputs.ViewportTextureRHI = ViewportTextureRHI;
-	Outputs.OutputTextureRHI = OutputTextureRHI;
-	return Outputs;
+	if (bCompositeStereoToSwapChain)
+	{
+		FRDGTexture* SwapChainTexture = RegisterExternalTexture(GraphBuilder, SwapChainTextureRHI, TEXT("StereoSpectatorSwapChainTexture"));
+		GraphBuilder.SetTextureAccessFinal(SwapChainTexture, ERHIAccess::Present);
+		GEngine->StereoRenderingDevice->RenderTexture_RenderThread(GraphBuilder, SwapChainTexture, OutputTexture,
+																   Inputs.WindowElementList->GetWindowSize());
+	}
+	else
+	{
+		GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::Present);
+	}
+
+	if (bRequiresVirtualTextureFeedback)
+	{
+		VirtualTexture::EndFeedback(GraphBuilder);
+	}
+
+	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	{
+		// Sanity check to make sure the user specified a valid screenshot rect.
+		FIntRect ViewRectClamped;
+		ViewRectClamped.Min = ScreenshotState.ViewRect.Min;
+		ViewRectClamped.Max = ScreenshotState.ViewRect.Max.ComponentMin(OutputExtent);
+		ViewRectClamped.Max = ScreenshotState.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
+
+		if (ViewRectClamped != ScreenshotState.ViewRect)
+		{
+			UE_LOG(LogSlate, Warning, TEXT("Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]"), ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
+		}
+
+		if (!ViewRectClamped.IsEmpty())
+		{
+			AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("ScreenshotReadback"), OutputTexture,
+				[this, OutputTexture, ViewRectClamped, ColorDataHDR = ScreenshotState.ColorDataHDR, ColorData = ScreenshotState.ColorData] (FRHICommandListImmediate& RHICmdList)
+			{
+				if (ColorDataHDR)
+				{
+					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorDataHDR, FReadSurfaceDataFlags(RCM_MinMax));
+				}
+				else
+				{
+					check(ColorData);
+					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorData, FReadSurfaceDataFlags());
+				}
+			});
+		}
+	}
+}
+
+FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs)
+{
+	LLM_SCOPE(ELLMTag::SceneRender);
+	
+	FSlateViewportInfo& ViewportInfo = *Inputs.ViewportInfo;
+	
+	FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(GraphBuilder.RHICmdList);
+	GetRendererModule().InitializeSystemTextures(GraphBuilder.RHICmdList);
+	
+	TOptional<FSlateDrawWindowPassOutputs> Outputs;
+	
+	uint32 GPUIndex = ViewportInfo.IsViewportRHI()
+		? RHIGetViewportNextPresentGPUIndex(ViewportInfo.GetViewportRHI())
+		: 0;
+
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(GPUIndex));
+#if WANTS_DRAW_MESH_EVENTS
+	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder,  Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = <none>");
+	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, !Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = %s", *Inputs.WindowTitle);
+#else
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, SlateUI, "SlateUI");
+#endif
+	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, Slate);
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slate::DrawWindow_RenderThread);
+
+	for (TInterval<int32> const& LayerRange : ViewportInfo.Layers.Ranges)
+	{
+		if (ViewportInfo.IsViewportRHI())
+		{
+			// @todo refactor this - remove SetDefaultNativeLayer
+			ViewportInfo.GetViewportRHI()->SetDefaultNativeLayer(LayerRange.Min);
+		}
+			
+		FRHITexture* ViewportTextureRHI = nullptr;
+		FRHITexture* OutputTextureRHI = nullptr;
+
+		DrawWindowViewport_RenderThread(
+			  Inputs.Window->GetViewport().Get()
+			, GraphBuilder
+			, Inputs
+			, &ViewportTextureRHI
+			, &OutputTextureRHI
+			, ViewportInfo
+			, Inputs.WindowElementList->GetBatchData()
+			, Inputs.WindowElementList->GetBatchDataHDR()
+			, LayerRange.Min
+			, LayerRange
+		);
+			
+		if (!Outputs.IsSet())
+		{
+			Outputs = FSlateDrawWindowPassOutputs
+			{
+				.ViewportInfo = ViewportInfo,
+				.ViewportTextureRHI = ViewportTextureRHI,
+				.OutputTextureRHI = OutputTextureRHI
+			};
+		}
+		else if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+		{
+			// we are in a screenshot, we just needed to render everything to the base draw layer
+			break;
+		}
+	}
+
+	if (ViewportInfo.IsViewportRHI())
+	{
+		// @todo refactor this - remove SetDefaultNativeLayer
+		ViewportInfo.GetViewportRHI()->SetDefaultNativeLayer(std::numeric_limits<int32>::min());
+	}
+
+	return Outputs.GetValue();
 }
 
 void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs)
 {
-	OnBackBufferReadyToPresentDelegate.Broadcast(*DrawPassInputs.Window, DrawPassOutputs.OutputTextureRHI);
+	OnBackBufferReadyToPresentDelegate.Broadcast(*DrawPassInputs.Window, DrawPassOutputs.ViewportInfo);
 
 	uint32 StartTime = FPlatformTime::Cycles();
 	
-	FRHITexture* OptionalSDRBuffer = nullptr;
-
 	if (GRHIGlobals.NeedsExtraTransitions)
 	{
-		RHICmdList.Transition(FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Unknown, ERHIAccess::Present));
-
-		OptionalSDRBuffer = DrawPassOutputs.ViewportRHI->GetOptionalSDRBackBuffer(DrawPassOutputs.OutputTextureRHI);
-
-		if (OptionalSDRBuffer)
+		TArray<FRHITransitionInfo, TInlineAllocator<2>> Transitions =
 		{
-			RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
+			FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Unknown, ERHIAccess::Present)
+		};
+
+		if (DrawPassOutputs.ViewportInfo.IsViewportRHI())
+		{
+			if (FRHITexture* OptionalSDRBuffer = DrawPassOutputs.ViewportInfo.GetViewportRHI()->GetOptionalSDRBackBuffer(DrawPassOutputs.OutputTextureRHI))
+			{
+				RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
+			}
 		}
+
+		RHICmdList.Transition(Transitions);
 	}
 
-	DrawPassOutputs.ViewportRHI->SetPresentLatencyCallbacks(
-		[CurrentFrameCounter = GFrameCounterRenderThread]()
-		{
-			UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
-		},
-		[CurrentFrameCounter = GFrameCounterRenderThread]()
-		{
-			UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
-		});
+	if (DrawPassOutputs.ViewportInfo.IsViewportRHI())
+	{
+		DrawPassOutputs.ViewportInfo.GetViewportRHI()->SetPresentLatencyCallbacks(
+			[CurrentFrameCounter = GFrameCounterRenderThread]() { UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter); },
+			[CurrentFrameCounter = GFrameCounterRenderThread]() { UEngine::SetPresentLatencyMarkerEnd  (CurrentFrameCounter); }
+		);
 
-	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
+		RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportInfo.GetViewportRHI(), FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ DrawPassInputs.bPresent, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
+	}
 
 	uint32 EndTime = FPlatformTime::Cycles();
 
@@ -1118,6 +1397,26 @@ struct FSlateDrawWindowsCommand : public TConcurrentLinearObject<FSlateDrawWindo
 	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdates;
 };
 
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+void FSlateRHIRenderer::CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle)
+{
+	FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(&InWindow);
+	if(ViewportInfo != nullptr)
+	{
+		ViewportInfo->CreateNativeLayer(NewNativeLayer, NativeViewHandle);
+	}
+}
+
+void FSlateRHIRenderer::DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindow)
+{
+	FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(&InWindow);
+	if(ViewportInfo != nullptr)
+	{
+		ViewportInfo->DeleteNativeLayer(OldNativeLayer);
+	}
+}
+#endif
+
 void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates)
 {
 	struct FWindowPresentCommand
@@ -1216,6 +1515,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		ESlatePostRT PostProcessCustumDrawBits;
 		FIntPoint CursorPosition;
 		bool bLockToVsync;
+		bool bPresent;
 	};
 
 	TArray<FWindowToRender, FConcurrentLinearArrayAllocator> WindowsToRender;
@@ -1227,6 +1527,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		for (const TSharedRef<FSlateWindowElementList>& WindowElementListRef : WindowDrawBuffer.GetWindowElementLists())
 		{
 			FSlateWindowElementList* WindowElementList = &(*WindowElementListRef);
+			
 			SWindow* Window = WindowElementList->GetRenderWindow();
 
 			if (!Window)
@@ -1250,6 +1551,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			FIntPoint ViewportExtent = FIntPoint::ZeroValue;
 			FIntRect ViewportRect;
 			float ViewportScaleUI = Window->GetViewportScaleUIOverride();
+			bool bCameraCut = false;
 
 			if (ISlateViewport* Viewport = Window->GetViewport().Get())
 			{
@@ -1277,25 +1579,28 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				{
 					ViewportScaleUI = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ViewportExtent);
 				}
+
+				bCameraCut = Viewport->IsCameraCut();
 			}
 
 			if (FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(Window))
 			{
 				if (Window->IsViewportSizeDrivenByWindow())
 				{
-					ResizeViewportIfNeeded(ViewportInfo, ViewportInfo->ExtentToResizeTo, IsViewportFullscreen(*Window), Window);
+					ViewportInfo->ResizeViewport(ViewportInfo->Extent, IsViewportFullscreen(*Window));
 				}
 
-				Window->SetIsHDR(ViewportInfo->bDisplayFormatIsHDR);
+				Window->SetIsHDR(ViewportInfo->HDRMetaData.bHDRSupported);
 				Window->ResetViewportScaleUIOverride();
 
-				ElementBatcher->SetCompositeHDRViewports(ViewportInfo->bDisplayFormatIsHDR && CompositeUIWithSceneHDR());
+				ElementBatcher->SetCompositeHDRViewports(ViewportInfo->HDRMetaData.bHDRSupported && CompositeUIWithSceneHDR());
 				ElementBatcher->AddElements(*WindowElementList);
 
 				const bool bWindowCanRenderPostProcess       = bAppCanRender && ViewportExtent != FIntPoint::ZeroValue;
 				const ESlatePostRT PostProcessUsedBits       = bWindowCanRenderPostProcess ? ElementBatcher->GetUsedSlatePostBuffers() : ESlatePostRT::None;
 				const ESlatePostRT PostProcessCustomDrawBits = bWindowCanRenderPostProcess ? ElementBatcher->GetResourceUpdatingPostBuffers() : ESlatePostRT::None;
 				const bool bLockToVsync                      = IsVSyncRequired(*ElementBatcher);
+				const bool bPresent                          = ShouldPresent(bCameraCut);
 
 				ElementBatcher->ResetBatches();
 				ElementBatcher->SetCompositeHDRViewports(false);
@@ -1313,6 +1618,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 					, .PostProcessCustumDrawBits = PostProcessCustomDrawBits
 					, .CursorPosition            = FIntPoint(ViewportCursorPosition.X, ViewportCursorPosition.Y)
 					, .bLockToVsync              = bLockToVsync
+					, .bPresent					 = bPresent
 				});
 
 				PostProcessAnyUsedBits |= PostProcessUsedBits;
@@ -1396,6 +1702,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			#if ALPHA_BLENDED_WINDOWS
 				, .bClear                    = WindowToRender.Window->GetTransparencySupport() == EWindowTransparency::PerPixel
 			#endif
+				, .bPresent                  = WindowToRender.bPresent
 			});
 		}
 	}
@@ -1418,7 +1725,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 
 	for (const FWindowToRender& WindowToRender : WindowsToRender)
 	{
-		SlateWindowRendered.Broadcast(*WindowToRender.Window, &WindowToRender.ViewportInfo->ViewportRHI);
+		SlateWindowRendered.Broadcast(*WindowToRender.Window);
 	}
 
 	FlushPendingDeletes();
@@ -1544,18 +1851,23 @@ void* FSlateRHIRenderer::GetViewportResource(const SWindow& Window)
 
 	FSlateViewportInfo** InfoPtr = WindowToViewportInfo.Find(&Window);
 
+	if (InfoPtr && (*InfoPtr)->IsViewportRHI())
+	{
+		return (*InfoPtr)->GetViewportRHI();
+	}
+
+	return nullptr;
+}
+
+ISlateViewportProvider* FSlateRHIRenderer::GetViewportProvider(const SWindow& Window)
+{
+	checkSlow(IsThreadSafeForSlateRendering());
+
+	FSlateViewportInfo** InfoPtr = WindowToViewportInfo.Find(&Window);
+
 	if (InfoPtr)
 	{
-		FSlateViewportInfo* ViewportInfo = *InfoPtr;
-
-		if (!IsValidRef(ViewportInfo->ViewportRHI))
-		{
-			checkf(ViewportInfo->Extent.X <= MAX_VIEWPORT_SIZE && ViewportInfo->Extent.Y <= MAX_VIEWPORT_SIZE, TEXT("Invalid window with Width=%u and Height=%u"), ViewportInfo->Extent.X, ViewportInfo->Extent.Y);
-
-			ViewportInfo->ViewportRHI = RHICreateViewport(ViewportInfo->OSWindow, ViewportInfo->Extent.X, ViewportInfo->Extent.Y, IsViewportFullscreen(Window), ViewportInfo->PixelFormat);
-		}
-
-		return &ViewportInfo->ViewportRHI;
+		return *InfoPtr;
 	}
 
 	return nullptr;
@@ -1723,14 +2035,6 @@ bool FSlateRHIRenderer::AreShadersInitialized() const
 #endif
 }
 
-void FSlateRHIRenderer::InvalidateAllViewports()
-{
-	for (auto& Entry : WindowToViewportInfo)
-	{
-		Entry.Value->ViewportRHI = nullptr;
-	}
-}
-
 FCriticalSection* FSlateRHIRenderer::GetResourceCriticalSection()
 {
 	return ResourceManager->GetResourceCriticalSection();
@@ -1756,8 +2060,7 @@ void FSlateRHIRenderer::RequestResize(const TSharedPtr<SWindow>& Window, uint32 
 
 	if (ViewInfo)
 	{
-		ViewInfo->ExtentToResizeTo.X = NewWidth;
-		ViewInfo->ExtentToResizeTo.Y = NewHeight;
+		ViewInfo->ResizeViewport(FIntPoint(NewWidth, NewHeight), IsViewportFullscreen(*Window));
 	}
 }
 

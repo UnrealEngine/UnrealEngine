@@ -1082,7 +1082,7 @@ public:
 					// In case we run under such circumstances, we need to discover the components ourselves
 					if (!IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
 					{
-						UE_LOGF(LogShaderLibrary, Display, "Running without a pakfile/IoStore and did not find a monolithic library '%ls' - attempting disk search for its chunks", *Name);
+						UE_LOG(LogShaderLibrary, Display, TEXT("Running without a pakfile/IoStore and did not find a monolithic library '%s' - attempting disk search for its chunks"), *Name);
 
 						TArray<FString> UshaderbytecodeFiles;
 #if PLATFORM_APPLE
@@ -1095,7 +1095,7 @@ public:
 
 						if (UshaderbytecodeFiles.Num() > 0)
 						{
-							UE_LOGF(LogShaderLibrary, Display, "   ....  found %d files", UshaderbytecodeFiles.Num());
+							UE_LOG(LogShaderLibrary, Display, TEXT("   ....  found %d files"), UshaderbytecodeFiles.Num());
 							for (const FString& Filename : UshaderbytecodeFiles)
 							{
 								const TCHAR* ChunkSubstring = TEXT("_Chunk");
@@ -1119,7 +1119,7 @@ public:
 						}
 						else
 						{
-							UE_LOGF(LogShaderLibrary, Display, "   ....  not found");
+							UE_LOG(LogShaderLibrary, Display, TEXT("   ....  not found"));
 						}
 					}
 				}
@@ -1137,11 +1137,11 @@ public:
 					{
 						if (bOpenedAsMonolithic)
 						{
-							UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created as a monolithic library, components %d", *Name, Library->GetNumComponents());
+							UE_LOG(LogShaderLibrary, Display, TEXT("Logical shader library '%s' has been created as a monolithic library, components %d"), *Name, Library->GetNumComponents());
 						}
 						else
 						{
-							UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created, components %d", *Name, Library->GetNumComponents());
+							UE_LOG(LogShaderLibrary, Display, TEXT("Logical shader library '%s' has been created, components %d"), *Name, Library->GetNumComponents());
 						}
 						NamedLibrariesStack.Emplace(Name, Library);
 					}
@@ -1154,7 +1154,7 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogShaderLibrary, Display, "Discovered new %d components for logical shader library '%ls' (total number of components is now %d)", NewComponentIDs.Num(), *Name, Library->GetNumComponents());
+					UE_LOG(LogShaderLibrary, Display, TEXT("Discovered new %d components for logical shader library '%s' (total number of components is now %d)"), NewComponentIDs.Num(), *Name, Library->GetNumComponents());
 				}
 
 				// Inform the pipeline cache that the state of loaded libraries has changed (unless we had to delete the duplicate)
@@ -1171,7 +1171,7 @@ public:
 			{
 				if (bAddNewNamedLibrary)
 				{
-					UE_LOGF(LogShaderLibrary, Verbose, "Tried to open shader library '%ls', but could not find it%ls", *Name,
+					UE_LOG(LogShaderLibrary, Verbose, TEXT("Tried to open shader library '%s', but could not find it%s"), *Name,
 						bMonolithicOnly ? TEXT(" (only tried to open it as a monolithic library).") : TEXT(" neither as a monolithic library nor as a chunked one."));
 
 					check(Library->GetNumComponents() == 0);
@@ -1180,7 +1180,7 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogShaderLibrary, Display, "Tried to open again shader library '%ls', but could not find new components for it (existing components: %d).", *Name, Library->GetNumComponents());
+					UE_LOG(LogShaderLibrary, Display, TEXT("Tried to open again shader library '%s', but could not find new components for it (existing components: %d)."), *Name, Library->GetNumComponents());
 				}
 			}
 		}
@@ -1226,7 +1226,7 @@ public:
 
 			if (RemovedLibrary)
 			{
-				UE_LOGF(LogShaderLibrary, Display, "Closing logical shader library '%ls' with %d components", *Name, RemovedLibrary->GetNumComponents());
+				UE_LOG(LogShaderLibrary, Display, TEXT("Closing logical shader library '%s' with %d components"), *Name, RemovedLibrary->GetNumComponents());
 				RemovedLibrary = nullptr;
 			}
 		}
@@ -1332,20 +1332,20 @@ public:
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
-		UE_LOGF(LogShaderLibrary, Display, "==== Dumping shader library contents ====");
-		UE_LOGF(LogShaderLibrary, Display, "Shader platform (EShaderPlatform) is %d", static_cast<int32>(ShaderPlatform));
-		UE_LOGF(LogShaderLibrary, Display, "%d named libraries open with %d shaders total", NamedLibrariesStack.Num(), GetShaderCount());
+		UE_LOG(LogShaderLibrary, Display, TEXT("==== Dumping shader library contents ===="));
+		UE_LOG(LogShaderLibrary, Display, TEXT("Shader platform (EShaderPlatform) is %d"), static_cast<int32>(ShaderPlatform));
+		UE_LOG(LogShaderLibrary, Display, TEXT("%d named libraries open with %d shaders total"), NamedLibrariesStack.Num(), GetShaderCount());
 		int32 LibraryIdx = 0;
 		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
 		{
-			UE_LOGF(LogShaderLibrary, Display, "%d: Name='%ls' Shaders %d Components %d", 
+			UE_LOG(LogShaderLibrary, Display, TEXT("%d: Name='%s' Shaders %d Components %d"), 
 				LibraryIdx, *NamedLibraryPair.Key, NamedLibraryPair.Value->GetShaderCount(), NamedLibraryPair.Value->GetNumComponents());
 
 			NamedLibraryPair.Value->DumpLibraryContents(TEXT("  "));
 
 			++LibraryIdx;
 		}
-		UE_LOGF(LogShaderLibrary, Display, "==== End of shader library dump ====");
+		UE_LOG(LogShaderLibrary, Display, TEXT("==== End of shader library dump ===="));
 	}
 #endif
 
@@ -1656,7 +1656,8 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine includes data for Platform %d, but the ShaderMapLibrary has not been initialized for that platform in the local process. " "The information will be ignored.", (int32)Platform);
+					UE_LOG(LogShaderLibrary, Error, TEXT("ShaderMapLibrary transfer received from a remote machine includes data for Platform %d, but the ShaderMapLibrary has not been initialized for that platform in the local process. ")
+						TEXT("The information will be ignored."), (int32)Platform);
 					bOk = false;
 				}
 			}
@@ -2055,7 +2056,7 @@ public:
 					}
 					else
 					{
-						UE_LOGF(LogShaderLibrary, Warning, "Failed to create shader type stats file '%ls'", *Filename);
+						UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to create shader type stats file '%s'"), *Filename);
 					}
 				}
 
@@ -2067,7 +2068,7 @@ public:
 
 				if (IFileManager::Get().Copy(*MetaPath, *Filename) != COPY_OK)
 				{
-					UE_LOGF(LogShaderLibrary, Warning, "Failed to copy from '%ls' to '%ls'", *Filename, *MetaPath);
+					UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to copy from '%s' to '%s'"), *Filename, *MetaPath);
 				}
 			}
 		}
@@ -2084,7 +2085,7 @@ public:
 				LibraryInstance->ResolvePackageShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 			});
 
-			UE_LOGF(LogShaderLibrary, VeryVerbose, "Shadermap '%ls' resolved to IoChunks: %ls", *LexToString(ShaderMapHash), *PrintResolvedShaderMapIoChunks(ShaderMapHash));
+			UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Shadermap '%s' resolved to IoChunks: %s"), *LexToString(ShaderMapHash), *PrintResolvedShaderMapIoChunks(ShaderMapHash));
 		}
 	}
 
@@ -2183,7 +2184,7 @@ static void FShaderLibraryPakFileMountedCallback(const IPakFile& PakFile)
 {
 	using namespace UE::ShaderLibrary::Private;
 
-	UE_LOGF(LogShaderLibrary, Verbose, "ShaderCodeLibraryPakFileMountedCallback: PakFile '%ls' (chunk index %d, root '%ls') mounted", *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
+	UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileMountedCallback: PakFile '%s' (chunk index %d, root '%s') mounted"), *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
 
 	FMountedPakFileInfo PakFileInfo(PakFile);
 	{
@@ -2198,7 +2199,7 @@ static void FShaderLibraryPakFileMountedCallback(const IPakFile& PakFile)
 	}
 	else
 	{
-		UE_LOGF(LogShaderLibrary, Verbose, "ShaderCodeLibraryPakFileMountedCallback: pending pak file info (%ls)", *PakFileInfo.ToString());
+		UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileMountedCallback: pending pak file info (%s)"), *PakFileInfo.ToString());
 	}
 }
 
@@ -2206,7 +2207,7 @@ static void FShaderLibraryPakFileUnmountedCallback(const IPakFile& PakFile)
 {
 	using namespace UE::ShaderLibrary::Private;
 
-	UE_LOGF(LogShaderLibrary, Verbose, "ShaderCodeLibraryPakFileUnmountedCallback: PakFile '%ls' (chunk index %d, root '%ls') unmounted", *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
+	UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileUnmountedCallback: PakFile '%s' (chunk index %d, root '%s') unmounted"), *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
 
 	FMountedPakFileInfo PakFileInfo(PakFile);
 	{
@@ -2221,7 +2222,7 @@ static void FShaderLibraryPakFileUnmountedCallback(const IPakFile& PakFile)
 	}
 	else
 	{
-		UE_LOGF(LogShaderLibrary, Verbose, "ShaderCodeLibraryPakFileUnmountedCallback: pending pak file info (%ls)", *PakFileInfo.ToString());
+		UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileUnmountedCallback: pending pak file info (%s)"), *PakFileInfo.ToString());
 	}
 }
 
@@ -2280,7 +2281,7 @@ void FShaderCodeLibrary::InitForRuntime(EShaderPlatform ShaderPlatform)
 			{
 				FPlatformSplash::Hide();
 
-				UE_LOGF(LogShaderLibrary, Error, "Failed to initialize ShaderCodeLibrary required by the project because part of the Global shader library is missing from %ls.", *FPaths::ProjectContentDir());
+				UE_LOG(LogShaderLibrary, Error, TEXT("Failed to initialize ShaderCodeLibrary required by the project because part of the Global shader library is missing from %s."), *FPaths::ProjectContentDir());
 
 				FText LocalizedMsg = FText::Format(NSLOCTEXT("MessageDialog", "MissingGlobalShaderLibraryFiles_Body", "Game files required to initialize the global shader library are missing from:\n\n{0}\n\nPlease make sure the game is installed correctly."), FText::FromString(FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir())));
 				FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *LocalizedMsg.ToString(), *NSLOCTEXT("MessageDialog", "MissingGlobalShaderLibraryFiles_Title", "Missing game files").ToString());
@@ -2288,7 +2289,7 @@ void FShaderCodeLibrary::InitForRuntime(EShaderPlatform ShaderPlatform)
 			else
 			{
                 FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("MessageDialog", "MissingGlobalShaderLibraryFilesClient_Body", "Game files required to initialize the global shader and cooked content are most likely missing. Refer to Engine log for details."));
-				UE_LOGF(LogShaderLibrary, Fatal, "Failed to initialize ShaderCodeLibrary required by the project because part of the Global shader library is missing from %ls.", *FPaths::ProjectContentDir());
+				UE_LOG(LogShaderLibrary, Fatal, TEXT("Failed to initialize ShaderCodeLibrary required by the project because part of the Global shader library is missing from %s."), *FPaths::ProjectContentDir());
 			}
 			FPlatformMisc::RequestExit(true, TEXT("FShaderCodeLibrary::InitForRuntime"));
 #endif // !WITH_EDITOR	
@@ -2478,7 +2479,7 @@ void FShaderCodeLibrary::AddKnownChunkIDs(const int32* IDs, const int32 NumChunk
 	using namespace UE::ShaderLibrary::Private;
 
 	checkf(IDs, TEXT("Invalid pointer to chunk IDs passed"));
-	UE_LOGF(LogShaderLibrary, Display, "AddKnownChunkIDs: adding %d chunk IDs", NumChunkIDs);
+	UE_LOG(LogShaderLibrary, Display, TEXT("AddKnownChunkIDs: adding %d chunk IDs"), NumChunkIDs);
 
 	for (int32 IdxChunkId = 0; IdxChunkId < NumChunkIDs; ++IdxChunkId)
 	{
@@ -2495,7 +2496,7 @@ void FShaderCodeLibrary::AddKnownChunkIDs(const int32* IDs, const int32 NumChunk
 		}
 		else
 		{
-			UE_LOGF(LogShaderLibrary, Display, "AddKnownChunkIDs: pending pak file info (%ls)", *PakFileInfo.ToString());
+			UE_LOG(LogShaderLibrary, Display, TEXT("AddKnownChunkIDs: pending pak file info (%s)"), *PakFileInfo.ToString());
 		}
 	}
 }
@@ -2789,7 +2790,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 		}
 		else
 		{
-			UE_LOGF(LogShaderLibrary, Error, "Failed to save %ls", *ShaderCodeArchivePair.Key);
+			UE_LOG(LogShaderLibrary, Error, TEXT("Failed to save %s"), *ShaderCodeArchivePair.Key);
 			bSuccess = false;
 		}
 		CreatedFiles.Reset();
@@ -2800,7 +2801,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 		}
 		else
 		{
-			UE_LOGF(LogShaderLibrary, Error, "Failed to save to Content Dir %ls", *ShaderCodeArchivePair.Key);
+			UE_LOG(LogShaderLibrary, Error, TEXT("Failed to save to Content Dir %s"), *ShaderCodeArchivePair.Key);
 			bSuccess = false;
 		}
 	}
@@ -2814,7 +2815,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 		}
 		else
 		{
-			UE_LOGF(LogShaderLibrary, Error, "Failed to save %ls", *ShaderStableInfoPair.Key);
+			UE_LOG(LogShaderLibrary, Error, TEXT("Failed to save %s"), *ShaderStableInfoPair.Key);
 			bSuccess = false;
 		}
 	}
@@ -2936,7 +2937,7 @@ void FShaderCodeLibrary::OpenPluginShaderLibrary(IPlugin& Plugin, bool bMonolith
 			// Chunked libraries in plugins that are not built in (i.e. ones that were cooked separately as DLC) are not supported atm. This is because the main game can be cooked without chunks (-fastcook), but still needs
 			// to load the same plugins, so it would not know which ChunkIDs to try.
 			// Plugins that are built-in can be chunked, but their shaders don't go into a separate library (cooker doesn't separate that atm), everything goes into main project's library.
-			UE_LOGF(LogShaderLibrary, Display, "Opening a chunked shader library for plugin '%ls' is ignored. Chunked libraries for plugins are not supported.", *Plugin.GetName());
+			UE_LOG(LogShaderLibrary, Display, TEXT("Opening a chunked shader library for plugin '%s' is ignored. Chunked libraries for plugins are not supported."), *Plugin.GetName());
 		}
 		bMonolithicOnly = true;
 		FShaderCodeLibrary::OpenLibrary(Plugin.GetName(), Plugin.GetContentDir(), bMonolithicOnly);
@@ -2952,7 +2953,7 @@ bool FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(FShaderMapResour
 
 static void LogShaderLibraryInstanceState(const FShaderLibraryInstance* InLibraryInstance, const TCHAR* InLibraryName, const TCHAR* InStateInfo)
 {
-	UE_LOGF(LogShaderLibrary, Display, "Cooked Context: %ls %ls Shader Library %ls",
+	UE_LOG(LogShaderLibrary, Display, TEXT("Cooked Context: %s %s Shader Library %s"),
 		InStateInfo, InLibraryInstance->Library->IsNativeLibrary() ? TEXT("Native Shared") : TEXT("Shared"), InLibraryName);
 }
 
@@ -2996,7 +2997,7 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 	FShaderLibraryInstance* LibraryInstance = FShaderLibraryInstance::Create(ShaderPlatform, ShaderCodeDir, Library, ChunkId, bRequireResolvedShaderMaps);
 	if (LibraryInstance == nullptr)
 	{
-		UE_LOGF(LogShaderLibrary, Verbose, "Cooked Context: No Shared Shader Library for: %ls and native library not supported.", *Library);
+		UE_LOG(LogShaderLibrary, Verbose, TEXT("Cooked Context: No Shared Shader Library for: %s and native library not supported."), *Library);
 		// PVS reports "The function was exited without releasing the 'LibraryInstance' pointer. A memory leak is possible", which is totally bogus here
 		return false;
 	}
@@ -3031,7 +3032,7 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 	}
 
 	// Log new set of component IDs if verbose logging is enabled
-	UE_LOGF(LogShaderLibrary, Verbose, "OpenShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
+	UE_LOG(LogShaderLibrary, Verbose, TEXT("OpenShaderCode('%s'): Components=(%s)"), *Library, *PrintComponentChunkIds(Components));
 
 	return true;
 }
@@ -3060,7 +3061,7 @@ class FDeferredShaderLibraryInstanceDeleter
 			}
 			else
 			{
-				UE_LOGF(LogShaderLibrary, Warning, "Failed to remove `OnEndFrame` delegate to release shader library instances");
+				UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to remove `OnEndFrame` delegate to release shader library instances"));
 			}
 		}
 	}
@@ -3113,7 +3114,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 				Components.RemoveAt(Index);
 
 				// Log new set of component IDs if verbose logging is enabled
-				UE_LOGF(LogShaderLibrary, Verbose, "CloseShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
+				UE_LOG(LogShaderLibrary, Verbose, TEXT("CloseShaderCode('%s'): Components=(%s)"), *Library, *PrintComponentChunkIds(Components));
 
 				return;
 			}
@@ -3190,7 +3191,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::DumpLibraryContents(const 
 	int32 ComponentIdx = 0;
 	for (const FShaderLibraryInstancePriorityPair& Instance : Components)
 	{
-		UE_LOGF(LogShaderLibrary, Display, "%lsComponent %d: Native=%ls Shaders: %d Name: %ls",
+		UE_LOG(LogShaderLibrary, Display, TEXT("%sComponent %d: Native=%s Shaders: %d Name: %s"),
 			*Prefix, ComponentIdx, Instance.Value->Library->IsNativeLibrary() ? TEXT("yes") : TEXT("no"), Instance.Value->GetNumShaders(), *Instance.Value->Library->GetName() );
 		++ComponentIdx;
 	}
@@ -3239,6 +3240,6 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderLibrariesCmd(
 			}
 			else
 			{
-				UE_LOGF(LogShaderLibrary, Warning, "ShaderLibrariesCollection is not available.");
+				UE_LOG(LogShaderLibrary, Warning, TEXT("ShaderLibrariesCollection is not available."));
 			}
 		}));

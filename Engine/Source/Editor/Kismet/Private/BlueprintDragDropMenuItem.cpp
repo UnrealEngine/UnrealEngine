@@ -151,7 +151,7 @@ TSharedPtr<FDragDropOperation> FBlueprintDragDropMenuItem::OnDragged(FNodeCreati
 	}
 	else
 	{
-		UE_LOGF(LogBlueprintDragDropMenuItem, Warning, "Unhandled spawner type: '%ls'", *SampleAction->GetClass()->GetName());
+		UE_LOG(LogBlueprintDragDropMenuItem, Warning, TEXT("Unhandled spawner type: '%s'"), *SampleAction->GetClass()->GetName());
 	}
 	return DragDropAction;
 }

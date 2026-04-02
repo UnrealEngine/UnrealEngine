@@ -69,17 +69,17 @@ FMediaSoundGenerator::FMediaSoundGenerator(FSoundGeneratorParams& InParams)
 	CachedTime = Params.CachedTime;
 	LastPlaySampleTime = Params.LastPlaySampleTime;
 
-	UE_LOGF(LogMediaAssets, Verbose, "MediaSoundComponent: FMediaSoundGenerator Created.");
+	UE_LOG(LogMediaAssets, Verbose, TEXT("MediaSoundComponent: FMediaSoundGenerator Created."));
 }
 
 FMediaSoundGenerator::~FMediaSoundGenerator()
 {
-	UE_LOGF(LogMediaAssets, Verbose, "MediaSoundComponent: FMediaSoundGenerator Destroyed.");
+	UE_LOG(LogMediaAssets, Verbose, TEXT("MediaSoundComponent: FMediaSoundGenerator Destroyed."));
 }
 
 void FMediaSoundGenerator::OnEndGenerate()
 {
-	UE_LOGF(LogMediaAssets, Verbose, "MediaSoundComponent: OnEndGenerate called.");
+	UE_LOG(LogMediaAssets, Verbose, TEXT("MediaSoundComponent: OnEndGenerate called."));
 	Params.SampleQueue.Reset();
 }
 
@@ -129,7 +129,7 @@ void FMediaSoundGenerator::SetSampleQueue(TSharedPtr<FMediaAudioSampleQueue, ESP
 	Params.SampleQueue = InSampleQueue;
 	Params.PreviousSampleQueueFlushCount = Params.SampleQueue.IsValid() ? Params.SampleQueue->GetFlushCount() : 0;
 
-	UE_LOGF(LogMediaAssets, Verbose, "MediaSoundComponent: SetSampleQueue called with new sample queue.");
+	UE_LOG(LogMediaAssets, Verbose, TEXT("MediaSoundComponent: SetSampleQueue called with new sample queue."));
 }
 
 TArray<FMediaSoundComponentSpectralData> FMediaSoundGenerator::GetSpectralData() const

@@ -1075,14 +1075,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 		FMovieSceneSequenceHierarchy* HierarchyToLog = Hierarchies.Find(DataID.Value);
 		if (ensure(HierarchyToLog))
 		{
-			UE_LOGF(LogMovieScene, Log, "Newly compiled sequence hierarchy:");
+			UE_LOG(LogMovieScene, Log, TEXT("Newly compiled sequence hierarchy:"));
 			HierarchyToLog->LogHierarchy();
 			HierarchyToLog->LogSubSequenceTree();
 		}
 	}
 	else
 	{
-		UE_LOGF(LogMovieScene, Log, "No sequence hierarchy");
+		UE_LOG(LogMovieScene, Log, TEXT("No sequence hierarchy"));
 }
 #endif
 #endif

@@ -48,28 +48,28 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FString BootstrapTarget;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("BootstrapTarget="), BootstrapTarget))
 	{
-		UE_LOGF(LogGPUReshape, Error, "Target executable path not set");
+		UE_LOG(LogGPUReshape, Error, TEXT("Target executable path not set"));
 		return 1u;
 	}
 	
 	FString GPUReshapePath;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("GRS.Path="), GPUReshapePath))
 	{
-		UE_LOGF(LogGPUReshape, Error, "GPU Reshape path not set");
+		UE_LOG(LogGPUReshape, Error, TEXT("GPU Reshape path not set"));
 		return 1u;
 	}
 	
 	FString WorkspacePath;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("GRS.Workspace="), WorkspacePath))
 	{
-		UE_LOGF(LogGPUReshape, Error, "Workspace path not set");
+		UE_LOG(LogGPUReshape, Error, TEXT("Workspace path not set"));
 		return 1u;
 	}
 	
 	FString ReportPath;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("GRS.Report="), ReportPath))
 	{
-		UE_LOGF(LogGPUReshape, Error, "Report path not set");
+		UE_LOG(LogGPUReshape, Error, TEXT("Report path not set"));
 		return 1u;
 	}
 	
@@ -103,7 +103,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	void *PipeRead = nullptr, *PipeWrite = nullptr;
 	if (!FPlatformProcess::CreatePipe(PipeRead, PipeWrite))
 	{
-		UE_LOGF(LogGPUReshape, Error, "Failed to create redirect pipes");
+		UE_LOG(LogGPUReshape, Error, TEXT("Failed to create redirect pipes"));
 		return 1u;
 	}
 	
@@ -122,7 +122,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	
 	if (!Handle.IsValid())
 	{
-		UE_LOGF(LogGPUReshape, Error, "Failed to launch bootstrapped application");
+		UE_LOG(LogGPUReshape, Error, TEXT("Failed to launch bootstrapped application"));
 		return 1u;
 	}
 
@@ -131,7 +131,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		if (FString Contents = FPlatformProcess::ReadPipe(PipeRead); !Contents.IsEmpty())
 		{
-			UE_LOGF(LogGPUReshape, Log, "%ls", *Contents);
+			UE_LOG(LogGPUReshape, Log, TEXT("%s"), *Contents);
 		}
 		
 		FPlatformProcess::Sleep(0.1f);
@@ -140,7 +140,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Redirect final contents
 	if (FString Contents = FPlatformProcess::ReadPipe(PipeRead); !Contents.IsEmpty())
 	{
-		UE_LOGF(LogGPUReshape, Log, "%ls", *Contents);
+		UE_LOG(LogGPUReshape, Log, TEXT("%s"), *Contents);
 	}
 
 	int32 ReturnCode = 1u;
@@ -149,7 +149,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (ReturnCode)
 	{
-		UE_LOGF(LogGPUReshape, Error, "Bootstrapped process exited with %u", ReturnCode);
+		UE_LOG(LogGPUReshape, Error, TEXT("Bootstrapped process exited with %u"), ReturnCode);
 	}
 	
 	return ReturnCode;

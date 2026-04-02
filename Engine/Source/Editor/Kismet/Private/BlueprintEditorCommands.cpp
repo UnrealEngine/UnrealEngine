@@ -336,7 +336,7 @@ void FBlueprintSpawnNodeCommands::RegisterCommands()
 			continue;
 		}
 
-		UE_CLOGF(FPackageName::IsShortPackageName(ClassName), LogClass, Warning, "Short class name found when parsing ini: [%ls] %ls", *ConfigSection, *SettingName);
+		UE_CLOG(FPackageName::IsShortPackageName(ClassName), LogClass, Warning, TEXT("Short class name found when parsing ini: [%s] %s"), *ConfigSection, *SettingName);
 
 		FString CommandLabel;
 		UClass* FoundClass = FindFirstObject<UClass>(*ClassName, EFindFirstObjectOptions::ExactClass, ELogVerbosity::Warning, TEXT("looking for SpawnNodes"));

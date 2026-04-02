@@ -69,7 +69,7 @@ public:
 			
 			if (!FParse::Value(*Device, TEXT("IpAddr="), IpAddr))
 			{
-				UE_LOGF(LogHAL, Error, "You must specify the 'IpAddr' field to connect to a SteamDeck!");
+				UE_LOG(LogHAL, Error, TEXT("You must specify the 'IpAddr' field to connect to a SteamDeck!"));
 				continue;
 			}
 			

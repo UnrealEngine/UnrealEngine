@@ -272,7 +272,7 @@ void UBorder::SetBrushFromMaterial(UMaterialInterface* Material)
 {
 	if (!Material)
 	{
-		UE_LOGF(LogSlate, Log, "UBorder::SetBrushFromMaterial. Incoming material is null. %ls", *GetPathName());
+		UE_LOG(LogSlate, Log, TEXT("UBorder::SetBrushFromMaterial. Incoming material is null. %s"), *GetPathName());
 	}
 
 	Background.SetResourceObject(Material);

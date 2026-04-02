@@ -450,7 +450,7 @@ void FGenericCrashContext::Initialize()
 
 	// Create a unique base guid for bug report ids
 	const FString GuidRoot = GenerateNewCrashGuidBase();
-	UE_LOGF(LogInit, Log, "Session CrashGUID >====================================================\n         Session CrashGUID >   %ls\n         Session CrashGUID >====================================================", *GuidRoot);
+	UE_LOG(LogInit, Log, TEXT("Session CrashGUID >====================================================\n         Session CrashGUID >   %s\n         Session CrashGUID >===================================================="), *GuidRoot);
 	if (FInternationalization::IsAvailable())
 	{
 		FInternationalization& Internationalization = FInternationalization::Get();
@@ -521,13 +521,13 @@ void FGenericCrashContext::Initialize()
 	{
 		if (Role == EForkProcessRole::Child)
 		{
-			UE_LOGF(LogCrashContext, VeryVerbose, "Updating forked child Session ProcessID: %u -> %u", NCached::Session.ProcessId, FPlatformProcess::GetCurrentProcessId());
+			UE_LOG(LogCrashContext, VeryVerbose, TEXT("Updating forked child Session ProcessID: %u -> %u"), NCached::Session.ProcessId, FPlatformProcess::GetCurrentProcessId());
 
 			NCached::Session.ProcessId = FPlatformProcess::GetCurrentProcessId();
 
 			// Generate a new unique CrashGuidBase for this child
 			const FString GuidRoot = GenerateNewCrashGuidBase();
-			UE_LOGF(LogInit, Log, "Session CrashGUID >====================================================\n                                       Session CrashGUID >   %ls\n                                       Session CrashGUID >====================================================", *GuidRoot);			
+			UE_LOG(LogInit, Log, TEXT("Session CrashGUID >====================================================\n                                       Session CrashGUID >   %s\n                                       Session CrashGUID >===================================================="), *GuidRoot);			
 			SerializeTempCrashContextToFile();
 		}
 	});
@@ -1504,7 +1504,7 @@ void FGenericCrashContext::SetEngineData(const FString& Key, const FString& Valu
 		{
 			if (NCached::EngineData.Find(Key))
 			{
-				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetEngineData(%ls, <RemoveKey>)", *Key);
+				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetEngineData(%s, <RemoveKey>)"), *Key);
 			}
 		});
 		NCached::EngineData.Remove(Key);
@@ -1516,7 +1516,7 @@ void FGenericCrashContext::SetEngineData(const FString& Key, const FString& Valu
 		{
 			if (OldVal != Value)
 			{
-				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetEngineData(%ls, %ls)", *Key, *Value);
+				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetEngineData(%s, %s)"), *Key, *Value);
 			}
 		});
 		OldVal = Value;
@@ -1560,7 +1560,7 @@ void FGenericCrashContext::SetGameData(const FString& Key, const FString& Value)
 		{
 			if (NCached::GameData.Find(Key))
 			{
-				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetGameData(%ls, <RemoveKey>)", *Key);
+				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetGameData(%s, <RemoveKey>)"), *Key);
 			}
 		});
 		NCached::GameData.Remove(Key);
@@ -1572,7 +1572,7 @@ void FGenericCrashContext::SetGameData(const FString& Key, const FString& Value)
 		{
 			if (OldVal != Value)
 			{
-				UE_LOGF(LogCrashContext, VeryVerbose, "FGenericCrashContext::SetGameData(%ls, %ls)", *Key, *Value);
+				UE_LOG(LogCrashContext, VeryVerbose, TEXT("FGenericCrashContext::SetGameData(%s, %s)"), *Key, *Value);
 			}
 		});
 		OldVal = Value;
@@ -1796,7 +1796,7 @@ void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirector
 			// Try to move file, may fail due to any number of reasons
 			if (!IFileManager::Get().Move(*AbsoluteDest, *AbsoluteSource))
 			{
-				UE_LOGF(LogCrashContext, Error, "Error moving crash context file '%ls' to '%ls'", *AbsoluteSource, *AbsoluteDest);
+				UE_LOG(LogCrashContext, Error, TEXT("Error moving crash context file '%s' to '%s'"), *AbsoluteSource, *AbsoluteDest);
 			}
 		}
 	}

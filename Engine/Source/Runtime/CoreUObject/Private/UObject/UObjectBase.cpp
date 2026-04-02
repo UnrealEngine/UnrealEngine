@@ -239,7 +239,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	// Make sure that objects disregarded for GC are part of root set.
 	check(!GUObjectArray.IsDisregardForGC(this) || GUObjectArray.IndexToObject(InternalIndex)->IsRootSet());
 
-	UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectBase::DeferredRegister %ls %ls", PackageName, InName);
+	UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectBase::DeferredRegister %s %s"), PackageName, InName);
 }
 
 /**
@@ -404,12 +404,12 @@ bool UObjectBase::IsValidLowLevelForDestruction() const
 	if (!IsThisNotNull(this, "UObjectBase::IsValidLowLevelForDestruction"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOGF(LogUObjectBase, Warning, "NULL object");
+		UE_LOG(LogUObjectBase, Warning, TEXT("NULL object"));
 		return false;
 	}
 	if (!ClassPrivate.GetNoResolve())
 	{
-		UE_LOGF(LogUObjectBase, Warning, "Object is not registered");
+		UE_LOG(LogUObjectBase, Warning, TEXT("Object is not registered"));
 		return false;
 	}
 	return true;
@@ -434,17 +434,17 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	if ((!IsThisNotNull(this, "UObjectBase::IsValidLowLevelFast")) || (UPTRINT)this < 0x100)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOGF(LogUObjectBase, Error, "\'this\' pointer is invalid.");
+		UE_LOG(LogUObjectBase, Error, TEXT("\'this\' pointer is invalid."));
 		return false;
 	}
 	if ((UPTRINT)this & AlignmentCheck)
 	{
-		UE_LOGF(LogUObjectBase, Error, "\'this\' pointer is misaligned.");
+		UE_LOG(LogUObjectBase, Error, TEXT("\'this\' pointer is misaligned."));
 		return false;
 	}
 	if (*(void**)this == nullptr)
 	{
-		UE_LOGF(LogUObjectBase, Error, "Virtual functions table is invalid.");
+		UE_LOG(LogUObjectBase, Error, TEXT("Virtual functions table is invalid."));
 		return false;
 	}
 
@@ -454,7 +454,7 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	const UPTRINT CheckZero = (GetFlagsInternal() & ~RF_AllFlags) | ((UPTRINT)Class & AlignmentCheck) | ((UPTRINT)Outer & AlignmentCheck);
 	if (!!CheckZero)
 	{
-		UE_LOGF(LogUObjectBase, Error, "Object flags are invalid or either Class or Outer is misaligned");
+		UE_LOG(LogUObjectBase, Error, TEXT("Object flags are invalid or either Class or Outer is misaligned"));
     return false;
 	}
 	// These should all be non-NULL (except CDO-alignment check which should be 0)
@@ -466,20 +466,20 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 		if (Class == nullptr || !Class->HasAnyClassFlags(CLASS_NewerVersionExists))
 #endif
 		{
-			UE_LOGF(LogUObjectBase, Error, "Class pointer is invalid or CDO is invalid.");
+			UE_LOG(LogUObjectBase, Error, TEXT("Class pointer is invalid or CDO is invalid."));
 			return false;
 		}
 	}
 	// Avoid infinite recursion so call IsValidLowLevelFast on the class object with bRecursive = false.
 	if (bRecursive && !Class->IsValidLowLevelFast(false))
 	{
-		UE_LOGF(LogUObjectBase, Error, "Class object failed IsValidLowLevelFast test.");
+		UE_LOG(LogUObjectBase, Error, TEXT("Class object failed IsValidLowLevelFast test."));
 		return false;
 	}
 	// Lightweight versions of index checks.
 	if (!GUObjectArray.IsValidIndex(this) || !GetFName().IsValidIndexFast())
 	{
-		UE_LOGF(LogUObjectBase, Error, "Object array index or name index is invalid.");
+		UE_LOG(LogUObjectBase, Error, TEXT("Object array index or name index is invalid."));
 		return false;
 	}
 	return true;
@@ -511,12 +511,12 @@ static void UObjectReleaseModuleRegistrants(FName Module)
 			}
 			GLastPendingRegistrant = PendingRegistration;
 		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants %d items in %ls", Array->Num(), *ScriptName.ToString());
+		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseModuleRegistrants %d items in %s"), Array->Num(), *ScriptName.ToString());
 		PerModuleMap.Remove(ScriptName);
 	}
 	else
 	{
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants no items in %ls", *ScriptName.ToString());
+		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseModuleRegistrants no items in %s"), *ScriptName.ToString());
 	}
 }
 
@@ -539,7 +539,7 @@ void UObjectReleaseAllModuleRegistrants()
 			}
 			GLastPendingRegistrant = PendingRegistration;
 		}
-		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseAllModuleRegistrants %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
+		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseAllModuleRegistrants %d items in %s"), Pair.Value.Num(), *Pair.Key.ToString());
 	}
 	PerModuleMap.Empty();
 	ProcessNewlyLoadedUObjects();
@@ -550,7 +550,7 @@ static void DumpPendingUObjectModules(const TArray<FString>& Args)
 	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
 	for (auto& Pair : PerModuleMap)
 	{
-		UE_LOGF(LogUObjectBootstrap, Display, "Not yet loaded: %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
+		UE_LOG(LogUObjectBootstrap, Display, TEXT("Not yet loaded: %d items in %s"), Pair.Value.Num(), *Pair.Key.ToString());
 	}
 }
 
@@ -760,7 +760,7 @@ void RegisterCompiledInInfo(class UClass* (*InRegister)(ETypeConstructPhase), co
 	if (result == FClassDeferredRegistry::AddResult::ExistingChanged && !IsReloadActive())
 	{
 		// Class exists, this can only happen during hot-reload or live coding
-		UE_LOGF(LogUObjectBase, Fatal, "Trying to recreate changed class '%ls' outside of hot reload and live coding!", InName);
+		UE_LOG(LogUObjectBase, Fatal, TEXT("Trying to recreate changed class '%s' outside of hot reload and live coding!"), InName);
 	}
 #endif
 	FString NoPrefix(UObjectBase::RemoveClassPrefix(InName));
@@ -897,7 +897,7 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			SCOPED_BOOT_TIMING("DoPendingOuterRegistrations");
 			ClassRegistry.DoPendingOuterRegistrations(true, [&OutAllNewClasses, &NewClasses, &NewClassesInCoreUObject, &NewClassesInEngine](const TCHAR* PackageName, UClass& Class) -> void
 				{
-					UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectLoadAllCompiledInDefaultProperties After Registrant %ls %ls", PackageName, *Class.GetName());
+					UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), PackageName, *Class.GetName());
 
 					if (Class.GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
 					{
@@ -981,36 +981,36 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			SCOPED_BOOT_TIMING("CoreUObject Classes");
 			for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		{
 			SCOPED_BOOT_TIMING("Engine Classes");
 			for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		{
 			SCOPED_BOOT_TIMING("Other Classes");
 			for (UClass* Class : NewClasses)
 			{
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
 #if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		FFeedbackContext& ErrorsFC = UClass::GetDefaultPropertiesFeedbackContext();
@@ -1020,10 +1020,10 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			ErrorsFC.GetErrorsAndWarningsAndEmpty(AllErrorsAndWarnings);
 
 			FString AllInOne;
-			UE_LOGF(LogUObjectBase, Warning, "-------------- Default Property warnings and errors:");
+			UE_LOG(LogUObjectBase, Warning, TEXT("-------------- Default Property warnings and errors:"));
 			for (const FString& ErrorOrWarning : AllErrorsAndWarnings)
 			{
-				UE_LOGF(LogUObjectBase, Warning, "%ls", *ErrorOrWarning);
+				UE_LOG(LogUObjectBase, Warning, TEXT("%s"), *ErrorOrWarning);
 				AllInOne += ErrorOrWarning;
 				AllInOne += TEXT("\n");
 			}
@@ -1232,7 +1232,7 @@ static void RemoveObjectsInPackages(TConstArrayView<UPackage*> Packages, TArray<
 
 	for (UPackage* Package : Packages)
 	{
-		UE_LOGF(LogUObjectBase, Log, "RemoveObjectsInPackages: removing package %ls", *Package->GetName());
+		UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInPackages: removing package %s"), *Package->GetName());
 
 		ForEachObjectWithPackage(Package, [&PermanentPool, &ObjectsToRemove](UObject* InObject) mutable -> bool
 		{
@@ -1275,14 +1275,14 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 	{
 		ForEachObjectWithPackage(Package, [&Package, &ObjectsToRemoveStillLive](UObject* InObject) -> bool
 		{
-			UE_LOGF(LogUObjectBase, Warning, "CheckLiveObjectsInModules: object %ls in %ls should have been removed (0x%0lX 0x%0lX)",
+			UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s in %s should have been removed (0x%0lX 0x%0lX)"),
 				*InObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InObject->GetFlags())}, uint32{EnumToUnderlyingType(InObject->GetInternalFlags())});
 
 			if (InObject->IsA<UClass>())
 			{
 				ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &Package, &ObjectsToRemoveStillLive](UObject* InClassObject) -> bool
 				{
-					UE_LOGF(LogUObjectBase, Warning, "CheckLiveObjectsInModules: instance %ls in %ls should have been removed (0x%0lX 0x%0lX)",
+					UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: instance %s in %s should have been removed (0x%0lX 0x%0lX)"),
 						*InClassObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InClassObject->GetFlags())}, uint32{EnumToUnderlyingType(InClassObject->GetInternalFlags())});
 					ObjectsToRemoveStillLive.Add(InClassObject);
 
@@ -1304,7 +1304,7 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 	}
 	else
 	{
-		UE_LOGF(LogUObjectBase, Log, "CheckLiveObjectsInModules: all objects were correctly removed");
+		UE_LOG(LogUObjectBase, Log, TEXT("CheckLiveObjectsInModules: all objects were correctly removed"));
 		return false;
 	}
 }
@@ -1401,7 +1401,7 @@ void UObjectBaseInit()
 	}
 
 	// Log what we're doing to track down what really happens as log in LaunchEngineLoop doesn't report those settings in pristine form.
-	UE_LOGF(LogInit, Log, "%ls for max %d objects, including %i objects not considered by GC.", 
+	UE_LOG(LogInit, Log, TEXT("%s for max %d objects, including %i objects not considered by GC."), 
 		bPreAllocateUObjectArray ? TEXT("Pre-allocating") : TEXT("Presizing"), MaxUObjects, MaxObjectsNotConsideredByGC);
 
 	GUObjectArray.AllocateObjectPool(MaxUObjects, MaxObjectsNotConsideredByGC, bPreAllocateUObjectArray);

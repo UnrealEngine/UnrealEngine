@@ -96,7 +96,7 @@ namespace Audio
 
 		bIsInitialized = true;
 
-		UE_LOGF(LogAudioCaptureCore, Display, "WasapiCapture AudioFormat SampeRate: %d, BitDepth: %ls", 
+		UE_LOG(LogAudioCaptureCore, Display, TEXT("WasapiCapture AudioFormat SampeRate: %d, BitDepth: %s"), 
 			AudioFormat.GetSampleRate(), *(AudioFormat.GetEncodingString()));
 	}
 

@@ -40,7 +40,7 @@ bool FindAssets(const FARFilter& Filter, const FString& Name, TArray<FAssetData>
 
 	if (!bWasSearchSuccess)
 	{
-		UE_LOGF(LogCqTestAssets, Error, "Error encountered while searching for asset.");
+		UE_LOG(LogCqTestAssets, Error, TEXT("Error encountered while searching for asset."));
 		return false;
 	}
 
@@ -58,11 +58,11 @@ TOptional<FAssetData> FindAsset(const FARFilter& Filter, const FString& Name)
 
 	if (FoundAssets.IsEmpty())
 	{
-		UE_LOGF(LogCqTestAssets, Warning, "Asset name '%ls' not found.", *Name);
+		UE_LOG(LogCqTestAssets, Warning, TEXT("Asset name '%s' not found."), *Name);
 	}
 	else if (FoundAssets.Num() > 1)
 	{
-		UE_LOGF(LogCqTestAssets, Warning, "Duplicate assets were found. May use the wrong one.");
+		UE_LOG(LogCqTestAssets, Warning, TEXT("Duplicate assets were found. May use the wrong one."));
 	}
 
 	if (FoundAssets.Num() > 0)
@@ -125,7 +125,7 @@ namespace CQTestAssetHelper
 
 				return Asset->GetClass();
 			}
-			UE_LOGF(LogCqTestAssets, Error, "Failed to load blueprint class for %ls", *Asset->AssetName.ToString());
+			UE_LOG(LogCqTestAssets, Error, TEXT("Failed to load blueprint class for %s"), *Asset->AssetName.ToString());
 		}
 
 		return nullptr;

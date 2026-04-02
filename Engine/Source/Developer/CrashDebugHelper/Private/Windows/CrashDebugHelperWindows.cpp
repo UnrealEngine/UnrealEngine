@@ -55,12 +55,12 @@ bool FCrashDebugHelperWindows::CreateMinidumpDiagnosticReport( const FString& In
 		}
 		else
 		{
-			UE_LOGF( LogCrashDebugHelper, Warning, "Invalid built from changelist" );
+			UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Invalid built from changelist" ) );
 		}
 	}
 	else
 	{
-		UE_LOGF( LogCrashDebugHelper, Warning, "Failed to open crash dump file: %ls", *InCrashDumpFilename );
+		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Failed to open crash dump file: %s" ), *InCrashDumpFilename );
 	}
 
 	return bResult;

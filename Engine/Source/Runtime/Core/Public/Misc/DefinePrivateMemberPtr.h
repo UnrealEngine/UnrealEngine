@@ -41,7 +41,7 @@ namespace UE::Core::Private
 //
 //     void LogVal() const
 //     {
-//         UE_LOGF(LogTemp, Log, "Val: %d", Val);
+//         UE_LOG(LogTemp, Log, TEXT("Val: %d"), Val);
 //     }
 // };
 //

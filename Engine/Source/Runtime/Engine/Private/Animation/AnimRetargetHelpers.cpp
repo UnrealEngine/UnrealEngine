@@ -51,7 +51,7 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			}
 			else // if (AssetDataStatus == UE::AssetRegistry::EExists::DoesNotExist)
 			{
-				UE_LOGF(LogAnimation, Warning, "Asset [%ls] references a missing Retarget Source Asset [%ls]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave."
+				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
 					, *InAsset->GetFullName()
 					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
@@ -63,7 +63,7 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			const USkeletalMesh* SourceReferenceMesh = RetargetSourceAsset.LoadSynchronous();
 			if (SourceReferenceMesh == nullptr)
 			{
-				UE_LOGF(LogAnimation, Warning, "Asset [%ls] references a missing Retarget Source Asset [%ls]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave."
+				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
 					, *InAsset->GetFullName()
 					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
@@ -88,14 +88,14 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 	{
 		for (const FString& IncludedPath : IncludedPaths)
 		{
-			UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets scan folder [%ls].", *IncludedPath);
+			UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets scan folder [%s]."), *IncludedPath);
 			AssetFilter.PackagePaths.AddUnique(*IncludedPath);
 		}
 		AssetFilter.bRecursivePaths = true;
 	}
 	else
 	{
-		UE_LOGF(LogAnimation, Warning, "Check Retarget Source Assets will scan all folders (this might take some time and require a lot of memory).");
+		UE_LOG(LogAnimation, Warning, TEXT("Check Retarget Source Assets will scan all folders (this might take some time and require a lot of memory)."));
 	}
 	AssetFilter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
 	AssetFilter.ClassPaths.Add(UPoseAsset::StaticClass()->GetClassPathName());
@@ -103,7 +103,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetRegistry.GetAssets(AssetFilter, Assets);
 
-	UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets found [%d] assets.", Assets.Num());
+	UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets found [%d] assets."), Assets.Num());
 
 	// Run through paths and classes that should be excluded
 	if (Assets.Num() > 0 && ExcludedPaths.Num() > 0)
@@ -113,7 +113,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Filter.bRecursivePaths = true;
 		for (const FString& ExcludedPath : ExcludedPaths)
 		{
-			UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets Excluded folder : [%ls].", *ExcludedPath);
+			UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets Excluded folder : [%s]."), *ExcludedPath);
 			Filter.PackagePaths.AddUnique(*ExcludedPath);
 		}
 		TArray<FAssetData> ExcludedAssetList;
@@ -121,7 +121,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Assets.RemoveAll([&ExcludedAssetList](const FAssetData& Asset) {return ExcludedAssetList.Contains(Asset); });
 	}
 
-	UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets after filtering exclusions : [%d] assets.", Assets.Num());
+	UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets after filtering exclusions : [%d] assets."), Assets.Num());
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FName SearchableName = GET_MEMBER_NAME_CHECKED(UAnimSequence, RetargetSourceAsset);

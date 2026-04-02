@@ -4,6 +4,7 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanContext.h"
 #include "VulkanDevice.h"
+#include "RHICore.h"
 
 int32 GVulkanBindlessMaxSamplerDescriptorCount = 2048;
 static FAutoConsoleVariableRef CVarVulkanBindlessMaxSamplerDescriptorCount(
@@ -13,65 +14,26 @@ static FAutoConsoleVariableRef CVarVulkanBindlessMaxSamplerDescriptorCount(
 	ECVF_ReadOnly
 );
 
-int32 GVulkanBindlessMaxSampledImageDescriptorCount = 256 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxSampledImageCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceSampledImageCount"),
-	GVulkanBindlessMaxSampledImageDescriptorCount,
-	TEXT("Maximum bindless Sampled Image descriptor count"),
+int32 GVulkanBindlessMaxResourceDescriptorCount = 768 * 1024;
+static FAutoConsoleVariableRef CVarVulkanBindlessMaxResourceDescriptorCount(
+	TEXT("r.Vulkan.Bindless.MaxResourceDescriptorCount"),
+	GVulkanBindlessMaxResourceDescriptorCount,
+	TEXT("Maximum bindless resource descriptor count"),
 	ECVF_ReadOnly
 );
 
-int32 GVulkanBindlessMaxStorageImageDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxStorageImageCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceStorageImageCount"),
-	GVulkanBindlessMaxStorageImageDescriptorCount,
-	TEXT("Maximum bindless Storage Image descriptor count"),
+int32 GVulkanBindlessPreferredExtension = 0;
+static FAutoConsoleVariableRef CVarVulkanBindlessPreferredExtension(
+	TEXT("r.Vulkan.Bindless.PreferredExtension"),
+	GVulkanBindlessPreferredExtension,
+	TEXT("Preferred extension to use for bindless:\n")
+	TEXT("0: VK_EXT_descriptor_buffer (default)\n")
+	TEXT("1: VK_EXT_descriptor_heap\n"),
 	ECVF_ReadOnly
 );
 
-int32 GVulkanBindlessMaxUniformTexelBufferDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxUniformTexelBufferCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceUniformTexelBufferCount"),
-	GVulkanBindlessMaxUniformTexelBufferDescriptorCount,
-	TEXT("Maximum bindless Uniform Texel Buffer descriptor count"),
-	ECVF_ReadOnly
-);
-
-int32 GVulkanBindlessMaxStorageTexelBufferDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxStorageTexelBufferCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceStorageTexelBufferCount"),
-	GVulkanBindlessMaxStorageTexelBufferDescriptorCount,
-	TEXT("Maximum bindless Storage Texel Buffer descriptor count"),
-	ECVF_ReadOnly
-);
-
-int32 GVulkanBindlessMaxUniformBufferDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxUniformBufferCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceUniformBufferCount"),
-	GVulkanBindlessMaxUniformBufferDescriptorCount,
-	TEXT("Maximum bindless Uniform Buffer descriptor count"),
-	ECVF_ReadOnly
-);
-
-int32 GVulkanBindlessMaxStorageBufferDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxStorageBufferCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceStorageBufferCount"),
-	GVulkanBindlessMaxStorageBufferDescriptorCount,
-	TEXT("Maximum bindless Storage Buffer descriptor count"),
-	ECVF_ReadOnly
-);
-
-int32 GVulkanBindlessMaxAccelerationStructureDescriptorCount = 64 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessMaxAccelerationStructureCount(
-	TEXT("r.Vulkan.Bindless.MaxResourceAccelerationStructureCount"),
-	GVulkanBindlessMaxAccelerationStructureDescriptorCount,
-	TEXT("Maximum bindless Acceleration Structure descriptor count"),
-	ECVF_ReadOnly
-);
 
 DECLARE_STATS_GROUP(TEXT("Vulkan Bindless"), STATGROUP_VulkanBindless, STATCAT_Advanced);
-
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Descriptors Allocated"), STAT_VulkanBindlessDescriptorsAllocated, STATGROUP_VulkanBindless);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Sampler Descriptors Allocated"),               STAT_VulkanBindlessSamplerDescriptorsAllocated,               STATGROUP_VulkanBindless);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("SampledImage Descriptors Allocated"),          STAT_VulkanBindlessSampledImageDescriptorsAllocated,          STATGROUP_VulkanBindless);
@@ -84,77 +46,41 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("AccelerationStructure Descriptors Allocated
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Write Per Frame"), STAT_VulkanBindlessWritePerFrame, STATGROUP_VulkanBindless);
 
-static TStatId GetStatForDescriptorType(VkDescriptorType DescriptorType)
+static TStatId GetStatForDescriptorType(ERHIDescriptorType DescriptorType)
 {
 	switch (DescriptorType)
 	{
-	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return GET_STATID(STAT_VulkanBindlessSamplerDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return GET_STATID(STAT_VulkanBindlessSampledImageDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return GET_STATID(STAT_VulkanBindlessStorageImageDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return GET_STATID(STAT_VulkanBindlessUniformTexelBufferDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return GET_STATID(STAT_VulkanBindlessStorageTexelBufferDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return GET_STATID(STAT_VulkanBindlessUniformBufferDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return GET_STATID(STAT_VulkanBindlessStorageBufferDescriptorsAllocated);
-	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return GET_STATID(STAT_VulkanBindlessAccelerationStructureDescriptorsAllocated);
+	case ERHIDescriptorType::Sampler:               return GET_STATID(STAT_VulkanBindlessSamplerDescriptorsAllocated);
+	case ERHIDescriptorType::TextureSRV:            return GET_STATID(STAT_VulkanBindlessSampledImageDescriptorsAllocated);
+	case ERHIDescriptorType::TextureUAV:            return GET_STATID(STAT_VulkanBindlessStorageImageDescriptorsAllocated);
+	case ERHIDescriptorType::TypedBufferSRV:        return GET_STATID(STAT_VulkanBindlessUniformTexelBufferDescriptorsAllocated);
+	case ERHIDescriptorType::TypedBufferUAV:        return GET_STATID(STAT_VulkanBindlessStorageTexelBufferDescriptorsAllocated);
+	case ERHIDescriptorType::BufferUAV:             return GET_STATID(STAT_VulkanBindlessStorageBufferDescriptorsAllocated);
+	case ERHIDescriptorType::CBV:                   return GET_STATID(STAT_VulkanBindlessUniformBufferDescriptorsAllocated);
+	case ERHIDescriptorType::BufferSRV:             return GET_STATID(STAT_VulkanBindlessUniformBufferDescriptorsAllocated);
+	case ERHIDescriptorType::AccelerationStructure: return GET_STATID(STAT_VulkanBindlessAccelerationStructureDescriptorsAllocated);
 	default: checkNoEntry();
 	}
 
 	return {};
 }
 
-static constexpr uint8 GetIndexForDescriptorType(VkDescriptorType DescriptorType)
+static constexpr ERHIDescriptorTypeMask GetUEDescriptorTypeMaskFromVkDescriptorType(VkDescriptorType DescriptorType)
 {
 	switch (DescriptorType)
 	{
-	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return VulkanBindless::BindlessSamplerSet;
-	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return VulkanBindless::BindlessSampledImageSet;
-	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return VulkanBindless::BindlessStorageImageSet;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return VulkanBindless::BindlessUniformTexelBufferSet;
-	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return VulkanBindless::BindlessStorageTexelBufferSet;
-	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return VulkanBindless::BindlessStorageBufferSet;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return VulkanBindless::BindlessUniformBufferSet;
-	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return VulkanBindless::BindlessAccelerationStructureSet;
+	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return ERHIDescriptorTypeMask::Sampler;
+	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return ERHIDescriptorTypeMask::TextureSRV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return ERHIDescriptorTypeMask::TextureUAV;
+	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return ERHIDescriptorTypeMask::TypedBufferSRV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return ERHIDescriptorTypeMask::TypedBufferUAV;
+	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return ERHIDescriptorTypeMask::BufferUAV;
+	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return ERHIDescriptorTypeMask::BufferSRV | ERHIDescriptorTypeMask::CBV;
+	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return ERHIDescriptorTypeMask::AccelerationStructure;
 	default: checkNoEntry();
 	}
 
-	return VulkanBindless::MaxNumSets;
-}
-
-static constexpr uint8 GetIndexForDescriptorType(ERHIDescriptorType DescriptorType)
-{
-	switch (DescriptorType)
-	{
-	case ERHIDescriptorType::Sampler:               return VulkanBindless::BindlessSamplerSet;
-	case ERHIDescriptorType::TextureSRV:            return VulkanBindless::BindlessSampledImageSet;
-	case ERHIDescriptorType::TextureUAV:            return VulkanBindless::BindlessStorageImageSet;
-	case ERHIDescriptorType::TypedBufferSRV:        return VulkanBindless::BindlessUniformTexelBufferSet;
-	case ERHIDescriptorType::TypedBufferUAV:        return VulkanBindless::BindlessStorageTexelBufferSet;
-	case ERHIDescriptorType::BufferUAV:             return VulkanBindless::BindlessStorageBufferSet;
-	case ERHIDescriptorType::BufferSRV:             return VulkanBindless::BindlessUniformBufferSet;
-	case ERHIDescriptorType::AccelerationStructure: return VulkanBindless::BindlessAccelerationStructureSet;
-	default: checkNoEntry();
-	}
-
-	return VulkanBindless::MaxNumSets;
-}
-
-
-static constexpr ERHIDescriptorType GetUEDescriptorTypeFromVkDescriptorType(VkDescriptorType DescriptorType)
-{
-	switch (DescriptorType)
-	{
-	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return ERHIDescriptorType::Sampler;
-	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return ERHIDescriptorType::TextureSRV;
-	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return ERHIDescriptorType::TextureUAV;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return ERHIDescriptorType::TypedBufferSRV;
-	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return ERHIDescriptorType::TypedBufferUAV;
-	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return ERHIDescriptorType::BufferUAV;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return ERHIDescriptorType::BufferSRV;
-	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return ERHIDescriptorType::AccelerationStructure;
-	default: checkNoEntry();
-	}
-
-	return ERHIDescriptorType::Invalid;
+	return ERHIDescriptorTypeMask::None;
 }
 
 static constexpr VkDescriptorType GetVkDescriptorTypeFromUEDescriptorType(ERHIDescriptorType DescriptorType)
@@ -168,6 +94,7 @@ static constexpr VkDescriptorType GetVkDescriptorTypeFromUEDescriptorType(ERHIDe
 	case ERHIDescriptorType::TypedBufferUAV:        return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
 	case ERHIDescriptorType::BufferUAV:             return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	case ERHIDescriptorType::BufferSRV:             return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	case ERHIDescriptorType::CBV:                   return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	case ERHIDescriptorType::AccelerationStructure: return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 	default: checkNoEntry();
 	}
@@ -203,24 +130,21 @@ static inline uint32 GetDescriptorTypeSize(FVulkanDevice& Device, VkDescriptorTy
 			: DescriptorBufferProperties.storageBufferDescriptorSize;
 	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
 		return DescriptorBufferProperties.accelerationStructureDescriptorSize;
-	default: checkNoEntry();
-	}
-	return 0;
-}
-
-
-static inline uint32 GetInitialDescriptorCount(VkDescriptorType DescriptorType)
-{
-	switch (DescriptorType)
+	case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
 	{
-	case VK_DESCRIPTOR_TYPE_SAMPLER:                    return GVulkanBindlessMaxSamplerDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:              return GVulkanBindlessMaxSampledImageDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:              return GVulkanBindlessMaxStorageImageDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:       return GVulkanBindlessMaxUniformTexelBufferDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:       return GVulkanBindlessMaxStorageTexelBufferDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:             return GVulkanBindlessMaxUniformBufferDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             return GVulkanBindlessMaxStorageBufferDescriptorCount;
-	case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: return GVulkanBindlessMaxAccelerationStructureDescriptorCount;
+		uint32 MutableDescriptorSize = FMath::Max3<uint32>(DescriptorBufferProperties.sampledImageDescriptorSize, DescriptorBufferProperties.storageImageDescriptorSize, DescriptorBufferProperties.accelerationStructureDescriptorSize);
+		if (bRobustBufferAccess)
+		{
+			MutableDescriptorSize = FMath::Max3<uint32>(MutableDescriptorSize, DescriptorBufferProperties.robustUniformTexelBufferDescriptorSize, DescriptorBufferProperties.robustStorageTexelBufferDescriptorSize);
+			MutableDescriptorSize = FMath::Max3<uint32>(MutableDescriptorSize, DescriptorBufferProperties.robustUniformBufferDescriptorSize, DescriptorBufferProperties.robustStorageBufferDescriptorSize);
+		}
+		else
+		{
+			MutableDescriptorSize = FMath::Max3<uint32>(MutableDescriptorSize, DescriptorBufferProperties.uniformTexelBufferDescriptorSize, DescriptorBufferProperties.storageTexelBufferDescriptorSize);
+			MutableDescriptorSize = FMath::Max3<uint32>(MutableDescriptorSize, DescriptorBufferProperties.uniformBufferDescriptorSize, DescriptorBufferProperties.storageBufferDescriptorSize);
+	}
+		return MutableDescriptorSize;
+}
 	default: checkNoEntry();
 	}
 	return 0;
@@ -242,8 +166,7 @@ const VkPushConstantRange FVulkanBindlessDescriptorManager::PushConstantRanges[(
 
 static inline VkMemoryPropertyFlags GetDescriptorBufferMemoryType(FVulkanDevice& Device)
 {
-	if (Device.HasUnifiedMemory() || (FVulkanPlatform::SupportsDeviceLocalHostVisibleWithNoPenalty(Device.GetVendorId()) &&
-		Device.GetDeviceMemoryManager().SupportsMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
+	if (Device.SupportsDeviceLocalHostVisible())
 	{
 		return VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 	}
@@ -251,81 +174,142 @@ static inline VkMemoryPropertyFlags GetDescriptorBufferMemoryType(FVulkanDevice&
 	return VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 }
 
-inline FVulkanBindlessDescriptorManager::BindlessSetState& FVulkanBindlessDescriptorManager::GetBindlessState(ERHIDescriptorType DescriptorType)
+inline FVulkanBindlessDescriptorManager::BindlessSetState& FVulkanBindlessDescriptorManager::GetBindlessState(ERHIDescriptorType RHIDescriptorType)
 {
-	const uint8 SetIndex = GetIndexForDescriptorType(DescriptorType);
-	check(SetIndex < VulkanBindless::NumBindlessSets);
-	return BindlessSetStates[SetIndex];
+	check(RHIDescriptorType != ERHIDescriptorType::Invalid);
+	return (RHIDescriptorType == ERHIDescriptorType::Sampler) ? SamplerState : ResourceState;
 }
 
-inline FVulkanBindlessDescriptorManager::BindlessSetState& FVulkanBindlessDescriptorManager::GetBindlessState(VkDescriptorType DescriptorType)
+// Check all the requirements to be running in Bindless using Descriptor Heaps
+static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorHeapSupport(FVulkanDevice& Device)
 {
-	const uint8 SetIndex = GetIndexForDescriptorType(DescriptorType);
-	check(SetIndex < VulkanBindless::NumBindlessSets);
-	return BindlessSetStates[SetIndex];
-}
+	const VkPhysicalDeviceProperties& GpuProps = Device.GetDeviceProperties();
+	const FOptionalVulkanDeviceExtensions& OptionalDeviceExtensions = Device.GetOptionalExtensions();
+	const VkPhysicalDeviceDescriptorHeapPropertiesEXT& DescriptorHeapProperties = Device.GetOptionalExtensionProperties().DescriptorHeapProps;
 
-// Check all the requirements to be running in Bindless using Descriptor Buffers
-static bool VerifySupport(FVulkanDevice& Device, ERHIBindlessConfiguration BindlessConfig)
-{
-	if (BindlessConfig == ERHIBindlessConfiguration::Disabled)
+	const bool bMeetsExtensionsRequirements =
+		OptionalDeviceExtensions.HasEXTDescriptorIndexing &&
+		OptionalDeviceExtensions.HasBufferDeviceAddress &&
+		OptionalDeviceExtensions.HasEXTDescriptorHeap &&
+		OptionalDeviceExtensions.HasKHRMaintenance5;
+
+	if (bMeetsExtensionsRequirements)
 	{
-		return false;
-	}
+		const uint32 ResourceDescriptorSize = FMath::Max(DescriptorHeapProperties.bufferDescriptorSize, DescriptorHeapProperties.imageDescriptorSize);
+		const bool bMeetsPropertiesRequirements =
+			// Our DXC does not yet support SamplerHeapEXT/ResourceHeapEXT builtins, 
+			// so we bind the sampler and descriptor heaps as regular bindings in their own descriptor sets.
+			// We still use an additional descriptor set for "single use" UBs, 
+			// push constants with indices into the resource heap will be used to maintain compat with the push descriptors used by descriptor_buffers
+			// (this might change if/when support for descriptor_buffers is dropped)
+			(GpuProps.limits.maxBoundDescriptorSets >= 3) &&
+			(DescriptorHeapProperties.maxResourceHeapSize >= GVulkanBindlessMaxResourceDescriptorCount * ResourceDescriptorSize + DescriptorHeapProperties.minResourceHeapReservedRange) &&
+			(DescriptorHeapProperties.maxSamplerHeapSize >= GVulkanBindlessMaxSamplerDescriptorCount * DescriptorHeapProperties.samplerDescriptorSize + DescriptorHeapProperties.minSamplerHeapReservedRange) &&
+			Device.GetDeviceMemoryManager().SupportsMemoryType(GetDescriptorBufferMemoryType(Device));
 
-	if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
-	{
-		const VkPhysicalDeviceProperties& GpuProps = Device.GetDeviceProperties();
-		const FOptionalVulkanDeviceExtensions& OptionalDeviceExtensions = Device.GetOptionalExtensions();
-		const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = Device.GetOptionalExtensionProperties().DescriptorBufferProps;
-
-		const bool bMeetsExtensionsRequirements =
-			OptionalDeviceExtensions.HasEXTDescriptorIndexing &&
-			OptionalDeviceExtensions.HasBufferDeviceAddress &&
-			OptionalDeviceExtensions.HasEXTDescriptorBuffer;
-
-		if (bMeetsExtensionsRequirements)
+		if (bMeetsPropertiesRequirements)
 		{
-			const bool bMeetsPropertiesRequirements =
-				(GpuProps.limits.maxBoundDescriptorSets >= VulkanBindless::MaxNumSets) &&
-				(DescriptorBufferProperties.maxDescriptorBufferBindings >= VulkanBindless::MaxNumSets) &&
-				(DescriptorBufferProperties.maxResourceDescriptorBufferBindings >= VulkanBindless::NumBindlessSets) &&
-				(DescriptorBufferProperties.maxSamplerDescriptorBufferBindings >= 1) &&
-				Device.GetDeviceMemoryManager().SupportsMemoryType(GetDescriptorBufferMemoryType(Device));
-
-			if (bMeetsPropertiesRequirements)
-			{
-				extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
-				if (GDynamicGlobalUBs->GetInt() != 0)
-				{
-					UE_LOGF(LogRHI, Warning, "Dynamic Uniform Buffers are enabled, but they will not be used with Vulkan bindless.");
-				}
-
-				extern int32 GVulkanEnableDefrag;
-				if (GVulkanEnableDefrag != 0)  // :todo-jn: to be turned back on with new defragger
-				{
-					UE_LOGF(LogRHI, Warning, "Memory defrag is enabled, but it will not be used with Vulkan bindless.");
-					GVulkanEnableDefrag = 0;
-				}
-
-				return true;
-			}
-			else
-			{
-				UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of insufficient property support.");
-			}
+			UE_LOG(LogRHI, Display, TEXT("Bindless will use VK_EXT_descriptor_heap extension."));
+			return FVulkanBindlessDescriptorManager::EBindlessType::DescriptorHeap;
 		}
 		else
 		{
-			UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of missing extension support.");
+			UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of insufficient property support."));
 		}
 	}
 	else
 	{
-		UE_LOGF(LogRHI, Warning, "Bindless in Vulkan must currently be fully enabled (all samplers and resources) or fully disabled.");
+		UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of missing extension support."));
 	}
 
-	return false;
+	return FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
+}
+
+// Check all the requirements to be running in Bindless using Descriptor Buffers
+static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorBufferSupport(FVulkanDevice& Device)
+{
+	const VkPhysicalDeviceProperties& GpuProps = Device.GetDeviceProperties();
+	const FOptionalVulkanDeviceExtensions& OptionalDeviceExtensions = Device.GetOptionalExtensions();
+	const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = Device.GetOptionalExtensionProperties().DescriptorBufferProps;
+
+	const bool bMeetsExtensionsRequirements =
+		OptionalDeviceExtensions.HasEXTDescriptorIndexing &&
+		OptionalDeviceExtensions.HasBufferDeviceAddress &&
+		OptionalDeviceExtensions.HasEXTDescriptorBuffer &&
+		OptionalDeviceExtensions.HasEXTMutableDescriptorType &&
+		OptionalDeviceExtensions.HasKHRMaintenance5;
+
+	if (bMeetsExtensionsRequirements)
+	{
+		// Requirements (lines up with descriptor sets and bindings from shader compilation):
+		// - one descriptor set for sampler
+		// - one descriptor set for resources
+		// - one descriptor set for "single use" descriptor buffers
+		// We bind one descriptor buffer for each descriptor set, so we need to support a minimum of 3 for each
+		const bool bMeetsPropertiesRequirements =
+			(GpuProps.limits.maxBoundDescriptorSets >= 3) &&
+			(DescriptorBufferProperties.maxDescriptorBufferBindings >= 3) &&
+			(DescriptorBufferProperties.maxResourceDescriptorBufferBindings >= 1) &&
+			(DescriptorBufferProperties.maxSamplerDescriptorBufferBindings >= 1) &&
+			Device.GetDeviceMemoryManager().SupportsMemoryType(GetDescriptorBufferMemoryType(Device));
+
+		if (bMeetsPropertiesRequirements)
+		{
+			UE_LOG(LogRHI, Display, TEXT("Bindless will use VK_EXT_descriptor_buffer extension."));
+			return FVulkanBindlessDescriptorManager::EBindlessType::DescriptorBuffer;
+		}
+		else
+		{
+			UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of insufficient property support."));
+		}
+	}
+	else
+	{
+		UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of missing extension support."));
+	}
+
+	return FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
+}
+
+// Check all the requirements and select the descriptor extension to use (buffer vs heap)
+static FVulkanBindlessDescriptorManager::EBindlessType VerifySupport(FVulkanDevice& Device, ERHIBindlessConfiguration BindlessConfig)
+{
+	FVulkanBindlessDescriptorManager::EBindlessType BindlessType = FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
+
+	if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
+	{
+		if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
+		{
+			BindlessType = (GVulkanBindlessPreferredExtension == 0) ? VerifyDescriptorBufferSupport(Device) : VerifyDescriptorHeapSupport(Device);
+
+			if (BindlessType == FVulkanBindlessDescriptorManager::EBindlessType::Disabled)
+			{
+				BindlessType = (GVulkanBindlessPreferredExtension == 0) ? VerifyDescriptorHeapSupport(Device) : VerifyDescriptorBufferSupport(Device);
+			}
+		}
+		else
+		{
+			UE_LOG(LogRHI, Warning, TEXT("Bindless in Vulkan must currently be fully enabled (all samplers and resources) or fully disabled."));
+		}
+	}
+
+	if (BindlessType != FVulkanBindlessDescriptorManager::EBindlessType::Disabled)
+	{
+		extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
+		if (GDynamicGlobalUBs->GetInt() != 0)
+		{
+			UE_LOG(LogRHI, Warning, TEXT("Dynamic Uniform Buffers are enabled, but they will not be used with Vulkan bindless."));
+		}
+
+		extern int32 GVulkanEnableDefrag;
+		if (GVulkanEnableDefrag != 0)  // :todo-jn: to be turned back on with new defragger
+		{
+			UE_LOG(LogRHI, Warning, TEXT("Memory defrag is enabled, but it will not be used with Vulkan bindless."));
+			GVulkanEnableDefrag = 0;
+		}
+	}
+
+	return BindlessType;
 }
 
 
@@ -346,159 +330,376 @@ FVulkanBindlessDescriptorManager::~FVulkanBindlessDescriptorManager()
 
 void FVulkanBindlessDescriptorManager::Init()
 {
-	Configuration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	Configuration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
 
-	if (!VerifySupport(Device, Configuration))
+	BindlessType = VerifySupport(Device, Configuration);
+
+	switch (BindlessType)
 	{
+	case FVulkanBindlessDescriptorManager::EBindlessType::DescriptorHeap:
+		InitDescriptorHeaps();
+		break;
+	case FVulkanBindlessDescriptorManager::EBindlessType::DescriptorBuffer:
+		InitDescriptorBuffers();
+		break;
+	case FVulkanBindlessDescriptorManager::EBindlessType::Disabled:
 		Configuration = ERHIBindlessConfiguration::Disabled;
-		return;
+		break;
+	}
+}
+
+void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
+{
+	const VkDevice DeviceHandle = Device.GetHandle();
+	const VkPhysicalDeviceDescriptorHeapPropertiesEXT& DescriptorHeapProperties = Device.GetOptionalExtensionProperties().DescriptorHeapProps;
+	const bool bHasRaytracingExtensions = Device.GetOptionalExtensions().HasRaytracingExtensions();
+
+	auto CreateDescriptorHeap = [&Device = Device](uint32 HeapSize, uint32 ReservedSize, BindlessSetState& InOutState) -> VkBindHeapInfoEXT {
+
+		const VkBufferUsageFlags BufferUsageFlags = VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+		// Create buffer for heap
+		InOutState.BufferHandle = Device.CreateBuffer(HeapSize, BufferUsageFlags);
+
+		// Allocate memory for the buffer and bind it
+		{
+			const VkDevice DeviceHandle = Device.GetHandle();
+
+			VkMemoryRequirements BufferMemoryReqs;
+			FMemory::Memzero(BufferMemoryReqs);
+			VulkanRHI::vkGetBufferMemoryRequirements(DeviceHandle, InOutState.BufferHandle, &BufferMemoryReqs);
+			check(BufferMemoryReqs.size >= HeapSize);
+
+			uint32 MemoryTypeIndex = 0;
+			VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(BufferMemoryReqs.memoryTypeBits, GetDescriptorBufferMemoryType(Device), &MemoryTypeIndex));
+
+			const VkMemoryAllocateFlagsInfo FlagsInfo = {
+				.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+				.pNext = nullptr,
+				.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
+				.deviceMask = 0
+			};
+
+			const VkMemoryAllocateInfo AllocateInfo = {
+				.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+				.pNext = &FlagsInfo,
+				.allocationSize = BufferMemoryReqs.size,
+				.memoryTypeIndex = MemoryTypeIndex
+			};
+
+			VERIFYVULKANRESULT(VulkanRHI::vkAllocateMemory(DeviceHandle, &AllocateInfo, VULKAN_CPU_ALLOCATOR, &InOutState.MemoryHandle));
+			VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(DeviceHandle, InOutState.BufferHandle, InOutState.MemoryHandle, 0));
+			VERIFYVULKANRESULT(VulkanRHI::vkMapMemory(DeviceHandle, InOutState.MemoryHandle, 0, VK_WHOLE_SIZE, 0, (void**)&InOutState.MappedPointer));
+			FMemory::Memzero(InOutState.MappedPointer, AllocateInfo.allocationSize);
+		}
+
+		// Return the heap info with the buffer's address
+		const VkBufferDeviceAddressInfo AddressInfo = {
+			.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+			.pNext = nullptr,
+			.buffer = InOutState.BufferHandle
+		};
+		const VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device.GetHandle(), &AddressInfo);
+
+		return 
+		{
+			.sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT,
+			.pNext = nullptr,
+			.heapRange = {
+				.address = BufferAddress,
+				.size = HeapSize,
+			},
+			.reservedRangeOffset = HeapSize - ReservedSize,
+			.reservedRangeSize = ReservedSize,
+		};
+	};
+
+	// Create the sampler heap
+	{
+		SamplerState.DescriptorSize = DescriptorHeapProperties.samplerDescriptorSize;
+
+		const uint32 SamplerHeapSize = GVulkanBindlessMaxSamplerDescriptorCount * SamplerState.DescriptorSize + DescriptorHeapProperties.minSamplerHeapReservedRange;
+		SamplerBindHeapInfo = CreateDescriptorHeap(SamplerHeapSize, DescriptorHeapProperties.minSamplerHeapReservedRange, SamplerState);
+
+		TArray<TStatId, TInlineAllocator<1>> AllocatorStats;
+		AllocatorStats.Emplace(GET_STATID(STAT_BindlessSamplerDescriptorsAllocated));
+		SamplerState.Allocator = new FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask::Sampler, GVulkanBindlessMaxSamplerDescriptorCount, TConstArrayView<TStatId>(AllocatorStats));
+	}
+	
+	// Create the resource heap
+	{
+		ResourceState.DescriptorSize = FMath::Max(DescriptorHeapProperties.bufferDescriptorSize, DescriptorHeapProperties.imageDescriptorSize);
+
+		const uint32 ResourceHeapSize = GVulkanBindlessMaxResourceDescriptorCount * ResourceState.DescriptorSize + DescriptorHeapProperties.minResourceHeapReservedRange;
+		ResourceBindHeapInfo = CreateDescriptorHeap(ResourceHeapSize, DescriptorHeapProperties.minResourceHeapReservedRange, ResourceState);
+
+		TArray<TStatId, TInlineAllocator<1>> AllocatorStats;
+		AllocatorStats.Emplace(GET_STATID(STAT_BindlessResourceDescriptorsAllocated));
+		ERHIDescriptorTypeMask TypeMask{};
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::TextureSRV);
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::TextureUAV);
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::TypedBufferSRV);
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::TypedBufferUAV);
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::BufferUAV); // VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+		EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::BufferSRV | ERHIDescriptorTypeMask::CBV); // VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+		if (bHasRaytracingExtensions)
+		{
+			EnumAddFlags(TypeMask, ERHIDescriptorTypeMask::AccelerationStructure); // VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+		}
+
+		ResourceState.Allocator = new FRHIHeapDescriptorAllocator(TypeMask, GVulkanBindlessMaxResourceDescriptorCount, TConstArrayView<TStatId>(AllocatorStats));
 	}
 
+	// Create the binding mappings
+	{
+		HeapOnlyBindingMappings.SetNum(2);
+		VkDescriptorSetAndBindingMappingEXT& SamplerHeapMapping = HeapOnlyBindingMappings[VulkanBindless::BindlessSamplerSet];
+		VkDescriptorSetAndBindingMappingEXT& ResourceHeapMapping = HeapOnlyBindingMappings[VulkanBindless::BindlessResourceSet];
+
+		// Setup a common mapping for our sampler and resources heaps (will be inserted in all arrays)
+		SamplerHeapMapping = {
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+			.pNext = nullptr,
+			.descriptorSet = VulkanBindless::BindlessSamplerSet,
+			.firstBinding = 0,
+			.bindingCount = 1,
+			.resourceMask = VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT,
+			.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
+			.sourceData = {
+				.constantOffset = {
+					.heapOffset = 0,
+					.heapArrayStride = ResourceState.DescriptorSize,
+					.pEmbeddedSampler = nullptr,
+					.samplerHeapOffset = 0,
+					.samplerHeapArrayStride = SamplerState.DescriptorSize
+				}
+			}
+		};
+
+		const VkSpirvResourceTypeFlagsEXT SpirvResourceTypeFlags = VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT |
+			VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT |
+			(bHasRaytracingExtensions ? VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT : 0);
+
+		ResourceHeapMapping = {
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+			.pNext = nullptr,
+			.descriptorSet = VulkanBindless::BindlessResourceSet,
+			.firstBinding = 0,
+			.bindingCount = 1,
+			.resourceMask = SpirvResourceTypeFlags,
+			.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
+			.sourceData = {
+				.constantOffset = {
+					.heapOffset = 0,
+					.heapArrayStride = ResourceState.DescriptorSize,
+					.pEmbeddedSampler = nullptr,
+					.samplerHeapOffset = 0,
+					.samplerHeapArrayStride = SamplerState.DescriptorSize
+				}
+			}
+		};
+
+		// We need to offset the push constants to leave place for the static UBs
+		const uint32 PushConstantOffset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32));
+
+		for (int32 StageIndex = 0; StageIndex < SF_NumGraphicsFrequencies; ++StageIndex)
+		{
+			const int32 BindingOffset = VulkanBindless::GetOffsetForFrequency((EShaderFrequency)StageIndex);
+			TArray<VkDescriptorSetAndBindingMappingEXT>& StageBindingMappings = GraphicsBindingMappings[StageIndex];
+
+			// Until our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins, add bindings for sampler and resource heaps
+			StageBindingMappings.SetNum(VulkanBindless::MaxUniformBuffersPerStage + 2);
+			StageBindingMappings[VulkanBindless::MaxUniformBuffersPerStage + 0] = SamplerHeapMapping;
+			StageBindingMappings[VulkanBindless::MaxUniformBuffersPerStage + 1] = ResourceHeapMapping;
+
+			for (uint32 UBIndex = 0; UBIndex < (uint32)VulkanBindless::MaxUniformBuffersPerStage; ++UBIndex)
+			{
+				const uint32 BindingIndex = (BindingOffset < 0) ? (VulkanBindless::MaxUniformBuffersTotal - UBIndex - 1) : (BindingOffset + UBIndex);
+
+				StageBindingMappings[UBIndex] = {
+					.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+					.pNext = nullptr,
+					.descriptorSet = VulkanBindless::BindlessSingleUseUniformBufferSet,
+					.firstBinding = BindingIndex,
+					.bindingCount = 1,
+					.resourceMask = VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT,
+					.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT,
+					.sourceData = {
+						.pushIndex = {
+							.heapOffset = 0,
+							.pushOffset = PushConstantOffset + (BindingIndex * 4u),  // as per spec, 4 byte offsets
+							.heapIndexStride = ResourceState.DescriptorSize,
+							.heapArrayStride = ResourceState.DescriptorSize,
+							.pEmbeddedSampler = nullptr,
+							.useCombinedImageSamplerIndex = false,
+							.samplerHeapOffset = 0,
+							.samplerPushOffset = 0,
+							.samplerHeapIndexStride = 0,
+							.samplerHeapArrayStride = 0
+						}
+					}
+				};
+			}
+		}
+
+		// Until our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins, add bindings for sampler and resource heaps
+		ComputeBindingMappings.SetNum(VulkanBindless::MaxUniformBuffersPerStage + 2);
+		ComputeBindingMappings[VulkanBindless::MaxUniformBuffersPerStage + 0] = SamplerHeapMapping;
+		ComputeBindingMappings[VulkanBindless::MaxUniformBuffersPerStage + 1] = ResourceHeapMapping;
+		for (uint32 UBIndex = 0; UBIndex < (uint32)VulkanBindless::MaxUniformBuffersPerStage; ++UBIndex)
+		{
+			ComputeBindingMappings[UBIndex] = {
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+				.pNext = nullptr,
+				.descriptorSet = VulkanBindless::BindlessSingleUseUniformBufferSet,
+				.firstBinding = UBIndex,
+				.bindingCount = 1,
+				.resourceMask = VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT,
+				.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT,
+				.sourceData = {
+					.pushIndex = {
+						.heapOffset = 0,
+						.pushOffset = PushConstantOffset + (UBIndex * 4u),  // as per spec, 4 byte increments
+						.heapIndexStride = ResourceState.DescriptorSize,
+						.heapArrayStride = ResourceState.DescriptorSize,
+						.pEmbeddedSampler = nullptr,
+						.useCombinedImageSamplerIndex = false,
+						.samplerHeapOffset = 0,
+						.samplerPushOffset = 0,
+						.samplerHeapIndexStride = 0,
+						.samplerHeapArrayStride = 0
+					}
+				}
+			};
+		}
+	}
+}
+
+void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
+{
 	const VkDevice DeviceHandle = Device.GetHandle();
 	const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = Device.GetOptionalExtensionProperties().DescriptorBufferProps;
 
 	const VkBufferUsageFlags BufferUsageFlags = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
 
-	// Create the dummy layout for unsupported descriptor types
 	{
-		VkDescriptorSetLayoutCreateInfo EmptyDescriptorSetLayoutCreateInfo;
-		ZeroVulkanStruct(EmptyDescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
-		EmptyDescriptorSetLayoutCreateInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &EmptyDescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &EmptyDescriptorSetLayout));
-	}
-
-	{
-		auto InitBindlessSetState = [this](VkDescriptorType DescriptorType)
+		// Split up the descriptor types handled by each state
+		// 0 - Samplers
+		// 1 - All resources types (using mutable)
 		{
-			BindlessSetState& OutState = GetBindlessState(DescriptorType);
+			SamplerState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_SAMPLER);
 
-			OutState.DescriptorTypes.Add(DescriptorType);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+			if (Device.GetOptionalExtensions().HasRaytracingExtensions())
+			{
+				ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+			}
 
-			OutState.DescriptorSize = FMath::Max(OutState.DescriptorSize, GetDescriptorTypeSize(Device, DescriptorType));
-			checkf((OutState.DescriptorSize > 0), TEXT("Descriptor Type [%s] returned an invalid descriptor size!"), VK_TYPE_TO_STRING(VkDescriptorType, DescriptorType));
-
-			OutState.DescriptorCapacity += GetInitialDescriptorCount(DescriptorType);
-			checkf((OutState.DescriptorCapacity > 0), TEXT("Descriptor Type [%s] returned an invalid descriptor count!"), VK_TYPE_TO_STRING(VkDescriptorType, DescriptorType));
-		};
-
-		// Go through all the supported descriptor types in bindless
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_SAMPLER);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-		InitBindlessSetState(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-
-		// Create a dummy buffer for acceleration structures when they aren't supported (or ray tracing is disabled)
-		if (Device.GetOptionalExtensions().HasRaytracingExtensions())
-		{
-			InitBindlessSetState(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+			// Add at the end so it can be excluded using Num-1 when only actual types are desired
+			ResourceState.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_MUTABLE_EXT);
 		}
-		else
+
+		// Setup the sampler states
 		{
-			BindlessSetState& State = GetBindlessState(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-			State.DescriptorTypes.Add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-			State.DescriptorSize = GetDescriptorTypeSize(Device, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-			State.DescriptorCapacity = 16;
+			SamplerState.DescriptorSize = GetDescriptorTypeSize(Device, VK_DESCRIPTOR_TYPE_SAMPLER);
+			checkf((SamplerState.DescriptorSize > 0), TEXT("Descriptor Type [VK_DESCRIPTOR_TYPE_SAMPLER] returned an invalid descriptor size!"));
+			SamplerState.DescriptorCapacity = GVulkanBindlessMaxSamplerDescriptorCount;
+			checkf((SamplerState.DescriptorCapacity > 0), TEXT("Descriptor Type [VK_DESCRIPTOR_TYPE_SAMPLER] returned an invalid descriptor count!"));
+
+			const ERHIDescriptorTypeMask TypeMask = RHIDescriptorTypeMaskFromType(ERHIDescriptorType::Sampler);
+			TArray<TStatId, TInlineAllocator<1>> AllocatorStats;
+			AllocatorStats.Emplace(GET_STATID(STAT_BindlessSamplerDescriptorsAllocated));
+			SamplerState.Allocator = new FRHIHeapDescriptorAllocator(TypeMask, SamplerState.DescriptorCapacity, TConstArrayView<TStatId>(AllocatorStats));
 		}
+
+		// Setup the mutable resource descriptor states
+		{
+			ResourceState.DescriptorSize = GetDescriptorTypeSize(Device, VK_DESCRIPTOR_TYPE_MUTABLE_EXT);
+			checkf((ResourceState.DescriptorSize > 0), TEXT("Descriptor Type [VK_DESCRIPTOR_TYPE_MUTABLE_EXT] returned an invalid descriptor size!"));
+			ResourceState.DescriptorCapacity = GVulkanBindlessMaxResourceDescriptorCount;
+			checkf((ResourceState.DescriptorCapacity > 0), TEXT("Descriptor Type [VK_DESCRIPTOR_TYPE_MUTABLE_EXT] returned an invalid descriptor count!"));
+
+			ERHIDescriptorTypeMask TypeMask{};
+			TArray<TStatId, TInlineAllocator<1>> AllocatorStats;
+			AllocatorStats.Emplace(GET_STATID(STAT_BindlessResourceDescriptorsAllocated));
+			for (int32 TypeIndex = 0; TypeIndex < ResourceState.DescriptorTypes.Num() - 1; ++TypeIndex)
+			{
+				const VkDescriptorType DescriptorType = ResourceState.DescriptorTypes[TypeIndex];
+				EnumAddFlags(TypeMask, GetUEDescriptorTypeMaskFromVkDescriptorType(DescriptorType));
+			}
+			ResourceState.Allocator = new FRHIHeapDescriptorAllocator(TypeMask, ResourceState.DescriptorCapacity, TConstArrayView<TStatId>(AllocatorStats));
+		}
+
 
 		// Fill the DescriptorSetLayout for a BindlessSetState
 		auto CreateDescriptorSetLayout = [&, &DeviceRef=Device](const BindlessSetState& State)
 		{
-			if (State.DescriptorTypes.Num() == 0)
+			const bool IsSamplerSet = (State.DescriptorTypes[0] == VK_DESCRIPTOR_TYPE_SAMPLER);
+
+			const VkDescriptorSetLayoutBinding DescriptorSetLayoutBindings =
 			{
-				return EmptyDescriptorSetLayout;
-			}
-			else
+				.binding = 0,
+				.descriptorType = IsSamplerSet ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
+				.descriptorCount = (uint32)(IsSamplerSet ? GVulkanBindlessMaxSamplerDescriptorCount : GVulkanBindlessMaxResourceDescriptorCount),
+				.stageFlags = VK_SHADER_STAGE_ALL,
+				.pImmutableSamplers = nullptr
+			};
+
+			const VkDescriptorBindingFlags DescriptorBindingFlags = 0; //NOTE: Eventually change to VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+			const VkDescriptorSetLayoutBindingFlagsCreateInfo DescriptorSetLayoutBindingFlagsCreateInfo =
 			{
-				VkDescriptorSetLayoutBinding DescriptorSetLayoutBinding;
-				DescriptorSetLayoutBinding.binding = 0;
-				DescriptorSetLayoutBinding.descriptorCount = State.DescriptorCapacity;  // todo-jn: resizable
-				DescriptorSetLayoutBinding.stageFlags = VK_SHADER_STAGE_ALL;
-				DescriptorSetLayoutBinding.pImmutableSamplers = nullptr; // todo-jn: ImmutableSamplers
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+				.pNext = nullptr,
+				.bindingCount = 1,
+				.pBindingFlags = &DescriptorBindingFlags
+			};
 
-				// These flags are implied with descriptor_buffer: VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
-				// :todo-jn: add support for VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT when drivers are fixed to allow for buffers to grow
-				const VkDescriptorBindingFlags DescriptorBindingFlags = 0; // VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+			const uint32 MutableTypeCount = ResourceState.DescriptorTypes.Num() - 1;
+			const VkMutableDescriptorTypeListEXT MutableDescriptorTypeList =
+			{
+				.descriptorTypeCount = MutableTypeCount,
+				.pDescriptorTypes = ResourceState.DescriptorTypes.GetData()
+			};
 
-				VkDescriptorSetLayoutBindingFlagsCreateInfo DescriptorSetLayoutBindingFlagsCreateInfo;
-				ZeroVulkanStruct(DescriptorSetLayoutBindingFlagsCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO);
-				DescriptorSetLayoutBindingFlagsCreateInfo.bindingCount = 1;
-				DescriptorSetLayoutBindingFlagsCreateInfo.pBindingFlags = &DescriptorBindingFlags;
+			const VkMutableDescriptorTypeCreateInfoEXT MutableDescriptorTypeCreateInfo =
+			{
+				.sType = VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT,
+				.pNext = &DescriptorSetLayoutBindingFlagsCreateInfo,
+				.mutableDescriptorTypeListCount = 1,
+				.pMutableDescriptorTypeLists = &MutableDescriptorTypeList
+			};
 
-				VkDescriptorSetLayoutCreateInfo DescriptorSetLayoutCreateInfo;
-				ZeroVulkanStruct(DescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
-				DescriptorSetLayoutCreateInfo.pBindings = &DescriptorSetLayoutBinding;
-				DescriptorSetLayoutCreateInfo.bindingCount = 1;
-				DescriptorSetLayoutCreateInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-				DescriptorSetLayoutCreateInfo.pNext = &DescriptorSetLayoutBindingFlagsCreateInfo;
+			// NOTE: Eventually add VkDescriptorSetLayoutBindingFlagsCreateInfo to pNext for VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+			const VkDescriptorSetLayoutCreateInfo DescriptorSetLayoutCreateInfo =
+			{
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+				.pNext = IsSamplerSet ? (void*)&DescriptorSetLayoutBindingFlagsCreateInfo : (void*)&MutableDescriptorTypeCreateInfo,
+				.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
+				.bindingCount = 1,
+				.pBindings = &DescriptorSetLayoutBindings
+			};
 
-				VkMutableDescriptorTypeCreateInfoEXT MutableDescriptorTypeCreateInfo;
-				VkMutableDescriptorTypeListEXT MutableDescriptorTypeList;
-				if (State.DescriptorTypes.Num() == 1)
-				{
-					DescriptorSetLayoutBinding.descriptorType = State.DescriptorTypes[0];
-				}
-				else
-				{
-					DescriptorSetLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_MUTABLE_EXT;
+			VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
+			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &DescriptorSetLayout));
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, DescriptorSetLayout, TEXT("BindlessDescriptorSet(%s)"), IsSamplerSet ? TEXT("Sampler") : TEXT("Resources"));
 
-					MutableDescriptorTypeList.descriptorTypeCount = State.DescriptorTypes.Num();
-					MutableDescriptorTypeList.pDescriptorTypes = State.DescriptorTypes.GetData();
+			// Safe check
+			VkDeviceSize BindingOffset = 0;
+			VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
+			check(BindingOffset == 0);
 
-					ZeroVulkanStruct(MutableDescriptorTypeCreateInfo, VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT);
-					MutableDescriptorTypeCreateInfo.mutableDescriptorTypeListCount = 1;
-					MutableDescriptorTypeCreateInfo.pMutableDescriptorTypeLists = &MutableDescriptorTypeList;
-
-					MutableDescriptorTypeCreateInfo.pNext = DescriptorSetLayoutCreateInfo.pNext;
-					DescriptorSetLayoutCreateInfo.pNext = &MutableDescriptorTypeCreateInfo;
-				}
-
-				VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
-				VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &DescriptorSetLayout));
-
-				VkDeviceSize BindingOffset = 0;
-				VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
-				check(BindingOffset == 0);
-
-				VULKAN_SET_DEBUG_NAME(DeviceRef, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, DescriptorSetLayout, TEXT("BindlessArray(%s)"), VK_TYPE_TO_STRING(VkDescriptorType, DescriptorSetLayoutBinding.descriptorType));
-
-				return DescriptorSetLayout;
-			}
+			return DescriptorSetLayout;
 		};
+
 
 		// Create the descriptor buffer for a BindlessSetState
 		auto CreateDescriptorBuffer = [&](BindlessSetState& InOutState, VkDescriptorBufferBindingInfoEXT& OutBufferBindingInfo)
 		{
-			// Skip unsupported descriptors
-			if (InOutState.DescriptorTypes.Num() == 0)
-			{
-				return 0u;
-			}
-
-			ERHIDescriptorTypeMask TypeMask{};
-			TArray<TStatId, TInlineAllocator<3>> AllocatorStats;
-
-			AllocatorStats.Emplace(GET_STATID(STAT_VulkanBindlessDescriptorsAllocated));
-
-			for (VkDescriptorType DescriptorType : InOutState.DescriptorTypes)
-			{
-				EnumAddFlags(TypeMask, RHIDescriptorTypeMaskFromType(GetUEDescriptorTypeFromVkDescriptorType(DescriptorType)));
-				AllocatorStats.Emplace(GetStatForDescriptorType(DescriptorType));
-
-				if (DescriptorType == VK_DESCRIPTOR_TYPE_SAMPLER)
-				{
-					AllocatorStats.Emplace(GET_STATID(STAT_BindlessSamplerDescriptorsAllocated));
-				}
-				else
-				{
-					AllocatorStats.Emplace(GET_STATID(STAT_BindlessResourceDescriptorsAllocated));
-				}
-			}
-
-			InOutState.Allocator = new FRHIHeapDescriptorAllocator(TypeMask, InOutState.DescriptorCapacity, TConstArrayView<TStatId>(AllocatorStats));
-
 			const bool IsSamplerSet = (InOutState.DescriptorTypes[0] == VK_DESCRIPTOR_TYPE_SAMPLER);
 			const VkBufferUsageFlags BufferUsageFlags =
 				VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
@@ -519,6 +720,12 @@ void FVulkanBindlessDescriptorManager::Init()
 				checkf(DescriptorBufferSize < DescriptorBufferProperties.samplerDescriptorBufferAddressSpaceSize,
 					TEXT("Sampler descriptor buffer size [%u] exceeded maximum [%llu]."),
 					DescriptorBufferSize, DescriptorBufferProperties.samplerDescriptorBufferAddressSpaceSize);
+			}
+			else
+			{
+				checkf(DescriptorBufferSize < DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize,
+					TEXT("Combined resource descriptor buffer size of [%u] exceeded maximum [%llu]."),
+					DescriptorBufferSize, DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize);
 			}
 
 			// Create descriptor buffer
@@ -565,18 +772,13 @@ void FVulkanBindlessDescriptorManager::Init()
 
 			// Add the types to the global groups
 			GRHIGlobals.DescriptorTypeGroups.Emplace(InOutState.Allocator->GetTypeMask());
-
-			return IsSamplerSet ? 0u : DescriptorBufferSize;
 		};
 
 		// Fill in one state for each descriptor type
-		uint32 TotalResourceDescriptorBufferSize = 0;
-		for (uint32 SetIndex = 0; SetIndex < VulkanBindless::NumBindlessSets; ++SetIndex)
-		{
-			BindlessSetState& State = BindlessSetStates[SetIndex];
-			State.DescriptorSetLayout = CreateDescriptorSetLayout(State);
-			TotalResourceDescriptorBufferSize += CreateDescriptorBuffer(State, BufferBindingInfo[SetIndex]);
-		}
+		SamplerState.DescriptorSetLayout = CreateDescriptorSetLayout(SamplerState);
+		CreateDescriptorBuffer(SamplerState, BufferBindingInfo[VulkanBindless::BindlessSamplerSet]);
+		ResourceState.DescriptorSetLayout = CreateDescriptorSetLayout(ResourceState);
+		CreateDescriptorBuffer(ResourceState, BufferBindingInfo[VulkanBindless::BindlessResourceSet]);
 
 		// Fill in the state for single-use UB
 		// Uniform buffer descriptor set layout differ from the other resources, we reserve a fixed number of descriptors per stage for each draw/dispatch
@@ -605,28 +807,25 @@ void FVulkanBindlessDescriptorManager::Init()
 			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &SingleUseUBDescriptorSetLayout));
 			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SingleUseUBDescriptorSetLayout, TEXT("UBPushDescriptors(%d)"), NumTotalBindings);
 		}
-
-		checkf(TotalResourceDescriptorBufferSize < DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize,
-			TEXT("Combined resource descriptor buffer size of [%u] exceeded maximum [%llu]."),
-			TotalResourceDescriptorBufferSize, DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize);
 	}
 
 	// Now create the single pipeline layout used by everything
 	{
-		for (int32 LayoutIndex = 0; LayoutIndex < VulkanBindless::NumBindlessSets; ++LayoutIndex)
-		{
-			const BindlessSetState& State = BindlessSetStates[LayoutIndex];
-			BindlessDescriptorSetLayouts[LayoutIndex] = State.DescriptorSetLayout;
-		}
+		BindlessDescriptorSetLayouts[VulkanBindless::BindlessSamplerSet] = SamplerState.DescriptorSetLayout;
+		BindlessDescriptorSetLayouts[VulkanBindless::BindlessResourceSet] = ResourceState.DescriptorSetLayout;
 		BindlessDescriptorSetLayouts[VulkanBindless::BindlessSingleUseUniformBufferSet] = SingleUseUBDescriptorSetLayout;
 		check(VulkanBindless::BindlessSingleUseUniformBufferSet < BindlessDescriptorSetLayouts.Num());
 
-		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo;
-		ZeroVulkanStruct(PipelineLayoutCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
-		PipelineLayoutCreateInfo.setLayoutCount = BindlessDescriptorSetLayouts.Num();
-		PipelineLayoutCreateInfo.pSetLayouts = BindlessDescriptorSetLayouts.GetData();
-		PipelineLayoutCreateInfo.pushConstantRangeCount = UE_ARRAY_COUNT(PushConstantRanges);
-		PipelineLayoutCreateInfo.pPushConstantRanges = PushConstantRanges;
+		const VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo =
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.setLayoutCount = (uint32)BindlessDescriptorSetLayouts.Num(),
+			.pSetLayouts = BindlessDescriptorSetLayouts.GetData(),
+			.pushConstantRangeCount = UE_ARRAY_COUNT(PushConstantRanges),
+			.pPushConstantRanges = PushConstantRanges
+		};
 
 		checkf((uint32)EPushConstantRangeType::Count == UE_ARRAY_COUNT(PushConstantRanges),
 			TEXT("Mismatch between expected push constant range count (%d) and provided array size (%d)"), 
@@ -647,38 +846,39 @@ void FVulkanBindlessDescriptorManager::Deinit()
 		BindlessPipelineLayout = VK_NULL_HANDLE;
 
 		auto DestroyBindlessState = [DeviceHandle](BindlessSetState& State)
+		{
+			if (State.DescriptorSetLayout)
 			{
 				VulkanRHI::vkDestroyDescriptorSetLayout(DeviceHandle, State.DescriptorSetLayout, VULKAN_CPU_ALLOCATOR);
 				State.DescriptorSetLayout = VK_NULL_HANDLE;
-
-				VulkanRHI::vkDestroyBuffer(DeviceHandle, State.BufferHandle, VULKAN_CPU_ALLOCATOR);
-				State.BufferHandle = VK_NULL_HANDLE;
-
-				VulkanRHI::vkUnmapMemory(DeviceHandle, State.MemoryHandle);
-				VulkanRHI::vkFreeMemory(DeviceHandle, State.MemoryHandle, VULKAN_CPU_ALLOCATOR);
-				State.MemoryHandle = VK_NULL_HANDLE;
-			};
-
-		for (uint32 SetIndex = 0; SetIndex < VulkanBindless::NumBindlessSets; ++SetIndex)
-		{
-			BindlessSetState& State = BindlessSetStates[SetIndex];
-			if (!State.DescriptorTypes.IsEmpty())
-			{
-				DestroyBindlessState(State);
 			}
-		}
+
+			VulkanRHI::vkDestroyBuffer(DeviceHandle, State.BufferHandle, VULKAN_CPU_ALLOCATOR);
+			State.BufferHandle = VK_NULL_HANDLE;
+
+			VulkanRHI::vkUnmapMemory(DeviceHandle, State.MemoryHandle);
+			VulkanRHI::vkFreeMemory(DeviceHandle, State.MemoryHandle, VULKAN_CPU_ALLOCATOR);
+			State.MemoryHandle = VK_NULL_HANDLE;
+
+			if (State.Allocator)
+			{
+				delete State.Allocator;
+				State.Allocator = nullptr;
+			}
+		};
+
+		DestroyBindlessState(SamplerState);
+		DestroyBindlessState(ResourceState);
 
 		VulkanRHI::vkDestroyDescriptorSetLayout(DeviceHandle, SingleUseUBDescriptorSetLayout, VULKAN_CPU_ALLOCATOR);
 		SingleUseUBDescriptorSetLayout = VK_NULL_HANDLE;
-
-		VulkanRHI::vkDestroyDescriptorSetLayout(DeviceHandle, EmptyDescriptorSetLayout, VULKAN_CPU_ALLOCATOR);
-		EmptyDescriptorSetLayout = VK_NULL_HANDLE;
 	}
 }
 
 void FVulkanBindlessDescriptorManager::BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages)
 {
 	checkf(IsSupported(), TEXT("Trying to BindDescriptorBuffers but bindless is not supported!"));
+	check(UseDescriptorBuffers());
 
 	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBuffer, VulkanBindless::NumBindlessSets, BufferBindingInfo);
 
@@ -702,8 +902,9 @@ void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandList
 {
 	checkf(IsSupported(), TEXT("Trying to RegisterUniformBuffers but bindless is not supported!"));
 	check(UBDescriptors.Num() < VulkanBindless::MaxUniformBuffersTotal);
+	check(UseDescriptorBuffers());
 
-	VkPushDescriptorSetInfo PushDescriptorSetInfo =
+	const VkPushDescriptorSetInfo PushDescriptorSetInfo =
 	{
 		.sType = VK_STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_INFO,
 		.pNext = nullptr,
@@ -721,6 +922,7 @@ FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(ERHIDe
 {
 	if (IsSupported())
 	{
+		INC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), 1);
 		return GetBindlessState(DescriptorType).Allocator->Allocate(DescriptorType);
 	}
 
@@ -731,75 +933,50 @@ TOptional<FRHIDescriptorAllocation> FVulkanBindlessDescriptorManager::AllocateDe
 {
 	if (IsSupported())
 	{
+		INC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), DescriptorCount);
 		return GetBindlessState(DescriptorType).Allocator->Allocate(DescriptorCount);
 	}
 
 	return TOptional<FRHIDescriptorAllocation>();
 }
 
-
-FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(ERHIDescriptorType DescriptorType, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize)
-{
-	if (IsSupported())
-	{
-		FRHIDescriptorHandle DescriptorHandle = AllocateDescriptor(DescriptorType);
-		UpdateDescriptor({}, DescriptorHandle, BufferAddress, BufferSize, true);
-		return DescriptorHandle;
-	}
-
-	return FRHIDescriptorHandle();
-}
-
-FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(ERHIDescriptorType DescriptorType, FVulkanBuffer* Buffer, uint32 ExtraOffset)
-{
-	if (IsSupported())
-	{
-		FRHIDescriptorHandle DescriptorHandle = AllocateDescriptor(DescriptorType);
-		UpdateDescriptor({}, DescriptorHandle, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset, true);
-		return DescriptorHandle;
-	}
-
-	return FRHIDescriptorHandle();
-}
-
-FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(VkSampler VulkanSampler)
-{
-	if (IsSupported())
-	{
-		FRHIDescriptorHandle DescriptorHandle = AllocateDescriptor(ERHIDescriptorType::Sampler);
-		UpdateDescriptor({}, DescriptorHandle, VulkanSampler);
-		return DescriptorHandle;
-	}
-
-	return FRHIDescriptorHandle();
-}
-
 void FVulkanBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle DescriptorHandle)
 {
 	if (DescriptorHandle.IsValid())
 	{
+		DEC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorHandle.GetType()).GetName(), 1);
+
 		BindlessSetState& State = GetBindlessState(DescriptorHandle.GetType());
 		State.Allocator->Free(DescriptorHandle);
 
-		const uint32 ByteOffset = DescriptorHandle.GetIndex() * State.DescriptorSize;
-		FMemory::Memzero(&State.CPUDescriptorMemory[ByteOffset], State.DescriptorSize); // easier for debugging for now
+		if (UseDescriptorBuffers())
+		{
+			const uint32 ByteOffset = DescriptorHandle.GetIndex() * State.DescriptorSize;
+			FMemory::Memzero(&State.CPUDescriptorMemory[ByteOffset], State.DescriptorSize); // easier for debugging for now
+		}
 	}
 }
 
-void FVulkanBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation Allocation, VkDescriptorType DescriptorType)
+void FVulkanBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorType DescriptorType)
 {
 	if (Allocation.Count > 0)
 	{
+		DEC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), Allocation.Count);
+
 		BindlessSetState& State = GetBindlessState(DescriptorType);
 		State.Allocator->Free(Allocation);
 
-		const uint32 ByteOffset = Allocation.StartIndex * State.DescriptorSize;
-		FMemory::Memzero(&State.CPUDescriptorMemory[ByteOffset], State.DescriptorSize * Allocation.Count); // easier for debugging for now
+		if (UseDescriptorBuffers())
+		{
+			const uint32 ByteOffset = Allocation.StartIndex * State.DescriptorSize;
+			FMemory::Memzero(&State.CPUDescriptorMemory[ByteOffset], State.DescriptorSize * Allocation.Count); // easier for debugging for now
+		}
 	}
 }
 
 void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate)
 {
+	check(UseDescriptorBuffers());
 	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
 
 	const VkDescriptorType DescriptorType = GetVkDescriptorTypeFromUEDescriptorType(DescriptorHandle.GetType());
@@ -814,7 +991,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanCon
 	ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT);
 	Info.type = DescriptorType;
 	Info.data = DescriptorData;
-	VulkanRHI::vkGetDescriptorEXT(Device.GetHandle(), &Info, State.DescriptorSize, CPUDescriptor);
+	VulkanRHI::vkGetDescriptorEXT(Device.GetHandle(), &Info, GetDescriptorTypeSize(Device, DescriptorType), CPUDescriptor);
 
 	if (bImmediateUpdate)
 	{
@@ -867,13 +1044,14 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanCon
 	}
 }
 
-void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler)
+void FVulkanBindlessDescriptorManager::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler)
 {
 	if (IsSupported())
 	{
+		check(UseDescriptorBuffers());
 		VkDescriptorDataEXT DescriptorData;
 		DescriptorData.pSampler = &VulkanSampler;
-		UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, true);
+		UpdateDescriptorInternal({}, DescriptorHandle, DescriptorData, true);
 	}
 }
 
@@ -881,6 +1059,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
+		check(UseDescriptorBuffers());
 		check(DescriptorHandle.GetType() == ERHIDescriptorType::TextureSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TextureUAV);
 
 		VkDescriptorImageInfo DescriptorImageInfo;
@@ -901,14 +1080,31 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
-		check(DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
-
-		VkBufferDeviceAddressInfo BufferInfo;
-		ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
-		BufferInfo.buffer = VulkanBuffer;
+		const VkBufferDeviceAddressInfo BufferInfo =
+		{
+			.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+			.pNext = nullptr,
+			.buffer = VulkanBuffer
+		};
 		const VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device.GetHandle(), &BufferInfo);
 
-		UpdateDescriptor(Contexts, DescriptorHandle, BufferAddress + BufferOffset, BufferSize, bImmediateUpdate);
+		if (UseDescriptorBuffers())
+		{
+			check(DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
+			UpdateDescriptor(Contexts, DescriptorHandle, BufferAddress + BufferOffset, BufferSize, bImmediateUpdate);
+		}
+		else
+		{
+			check(DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV || DescriptorHandle.GetType() == ERHIDescriptorType::AccelerationStructure);
+			check(UseDescriptorHeaps());
+
+			const VkDeviceAddressRangeEXT DeviceAddressRange = {
+				.address = BufferAddress + BufferOffset,
+				.size = BufferSize
+			};
+
+			UpdateDescriptor(Contexts, DescriptorHandle, DeviceAddressRange, bImmediateUpdate);
+		}
 	}
 }
 
@@ -916,16 +1112,30 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
-		check(DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
+		check(DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
 
-		VkDescriptorAddressInfoEXT AddressInfo;
-		ZeroVulkanStruct(AddressInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT);
-		AddressInfo.address = BufferAddress;
-		AddressInfo.range = BufferSize;
+		if (UseDescriptorBuffers())
+		{
+			VkDescriptorAddressInfoEXT AddressInfo;
+			ZeroVulkanStruct(AddressInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT);
+			AddressInfo.address = BufferAddress;
+			AddressInfo.range = BufferSize;
 
-		VkDescriptorDataEXT DescriptorData;
-		DescriptorData.pStorageBuffer = &AddressInfo;  // same pointer for uniform, it's a union
-		UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, bImmediateUpdate);
+			VkDescriptorDataEXT DescriptorData;
+			DescriptorData.pStorageBuffer = &AddressInfo;  // same pointer for uniform, it's a union
+			UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, bImmediateUpdate);
+		}
+		else
+		{
+			check(UseDescriptorHeaps());
+
+			const VkDeviceAddressRangeEXT DeviceAddressRange = {
+				.address = BufferAddress,
+				.size = BufferSize
+			};
+
+			UpdateDescriptor(Contexts, DescriptorHandle, DeviceAddressRange, bImmediateUpdate);
+		}
 	}
 }
 
@@ -936,20 +1146,41 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 		check(DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferUAV);
 
 		// :todo-jn: start caching buffer addresses in resources to avoid the extra call
-		VkBufferDeviceAddressInfo BufferInfo;
-		ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
-		BufferInfo.buffer = ViewInfo.buffer;
+		const VkBufferDeviceAddressInfo BufferInfo = {
+			.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+			.pNext = nullptr,
+			.buffer = ViewInfo.buffer
+		};
 		const VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device.GetHandle(), &BufferInfo);
 
-		VkDescriptorAddressInfoEXT AddressInfo;
-		ZeroVulkanStruct(AddressInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT);
-		AddressInfo.address = BufferAddress + ViewInfo.offset;
-		AddressInfo.range = ViewInfo.range;
-		AddressInfo.format = ViewInfo.format;
+		if (UseDescriptorBuffers())
+		{
+			VkDescriptorAddressInfoEXT AddressInfo;
+			ZeroVulkanStruct(AddressInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT);
+			AddressInfo.address = BufferAddress + ViewInfo.offset;
+			AddressInfo.range = ViewInfo.range;
+			AddressInfo.format = ViewInfo.format;
 
-		VkDescriptorDataEXT DescriptorData;
-		DescriptorData.pUniformTexelBuffer = &AddressInfo;  // same pointer for storage, it's a union
-		UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, bImmediateUpdate);
+			VkDescriptorDataEXT DescriptorData;
+			DescriptorData.pUniformTexelBuffer = &AddressInfo;  // same pointer for storage, it's a union
+			UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, bImmediateUpdate);
+		}
+		else
+		{
+			check(UseDescriptorHeaps());
+
+			const VkTexelBufferDescriptorInfoEXT TexelBufferDescriptorInfo = {
+				.sType = VK_STRUCTURE_TYPE_TEXEL_BUFFER_DESCRIPTOR_INFO_EXT,
+				.pNext = nullptr,
+				.format = ViewInfo.format,
+				.addressRange = {
+					.address = BufferAddress + ViewInfo.offset,
+					.size = ViewInfo.range
+				}
+			};
+
+			UpdateDescriptor(Contexts, DescriptorHandle, TexelBufferDescriptorInfo, bImmediateUpdate);
+		}
 	}
 }
 
@@ -957,6 +1188,8 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
+		check(UseDescriptorBuffers());
+
 		// :todo-jn: start caching AccelerationStructure in resources to avoid the extra call
 		VkAccelerationStructureDeviceAddressInfoKHR AccelerationStructureDeviceAddressInfo;
 		ZeroVulkanStruct(AccelerationStructureDeviceAddressInfo, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR);
@@ -966,5 +1199,118 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 		VkDescriptorDataEXT DescriptorData;
 		DescriptorData.accelerationStructure = BufferAddress;
 		UpdateDescriptorInternal(Contexts, DescriptorHandle, DescriptorData, bImmediateUpdate);
+	}
+}
+
+
+void FVulkanBindlessDescriptorManager::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, const VkSamplerCreateInfo& SamplerCreateInfo)
+{
+	if (IsSupported())
+	{
+		check(UseDescriptorHeaps());
+
+		const uint32 ByteOffset = DescriptorHandle.GetIndex() * SamplerState.DescriptorSize;
+
+		const VkHostAddressRangeEXT HostAddressRangeEXT = {
+			.address = &SamplerState.MappedPointer[ByteOffset],
+			.size = SamplerState.DescriptorSize
+		};
+
+		VERIFYVULKANRESULT(VulkanRHI::vkWriteSamplerDescriptorsEXT(Device.GetHandle(), 1 /*samplerCount*/, &SamplerCreateInfo, &HostAddressRangeEXT));
+	}
+}
+
+void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const VkResourceDescriptorDataEXT& DescriptorData, bool bImmediateUpdate)
+{
+	if (IsSupported())
+	{
+		check(UseDescriptorHeaps());
+
+		const VkResourceDescriptorInfoEXT ResourceDescriptorInfo = {
+			.sType = VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT,
+			.pNext = nullptr,
+			.type = GetVkDescriptorTypeFromUEDescriptorType(DescriptorHandle.GetType()),
+			.data = DescriptorData
+		};
+
+		const uint32 ByteOffset = DescriptorHandle.GetIndex() * ResourceState.DescriptorSize;
+
+		// :todo-jn:  Hack to avoid barriers/copies in renderpasses
+		FVulkanCommandListContext* Context = Contexts[ERHIPipeline::Graphics];
+		const bool bIsInsideRenderPass = Context && Context->GetCommandBuffer().IsInsideRenderPass();
+
+		if (bImmediateUpdate || bIsInsideRenderPass)
+		{
+			const VkHostAddressRangeEXT HostAddressRangeEXT = {
+				.address = &ResourceState.MappedPointer[ByteOffset],
+				.size = ResourceState.DescriptorSize
+			};
+
+			VERIFYVULKANRESULT(VulkanRHI::vkWriteResourceDescriptorsEXT(Device.GetHandle(), 1 /*resourceCount*/, &ResourceDescriptorInfo, &HostAddressRangeEXT));
+		}
+		else
+		{
+			checkf(Context, TEXT("Context was NULL, could not update descriptor"));
+
+			VulkanRHI::FStagingBuffer* StagingBuffer = Device.GetStagingManager().AcquireBuffer(ResourceState.DescriptorSize);
+			const VkHostAddressRangeEXT HostAddressRangeEXT = {
+				.address = StagingBuffer->GetMappedPointer(),
+				.size = ResourceState.DescriptorSize
+			};
+			VERIFYVULKANRESULT(VulkanRHI::vkWriteResourceDescriptorsEXT(Device.GetHandle(), 1 /*resourceCount*/, &ResourceDescriptorInfo, &HostAddressRangeEXT));
+
+			VkMemoryBarrier2 MemoryBarrier = {
+				.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+				.pNext = nullptr,
+				.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+				.srcAccessMask = VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT | VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+				.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+				.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT
+			};
+
+			FVulkanCommandBuffer& CommandBuffer = Context->GetCommandBuffer();
+
+			VkDependencyInfo DependencyInfo;
+			ZeroVulkanStruct(DependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+			DependencyInfo.memoryBarrierCount = 1;
+			DependencyInfo.pMemoryBarriers = &MemoryBarrier;
+			VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
+
+			const VkBufferCopy Region = {
+				.srcOffset = 0,
+				.dstOffset = ByteOffset,
+				.size = ResourceState.DescriptorSize
+			};
+			VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), StagingBuffer->GetHandle(), ResourceState.BufferHandle, 1, &Region);
+
+			MemoryBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+			MemoryBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+			MemoryBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+			MemoryBarrier.dstAccessMask = VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT;
+			VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
+
+			Device.GetStagingManager().ReleaseBuffer(Context, StagingBuffer);
+		}
+	}
+}
+
+TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorManager::GetBindingMappings(EShaderFrequency Frequency) const
+{
+	if (UseDescriptorBuffers())
+	{
+		return {};
+	}
+
+	if (IsValidGraphicsFrequency(Frequency))
+	{
+		return GraphicsBindingMappings[Frequency];
+	}
+	else if ((Frequency == SF_Compute) || (Frequency == SF_RayGen))
+	{
+		return ComputeBindingMappings;
+	}
+	else
+	{
+		return HeapOnlyBindingMappings;
 	}
 }

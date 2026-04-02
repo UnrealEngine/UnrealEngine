@@ -4,7 +4,10 @@
 #include "Async/Future.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "ShaderCompiler.h"
 #include "ShaderCompilerJobTypes.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
@@ -181,6 +184,20 @@ static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, co
 	StringBuilder << TEXT("j-") << JobsToSerialize.Num();
 }
 
+// for reasons, FMemoryWriter/FMemoryReader serialize FNames differently than the file equivalents do. we need to revert this behaviour
+// back to the base implementation so when writing/reading back the virtualized files it is in the same format as is typical for files.
+class FShaderTaskFileMemoryWriter : public FMemoryWriter
+{
+	using FMemoryWriter::FMemoryWriter;
+	virtual FArchive& operator<<( class FName& N ) override { return FArchive::operator<<(N); }
+};
+
+class FShaderTaskFileMemoryReader : public FMemoryReader
+{
+	using FMemoryReader::FMemoryReader;
+	virtual FArchive& operator<<(class FName& N) override { return FArchive::operator<<(N); }
+};
+
 void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize)
 {
 	// Generate unique filename for shader compiler I/O files
@@ -190,7 +207,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	const int32 PathLimit = FPlatformMisc::GetExternalAppMaxPathLength() - kMaxFilePathSuffixLenWithNullChar;
 	if (BaseFilePath.Len() > PathLimit)
 	{
-		UE_LOGF(LogShaderCompilers, Error, "Distributed job batch exceeded path limit: Length=%d, Limit=%d, Path=%ls", BaseFilePath.Len(), PathLimit, *BaseFilePath);
+		UE_LOG(LogShaderCompilers, Error, TEXT("Distributed job batch exceeded path limit: Length=%d, Limit=%d, Path=%s"), BaseFilePath.Len(), PathLimit, *BaseFilePath);
 	}
 
 	TStringBuilder<1024> BaseFilePathBuilder;
@@ -211,13 +228,6 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 
 	// Serialize the jobs to the input file
 	GShaderCompilerStats->RegisterJobBatch(JobsToSerialize.Num(), FShaderCompilerStats::EExecutionType::Distributed);
-	{
-		TUniquePtr<FArchive> InputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail));
-		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr);
-	}
-
-	// Kick off the job
-	NumDispatchedJobs += JobsToSerialize.Num();
 
 	FTaskCommandData TaskCommandData;
 	TaskCommandData.Command = Manager->ShaderCompileWorkerName;
@@ -228,7 +238,37 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	TStringBuilder<64> SubprocessCommandLine;
 	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, SubprocessCommandLine);
 	TaskCommandData.ExtraCommandArgs = FString::Printf(TEXT("%s%s"), *SubprocessCommandLine, GIsBuildMachine ? TEXT(" -buildmachine") : TEXT(""));
-	TaskCommandData.Dependencies = GetDependencyFilesForJobs(JobsToSerialize);
+
+	{
+		TUniquePtr<FArchive> InputFileAr;
+		FShaderCompileWorkerUtil::EWriteTasksFlags Flags = FShaderCompileWorkerUtil::EWriteTasksFlags::None;
+		if (CachedController.SupportsVirtualFiles())
+		{
+			InputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryWriter(TaskCommandData.InputFileData));
+			// when using virtual files, we create additional virtual files for all shader sources pointing to the copy owned by the job, 
+			// rather than duplicating them in memory
+			Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::SkipSource;
+			// we also compress the task file to further reduce the memory impact
+			Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::CompressTaskFile;
+		}
+		else
+		{
+			InputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail));
+		}
+		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &TaskCommandData.SourceData : nullptr);
+	}
+
+	if (!TaskCommandData.SourceData.IsEmpty())
+	{
+		// SourceData contains non-owning FMemoryViews into compressed source buffers owned by the compile jobs.
+		// Keep the jobs alive via a refcounted job pointer so the views remain valid for the lifetime of the task.
+		// (handle edge case where distributed build impl is spawning tasks while the owning jobs are being cancelled)
+		TaskCommandData.SourceDataOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize);
+	}
+
+	// Kick off the job
+	NumDispatchedJobs += JobsToSerialize.Num();
+
 
 	// Register any debug info paths that may be written to as additional output folders
 	// Without this remote tasks can incorrectly report that the debug info paths do not exist
@@ -264,68 +304,6 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	}
 }
 
-TArray<FString> FShaderCompileDistributedThreadRunnable_Interface::GetDependencyFilesForJobs(
-	TArray<FShaderCommonCompileJobPtr>& Jobs)
-{
-	TArray<FString> Dependencies;
-	TBitArray<> ShaderPlatformMask;
-	ShaderPlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
-	for (const FShaderCommonCompileJobPtr& Job : Jobs)
-	{
-		EShaderPlatform ShaderPlatform = EShaderPlatform::SP_PCD3D_SM5;
-		const FShaderCompileJob* ShaderJob = Job->GetSingleShaderJob();
-		if (ShaderJob)
-		{
-			ShaderPlatform = ShaderJob->Input.Target.GetPlatform();
-			// Add the source shader file and its dependencies.
-			AddShaderSourceFileEntry(Dependencies, ShaderJob->Input.VirtualSourceFilePath, ShaderPlatform);
-		}
-		else
-		{
-			const FShaderPipelineCompileJob* PipelineJob = Job->GetShaderPipelineJob();
-			if (PipelineJob)
-			{
-				for (const TRefCountPtr<FShaderCompileJob>& CommonCompileJob : PipelineJob->StageJobs)
-				{
-					if (const FShaderCompileJob* SingleShaderJob = CommonCompileJob->GetSingleShaderJob())
-					{
-						ShaderPlatform = SingleShaderJob->Input.Target.GetPlatform();
-						// Add the source shader file and its dependencies.
-						AddShaderSourceFileEntry(Dependencies, SingleShaderJob->Input.VirtualSourceFilePath, ShaderPlatform);
-					}
-				}
-			}
-			else
-			{
-				UE_LOGF(LogShaderCompilers, Fatal, "Unknown shader compilation job type.");
-			}
-		}
-		// Add base dependencies for the platform only once.
-		if (!(ShaderPlatformMask[(int)ShaderPlatform]))
-		{
-			ShaderPlatformMask[(int)ShaderPlatform] = true;
-			TArray<FString>& ShaderPlatformCacheEntry = PlatformShaderInputFilesCache.FindOrAdd(ShaderPlatform);
-			if (!ShaderPlatformCacheEntry.Num())
-			{
-				GetAllVirtualShaderSourcePaths(ShaderPlatformCacheEntry, ShaderPlatform);
-			}
-			if (Dependencies.Num())
-			{
-				for (const FString& Filename : ShaderPlatformCacheEntry)
-				{
-					Dependencies.AddUnique(Filename);
-				}
-			}
-			else
-			{
-				Dependencies = ShaderPlatformCacheEntry;
-			}
-		}
-	}
-
-	return Dependencies;
-}
-
 static int32 GetNumberOfShaderJobs(const TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>& InDispatchedTasks)
 {
 	int32 NumJobs = 0;
@@ -339,7 +317,7 @@ static int32 GetNumberOfShaderJobs(const TSparseArray<TUniquePtr<FDistributedSha
 
 static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>& InDispatchedTasks, int32 MaxJobsToReport = 50)
 {
-	UE_LOGF(LogShaderCompilers, Display, "======= ShaderCompileWorker-Distributed Diagnostics =======");
+	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker-Distributed Diagnostics ======="));
 
 	FString JobDiagnostics;
 
@@ -359,8 +337,8 @@ static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<T
 				Task->ShaderJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num(), TEXT("  "));
 			}
 
-			UE_LOGF(
-				LogShaderCompilers, Display, "Task [%d/%d]:\n%ls",
+			UE_LOG(
+				LogShaderCompilers, Display, TEXT("Task [%d/%d]:\n%s"),
 				TaskIndex + 1, InDispatchedTasks.Num(), *JobDiagnostics
 			);
 		}
@@ -371,7 +349,7 @@ static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<T
 	{
 		const int32 NumRemainingTasks = InDispatchedTasks.Num() - TotalTasksReported;
 		const int32 NumRemainingJobs = TotalNumJobs - TotalJobsReported;
-		UE_LOGF(LogShaderCompilers, Display, "%d more %ls, %d more %ls ...", NumRemainingTasks, NumRemainingTasks == 1 ? TEXT("task") : TEXT("tasks"), NumRemainingJobs, NumRemainingJobs == 1 ? TEXT("job") : TEXT("jobs"));
+		UE_LOG(LogShaderCompilers, Display, TEXT("%d more %s, %d more %s ..."), NumRemainingTasks, NumRemainingTasks == 1 ? TEXT("task") : TEXT("tasks"), NumRemainingJobs, NumRemainingJobs == 1 ? TEXT("job") : TEXT("jobs"));
 	}
 }
 
@@ -417,7 +395,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			const int32 NumJobs = Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::Distributed, Priority, MinBatchSize, INT32_MAX, PendingJobs);
 			if (NumJobs > 0)
 			{
-				UE_LOGF(LogShaderCompilers, Verbose, "Started %d 'Distributed' shader compile jobs with '%ls' priority",
+				UE_LOG(LogShaderCompilers, Verbose, TEXT("Started %d 'Distributed' shader compile jobs with '%s' priority"),
 					NumJobs,
 					ShaderCompileJobPriorityToString((EShaderCompileJobPriority)PriorityIndex));
 			}
@@ -438,7 +416,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		// Just to provide typical numbers: the number of total jobs is usually in tens of thousands at most, oftentimes in low thousands. Thus JobsPerBatch when calculated as a log2 rarely reaches the value of 16,
 		// and that seems to be a sweet spot: lowering it does not result in faster completion, while increasing the number of jobs per batch slows it down.
 		const uint32 JobsPerBatch = FMath::Max(MinJobsPerBatch, FMath::FloorToInt(FMath::LogX(2.f, PendingJobs.Num() + NumDispatchedJobs)));
-		UE_LOGF(LogShaderCompilers, Log, "Current jobs: %d, Batch size: %d, Num Already Dispatched: %d", PendingJobs.Num(), JobsPerBatch, NumDispatchedJobs);
+		UE_LOG(LogShaderCompilers, Log, TEXT("Current jobs: %d, Batch size: %d, Num Already Dispatched: %d"), PendingJobs.Num(), JobsPerBatch, NumDispatchedJobs);
 
 
 		struct FJobBatch
@@ -560,42 +538,50 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 		if (Result.ReturnCode != 0)
 		{
-			UE_LOGF(LogShaderCompilers, Error, "Shader compiler returned a non-zero error code (%d).", Result.ReturnCode);
+			UE_LOG(LogShaderCompilers, Error, TEXT("Shader compiler returned a non-zero error code (%d)."), Result.ReturnCode);
 		}
+
 
 		if (Result.bCompleted)
 		{
 			// Check the output file exists. If it does, attempt to open it and serialize in the completed jobs.
 			bool bCompileJobsSucceeded = false;
 
-			if (IFileManager::Get().FileExists(*Task->OutputFilePath))
+			TUniquePtr<FArchive> OutputFileAr;
+			if (!Result.OutputData.IsEmpty())
 			{
-				if (TUniquePtr<FArchive> OutputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Task->OutputFilePath, FILEREAD_Silent)))
-				{
-					bOutputFileReadFailed = false;
-					FShaderCompileWorkerDiagnostics WorkerDiagnostics;
-					if (FShaderCompileWorkerUtil::ReadTasks(
-						Task->ShaderJobs, 
-						*OutputFileAr, 
-						GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr, 
-						FShaderCompileWorkerUtil::EReadTasksFlags::WillRetry) == FSCWErrorCode::Success)
-					{
-						bCompileJobsSucceeded = true;
+				OutputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryReader(Result.OutputData));
+			}
+			else if (IFileManager::Get().FileExists(*Task->OutputFilePath))
+			{
+				OutputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Task->OutputFilePath, FILEREAD_Silent));
+			}
 
-						if (GShaderCompilerDumpWorkerDiagnostics)
-						{
-							FString BatchLabel = FPaths::GetCleanFilename(Task->InputFilePath);
-							constexpr uint32 UnavailableWorkerId = 0;
-							GShaderCompilerStats->RegisterWorkerDiagnostics(WorkerDiagnostics, MoveTemp(BatchLabel), Task->ShaderJobs.Num(), UnavailableWorkerId);
-						}
+			if (OutputFileAr.IsValid())
+			{
+				bOutputFileReadFailed = false;
+				FShaderCompileWorkerDiagnostics WorkerDiagnostics;
+				if (FShaderCompileWorkerUtil::ReadTasks(
+					Task->ShaderJobs,
+					*OutputFileAr,
+					GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr,
+					FShaderCompileWorkerUtil::EReadTasksFlags::WillRetry) == FSCWErrorCode::Success)
+				{
+					bCompileJobsSucceeded = true;
+
+					if (GShaderCompilerDumpWorkerDiagnostics)
+					{
+						FString BatchLabel = FPaths::GetCleanFilename(Task->InputFilePath);
+						constexpr uint32 UnavailableWorkerId = 0;
+						GShaderCompilerStats->RegisterWorkerDiagnostics(WorkerDiagnostics, MoveTemp(BatchLabel), Task->ShaderJobs.Num(), UnavailableWorkerId);
 					}
 				}
 			}
-
+			
 			if (!bCompileJobsSucceeded)
 			{
 				// Reading result from distributed job failed, so recompile shaders in current job batch locally
-				UE_LOGF(LogShaderCompilers, Display, "Rescheduling shader compilation to run locally after distributed job failed: %ls", *Task->OutputFilePath);
+				UE_LOG(LogShaderCompilers, Display, TEXT("Rescheduling shader compilation to run locally after distributed job failed: %s"), *Task->OutputFilePath);
 
 				FString JobDiagnostics;
 				for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
@@ -605,7 +591,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 					// Rescheduling jobs after distributed readback failed should be rare, so display all job details with default verbosity
 					JobDiagnostics.Empty();
 					Job->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num());
-					UE_LOGF(LogShaderCompilers, Display, "Executing %ls", *JobDiagnostics);
+					UE_LOG(LogShaderCompilers, Display, TEXT("Executing %s"), *JobDiagnostics);
 
 					// Dumping debug info in case the compile job crashes the cooker
 					FShaderCompileInternalUtilities::DumpDebugInfo(*Job);
@@ -633,22 +619,25 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		else
 		{
 			// The compile job was canceled. Return the jobs to the manager's compile queue.
-			UE_LOGF(LogShaderCompilers, Display, "Distributed build task did not complete; returning %d jobs to the compile queue", Task->ShaderJobs.Num());
+			UE_LOG(LogShaderCompilers, Display, TEXT("Distributed build task did not complete; returning %d jobs to the compile queue"), Task->ShaderJobs.Num());
 			FScopeLock Lock(&Manager->CompileQueueSection);
 			Manager->AllJobs.SubmitJobs(Task->ShaderJobs);
 		}
 
-		// Delete input and output files, if they exist.
-		while (!IFileManager::Get().Delete(*Task->InputFilePath, false, true, true))
+		if (!CachedController.SupportsVirtualFiles())
 		{
-			FPlatformProcess::Sleep(0.01f);
-		}
-
-		if (!bOutputFileReadFailed)
-		{
-			while (!IFileManager::Get().Delete(*Task->OutputFilePath, false, true, true))
+			// Delete input and output files, if they exist.
+			while (!IFileManager::Get().Delete(*Task->InputFilePath, false, true, true))
 			{
 				FPlatformProcess::Sleep(0.01f);
+			}
+
+			if (!bOutputFileReadFailed)
+			{
+				while (!IFileManager::Get().Delete(*Task->OutputFilePath, false, true, true))
+				{
+					FPlatformProcess::Sleep(0.01f);
+				}
 			}
 		}
 
@@ -664,7 +653,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		ReportShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
 		TransferJobsToLocalWorker(MoveTemp(DispatchedTasks));
 
-		UE_LOGF(LogShaderCompilers, Warning, "Shutting down distributed shader compiling thread due to heartbeat failure");
+		UE_LOG(LogShaderCompilers, Warning, TEXT("Shutting down distributed shader compiling thread due to heartbeat failure"));
 
 		Stop();
 	}

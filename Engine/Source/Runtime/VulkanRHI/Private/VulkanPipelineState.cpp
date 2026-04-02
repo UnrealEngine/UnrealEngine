@@ -490,7 +490,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 #endif
 
 	CreateDescriptorWriteInfos();
-	//UE_LOGF(LogVulkanRHI, Warning, "GfxPSOState %p For PSO %p Writes:%d", this, InGfxPipeline, DSWriteContainer.DescriptorWrites.Num());
+	//UE_LOG(LogVulkanRHI, Warning, TEXT("GfxPSOState %p For PSO %p Writes:%d"), this, InGfxPipeline, DSWriteContainer.DescriptorWrites.Num());
 
 	InGfxPipeline->AddRef();
 

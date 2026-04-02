@@ -1,18 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/MergeManifestMode.h"
-#include "Interfaces/IBuildPatchServicesModule.h"
+
 #include "BuildPatchTool.h"
+#include "Interfaces/IBuildPatchServicesModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "ToolModes/ToolModesHelp.h"
 
 using namespace BuildPatchTool;
 
 class FMergeManifestToolMode : public IToolMode
 {
 public:
-	FMergeManifestToolMode(IBuildPatchServicesModule& InBpsInterface)
+	FMergeManifestToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
 		: BpsInterface(InBpsInterface)
+		, CommandLine(InCommandLine)
 	{}
 
 	virtual ~FMergeManifestToolMode()
@@ -29,23 +32,16 @@ public:
 		// Print help if requested
 		if (bHelp)
 		{
-			UE_LOGF(LogBuildPatchTool, Display, "MERGE MANIFEST MODE");
-			UE_LOGF(LogBuildPatchTool, Display, "This tool supports generating a hotfix manifest from two existing manifest files.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "Required arguments:");
-			UE_LOGF(LogBuildPatchTool, Display, "  -mode=MergeManifests    Must be specified to launch the tool in merge manifests mode.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestA=\"\"           Specifies in quotes the file path to the base manifest.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestB=\"\"           Specifies in quotes the file path to the update manifest.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestC=\"\"           Specifies in quotes the file path to the output manifest.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -BuildVersion=\"\"        Specifies in quotes the new version string for the build being produced.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "Optional arguments:");
-			UE_LOGF(LogBuildPatchTool, Display, "  -MergeFileList=\"\"       Specifies in quotes, the path to a text file containing complete list of desired build root relative files followed by \\t character, followed by A or B to select the manifest to pull from. These should be seperated by \\r\\n line endings.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "NB: If -MergeFileList is not specified, then union of all files will be selected, preferring ManifestB's version.");
-			UE_LOGF(LogBuildPatchTool, Display, "NB: With the exception of the new version string for the build, all meta will be copied from only ManifestB.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
+			PrintHelp<FMergeManifestToolModeHelp>();
 			return EReturnCode::OK;
+		}
+
+		LogConfig();
+
+		// Register secrets.
+		for (const TPair<FGuid, TArray<uint8>>& IdKeyPair : EncryptionSecrets)
+		{
+			BpsInterface.RegisterEncryptionSecret(IdKeyPair.Key, IdKeyPair.Value);
 		}
 
 		// Run the merge manifest routine
@@ -59,7 +55,7 @@ private:
 	{
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+		FCommandLine::Parse(CommandLine, Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -73,32 +69,67 @@ private:
 		   && PARSE_SWITCH(ManifestC)
 		   && PARSE_SWITCH(BuildVersion)))
 		{
-			UE_LOGF(LogBuildPatchTool, Error, "ManifestA, ManifestB, ManifestC, and BuildVersion are required parameters");
+			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA, ManifestB, ManifestC, and BuildVersion are required parameters"));
 			return false;
 		}
+
+		if (ManifestA.IsEmpty() || ManifestB.IsEmpty() || ManifestC.IsEmpty() || BuildVersion.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B/C and BuildVersion arguments can't be empty"));
+			return false;
+		}
+
 		NormalizeUriFile(ManifestA);
 		NormalizeUriFile(ManifestB);
 		NormalizeUriFile(ManifestC);
+
+		if (ManifestC == ManifestA || ManifestC == ManifestB)
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestC parameter can't point to the same file as ManifestA or ManifestB"));
+			return false;
+		}
 
 		// Optional list to pick specific files, otherwise it is A stomped by B
 		PARSE_SWITCH(MergeFileList);
 		NormalizeUriFile(MergeFileList);
 
+		// Parse all the secret key and ID pairs.
+		FString ParseErrorMessage;
+		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			return false;
+		}
+
 		return true;
 #undef PARSE_SWITCH
 	}
 
+	void LogConfig() const
+	{
+		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for MergeManifestMode------"));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestC: %s"), *ManifestC);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   BuildVersion: %s"), *BuildVersion);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   MergeFileList: %s"), *MergeFileList);
+		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+		}
+	}
+
 private:
+	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
+	const TCHAR* CommandLine;
 	bool bHelp;
 	FString ManifestA;
 	FString ManifestB;
 	FString ManifestC;
 	FString BuildVersion;
 	FString MergeFileList;
+	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
 };
 
-BuildPatchTool::IToolModeRef BuildPatchTool::FMergeManifestToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
-{
-	return MakeShareable(new FMergeManifestToolMode(BpsInterface));
-}
+IMPLEMENT_BPT_MODE(MergeManifests, FMergeManifestToolMode);

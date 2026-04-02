@@ -55,7 +55,7 @@ UObject* GetTarget(const TObjectPtr<UTransformableHandle>& InHandle)
 void NotifyError(const FText& InNotification)
 {
 	// output log notification
-	UE_LOGF(LogAnimation, Error, "%ls", *InNotification.ToString());
+	UE_LOG(LogAnimation, Error, TEXT("%s"), *InNotification.ToString());
 	
 #if WITH_EDITOR
 	// editor notification

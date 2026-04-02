@@ -380,7 +380,7 @@ void SAndroidWebBrowserWidget::Tick(const FGeometry& AllottedGeometry, const dou
 
 						if (VideoTexture == nullptr)
 						{
-							UE_LOGF(LogAndroid, Warning, "CreateTexture failed!");
+							UE_LOG(LogAndroid, Warning, TEXT("CreateTexture failed!"));
 							return;
 						}
 

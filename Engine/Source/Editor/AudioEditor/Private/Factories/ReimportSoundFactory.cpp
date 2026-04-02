@@ -105,16 +105,16 @@ EReimportResult::Type UReimportSoundFactory::Reimport(UObject* Obj)
 	if (!Filename.Len())
 	{
 		// Since this is a new system most sound node waves don't have paths, so logging has been commented out
-		//UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: sound node wave resource does not have path stored.");
+		//UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: sound node wave resource does not have path stored."));
 		return EReimportResult::Failed;
 	}
 
-	UE_LOGF(LogAudioEditor, Log, "Performing atomic reimport of [%ls]", *Filename);
+	UE_LOG(LogAudioEditor, Log, TEXT("Performing atomic reimport of [%s]"), *Filename);
 
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*Filename) == INDEX_NONE)
 	{
-		UE_LOGF(LogAudioEditor, Warning, "-- cannot reimport: source file cannot be found.");
+		UE_LOG(LogAudioEditor, Warning, TEXT("-- cannot reimport: source file cannot be found."));
 		return EReimportResult::Failed;
 	}
 
@@ -126,15 +126,15 @@ EReimportResult::Type UReimportSoundFactory::Reimport(UObject* Obj)
 	{
 		if (OutCanceled)
 		{
-			UE_LOGF(LogAudioEditor, Warning, "-- import canceled");
+			UE_LOG(LogAudioEditor, Warning, TEXT("-- import canceled"));
 			return EReimportResult::Cancelled;
 		}
 
-		UE_LOGF(LogAudioEditor, Warning, "-- import failed");
+		UE_LOG(LogAudioEditor, Warning, TEXT("-- import failed"));
 		return EReimportResult::Failed;
 	}
 
-	UE_LOGF(LogAudioEditor, Log, "-- imported successfully");
+	UE_LOG(LogAudioEditor, Log, TEXT("-- imported successfully"));
 
 	SoundWave->AssetImportData->Update(Filename);
 	SoundWave->InvalidateCompressedData();

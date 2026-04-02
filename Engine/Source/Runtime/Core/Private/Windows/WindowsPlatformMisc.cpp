@@ -454,18 +454,18 @@ namespace
 			ErrorInfo->GetDescription(&ErrorMessage);
 			if (ErrorMessage && *ErrorMessage)
 			{
-				UE_LOGF(LogWindows, Log, "%ls [%ls]", message, ErrorMessage);
+				UE_LOG(LogWindows, Log, TEXT("%s [%s]"), message, ErrorMessage);
 			}
 			else
 			{
-				UE_LOGF(LogWindows, Log, "%ls [error code %x]", message, HRes);
+				UE_LOG(LogWindows, Log, TEXT("%s [error code %x]"), message, HRes);
 			}
 			::SysFreeString(ErrorMessage);
 			ErrorInfo->Release();
 		}
 		else
 		{
-			UE_LOGF(LogWindows, Log, "%ls [error code %x]", message, HRes);
+			UE_LOG(LogWindows, Log, TEXT("%s [error code %x]"), message, HRes);
 		}
 	}
 	
@@ -748,7 +748,7 @@ namespace
 		GCollectStorageInformationAsyncThread.HThread = ::CreateThread(NULL, 0, CollectStorageInformationAsyncProc, NULL, 0, &GCollectStorageInformationAsyncThread.HThreadId);
 		if (GCollectStorageInformationAsyncThread.HThread == NULL)
 		{
-			UE_LOGF(LogWindows, Error, "Unable to create thread for CollectStorageInformationAsync, running synchronous...");
+			UE_LOG(LogWindows, Error, TEXT("Unable to create thread for CollectStorageInformationAsync, running synchronous..."));
 			CollectStorageInformationImpl();
 		}
 	}
@@ -863,7 +863,7 @@ static void PureCallHandler()
 		{
 			FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("Core", "PureVirtualFunctionCalledWhileRunningApp", "Pure virtual function being called while application was running (GIsRunning == 1).") );
 		}
-		UE_LOGF(LogWindows, Fatal,"Pure virtual function being called" );
+		UE_LOG(LogWindows, Fatal,TEXT("Pure virtual function being called") );
 	}
 }
 
@@ -896,18 +896,34 @@ void PGO_WriteFile()
 	} while (GetFileAttributesW(*OutputFilePath) != INVALID_FILE_ATTRIBUTES);
 
 	// Launch PGOSweep & wait for it to finish
+#if PLATFORM_WINDOWS_ARM64EC
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64ec"), TEXT("pgosweep.exe"));
+#elif PLATFORM_CPU_ARM_FAMILY
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64"), TEXT("pgosweep.exe"));
+#else
 	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("pgosweep.exe"));
+#endif
+	
 	FString CommandLine = FString::Printf(TEXT("/pid:%d \"%s\" \"%s\""), ::GetCurrentProcessId(), ExeFilePath, *OutputFilePath);
 
 	const bool bLaunchDetached = true;
 	const bool bLaunchHidden = true;
 	const bool bLaunchReallyHidden = bLaunchHidden;
 	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*PGOSweepPath, *CommandLine, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
-	FPlatformProcess::WaitForProc(ProcHandle);
-	int32 ExitCode = 0;
-	if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+
+	if (ProcHandle.IsValid())
 	{
-		UE_LOGF(LogWindows, Log, "pgosweep.exe exit code %d", ExitCode);
+		FPlatformProcess::WaitForProc(ProcHandle);
+		int32 ExitCode = 0;
+		if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+		{
+			UE_LOGF(LogWindows, Log, "pgosweep.exe exit code %d", ExitCode);
+		}
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
+	else
+	{
+		UE_LOGF(LogWindows, Error, "Failed to launch pgosweep.exe");
 	}
 }
 #endif //ENABLE_PGO_PROFILE && !__clang__ && !__INTEL_LLVM_COMPILER
@@ -1059,18 +1075,18 @@ void FWindowsPlatformMisc::PlatformInit()
 	timeBeginPeriod( 1 );
 
 	// Identity.
-	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
-	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
+	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
+	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
 
 	// Get CPU info.
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	UE_LOG(LogInit, Log, TEXT("CPU Page size=%" SIZE_T_FMT ", Cores=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
-	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 
 	// If the Device has been identified as a Handheld device
-	UE_LOGF(LogInit, Log, "Gaming Handheld Device: %d", FPlatformMisc::IsDeviceGamingHandheld() ? 1 : 0);
+	UE_LOG(LogInit, Log, TEXT("Gaming Handheld Device: %d"), FPlatformMisc::IsDeviceGamingHandheld() ? 1 : 0);
 
 	// Register on the game thread.
 	FWindowsPlatformStackWalk::RegisterOnModulesChanged();
@@ -1116,8 +1132,8 @@ static BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType)
 
 	if (!IsRequestingExit)
 	{
-		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : SHUTTING DOWN");
-		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : CTRL-C TO FORCE QUIT");
+		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : SHUTTING DOWN"));
+		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : CTRL-C TO FORCE QUIT"));
 	}
 
 	// make sure as much data is written to disk as possible
@@ -1249,15 +1265,6 @@ int32 FWindowsPlatformMisc::GetExternalAppMaxPathLength()
 	return MAX_PATH;
 }
 
-void FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	uint32 Error = ::GetEnvironmentVariableW(VariableName, Result, ResultLength);
-	if (Error <= 0)
-	{		
-		*Result = TEXT('\0');
-	}
-}
-
 FString FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// Allocate the data for the string. Loop in case the variable happens to change while running, or the buffer isn't large enough.
@@ -1292,7 +1299,7 @@ void FWindowsPlatformMisc::SetEnvironmentVar(const TCHAR* VariableName, const TC
 	uint32 Error = ::SetEnvironmentVariable(VariableName, Value);
 	if (Error == 0)
 	{
-		UE_LOGF(LogWindows, Warning, "Failed to set EnvironmentVariable: %ls to : %ls", VariableName, Value);
+		UE_LOG(LogWindows, Warning, TEXT("Failed to set EnvironmentVariable: %s to : %s"), VariableName, Value);
 	}
 }
 
@@ -1336,7 +1343,7 @@ static void HardKillIfAutomatedTesting()
 	if(( FApp::IsUnattended() == true ) && ( FromCommandLine != 0 ) && ( FParse::Param(FCommandLine::Get(), TEXT("KillAllPopUpBlockingWindows")) == true ))
 	{
 
-		UE_LOGF(LogWindows, Warning, "Attempting to run KillAllPopUpBlockingWindows");
+		UE_LOG(LogWindows, Warning, TEXT("Attempting to run KillAllPopUpBlockingWindows"));
 
 		// .bat files never seem to launch correctly with FPlatformProcess::CreateProc so we just use the FPlatformProcess::LaunchURL which will call ShellExecute
 		// we don't really care about the return code in this case 
@@ -1449,7 +1456,7 @@ void FWindowsPlatformMisc::LocalPrint(const TCHAR* Message)
 
 void FWindowsPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite )
 {
-	UE_LOGF(LogWindows, Log,  "FPlatformMisc::RequestExit(%i, %ls)",
+	UE_LOG(LogWindows, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"),
 		Force, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 	// Legacy behavior that now calls through to RequestExitWithStatus
@@ -1465,7 +1472,7 @@ void FWindowsPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite )
 
 void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite)
 {
-	UE_LOGF(LogWindows, Log, "FPlatformMisc::RequestExitWithStatus(%i, %i, %ls)", Force, ReturnCode,
+	UE_LOG(LogWindows, Log, TEXT("FPlatformMisc::RequestExitWithStatus(%i, %i, %s)"), Force, ReturnCode,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 #if ENABLE_PGO_PROFILE && !defined(__clang__) && !defined(__INTEL_LLVM_COMPILER)
@@ -2005,7 +2012,7 @@ private:
 			DWORD LastError = GetLastError();
 			TCHAR ErrorBuffer[1024];
 			FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, UE_ARRAY_COUNT(ErrorBuffer), LastError);
-			UE_LOGF(LogWindows, Error, "Failed to create dialog. %ls Error: 0x%X (%u)", ErrorBuffer, LastError, LastError);
+			UE_LOG(LogWindows, Error, TEXT("Failed to create dialog. %s Error: 0x%X (%u)"), ErrorBuffer, LastError, LastError);
 			return Result;
 		}
 
@@ -2104,7 +2111,7 @@ EAppReturnType::Type FWindowsPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgT
 {
 	if (UE::Core::Private::CVarDisableWindowsMessageBox.GetValueOnAnyThread() == true)
 	{
-		UE_LOGF(LogWindows, Warning, "FWindowsPlatformMisc::MessageBoxExt: A popup creation was auto-cancelled (%ls)", Caption);
+		UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformMisc::MessageBoxExt: A popup creation was auto-cancelled (%s)"), Caption);
 		return EAppReturnType::Cancel;
 	}
 
@@ -2693,12 +2700,12 @@ const TCHAR* FWindowsPlatformMisc::GetPlatformFeaturesModuleName()
 		bool bModuleExists = FModuleManager::Get().ModuleExists(*PlatformFeaturesName);
 		if (bModuleExists && !PlatformFeaturesName.IsEmpty())
 		{
-			UE_LOGF(LogWindows, Log, "%ls enabled", *PlatformFeaturesName);
+			UE_LOG(LogWindows, Log, TEXT("%s enabled"), *PlatformFeaturesName);
 			return *PlatformFeaturesName;
 		}
 	}
 
-	UE_LOGF(LogWindows, Log, "WindowsPlatformFeatures disabled or dedicated server build");
+	UE_LOG(LogWindows, Log, TEXT("WindowsPlatformFeatures disabled or dedicated server build"));
 	return nullptr;
 }
 
@@ -2997,7 +3004,7 @@ public:
 			CPUInfo2 = Info[2];
 			CacheLineSize = QueryCacheLineSize();
 			bHasTimedPauseInstruction = CheckForTimedPauseInstruction();
-			UE_CLOGF(bHasTimedPauseInstruction, LogWindows, Log, "Enabling Tpause support");
+			UE_CLOG(bHasTimedPauseInstruction, LogWindows, Log, TEXT("Enabling Tpause support"));
 		}
 	}
 
@@ -3375,17 +3382,17 @@ bool FWindowsPlatformMisc::HasTPM2Support()
 					FPlatformProcess::FreeDllHandle(hTbs);
 					return TpmInfo.tpmVersion == 2;
 				}
-				UE_LOGF(LogWindows, Warning, "Failed to retrieve TPM device information");
+				UE_LOG(LogWindows, Warning, TEXT("Failed to retrieve TPM device information"));
 			}
 			else
 			{
-				UE_LOGF(LogWindows, Warning, "Failed to load proc address for Tbsi_GetDeviceInfo");
+				UE_LOG(LogWindows, Warning, TEXT("Failed to load proc address for Tbsi_GetDeviceInfo"));
 			}
 			FPlatformProcess::FreeDllHandle(hTbs);
 		}
 		else
 		{
-			UE_LOGF(LogWindows, Warning, "Failed to load tbs.dll");
+			UE_LOG(LogWindows, Warning, TEXT("Failed to load tbs.dll"));
 		}
 #endif
 		return false;
@@ -3420,17 +3427,17 @@ bool FWindowsPlatformMisc::HasSecureBootSupport()
 					FPlatformProcess::FreeDllHandle(hNtDll);
 					return SecureBootInfo.bSecureBootCapable;
 				}
-				UE_LOGF(LogWindows, Warning, "Failed to retrieve secure boot information");
+				UE_LOG(LogWindows, Warning, TEXT("Failed to retrieve secure boot information"));
 			}
 			else
 			{
-				UE_LOGF(LogWindows, Warning, "Failed to load proc address for NtQuerySystemInformation");
+				UE_LOG(LogWindows, Warning, TEXT("Failed to load proc address for NtQuerySystemInformation"));
 			}
 			FPlatformProcess::FreeDllHandle(hNtDll);
 		}
 		else
 		{
-			UE_LOGF(LogWindows, Warning, "Failed to load ntdll.dll");
+			UE_LOG(LogWindows, Warning, TEXT("Failed to load ntdll.dll"));
 		}
 		return false;
 	};
@@ -3545,7 +3552,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 					}
 					else
 					{
-						UE_CLOGF(bVerbose, LogWindows, Log, "Failed to retrieve driver registry key for device %d", Idx);
+						UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to retrieve driver registry key for device %d"), Idx);
 					}
 					
 					break;
@@ -3554,7 +3561,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to retrieve driver description for device %d", Idx);
+				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to retrieve driver description for device %d"), Idx);
 			}
 		}
 
@@ -3569,7 +3576,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find provider name");
+				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find provider name"));
 			}
 			// Get the internal driver version
 			if (SetupDiGetDeviceProperty(hDevInfo, &DeviceInfoData, &DEVPKEY_Device_DriverVersion, &DataType,
@@ -3580,7 +3587,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find internal driver version");
+				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find internal driver version"));
 			}
 			// Get the driver date
 			FILETIME FileTime;
@@ -3593,19 +3600,19 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find driver date");
+				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find driver date"));
 			}
 		}
 		else
 		{
-			UE_CLOGF(bVerbose, LogWindows, Log, "Unable to find requested device '%ls' using Setup API.", *DeviceName);
+			UE_CLOG(bVerbose, LogWindows, Log, TEXT("Unable to find requested device '%s' using Setup API."), *DeviceName);
 		}
 		
 		SetupDiDestroyDeviceInfoList(hDevInfo);
 	}
 	else
 	{
-		UE_CLOGF(bVerbose, LogWindows, Log, "Failed to initialize Setup API");
+		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to initialize Setup API"));
 	}
 
 	if (!Out.ProviderName.IsEmpty())
@@ -3758,7 +3765,7 @@ static BOOL CALLBACK MonitorEnumProc(HMONITOR Monitor, HDC MonitorDC, LPRECT Rec
 	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);
 	GetMonitorInfo(Monitor, &MonitorInfoEx);
 
-	UE_LOGF(LogWindows, Log, "    resolution: %dx%d, work area: (%d, %d) -> (%d, %d), device: '%ls'%ls",
+	UE_LOG(LogWindows, Log, TEXT("    resolution: %dx%d, work area: (%d, %d) -> (%d, %d), device: '%s'%s"),
 		MonitorInfoEx.rcMonitor.right - MonitorInfoEx.rcMonitor.left, MonitorInfoEx.rcMonitor.bottom - MonitorInfoEx.rcMonitor.top,
 		MonitorInfoEx.rcWork.left, MonitorInfoEx.rcWork.top, MonitorInfoEx.rcWork.right, MonitorInfoEx.rcWork.bottom,
 		MonitorInfoEx.szDevice,
@@ -3773,10 +3780,10 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 	if (bVerbose)
 	{
 		// Also report monitor information here, for lack of a better place.
-		UE_LOGF(LogWindows, Log, "Attached monitors:");
+		UE_LOG(LogWindows, Log, TEXT("Attached monitors:"));
 		int NumMonitors = 0;
 		EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&NumMonitors);
-		UE_LOGF(LogWindows, Log, "Found %d attached monitors.", NumMonitors);
+		UE_LOG(LogWindows, Log, TEXT("Found %d attached monitors."), NumMonitors);
 	}
 
 	// to distinguish failed GetGPUDriverInfo() from call to GetGPUDriverInfo()
@@ -3795,7 +3802,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 	if (Method == 5)
 	{
-		UE_CLOGF(bVerbose, LogWindows, Log, "Gathering driver information using Windows Setup API");
+		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Gathering driver information using Windows Setup API"));
 		FGPUDriverInfo Local;
 		GetVideoDriverDetailsFromSetup(DeviceDescription, bVerbose, Local);
 
@@ -3804,13 +3811,13 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 			return Local;
 		}
 
-		UE_CLOGF(bVerbose, LogWindows, Log, "Failed to get driver data for device '%ls' using Setup API. Switching to fallback method.", *DeviceDescription);
+		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to get driver data for device '%s' using Setup API. Switching to fallback method."), *DeviceDescription);
 		Method = 4; // Switch to method 4 as a fallback if method 5 fails
 	}
 	
 	if(Method == 3 || Method == 4)
 	{
-		UE_CLOGF(bVerbose, LogWindows, Log, "EnumDisplayDevices:");
+		UE_CLOG(bVerbose, LogWindows, Log, TEXT("EnumDisplayDevices:"));
 
 		for(uint32 i = 0; i < 256; ++i)
 		{
@@ -3826,7 +3833,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 				break;
 			}
 
-			UE_CLOGF(bVerbose, LogWindows, Log, "   %d. '%ls' (P:%d D:%d), name: '%ls'",
+			UE_CLOG(bVerbose, LogWindows, Log, TEXT("   %d. '%s' (P:%d D:%d), name: '%s'"),
 				i,
 				Device.DeviceString,
 				(Device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0,
@@ -3890,7 +3897,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 		if(!DebugString.IsEmpty())
 		{
-			UE_CLOGF(bVerbose, LogWindows, Log, "DebugString: %ls", *DebugString);
+			UE_CLOG(bVerbose, LogWindows, Log, TEXT("DebugString: %s"), *DebugString);
 		}
 
 		return Ret;
@@ -3987,7 +3994,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 	if(!DebugString.IsEmpty())
 	{
-		UE_CLOGF(bVerbose, LogWindows, Log, "DebugString: %ls", *DebugString);
+		UE_CLOG(bVerbose, LogWindows, Log, TEXT("DebugString: %s"), *DebugString);
 	}
 
 	return Ret;
@@ -4122,18 +4129,6 @@ bool FWindowsPlatformMisc::GetBlockingIOStats(FProcessIOStats& OutStats, EInputO
 uint32 FWindowsPlatformMisc::GetCPUInfo()
 {
 	return FCPUIDQueriedData::GetCPUInfo();
-}
-
-bool FWindowsPlatformMisc::HasNonoptionalCPUFeatures()
-{
-	// Check for popcnt is bit 23
-	return (FCPUIDQueriedData::GetCPUInfo2() & (1 << 23)) != 0;
-}
-
-bool FWindowsPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
-{
-	// popcnt is 64bit
-	return PLATFORM_ENABLE_POPCNT_INTRINSIC;
 }
 
 bool FWindowsPlatformMisc::HasTimedPauseCPUFeature()
@@ -4540,7 +4535,7 @@ void FWindowsPlatformMisc::ApplyWindowsCompatConfigRules(void)
 						// set with HF priority
 						// configrules are therefore higher priority than deviceprofiles. (e.g. -dpcvars)
 						CVar->Set(*Value, ECVF_SetByHotfix);
-						UE_LOGF(LogConfigRules, Log, "Compat Setting %ls = %ls", *CVarName, *Value);
+						UE_LOG(LogConfigRules, Log, TEXT("Compat Setting %s = %s"), *CVarName, *Value);
 					}
 				}
 			}
@@ -4730,7 +4725,7 @@ public:
 			return S_OK;
 		}
 
-		UE_LOGF(LogInit, Verbose, "Network connectivity changed (ConnectionType=%d)", static_cast<int32>(ConnectionType));
+		UE_LOG(LogInit, Verbose, TEXT("Network connectivity changed (ConnectionType=%d)"), static_cast<int32>(ConnectionType));
 
 		if (FTaskGraphInterface::IsRunning())
 		{
@@ -4821,7 +4816,7 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 	// This also guarantees that callbacks and teardown are serialized on the same thread, avoiding races.
 	if (!FWindowsPlatformMisc::CoInitialize())
 	{
-		UE_LOGF(LogInit, Log, "Failed to initialize COM for network monitoring");
+		UE_LOG(LogInit, Log, TEXT("Failed to initialize COM for network monitoring"));
 		return;
 	}
 	
@@ -4830,7 +4825,7 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 	HRESULT CoCreateInstanceResult = CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_INetworkListManager, (void**)&GNetworkListManager);
 	if (FAILED(CoCreateInstanceResult) || GNetworkListManager == nullptr)
 	{
-		UE_LOGF(LogInit, Log, "Failed to create INetworkListManager for network monitoring (HRESULT=0x%08X)", CoCreateInstanceResult);
+		UE_LOG(LogInit, Log, TEXT("Failed to create INetworkListManager for network monitoring (HRESULT=0x%08X)"), CoCreateInstanceResult);
 		GNetworkListManager = nullptr;
 		FWindowsPlatformMisc::CoUninitialize();
 		GNetworkMonitoringInitializedCOM = false;
@@ -4840,7 +4835,7 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 	GNLMEventListener = new FNLMEventListener();
 	if (!GNLMEventListener->Advise(GNetworkListManager))
 	{
-		UE_LOGF(LogInit, Log, "Failed to subscribe to INetworkListManagerEvents");
+		UE_LOG(LogInit, Log, TEXT("Failed to subscribe to INetworkListManagerEvents"));
 		GNLMEventListener->Release();
 		GNLMEventListener = nullptr;
 		GNetworkListManager->Release();

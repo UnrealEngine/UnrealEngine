@@ -151,7 +151,7 @@ void FNetRPC::DeserializeWithObject(FNetSerializationContext& Context, FNetRefHa
 	
 	if (!bResolveSucceeded)
 	{
-		UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::Skipping RPC due missing object or function.");
+		UE_LOG(LogIrisRpc, Error, TEXT("DeserializeWithObject::Skipping RPC due missing object or function."));
 
 		// Stop deserializing and seek past the entire payload if the resolve failed
 		Context.GetBitStreamReader()->Seek(PostNetRPCPos);
@@ -166,7 +166,7 @@ void FNetRPC::DeserializeWithObject(FNetSerializationContext& Context, FNetRefHa
 		// Just because the serialization didn't detect an error doesn't mean everything is ok. Validate stream position.
 		if (PostNetRPCPos != Context.GetBitStreamReader()->GetPosBits())
 		{
-			UE_LOGF(LogIrisRpc, Error, "Bitstream mismatch while deserializing function %ls. Actual stream position: %u Expected stream position: %u", ToCStr(BlobDescriptor->DebugName), Context.GetBitStreamReader()->GetPosBits(), PostNetRPCPos);
+			UE_LOG(LogIrisRpc, Error, TEXT("Bitstream mismatch while deserializing function %s. Actual stream position: %u Expected stream position: %u"), ToCStr(BlobDescriptor->DebugName), Context.GetBitStreamReader()->GetPosBits(), PostNetRPCPos);
 			ensureMsgf(PostNetRPCPos == Context.GetBitStreamReader()->GetPosBits(), TEXT("Bitstream mismatch while deserializing function %s. Actual stream position: %u Expected stream position: %u"), ToCStr(BlobDescriptor->DebugName), Context.GetBitStreamReader()->GetPosBits(), PostNetRPCPos);
 			Context.GetBitStreamReader()->Seek(PostNetRPCPos);
 			Context.SetError(GNetError_BitStreamError);
@@ -248,7 +248,7 @@ void FNetRPC::Deserialize(FNetSerializationContext& Context)
 
 	if (!bResolveSucceeded)
 	{
-		UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::Skipping RPC due missing object or function.");
+		UE_LOG(LogIrisRpc, Error, TEXT("DeserializeWithObject::Skipping RPC due missing object or function."));
 		// Stop deserializing and seek past the entire payload when the Resolve fails
 		Context.GetBitStreamReader()->Seek(PostNetRPCPos);
 		return;
@@ -262,7 +262,7 @@ void FNetRPC::Deserialize(FNetSerializationContext& Context)
 	{
 		if (PostNetRPCPos != Context.GetBitStreamReader()->GetPosBits())
 		{
-			UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::RPC %ls did not read expected number of bits ErrorContext: %ls", ToCStr(BlobDescriptor->DebugName), *Context.PrintReadJournal())
+			UE_LOG(LogIrisRpc, Error, TEXT("DeserializeWithObject::RPC %s did not read expected number of bits ErrorContext: %s"), ToCStr(BlobDescriptor->DebugName), *Context.PrintReadJournal())
 			ensure(PostNetRPCPos == Context.GetBitStreamReader()->GetPosBits());
 		}
 	}
@@ -359,12 +359,19 @@ bool FNetRPC::ResolveFunctionAndObject(FNetSerializationContext& Context)
 	if (!NetObjectReference.GetRefHandle().IsValid())
 	{
 		// This can occur if sending side had queued up rpcs to object being invalidated
+		UE_LOGF(LogIrisRpc, Verbose, "%s FAILED (invalid handle): NetRef=%ls TargetRef=%ls FuncLocator=(%u:%u)",
+			__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
 		return false;
 	}
 
 	const FReplicationStateMemberFunctionDescriptor* FunctionDescriptor = nullptr;
 	if (!NetRPC_GetFunctionAndObject(Context, NetObjectReference, TargetObjectReference, FunctionLocator, FunctionDescriptor, ObjectPtr))
 	{
+		const FString DebugFuncName = NetRPC_GetDebugFunctionName(Context.GetInternalContext()->ReplicationSystem, NetObjectReference, FunctionLocator);
+		UObject* RefObject = NetRPC_GetObject(Context, NetObjectReference, TargetObjectReference);
+		UE_LOGF(LogIrisRpc, Warning, "%s FAILED (GetFunctionAndObject): NetRef=%ls TargetRef=%ls Func=%ls ResolvedObject=%ls FuncLocator=(%u:%u)",
+			__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), *DebugFuncName, *GetNameSafe(RefObject),
+			FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
 		return false;
 	}
 
@@ -428,6 +435,16 @@ FNetRPC* FNetRPC::Create(UReplicationSystem* ReplicationSystem, const FNetBlobCr
 		FInternalNetSerializationContext InternalContext(ReplicationSystem);
 		
 		Context.SetInternalContext(&InternalContext);
+		
+		// The proxy uses a single, shared object reference cache and can contain references from multiple game servers, which means it can differ from
+		// the object reference caches of the individual connected clients. For this reason, any RPC arguments forwarded from a client to a game server
+		// through the proxy that are static object references should always use objects paths. This avoids the proxy generating a new object reference
+		// using a FNetRefHandle from the proxy's object reference cache when it doesn't exist on the client (the game server expects it's clients to have
+		// an object reference cache that is a subset of it's own cache).
+		if (ReplicationSystem->GetProxyType() == EProxyType::Backend)
+		{
+			InternalContext.bForceObjectPathSerialization = 1;
+		}
 
 		// Quantize the function parameters
 		FReplicationStateOperations::Quantize(Context, QuantizedBlobState.GetStateBuffer(), static_cast<const uint8*>(FunctionParameters), BlobDescriptor);
@@ -494,18 +511,19 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 
 	if (Object == nullptr || Function == nullptr)
 	{
+		const FString DebugFuncName = Function ? Function->GetName() : NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator);
 		if (!TargetObjectReference.IsValid())
 		{
-			UE_LOGF(LogIrisRpc, Error, "Rejected RPC (%u:%u) %ls due to missing object or function for object: %ls.",
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) '%s' due to missing object or function for object: %s."),
 				FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex,
-				(Function ? ToCStr(Function->GetName()) : TEXT("\'unknown\'")),
+				*DebugFuncName,
 				*NetRPC_GetDebugObjectRefName(Context, NetObjectReference, Object));
 		}
 		else
 		{
-			UE_LOGF(LogIrisRpc, Error, "Rejected RPC (%u:%u) %ls due to missing object or function for subobject: %ls of rootobject: %ls",
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) '%s' due to missing object or function for subobject: %s of rootobject: %s"),
 				FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex,
-				(Function ? ToCStr(Function->GetName()) : TEXT("\'unknown\'")),
+				*DebugFuncName,
 				*NetRPC_GetDebugObjectRefName(Context, TargetObjectReference, Object), *NetRPC_GetDebugObjectRefName(Context, NetObjectReference));
 		}
 		return;
@@ -523,7 +541,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		// If the object stopped replicating locally, discard all received RPCs so they don't get executed.
 		if (!NetRefHandleManager.HasInstanceProtocol(InternalIndex))
 		{
-			UE_LOGF(LogIrisRpc, Warning, "Rejected RPC: %ls due to object: %ls having stopped replication",
+			UE_LOG(LogIrisRpc, Warning, TEXT("Rejected RPC: %s due to object: %s having stopped replication"),
 				*(Function ? Function->GetName() : NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator)),
 				*NetRPC_GetDebugObjectRefName(Context, NetObjectReference, Object));
 
@@ -533,7 +551,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 
 	if ((Function->FunctionFlags & FUNC_Net) == 0)
 	{
-		UE_LOGF(LogIrisRpc, Error, "Rejected %ls function %ls due to it not being a Net function. %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
+		UE_LOG(LogIrisRpc, Error, TEXT("Rejected %s function %s due to it not being a Net function. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
 		Context.SetError(NetError_FunctionCallNotAllowed);
 		return;
 	}
@@ -543,14 +561,14 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	{
 		if ((Function->FunctionFlags & (FUNC_NetClient | FUNC_NetMulticast)) != 0)
 		{
-			UE_LOGF(LogIrisRpc, Error, "Rejected %ls client RPC function %ls due to this being the server. %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected %s client RPC function %s due to this being the server. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
 			Context.SetError(NetError_FunctionCallNotAllowed);
 			return;
 		}
 
 		if (!IsServerAllowedToExecuteRPC(Context))
 		{
-			UE_LOGF(LogIrisRpc, Verbose, "Rejected %ls RPC function %ls due to target not being owned by the connection. %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName()); 
+			UE_LOG(LogIrisRpc, Verbose, TEXT("Rejected %s RPC function %s due to target not being owned by the connection. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName()); 
 			return;
 		}
 
@@ -559,7 +577,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	{
 		if ((Function->FunctionFlags & FUNC_NetServer) != 0)
 		{
-			UE_LOGF(LogIrisRpc, Error, "Rejected %ls server RPC function %ls due to this being the client. %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected %s server RPC function %s due to this being the client. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
 			return;
 		}
 	}
@@ -577,7 +595,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 			bLogRpc = false;
 		}
 		
-		UE_CLOGF(bLogRpc, LogIrisRpc, Verbose, "Calling %s RPC function %ls for %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? "reliable" : "unreliable"), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
+		UE_CLOG(bLogRpc, LogIrisRpc, Verbose, TEXT("Calling %hs RPC function %s for %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? "reliable" : "unreliable"), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
 	}
 
 	// Setup function parameters
@@ -747,6 +765,8 @@ static bool NetRPC_GetFunctionAndObject(FNetSerializationContext& Context, const
 	if (!RefObject)
 	{
 		// Ignore this RPC and continue processing the rest of the data
+		UE_LOGF(LogIrisRpc, Warning, "%s: Object resolution FAILED. ObjRef=%ls SubObjRef=%ls Handle=%ls",
+			__FUNCTION__, *ObjectReference.ToString(), *SubObjectReference.ToString(), *ObjectReference.GetRefHandle().ToString());
         return false;
 	}
 
@@ -754,7 +774,7 @@ static bool NetRPC_GetFunctionAndObject(FNetSerializationContext& Context, const
 	if (!Protocol)
 	{
 		// Ignore this RPC and continue processing the rest of the data, Note: this might for example occur if we have incoming RPC data from client to an object that has been destroyed on server.
-  		UE_LOGF(LogIrisRpc, Verbose, "ReplicationProtocol doesn't exist for %ls (Connection %u). Ignoring RPC (%u|%u), this is most likely due to object %ls no longer being replicated.", *GetNameSafe(RefObject), Context.GetLocalConnectionId(), FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex, *ObjectReference.ToString());
+  		UE_LOG(LogIrisRpc, Verbose, TEXT("ReplicationProtocol doesn't exist for %s (Connection %u). Ignoring RPC (%u|%u), this is most likely due to object %s no longer being replicated."), *GetNameSafe(RefObject), Context.GetLocalConnectionId(), FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex, *ObjectReference.ToString());
 		return false;
 	}
 

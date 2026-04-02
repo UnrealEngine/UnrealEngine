@@ -162,8 +162,8 @@ public:
 								{
 									const uint64 ChunkSize = SourceBuffer->GetSize();
 									const uint32 CurrentCount = WriteStats.TotalCount.fetch_add(1) + 1;
-									UE_CLOGF((CurrentCount % 128 == 0), LogIoStore, Display,
-										"Writing loose file chunk #%u '%ls' -> '%ls' (%llu Bytes)",
+									UE_CLOG((CurrentCount % 128 == 0), LogIoStore, Display,
+										TEXT("Writing loose file chunk #%u '%s' -> '%s' (%llu Bytes)"),
 										CurrentCount, *PendingWrite->WriteOptions.FileName, *FileName, ChunkSize);
 
 									Ar->Serialize((void*)SourceBuffer->GetData(), ChunkSize);
@@ -223,7 +223,7 @@ public:
 		{
 			if (PendingWrite->ErrorText.IsEmpty() == false)
 			{
-				UE_LOGF(LogIoStore, Display, "Failed to write on demand chunk '%ls', reason '%ls'", *LexToString(PendingWrite->ChunkId), *PendingWrite->ErrorText);
+				UE_LOG(LogIoStore, Display, TEXT("Failed to write on demand chunk '%s', reason '%s'"), *LexToString(PendingWrite->ChunkId), *PendingWrite->ErrorText);
 				return FIoStatus(EIoErrorCode::WriteError, PendingWrite->ErrorText);
 			}
 			JsonWriter->WriteObjectStart();
@@ -240,7 +240,7 @@ public:
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->Close();
 
-		UE_LOGF(LogIoStore, Display, "Saving loose file JSON manifest '%ls'", *Settings.TocFilePath);
+		UE_LOG(LogIoStore, Display, TEXT("Saving loose file JSON manifest '%s'"), *Settings.TocFilePath);
 		if (!FFileHelper::SaveStringToFile(Json, *Settings.TocFilePath))
 		{
 			return FIoStatus(EIoErrorCode::CorruptToc, TEXTVIEW("Failed writing loose file JSON manifest")); 

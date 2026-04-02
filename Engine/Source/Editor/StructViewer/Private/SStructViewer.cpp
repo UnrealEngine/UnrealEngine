@@ -735,7 +735,7 @@ public:
 
 		TextColor = InArgs._TextColor;
 
-		UE_LOGF(LogEditorStructViewer, VeryVerbose, "STRUCT [%ls]", *StructDisplayName.ToString());
+		UE_LOG(LogEditorStructViewer, VeryVerbose, TEXT("STRUCT [%s]"), *StructDisplayName.ToString());
 
 		STableRow<TSharedPtr<FString>>::ConstructInternal(
 			STableRow::FArguments()

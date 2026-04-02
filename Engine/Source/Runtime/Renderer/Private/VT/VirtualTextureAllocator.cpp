@@ -776,12 +776,12 @@ void FVirtualTextureAllocator::DumpToConsole(bool verbose)
 		uint32 Y = FMath::ReverseMortonCode2(Block.vAddress >> 1);
 		uint32 Size = 1 << Block.vLogSize;
 
-		UE_LOGF(LogVirtualTexturing, Display, "Block: vAddress %i,%i, size: %ix%i (tiles),  ", X, Y, Size, Size);
+		UE_LOG(LogVirtualTexturing, Display, TEXT("Block: vAddress %i,%i, size: %ix%i (tiles),  "), X, Y, Size, Size);
 		if (Block.VT != nullptr)
 		{
 			if (verbose)
 			{
-				UE_LOGF(LogVirtualTexturing, Display, "%p", Block.VT);
+				UE_LOG(LogVirtualTexturing, Display, TEXT("%p"), Block.VT);
 			}
 			Block.VT->DumpToConsole(verbose);
 		}
@@ -789,7 +789,7 @@ void FVirtualTextureAllocator::DumpToConsole(bool verbose)
 		{
 			if (verbose)
 			{
-				UE_LOGF(LogVirtualTexturing, Display, "NULL VT");
+				UE_LOG(LogVirtualTexturing, Display, TEXT("NULL VT"));
 			}
 		}
 	}

@@ -62,7 +62,7 @@ namespace BlueprintNodeHelpers
 
 	void CollectPropertyData(const UObject* Ob, const UClass* StopAtClass, TArray<FProperty*>& PropertyData)
 	{
-		UE_LOGF(LogBehaviorTree, Verbose, "Looking for runtime properties of class: %ls", *GetNameSafe(Ob->GetClass()));
+		UE_LOG(LogBehaviorTree, Verbose, TEXT("Looking for runtime properties of class: %s"), *GetNameSafe(Ob->GetClass()));
 
 		PropertyData.Reset();
 		for (FProperty* TestProperty = Ob->GetClass()->PropertyLink; TestProperty; TestProperty = TestProperty->PropertyLinkNext)
@@ -83,7 +83,7 @@ namespace BlueprintNodeHelpers
 			// serialize only simple types
 			if (CanUsePropertyType(TestProperty))
 			{
-				UE_LOGF(LogBehaviorTree, Verbose, "> name: '%ls'", *GetNameSafe(TestProperty));
+				UE_LOG(LogBehaviorTree, Verbose, TEXT("> name: '%s'"), *GetNameSafe(TestProperty));
 				PropertyData.Add(TestProperty);
 			}
 		}

@@ -1058,7 +1058,7 @@ void EKeys::AddMenuCategoryDisplayInfo(const FName CategoryName, const FText Dis
 	
 	if (MenuCategoryDisplayInfo.Contains(CategoryName))
 	{
-		UE_LOGF(LogInput, Warning, "Category %ls already has menu display info that is being replaced.", *CategoryName.ToString());
+		UE_LOG(LogInput, Warning, TEXT("Category %s already has menu display info that is being replaced."), *CategoryName.ToString());
 	}
 	FCategoryDisplayInfo DisplayInfo;
 	DisplayInfo.DisplayName = DisplayName;

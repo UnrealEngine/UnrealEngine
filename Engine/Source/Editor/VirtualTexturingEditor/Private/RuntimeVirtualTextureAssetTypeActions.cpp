@@ -71,7 +71,7 @@ namespace
 		TArray<UPackage*> PackagesToSave;
 
 		{
-			UE_LOGF(LogRuntimeVirtualTextureFixMaterial, Log, "Begin fix material usage for '%ls' ...", *RuntimeVirtualTexture->GetName());
+			UE_LOG(LogRuntimeVirtualTextureFixMaterial, Log, TEXT("Begin fix material usage for '%s' ..."), *RuntimeVirtualTexture->GetName());
 
 			TArray<UMaterial*> Materials;
 			TArray<UMaterialFunctionInterface*> Functions;
@@ -108,7 +108,7 @@ namespace
 
 				if (bMaterialModified)
 				{
-					UE_LOGF(LogRuntimeVirtualTextureFixMaterial, Log, "  Recompile material '%ls' ...", *Material->GetName());
+					UE_LOG(LogRuntimeVirtualTextureFixMaterial, Log, TEXT("  Recompile material '%s' ..."), *Material->GetName());
 
 					FScopedSlowTask CompileTask(1, FText::AsCultureInvariant(Material->GetName()));
 					CompileTask.MakeDialog();
@@ -147,7 +147,7 @@ namespace
 
 				if (bFunctionModified)
 				{
-					UE_LOGF(LogRuntimeVirtualTextureFixMaterial, Log, "  Update function '%ls' ...", *Function->GetName());
+					UE_LOG(LogRuntimeVirtualTextureFixMaterial, Log, TEXT("  Update function '%s' ..."), *Function->GetName());
 
 					FScopedSlowTask CompileTask(1, FText::AsCultureInvariant(Function->GetName()));
 					CompileTask.MakeDialog();
@@ -159,7 +159,7 @@ namespace
 				}
 			}
 
-			UE_LOGF(LogRuntimeVirtualTextureFixMaterial, Log, "End fix material usage for '%ls' ...", *RuntimeVirtualTexture->GetName());
+			UE_LOG(LogRuntimeVirtualTextureFixMaterial, Log, TEXT("End fix material usage for '%s' ..."), *RuntimeVirtualTexture->GetName());
 		}
 	
 		if (PackagesToSave.Num())

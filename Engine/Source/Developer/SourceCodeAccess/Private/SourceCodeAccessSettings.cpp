@@ -19,7 +19,7 @@ USourceCodeAccessSettings::USourceCodeAccessSettings(const FObjectInitializer& O
 		PreferredAccessor = TEXT("VisualStudioCode");
 	}
 
-	UE_LOGF(LogHAL, Log, "Linux SourceCodeAccessSettings: %ls", *PreferredAccessor);
+	UE_LOG(LogHAL, Log, TEXT("Linux SourceCodeAccessSettings: %s"), *PreferredAccessor);
 #endif
 }
 

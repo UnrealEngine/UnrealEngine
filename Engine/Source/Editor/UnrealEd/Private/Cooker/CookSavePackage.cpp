@@ -136,7 +136,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 #if !UE_AUTORTFM
 				catch (std::exception&)
 				{
-					UE_LOGF(LogCook, Warning, "Tried to save package %ls for target platform %ls but threw an exception",
+					UE_LOG(LogCook, Warning, TEXT("Tried to save package %s for target platform %s but threw an exception"),
 						*Package->GetName(), *TargetPlatform->PlatformName());
 					Context.SavePackageResult = ESavePackageResult::Error;
 				}
@@ -185,8 +185,8 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 
 	constexpr double SavePackageMinDurationLogTimeSeconds = 600.;
 	float SaveDurationSeconds = static_cast<float>(FPlatformTime::Seconds() - SaveStartTime);
-	UE_CLOGF(SaveDurationSeconds >= SavePackageMinDurationLogTimeSeconds,
-		LogCook, Display, "SavePackagePerformance: Package %ls took %.0fs to save.",
+	UE_CLOG(SaveDurationSeconds >= SavePackageMinDurationLogTimeSeconds,
+		LogCook, Display, TEXT("SavePackagePerformance: Package %s took %.0fs to save."),
 		*WriteToString<256>(Package->GetFName()), SaveDurationSeconds);
 }
 
@@ -243,8 +243,8 @@ void FSaveCookedPackageContext::SetupPackage()
 	{
 		if (Package->HasAnyPackageFlags(PKG_ReloadingForCooker))
 		{
-			UE_LOGF(LogCook, Warning, "Package %ls marked as reloading for cook was requested to save", *PackageName);
-			UE_LOGF(LogCook, Fatal, "Package %ls marked as reloading for cook was requested to save", *PackageName);
+			UE_LOG(LogCook, Warning, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
+			UE_LOG(LogCook, Fatal, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
 		}
 
 		SaveFlags = SAVE_Async
@@ -286,12 +286,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("!bCookSaveGeneratorPackage");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
 					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -304,12 +304,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("EngineEditorContent");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
 					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -320,12 +320,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
 					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -344,12 +344,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 					const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
 					if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 					{
-						UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+						UE_LOG(LogCook, Display, TEXT("Cooking %s, Instigator: { %s } -> Rejected %s"), *PackageName,
 							*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
 					}
 					else
 					{
-						UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+						UE_LOG(LogCook, Display, TEXT("Cooking %s -> Rejected %s"), *PackageName, RejectedReason);
 					}
 					return;
 				}
@@ -404,19 +404,19 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 
 	if (CommitType == EReachability::Runtime)
 	{
-		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
-			LogCook, Display, "Cooking %ls, Instigator: { %ls }",
+		UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
+			LogCook, Display, TEXT("Cooking %s, Instigator: { %s }"),
 			*PackageName, *(PackageData.GetInstigator(EReachability::Runtime).ToString()));
-		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
-			"Cooking %ls", *PackageName);
+		UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
+			TEXT("Cooking %s"), *PackageName);
 	}
 	else
 	{
-		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
-			LogCook, Display, "Committing BuildDependencies for %ls, Instigator: { %ls }",
+		UE_CLOG((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
+			LogCook, Display, TEXT("Committing BuildDependencies for %s, Instigator: { %s }"),
 			*PackageName, *(PackageData.GetInstigator(EReachability::Build).ToString()));
-		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
-			"Committing BuildDependencies for %ls", *PackageName);
+		UE_CLOG(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
+			TEXT("Committing BuildDependencies for %s"), *PackageName);
 	}
 
 	ICookedPackageWriter::FBeginPackageInfo Info;
@@ -693,7 +693,7 @@ void FSaveCookedPackageContext::FinishPackage()
 						FFilePlatformRequest(PackageData.GetFileName(), EInstigator::Unspecified, PlatformsForPackage));
 
 #if DEBUG_COOKONTHEFLY
-					UE_LOGF(LogCook, Display, "UnsolicitedCookedPackages: %ls", *Filename);
+					UE_LOG(LogCook, Display, TEXT("UnsolicitedCookedPackages: %s"), *Filename);
 #endif
 				}
 			}

@@ -41,7 +41,7 @@ UDiffAssetsCommandlet::UDiffAssetsCommandlet(const FObjectInitializer& ObjectIni
 bool UDiffAssetsCommandlet::ExportFilesToTextAndDiff(const FString& InParams)
 {
 	FString Params = InParams.Replace(TEXT("\\\""), TEXT("\"")); // this deals with an anomaly of P4V
-	UE_LOGF(LogDiffAssetsCommandlet, Log, "Params: %ls", *Params);
+	UE_LOG(LogDiffAssetsCommandlet, Log, TEXT("Params: %s"), *Params);
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
 	ParseCommandLine(*Params, Tokens, Switches);
@@ -69,12 +69,12 @@ bool UDiffAssetsCommandlet::ExportFilesToTextAndDiff(const FString& InParams)
 	const FString AssetPackageExtension = FPackageName::GetAssetPackageExtension();
 	if (DiffCmd.IsEmpty() || PositionalTokens.Num() < 2)
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Usage: UDiffAssets File1%ls File2%ls DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\"", *AssetPackageExtension, *AssetPackageExtension);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Usage: UDiffAssets File1%s File2%s DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\""), *AssetPackageExtension, *AssetPackageExtension);
 		return false;
 	}
 	if (!DiffCmd.Contains(TEXT("{1}")) || !DiffCmd.Contains(TEXT("{2}")) )
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Usage: UDiffAssets File1%ls File2%ls DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\"", *AssetPackageExtension, *AssetPackageExtension);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Usage: UDiffAssets File1%s File2%s DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\""), *AssetPackageExtension, *AssetPackageExtension);
 		return false;
 	}
 
@@ -101,7 +101,7 @@ bool UDiffAssetsCommandlet::CopyFileToTempLocation(FString& InOutFilename)
 
 	if (IFileManager::Get().Copy(*OutFilename, *InFilename, true, true))
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Failed to copy %ls to %ls.", *InFilename, *OutFilename);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Failed to copy %s to %s."), *InFilename, *OutFilename);
 		return false;
 	}
 	InOutFilename = *OutFilename;
@@ -113,7 +113,7 @@ bool UDiffAssetsCommandlet::LoadFile(const FString& Filename, TArray<UObject *>&
 	UPackage* Package = LoadPackage( NULL, *Filename, LOAD_ForDiff);
 	if (!Package)
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not load %ls", *Filename);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Could not load %s"), *Filename);
 		return false;
 	}
 	for (TObjectIterator<UObject> It; It; ++It)
@@ -125,7 +125,7 @@ bool UDiffAssetsCommandlet::LoadFile(const FString& Filename, TArray<UObject *>&
 	}
 	if (!LoadedObjects.Num())
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Loaded %ls, but it didn't contain any objects.", *Filename);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Loaded %s, but it didn't contain any objects."), *Filename);
 		return false;
 	}
 	LoadedObjects.Sort();
@@ -143,7 +143,7 @@ bool UDiffAssetsCommandlet::ExportFile(const FString& Filename, const TArray<UOb
 		UExporter* Exporter = UExporter::FindExporter( LoadedObjects[Index], *Extension );
 		if (!Exporter)
 		{
-			UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not find exporter.");
+			UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Could not find exporter."));
 			return false;
 		}
 		UExporter::ExportToOutputDevice( &Context, LoadedObjects[Index], Exporter, Buffer, *Extension, 0, PPF_ExportsNotFullyQualified, false );
@@ -163,12 +163,12 @@ bool UDiffAssetsCommandlet::ExportFile(const FString& Filename, const TArray<UOb
 	}
 	if (!Buffer.Len())
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "No text was exported!");
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("No text was exported!"));
 		return false;
 	}
 	if( !FFileHelper::SaveStringToFile( Buffer, *Filename ) )
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not write %ls", *Filename);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Could not write %s"), *Filename);
 		return false;
 	}
 	return true;
@@ -224,7 +224,7 @@ bool UDiffAssetsCommandlet::ExportFilesToTextAndDiff(const FString& InFilename1,
 
 	if (!FPlatformProcess::CreateProc(*ReplacedDiffCmd, *Args, true, false, false, NULL, 0, NULL, NULL).IsValid())
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not launch %ls.", *ReplacedDiffCmd);
+		UE_LOG(LogDiffAssetsCommandlet, Warning, TEXT("Could not launch %s."), *ReplacedDiffCmd);
 		return false;
 	}
 	return true;

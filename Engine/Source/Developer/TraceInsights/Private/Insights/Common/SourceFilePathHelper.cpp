@@ -40,7 +40,7 @@ void FSourceFilePathHelper::InitVFSMapping(const FString& VFSPaths)
 		}
 		else
 		{
-			UE_LOGF(LogInsights, Warning, "Detected unmatched VFS paths in the session:%ls", *VFSPaths);
+			UE_LOG(LogInsights, Warning, TEXT("Detected unmatched VFS paths in the session:%s"), *VFSPaths);
 		}
 	}
 }

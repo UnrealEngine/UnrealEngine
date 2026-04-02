@@ -137,13 +137,6 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 					SuperClassArchetype && SuperClassArchetype->HasAllClassFlags(CLASS_CompiledFromBlueprint);
 					SuperClassArchetype = SuperClassArchetype->GetSuperClass())
 				{
-					if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-					{
-						if (SuperClassArchetype->HasAnyFlags(RF_NeedLoad))
-						{
-							UE_LOGF(LogClass, Fatal, "%ls had RF_NeedLoad when searching supers for an archetype of %ls in %ls", *GetFullNameSafe(ArchetypeToSearch), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
-						}
-					}
 					Result = static_cast<UObject*>(FindObjectWithOuter(SuperClassArchetype, Class, Name));
 					// We can have invalid archetypes halfway through the hierarchy, keep looking if it's pending kill or transient
 					if (IsValid(Result) && !Result->HasAnyFlags(RF_Transient))
@@ -154,15 +147,18 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 			}
 			else
 			{
-				if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
+				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
+			}
+
+			if(!Result && (ObjectFlags & RF_ArchetypeObject))
+			{
+				if(const UClass* OuterClass = Cast<UClass>(Outer))
 				{
-					if (ArchetypeToSearch->HasAnyFlags(RF_NeedLoad))
+					if(const UClass* SuperClass = OuterClass->GetSuperClass())
 					{
-						UE_LOGF(LogClass, Fatal, "%ls had RF_NeedLoad when searching for an archetype of %ls in %ls", *GetFullNameSafe(ArchetypeToSearch), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
+						Result = SuperClass->FindArchetype(Class, Name);
 					}
 				}
-
-				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
 			}
 		}
 
@@ -179,14 +175,6 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 			{
 				Result = bUseUpToDateClass ? Class->GetAuthoritativeClass()->GetDefaultObject() : Class->GetDefaultObject();
 			}
-		}
-	}
-
-	if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-	{
-		if (Result && Result->HasAnyFlags(RF_NeedLoad))
-		{
-			UE_LOGF(LogClass, Fatal, "%ls had RF_NeedLoad when being set up as an archetype of %ls in %ls", *GetFullNameSafe(Result), *GetFullNameSafe(Class), *GetFullNameSafe(Outer));
 		}
 	}
 
@@ -265,7 +253,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 		UObject* ExpectedArchetype = FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		if (ExpectedArchetype != Archetype)
 		{
-			UE_LOGF(LogClass, Fatal, "Cached archetype mismatch, expected: %ls, cached: %ls", *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
+			UE_LOG(LogClass, Fatal, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
 		}
 #endif // UE_VERIFY_CACHED_ARCHETYPE
 	}

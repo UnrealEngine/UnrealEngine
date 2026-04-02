@@ -72,7 +72,7 @@ int32 UUpdateGameProjectCommandlet::Main( const FString& InParams )
 
 	if ( !FPaths::IsProjectFilePathSet() )
 	{
-		UE_LOGF(LogUpdateGameProjectCommandlet, Error, "You must launch with a project file to be able to update it");
+		UE_LOG(LogUpdateGameProjectCommandlet, Error, TEXT("You must launch with a project file to be able to update it"));
 		return 1;
 	}
 
@@ -86,27 +86,27 @@ int32 UUpdateGameProjectCommandlet::Main( const FString& InParams )
 
 	FString EngineIdentifier = FEngineVersion::Current().ToString(EVersionComponent::Minor);
 
-	UE_LOGF(LogUpdateGameProjectCommandlet, Display, "Updating project file %ls to %ls...", *ProjectFilePath, *EngineIdentifier);
+	UE_LOG(LogUpdateGameProjectCommandlet, Display, TEXT("Updating project file %s to %s..."), *ProjectFilePath, *EngineIdentifier);
 
 	FText FailReason;
 	if ( !FGameProjectGenerationModule::Get().UpdateGameProject(ProjectFilePath, EngineIdentifier, FailReason) )
 	{
-		UE_LOGF(LogUpdateGameProjectCommandlet, Error, "Couldn't update game project: %ls", *FailReason.ToString());
+		UE_LOG(LogUpdateGameProjectCommandlet, Error, TEXT("Couldn't update game project: %s"), *FailReason.ToString());
 		return 1;
 	}
 
 	if ( bSignSampleProject )
 	{
-		UE_LOGF(LogUpdateGameProjectCommandlet, Display, "Attempting to sign project file %ls...", *ProjectFilePath);
+		UE_LOG(LogUpdateGameProjectCommandlet, Display, TEXT("Attempting to sign project file %s..."), *ProjectFilePath);
 
 		FText LocalFailReason;
 		if ( IProjectManager::Get().SignSampleProject(ProjectFilePath, Category, LocalFailReason) )
 		{
-			UE_LOGF(LogUpdateGameProjectCommandlet, Display, "Signed project file %ls saved.", *ProjectFilePath);
+			UE_LOG(LogUpdateGameProjectCommandlet, Display, TEXT("Signed project file %s saved."), *ProjectFilePath);
 		}
 		else
 		{
-			UE_LOGF(LogUpdateGameProjectCommandlet, Warning, "%ls", *LocalFailReason.ToString());
+			UE_LOG(LogUpdateGameProjectCommandlet, Warning, TEXT("%s"), *LocalFailReason.ToString());
 		}
 	}
 

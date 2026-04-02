@@ -162,13 +162,13 @@ void FPlatformFileTrace::EndClose(uint64 FileHandle)
 	}
 	if (bUnderflow)
 	{
-		UE_LOGF(LogCore, Error, "FPlatformFileTrace Close without an Open: FileHandle %llu.", FileHandle);
+		UE_LOG(LogCore, Error, TEXT("FPlatformFileTrace Close without an Open: FileHandle %llu."), FileHandle);
 	}
 #else
 	int32 NewValue = --OpenFileHandleCount;
 	if (NewValue == -1)
 	{
-		UE_LOGF(LogCore, Error, "FPlatformFileTrace Close without an Open");
+		UE_LOG(LogCore, Error, TEXT("FPlatformFileTrace Close without an Open"));
 		++OpenFileHandleCount; // clamp the value to 0
 	}
 #endif

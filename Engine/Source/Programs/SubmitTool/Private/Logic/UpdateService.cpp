@@ -6,6 +6,7 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "JsonObjectConverter.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -45,16 +46,11 @@ bool FUpdateService::CheckForNewVersion()
 	GetLocalVersion();
 	GetLatestVersion();
 
-	UE_LOGF(LogSubmitToolDebug, Log, "Submit Tool Versions:\nLocal Version: %ls\nRemote Version: %ls", *LocalVersion, *RemoteVersion);
+	UE_LOG(LogSubmitToolDebug, Log, TEXT("Submit Tool Versions:\nLocal Version: %s\nRemote Version: %s"), *LocalVersion, *RemoteVersion);
 
 	if (RemoteVersion.IsEmpty())
 	{
 		return false;
-	}
-	else if(LocalVersion.IsEmpty())
-	{
-		LocalVersion = RemoteVersion;
-		SaveLocalVersionToFile();
 	}
 
 	return LocalVersion != RemoteVersion;
@@ -98,7 +94,7 @@ void FUpdateService::StartAutoUpdateScript()
 	Args = Args.Replace(TEXT("$(rootdir)"), *RootDir.TrimStartAndEnd());
 	Args = Args.Replace(TEXT("$(executableargs)"), *GetSubmitToolArgs());
 
-	UE_LOGF(LogSubmitTool, Warning, "Starting Auto-Update Script %ls %ls", *Cmd, *Args);
+	UE_LOG(LogSubmitTool, Warning, TEXT("Starting Auto-Update Script %s %s"), *Cmd, *Args);
 
 	const bool bLaunchDetached = false;
 	const bool bLaunchesHidden = false;
@@ -109,7 +105,7 @@ void FUpdateService::StartAutoUpdateScript()
 			Cmd,
 			Args,
 			nullptr,
-			FOnOutputLine::CreateLambda([](const FString& InOutput, const EProcessOutputType& OutputType){ UE_LOGF(LogSubmitToolDebug, Log, "AutoUpdateOutput: %ls", *InOutput); }),
+			FOnOutputLine::CreateLambda([](FString InOutput, const EProcessOutputType& OutputType){ UE_LOG(LogSubmitToolDebug, Log, TEXT("AutoUpdateOutput: %s"), *InOutput); }),
 			FString(),
 			bLaunchesHidden,
 			bLaunchesReallyHidden,
@@ -125,7 +121,7 @@ const FString& FUpdateService::GetDeployId()
 {
 	if(DeployId.IsEmpty())
 	{
-		UE_LOGF(LogSubmitToolDebug, Log, "Trying to load deploy id from file %ls", *AutoUpdateParameters.DeployIdFilePath);
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Trying to load deploy id from file %s"), *AutoUpdateParameters.DeployIdFilePath);
 		if(FPaths::FileExists(this->AutoUpdateParameters.DeployIdFilePath))
 		{
 			FFileHelper::LoadFileToString(DeployId, *this->AutoUpdateParameters.DeployIdFilePath);
@@ -167,12 +163,12 @@ void FUpdateService::InstallLatestVersion()
 			{
 				if (HttpResponse.IsValid())
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error %d", HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to connect to horde. Connection error\nResponse: %ls", *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error %d"), HttpResponse->GetResponseCode());
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to connect to horde. Connection error\nResponse: %s"), *HttpResponse->GetContentAsString());
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 				}
 				return;
 			}
@@ -189,7 +185,7 @@ void FUpdateService::InstallLatestVersion()
 					const int32 Num = DeploymentList.Deployments.Num();
 					if (Num == 0)
 					{
-						UE_LOGF(LogSubmitTool, Warning, "Unable to retrieve latest deployment from Horde.");
+						UE_LOG(LogSubmitTool, Warning, TEXT("Unable to retrieve latest deployment from Horde."));
 						return;
 					}
 
@@ -210,19 +206,19 @@ void FUpdateService::InstallLatestVersion()
 
 					const FString& LatestVersion = DeploymentList.Deployments[Latest].Id;
 
-					UE_LOGF(LogSubmitTool, Display, "Local SubmitTool version: %ls.", *GetLocalVersion());
-					UE_LOGF(LogSubmitTool, Display, "Latest SubmitTool version available on Horde: %ls.", *LatestVersion);
+					UE_LOG(LogSubmitTool, Display, TEXT("Local SubmitTool version: %s."), *GetLocalVersion());
+					UE_LOG(LogSubmitTool, Display, TEXT("Latest SubmitTool version available on Horde: %s."), *LatestVersion);
 
 					if (LatestVersion != GetLocalVersion())
 					{
-						UE_LOGF(LogSubmitTool, Display, "Submit Tool needs to be updated.");
+						UE_LOG(LogSubmitTool, Display, TEXT("Submit Tool needs to be updated."));
 						this->DownloadLatestVersion(DeployId, LatestVersion);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d", HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch latest Submmit Tool deployment. Failed with code %d"), HttpResponse->GetResponseCode());
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch latest Submmit Tool deployment. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 				}
 			}
 		});
@@ -246,7 +242,7 @@ const FString& FUpdateService::GetLatestVersion(bool bForce)
 
 	const FString& Url = FString::Format(TEXT("{0}api/v1/tools/{1}"), { HordeParameters.HordeServerAddress,  DeployId });
 
-	UE_LOGF(LogSubmitToolDebug, Log, "Fetching last version from horde using URL: %ls", *Url);
+	UE_LOG(LogSubmitToolDebug, Log, TEXT("Fetching last version from horde using URL: %s"), *Url);
 
 	Request->SetURL(Url);
 	Request->SetVerb(TEXT("GET"));
@@ -264,7 +260,7 @@ const FString& FUpdateService::GetLatestVersion(bool bForce)
 		const int32 Num = DeploymentList.Deployments.Num();
 		if (Num == 0)
 		{
-			UE_LOGF(LogSubmitTool, Warning, "Unable to retrieve latest deployment from Horde.");
+			UE_LOG(LogSubmitTool, Warning, TEXT("Unable to retrieve latest deployment from Horde."));
 			return RemoteVersion;
 		}
 
@@ -289,12 +285,12 @@ const FString& FUpdateService::GetLatestVersion(bool bForce)
 	{
 		if (HttpResponse.IsValid())
 		{
-			UE_LOGF(LogSubmitTool, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d", HttpResponse->GetResponseCode());
-			UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+			UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch latest Submmit Tool deployment. Failed with code %d"), HttpResponse->GetResponseCode());
+			UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch latest Submmit Tool deployment. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 		}
 		else
 		{
-			UE_LOGF(LogSubmitTool, Warning, "Unable to fetch latest Submmit Tool deployment.");
+			UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch latest Submmit Tool deployment."));
 		}
 	}
 
@@ -334,7 +330,7 @@ void FUpdateService::SaveLocalVersionToFile() const
 {
 	if(!LocalVersion.IsEmpty())
 	{
-		UE_LOGF(LogSubmitToolDebug, Log, "Saving current version to file %ls", *AutoUpdateParameters.LocalVersionFile);
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Saving current version to file %s"), *AutoUpdateParameters.LocalVersionFile);
 		FFileHelper::SaveStringToFile(LocalVersion, *this->AutoUpdateParameters.LocalVersionFile);
 	}
 }
@@ -342,7 +338,7 @@ void FUpdateService::SaveLocalVersionToFile() const
 
 bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FString& InLatestVersion)
 {
-	UE_LOGF(LogSubmitTool, Display, "Downloading latest Submit Tool version: %ls.", *InLatestVersion);
+	UE_LOG(LogSubmitTool, Display, TEXT("Downloading latest Submit Tool version: %s."), *InLatestVersion);
 
 	FString Url = FString::Format(TEXT("{0}api/v1/tools/{1}?action=download"), { HordeParameters.HordeServerAddress,  InDeployId });
 
@@ -365,12 +361,12 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 				if (HttpResponse.IsValid())
 				{
 					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Failed with code %d, See Logs for more info."), HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 				}
 				else
 				{
-					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."), HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 				}
 				return;
 			}
@@ -392,14 +388,14 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 				else
 				{
 					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Failed with code %d, See Logs for more info."), HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitTool, Warning, "Unable to download latest Submit Tool deployment. Failed with code %d", HttpResponse->GetResponseCode());
-					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to download latest Submit Tool deployment. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to download latest Submit Tool deployment. Failed with code %d"), HttpResponse->GetResponseCode());
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to download latest Submit Tool deployment. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 				}
 			}
 			else
 			{
-				DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."), HttpResponse->GetResponseCode());
-				UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+				DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
+				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 			}
 		});
 
@@ -425,36 +421,14 @@ void FUpdateService::OnProcessDownloadRequestStream(void* InDataPtr, int64& InOu
 
 FString FUpdateService::GetSubmitToolArgs() const
 {
+	FString Commandline = FCommandLine::Get();
 
-	FString Changelist;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, Changelist);
-
-	// If it's not a valid changelist, try to get it through ChangelistService since we might have used 'default'
-	if (!Changelist.IsNumeric())
+	if (Commandline.Contains(TEXT("-cl default")))
 	{
-		Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+		Commandline.ReplaceInline(TEXT("-cl default"), *FString::Printf(TEXT("-cl %s"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
 	}
 
-	FString PerforceServerAndPort;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Server, PerforceServerAndPort);
-
-	FString PerforceUserName;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, PerforceUserName);
-
-	FString PerforceClientName;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
-
-	FString FromEditor;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::EditorFlag, FromEditor);
-
-	FString ExecutableArguments = "-server $(server) -user $(user) -client $(client) -cl $(changelist) $(fromEditor)";
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(server)"), *PerforceServerAndPort);
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(client)"), *PerforceClientName);
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(user)"), *PerforceUserName);
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(changelist)"), *Changelist);
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(fromEditor)"), *FromEditor);
-
-	return ExecutableArguments;
+	return Commandline;
 }
 
 const FString FUpdateService::GetReadableDownloadSize()

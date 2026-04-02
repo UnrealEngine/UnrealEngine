@@ -171,7 +171,9 @@ FCookDependency FCookDependency::SettingsObject(const UObject* InObject)
 
 		if (!InObject->IsRooted())
 		{
-			UE_LOGF(LogCore, Error, "Invalid FCookDependency::SettingsObject(%ls). The object is not in the root set and may be garbage collected. " "FCookDependency keeps a raw pointer to SettingsObjects and does not support pointers to objects that are not in the root set. " "The dependency will be ignored.",
+			UE_LOG(LogCore, Error, TEXT("Invalid FCookDependency::SettingsObject(%s). The object is not in the root set and may be garbage collected. ")
+				TEXT("FCookDependency keeps a raw pointer to SettingsObjects and does not support pointers to objects that are not in the root set. ")
+				TEXT("The dependency will be ignored."),
 				*InObject->GetPathName());
 			InObject = nullptr;
 		}
@@ -179,13 +181,16 @@ FCookDependency FCookDependency::SettingsObject(const UObject* InObject)
 		{
 			if (!Class->HasAnyClassFlags(CLASS_Config | CLASS_PerObjectConfig))
 			{
-				UE_LOGF(LogCore, Error, "Invalid FCookDependency::SettingsObject(%ls). The object's class %ls is not a config class. CookDependency::SettingsObject only supports config classes. " "The dependency will be ignored.",
+				UE_LOG(LogCore, Error, TEXT("Invalid FCookDependency::SettingsObject(%s). The object's class %s is not a config class. CookDependency::SettingsObject only supports config classes. ")
+					TEXT("The dependency will be ignored."),
 					*InObject->GetPathName(), *Class->GetPathName());
 				InObject = nullptr;
 			}
 			else if (!Class->HasAnyClassFlags(CLASS_PerObjectConfig) && InObject != Class->GetDefaultObject())
 			{
-				UE_LOGF(LogCore, Error, "Invalid FCookDependency::SettingsObject(%ls). The object is not the ClassDefaultObject and its class %ls is not a per-object-config class. " "CookDependency::SettingsObject only supports the CDO or per-object-config objects. " "The dependency will be ignored.",
+				UE_LOG(LogCore, Error, TEXT("Invalid FCookDependency::SettingsObject(%s). The object is not the ClassDefaultObject and its class %s is not a per-object-config class. ")
+					TEXT("CookDependency::SettingsObject only supports the CDO or per-object-config objects. ")
+					TEXT("The dependency will be ignored."),
 					*InObject->GetPathName(), *Class->GetPathName());
 				InObject = nullptr;
 			}
@@ -226,8 +231,10 @@ FCookDependency FCookDependency::AssetRegistryQuery(FARFilter Filter)
 	if (!Filter.bIncludeOnlyOnDiskAssets)
 	{
 		// TODO: Bump this log severity up to warning and enable DumpStackTraceToLog once we have fixed all engine classes.
-		UE_LOGF(LogCore, Verbose,
-			"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. " "This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. " "For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: "
+		UE_LOG(LogCore, Verbose,
+			TEXT("An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. ")
+			TEXT("This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. ")
+			TEXT("For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: ")
 		);
 		//FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
 		Filter.bIncludeOnlyOnDiskAssets = true;
@@ -583,8 +590,9 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 				TArray<FName> PackageNames;
 				if (!ARFilter->bIncludeOnlyOnDiskAssets)
 				{
-					UE_LOGF(LogCore, Error,
-						"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. " "This is supposed to be prevented on construction of FCookDependency::AssetRegistryQuery.");
+					UE_LOG(LogCore, Error,
+						TEXT("An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. ")
+						TEXT("This is supposed to be prevented on construction of FCookDependency::AssetRegistryQuery."));
 					ARFilter->bIncludeOnlyOnDiskAssets = true;
 				}
 				AssetRegistry->EnumerateAssets(*ARFilter, [&Context, &PackageNames](const FAssetData& AssetData)

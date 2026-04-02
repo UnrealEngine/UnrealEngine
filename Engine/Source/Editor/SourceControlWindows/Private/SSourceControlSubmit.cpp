@@ -83,13 +83,13 @@ bool TryToVirtualizeFilesToSubmit(const TArray<FSourceControlStateRef>& FileStat
 		{
 			if (State->IsDeleted())
 			{
-				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for delete '%ls'", *State->GetFilename());
+				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for delete '%s'"), *State->GetFilename());
 				continue;
 			}
 
 			if (State->IsIgnored())
 			{
-				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for ignore '%ls'", *State->GetFilename());
+				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for ignore '%s'"), *State->GetFilename());
 				continue;
 			}
 

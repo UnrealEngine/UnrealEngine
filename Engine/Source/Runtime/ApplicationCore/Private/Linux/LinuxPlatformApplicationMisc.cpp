@@ -74,7 +74,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 	{
 		EAppReturnType::Type Answer = EAppReturnType::Type::Cancel;
 		FString Message = GetHeadlessMessageBoxMessage(MsgType, Caption, Text, Answer);
-		UE_LOGF(LogLinux, Warning, "%ls", *Message);
+		UE_LOG(LogLinux, Warning, TEXT("%s"), *Message);
 		return Answer;
 	}
 
@@ -218,7 +218,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 	if (!SDL_ShowMessageBox(&MessageBoxData, &ButtonPressed))
 	{
 		FString Message = GetHeadlessMessageBoxMessage(MsgType, Caption, Text, Answer);
-		UE_LOGF(LogLinux, Warning, "%ls", *Message);
+		UE_LOG(LogLinux, Warning, TEXT("%s"), *Message);
 	}
 	else
 	{
@@ -282,14 +282,34 @@ DEFINE_LOG_CATEGORY_STATIC( LogSDL3, Log, All );
 
 static void SDLCALL SDLLogOutputFunction(void *userdata, int category, SDL_LogPriority priority, const char *message)
 {
-	UE_LOGF(LogSDL3, Log, "%ls", UTF8_TO_TCHAR(message));
+	UE_LOG(LogSDL3, Log, TEXT("%s"), UTF8_TO_TCHAR(message));
+}
+
+static int UEX11ErrorHandler(const char *errortext, int error_code, int request_code, int minor_code, void *userdata)
+{
+	UE_LOG(LogInit, Warning, TEXT("X11 Error: %s.  Error Code: %d.  Request Code: %d.  Minor Code: %d."),
+		UTF8_TO_TCHAR(errortext),
+		error_code,
+		request_code,
+		minor_code);
+
+	return 0;
+}
+
+static int UEX11IOErrorHandler(void *userdata)
+{
+	UE_LOG(LogInit, Error, TEXT("Fatal X11 IO Error: Lost connection to X Server"));
+	ensure(false);   // send a crash report if we can
+	FLinuxPlatformMisc::RequestExit(true);
+
+	return 0;
 }
 
 bool FLinuxPlatformApplicationMisc::InitSDL()
 {
 	if (!GInitializedSDL)
 	{
-		UE_LOGF(LogInit, Log, "Initializing SDL.");
+		UE_LOG(LogInit, Log, TEXT("Initializing SDL."));
 
 #if !UE_BUILD_SHIPPING || USE_LOGGING_IN_SHIPPING
 		SDL_SetLogOutputFunction(SDLLogOutputFunction, NULL);
@@ -308,7 +328,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		FString EglDeviceHint;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-egldevice="), EglDeviceHint))
 		{
-			UE_LOGF(LogInit, Log, "Hinting SDL to choose EGL device '%ls'", *EglDeviceHint);
+			UE_LOG(LogInit, Log, TEXT("Hinting SDL to choose EGL device '%s'"), *EglDeviceHint);
 			SDL_SetHint("SDL_HINT_EGL_DEVICE", TCHAR_TO_UTF8(*EglDeviceHint));
 		}
 
@@ -327,7 +347,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// If we're rendering offscreen, use the "dummy" SDL video driver
 		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_VIDEODRIVER"))
 		{
-			UE_LOGF(LogInit, Log, "Hinting SDL to use 'dummy' video driver.");
+			UE_LOG(LogInit, Log, TEXT("Hinting SDL to use 'dummy' video driver."));
 			SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 		}
 
@@ -338,7 +358,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			if(ErrorMessage != FString("No message system available"))
 			{
 				// do not fail at this point, allow caller handle failure
-				UE_LOGF(LogInit, Warning, "Could not initialize SDL: %ls", *ErrorMessage);
+				UE_LOG(LogInit, Warning, TEXT("Could not initialize SDL: %s"), *ErrorMessage);
 			}
 			return false;
 		}
@@ -351,7 +371,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		int CompileTimeSDLVersion = SDL_VERSION;
 		int RunTimeSDLVersion = SDL_GetVersion();
 		FString SdlRevision = UTF8_TO_TCHAR(SDL_GetRevision());
-		UE_LOGF(LogInit, Log, "Initialized SDL %d.%d.%d revision: %ls (compiled against %d.%d.%d)",
+		UE_LOG(LogInit, Log, TEXT("Initialized SDL %d.%d.%d revision: %s (compiled against %d.%d.%d)"),
 			SDL_VERSIONNUM_MAJOR(RunTimeSDLVersion), SDL_VERSIONNUM_MINOR(RunTimeSDLVersion), SDL_VERSIONNUM_MICRO(RunTimeSDLVersion),
 			*SdlRevision,
 			SDL_VERSIONNUM_MAJOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MINOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MICRO(CompileTimeSDLVersion)
@@ -360,9 +380,15 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
 		if (SdlVideoDriver)
 		{
-			UE_LOGF(LogInit, Log, "Using SDL video driver '%ls'",
+			UE_LOG(LogInit, Log, TEXT("Using SDL video driver '%s'"),
 				UTF8_TO_TCHAR(SdlVideoDriver)
 			);
+
+			if (!strcmp(SdlVideoDriver, "x11"))
+			{
+				// Set up an error handler for X11 so we don't get the default version which just calls exit()
+				SDL_SetX11ErrorHandler(UEX11ErrorHandler, nullptr, UEX11IOErrorHandler, nullptr);
+			}
 		}
 
 
@@ -380,13 +406,71 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 	return true;
 }
 
+bool FLinuxPlatformApplicationMisc::IsUsingWayland()
+{
+	static int IsUsingWayland = -1;
+
+	// If we haven't initialized SDL yet, then we can't say if we are using Wayland
+	if (!GInitializedSDL)
+	{
+		UE_LOG(LogInit, Warning, TEXT("Querying IsUsingWayland before SDL is initialized"));
+		return false;
+	}
+
+	if (IsUsingWayland == -1)
+	{
+		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
+		if (SdlVideoDriver)
+		{
+			IsUsingWayland = !strcmp(SdlVideoDriver, "wayland");
+		}
+		else
+		{
+			UE_LOG(LogInit, Warning, TEXT("SDL is not returning a video driver while querying IsUsingWayland"));	
+			return false;		
+		}
+	}
+	return IsUsingWayland;
+}
+
+bool FLinuxPlatformApplicationMisc::IsUsingX11()
+{
+	static int IsUsingX11 = -1;
+
+	// If we haven't initialized SDL yet, then we can't say if we are using X11
+	if (!GInitializedSDL)
+	{
+		UE_LOG(LogInit, Warning, TEXT("Querying IsUsingX11 before SDL is initialized"));
+		return false;
+	}
+
+	if (IsUsingX11 == -1)
+	{
+		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
+		if (SdlVideoDriver)
+		{
+			IsUsingX11 = !strcmp(SdlVideoDriver, "x11");
+		}
+		else
+		{
+			UE_LOG(LogInit, Warning, TEXT("SDL is not returning a video driver while querying IsUsingX11"));	
+			return false;		
+		}
+	}
+	return IsUsingX11;
+}
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
 
 	if (GInitializedSDL)
 	{
-		UE_LOGF(LogInit, Log, "Tearing down SDL.");
+		UE_LOG(LogInit, Log, TEXT("Tearing down SDL."));
+		if (IsUsingX11())
+		{
+			SDL_SetX11ErrorHandler(nullptr, nullptr, nullptr, nullptr);
+		}
 		SDL_Quit();
 		GInitializedSDL = false;
 
@@ -524,7 +608,7 @@ float FLinuxPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 	SDL_DisplayID DisplayID = SDL_GetDisplayForPoint(&Point);
 	float Scale = LinuxPlatformApplicationMisc::QuantizeScale(SDL_GetDisplayContentScale(DisplayID));
 
-	UE_LOGF(LogLinux, Verbose, "Scale at X=%f, Y=%f: %f (monitor=#%d)", X, Y, Scale, DisplayID);
+	UE_LOG(LogLinux, Verbose, TEXT("Scale at X=%f, Y=%f: %f (monitor=#%d)"), X, Y, Scale, DisplayID);
 	return Scale;
 
 }
@@ -533,7 +617,7 @@ void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
 	if (SDL_WasInit(SDL_INIT_VIDEO) && !SDL_SetClipboardText(TCHAR_TO_UTF8(Str)))
 	{
-		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOG(LogInit, Warning, TEXT("Error copying clipboard contents: %s\n"), UTF8_TO_TCHAR(SDL_GetError()));
 	}
 }
 
@@ -544,7 +628,7 @@ void FLinuxPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 
 	if (!ClipContent)
 	{
-		UE_LOGF(LogInit, Fatal, "Error pasting clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOG(LogInit, Fatal, TEXT("Error pasting clipboard contents: %s\n"), UTF8_TO_TCHAR(SDL_GetError()));
 		// unreachable
 		Result = TEXT("");
 	}
@@ -561,12 +645,12 @@ void FLinuxPlatformApplicationMisc::EarlyUnixInitialization(FString& OutCommandL
 
 void FLinuxPlatformApplicationMisc::UsingVulkan()
 {
-	UE_LOGF(LogInit, Log, "Using SDL_WINDOW_VULKAN");
+	UE_LOG(LogInit, Log, TEXT("Using SDL_WINDOW_VULKAN"));
 	GWindowStyleSDL = SDL_WINDOW_VULKAN;
 }
 
 void FLinuxPlatformApplicationMisc::UsingOpenGL()
 {
-	UE_LOGF(LogInit, Log, "Using SDL_WINDOW_OPENGL");
+	UE_LOG(LogInit, Log, TEXT("Using SDL_WINDOW_OPENGL"));
 	GWindowStyleSDL = SDL_WINDOW_OPENGL;
 }

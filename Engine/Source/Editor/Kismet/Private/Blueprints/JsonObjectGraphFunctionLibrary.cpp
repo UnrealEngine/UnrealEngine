@@ -20,7 +20,7 @@ static void SnapshotBlueprints(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOGF(LogEngine, Display, "%ls", SnapshotBlueprintsHelp);
+		UE_LOG(LogEngine, Display, TEXT("%s"), SnapshotBlueprintsHelp);
 		return;
 	}
 
@@ -46,7 +46,7 @@ static void SnapshotBlueprintClasses(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOGF(LogEngine, Display, "%ls", SnapshotBlueprintClassesHelp);
+		UE_LOG(LogEngine, Display, TEXT("%s"), SnapshotBlueprintClassesHelp);
 		return;
 	}
 
@@ -143,7 +143,7 @@ void UJsonObjectGraphFunctionLibrary::WritePackageToTempFile(const UObject* Obje
 	const UPackage* Package = Object->GetPackage();
 	if (Package == GetTransientPackage())
 	{
-		UE_LOGF(LogBlueprint, Warning, "Attempted to snapshot the transient package");
+		UE_LOG(LogBlueprint, Warning, TEXT("Attempted to snapshot the transient package"));
 		return;
 	}
 
@@ -174,7 +174,7 @@ void UJsonObjectGraphFunctionLibrary::WriteBlueprintClassToTempFile(const UBluep
 
 	if (!BPGC->GetDefaultObject(false))
 	{
-		UE_LOGF(LogBlueprint, Warning, "Attempted to serialize class with no CDO: %ls", *BPGC->GetPathName());
+		UE_LOG(LogBlueprint, Warning, TEXT("Attempted to serialize class with no CDO: %s"), *BPGC->GetPathName());
 		return;
 	}
 

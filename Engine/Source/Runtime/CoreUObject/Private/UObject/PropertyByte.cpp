@@ -21,8 +21,8 @@ bool TryLoadEnumValueByName(FStructuredArchive::FSlot Slot, FArchive& Underlying
 
 IMPLEMENT_FIELD(FByteProperty)
 
-FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, Enum(nullptr)
 {
 }
@@ -30,7 +30,7 @@ FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName, EObject
 FByteProperty::FByteProperty(FFieldVariant InOwner, const UECodeGen_Private::FBytePropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 {
-	this->Enum = Prop.EnumFunc ? Prop.EnumFunc() : nullptr;
+	this->Enum = Prop.EnumFunc ? Prop.EnumFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -48,23 +48,25 @@ void FByteProperty::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	OutDeps.Add(Enum);
 }
 
-void FByteProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FByteProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
+
+	uint8* ByteValuePtr = (uint8*)NotNullGet(Value);
 
 	if(Enum && UnderlyingArchive.UseToResolveEnumerators())
 	{
 		Slot.EnterStream();
-		 const int64 ResolvedIndex = Enum->ResolveEnumerator(UnderlyingArchive, *(uint8*)Value);
-		 *(uint8*)Value = static_cast<uint8>(ResolvedIndex);
-		 return;
+		const int64 ResolvedIndex = Enum->ResolveEnumerator(UnderlyingArchive, *ByteValuePtr);
+		*ByteValuePtr = static_cast<uint8>(ResolvedIndex);
+		return;
 	}
 
 	// Serialize enum values by name unless we're not saving or loading OR for backwards compatibility
 	const bool bUseBinarySerialization = (Enum == NULL) || (!UnderlyingArchive.IsLoading() && !UnderlyingArchive.IsSaving());
 	if( bUseBinarySerialization )
 	{
-		Super::SerializeItem(Slot, Value, Defaults);
+		Super::SerializeItem(Slot, ByteValuePtr, Defaults);
 	}
 	// Loading
 	else if (UnderlyingArchive.IsLoading())
@@ -81,13 +83,13 @@ void FByteProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, 
 			}
 		#endif
 		}
-		*(uint8*)Value = IntCastChecked<uint8>(EnumValue);
+		*ByteValuePtr = IntCastChecked<uint8>(EnumValue);
 	}
 	// Saving
 	else
 	{
 		FName EnumValueName;
-		uint8 ByteValue = *(uint8*)Value;
+		uint8 ByteValue = *ByteValuePtr;
 
 		// subtract 1 because the last entry in the enum's Names array
 		// is the _MAX entry
@@ -110,7 +112,7 @@ void FByteProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, 
 		Slot << EnumValueName;
 	}
 }
-bool FByteProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FByteProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	Ar.UsingCustomVersion(FEngineNetworkCustomVersion::Guid);
 
@@ -402,7 +404,7 @@ void FByteProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) con
 }
 #endif
 
-void FByteProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FByteProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	if (!Enum || (PortFlags & PPF_ConsoleVariable))
 	{
@@ -412,7 +414,7 @@ void FByteProperty::ExportText_Internal( FString& ValueStr, const void* Property
 
 	UE::CoreUObject::Private::ExportEnumToBuffer(Enum, this, this, ValueStr, PropertyValueOrContainer, PropertyPointerType, DefaultValue, Parent, PortFlags, ExportRootScope);
 }
-const TCHAR* FByteProperty::ImportText_Internal( const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FByteProperty::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	if( Enum && (PortFlags & PPF_ConsoleVariable) == 0 )
 	{
@@ -423,53 +425,53 @@ const TCHAR* FByteProperty::ImportText_Internal( const TCHAR* InBuffer, void* Co
 	// Also allow for ConsoleVariable-backed enums to attempt to convert True/False to 1/0 in case a bool cvar has been converted to an enum. 
 	// Enum properties backed by an integer CVar are stored as number values, so this code will only do anything when reading an old .ini file with True/False values
 	// We log a warning so users can fix up their .ini files to use integer values that map to the enum
-		FString Temp;
+	FString Temp;
 	const TCHAR* Buffer = FPropertyHelpers::ReadToken(InBuffer, Temp);
 	if (!Buffer)
-		{
+	{
 		return nullptr;
 	}
 
-			const FCoreTexts& CoreTexts = FCoreTexts::Get();
+	const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-			if (Temp == TEXT("True") || Temp == *(CoreTexts.True.ToString()))
-			{
-				uint64 TrueValue = 1ull;
-				if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
-				{
-					SetValue_InContainer(ContainerOrPropertyPtr, static_cast<uint8>(TrueValue));
-				}
-				else
-				{
-					SetIntPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), TrueValue);
-				}
+	if (Temp == TEXT("True") || Temp == *(CoreTexts.True.ToString()))
+	{
+		uint64 TrueValue = 1ull;
+		if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
+		{
+			SetValue_InContainer(ContainerOrPropertyPtr, static_cast<uint8>(TrueValue));
+		}
+		else
+		{
+			SetIntPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), TrueValue);
+		}
 
-				if (Enum)
-				{
-					UE_LOGF(LogClass, Warning, "ConsoleVariable-Backed Enum Property of type '%ls' was set from a string. Please update the cvar in your ini files.", *Enum->GetPathName());
-				}
+		if (Enum)
+		{
+			UE_LOG(LogClass, Warning, TEXT("ConsoleVariable-Backed Enum Property of type '%s' was set from a string. Please update the cvar in your ini files."), *Enum->GetPathName());
+		}
 
-				return Buffer;
-			}
-			else if (Temp == TEXT("False") || Temp == *(CoreTexts.False.ToString()))
-			{
-				uint64 FalseValue = 0ull;
-				if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
-				{
-					SetValue_InContainer(ContainerOrPropertyPtr, static_cast<uint8>(FalseValue));
-				}
-				else
-				{
-					SetIntPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), FalseValue);
-				}
+		return Buffer;
+	}
+	else if (Temp == TEXT("False") || Temp == *(CoreTexts.False.ToString()))
+	{
+		uint64 FalseValue = 0ull;
+		if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
+		{
+			SetValue_InContainer(ContainerOrPropertyPtr, static_cast<uint8>(FalseValue));
+		}
+		else
+		{
+			SetIntPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), FalseValue);
+		}
 
-				if (Enum)
-				{
-					UE_LOGF(LogClass, Warning, "ConsoleVariable-Backed Enum Property of type '%ls' was set from a string. Please update the cvar in your ini files.", *Enum->GetPathName());
-				}
+		if (Enum)
+		{
+			UE_LOG(LogClass, Warning, TEXT("ConsoleVariable-Backed Enum Property of type '%s' was set from a string. Please update the cvar in your ini files."), *Enum->GetPathName());
+		}
 
-				return Buffer;
-			}
+		return Buffer;
+	}
 
 	return Super::ImportText_Internal( InBuffer, ContainerOrPropertyPtr, PropertyPointerType, Parent, PortFlags, ErrorText );
 }

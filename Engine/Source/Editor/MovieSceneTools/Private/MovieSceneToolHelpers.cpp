@@ -1175,11 +1175,11 @@ void MovieSceneToolHelpers::MovieSceneTranslatorLogOutput(FMovieSceneTranslator 
 	{
 		if (Message->GetSeverity() == EMessageSeverity::Error)
 		{
-			UE_LOGF(LogMovieScene, Error, "%ls", *Message->ToText().ToString());
+			UE_LOG(LogMovieScene, Error, TEXT("%s"), *Message->ToText().ToString());
 		}
 		else if (Message->GetSeverity() == EMessageSeverity::Warning)
 		{
-			UE_LOGF(LogMovieScene, Warning, "%ls", *Message->ToText().ToString());
+			UE_LOG(LogMovieScene, Warning, TEXT("%s"), *Message->ToText().ToString());
 
 		}
 	}
@@ -3752,7 +3752,7 @@ private:
 		bool bMatchByNameOnly = ImportFBXSettings->bMatchByNameOnly;
 		if (ObjectBindingMap.Num() == 1 && bMatchByNameOnly)
 		{
-			UE_LOGF(LogMovieScene, Display, "Fbx Import: Importing onto one selected binding, disabling match by name only.");
+			UE_LOG(LogMovieScene, Display, TEXT("Fbx Import: Importing onto one selected binding, disabling match by name only."));
 			bMatchByNameOnly = false;
 		}
 
@@ -3916,7 +3916,7 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 			{
 				MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, It.Key(), Sequencer);
 
-				UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls). Defaulting to first available (%ls).", *NodeName, *It.Value());
+				UE_LOG(LogMovieScene, Warning, TEXT("Fbx Import: Failed to find any matching node for (%s). Defaulting to first available (%s)."), *NodeName, *It.Value());
 				ObjectBindingMap.Remove(It.Key());
 				AllNodeNames.RemoveAt(NodeIndex);
 				continue;
@@ -3928,7 +3928,7 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 
 	for (FString NodeName : AllNodeNames)
 	{
-		UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls).", *NodeName);
+		UE_LOG(LogMovieScene, Warning, TEXT("Fbx Import: Failed to find any matching node for (%s)."), *NodeName);
 	}
 
 	// restore
@@ -4203,7 +4203,7 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 	TArray< USkeletalMeshComponent*> SkelMeshComps;
 	if (!ExportOptions)
 	{
-		UE_LOGF(LogMovieScene, Warning, " MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption");
+		UE_LOG(LogMovieScene, Warning, TEXT(" MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption"));
 		return false;
 	}
 	if (ExportOptions->bEvaluateAllSkeletalMeshComponents)
@@ -4224,7 +4224,7 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		InSkelMeshComp->RecalcRequiredBones(0);
 		if (InSkelMeshComp->GetBoneSpaceTransforms().Num() <= 0)
 		{
-			UE_LOGF(LogMovieScene, Error, "Error Ba");
+			UE_LOG(LogMovieScene, Error, TEXT("Error Ba"));
 			return false;
 		}
 	}
@@ -4406,12 +4406,12 @@ static FString GetSlateFromMovieSceneSequence(UMovieSceneSequence* MovieSceneSeq
 			}
 			else
 			{
-				UE_LOGF(LogMovieScene, Error, "TakesMetaData::Slate property was found, but it unexpectedly was not a String property.");
+				UE_LOG(LogMovieScene, Error, TEXT("TakesMetaData::Slate property was found, but it unexpectedly was not a String property."));
 			}
 		}
 		else
 		{
-			UE_LOGF(LogMovieScene, Error, "TakesMetaData class was found, but it unexpectedly did not have a Slate property.");
+			UE_LOG(LogMovieScene, Error, TEXT("TakesMetaData class was found, but it unexpectedly did not have a Slate property."));
 		}
 	}
 
@@ -4423,7 +4423,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 {
 	if (AnimSequence == nullptr || ExportOptions == nullptr || AESP.MovieSceneSequence == nullptr || AESP.RootMovieSceneSequence == nullptr || SkelMeshComp == nullptr)
 	{
-		UE_LOGF(LogMovieScene, Error, "MovieSceneToolHelpers::ExportToAnimSequence All parameters must be valid.");
+		UE_LOG(LogMovieScene, Error, TEXT("MovieSceneToolHelpers::ExportToAnimSequence All parameters must be valid."));
 		return false;
 	}
 
@@ -4744,7 +4744,7 @@ FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::
 	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackStateToUse = SharedPlaybackState;
 	if (!SharedPlaybackStateToUse)
 	{
-		UE_LOGF(LogMovieScene, Warning, "FAllSpawnableRestoreState requires a valid FSharedPlaybackState");
+		UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid FSharedPlaybackState"));
 		return;
 	}
 	if (InMovieScene)
@@ -4771,7 +4771,7 @@ FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::
 			}
 			else
 			{
-				UE_LOGF(LogMovieScene, Warning, "FAllSpawnableRestoreState requires a valid Root Sequence from FSharedPlaybackState");
+				UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid Root Sequence from FSharedPlaybackState"));
 				return;
 			}
 		}
@@ -5417,7 +5417,7 @@ bool MovieSceneToolHelpers::IsValidAsset(UMovieSceneSequence* Sequence, const FA
 	FText FailureReason;
 	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, &FailureReason))
 	{
-		UE_LOGF(LogMovieScene, Warning, "%ls cannot reference because: %ls", *GetNameSafe(Sequence), *FailureReason.ToString());
+		UE_LOG(LogMovieScene, Warning, TEXT("%s cannot reference because: %s"), *GetNameSafe(Sequence), *FailureReason.ToString());
 		return false;
 	}
 	return true;

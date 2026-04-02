@@ -77,7 +77,7 @@ public:
 	explicit FStaticMeshStatusMessageContext(const FText& InMessage)
 		: FScopedSlowTask(0, InMessage)
 	{
-		UE_LOGF(LogStaticMesh, Log, "%ls", *InMessage.ToString());
+		UE_LOG(LogStaticMesh, Log, TEXT("%s"), *InMessage.ToString());
 		MakeDialog();
 	}
 };

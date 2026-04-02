@@ -135,7 +135,7 @@ TSharedPtr<FJsonValue> TryGetCommandRequiredField(const TSharedPtr<FJsonObject>&
 	TSharedPtr<FJsonValue> Field = CommandObj->TryGetField(FieldName);
 	if (!Field)
 	{
-		UE_LOGF(LogSwitchboardProtocol, Error, "\"%ls\" command missing required field \"%ls\"",
+		UE_LOG(LogSwitchboardProtocol, Error, TEXT("\"%s\" command missing required field \"%s\""),
 			*CommandObj->GetStringField(TEXT("command")).ToLower(), *FieldName);
 	}
 	return Field;

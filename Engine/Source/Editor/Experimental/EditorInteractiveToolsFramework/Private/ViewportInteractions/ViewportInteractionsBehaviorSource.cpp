@@ -106,7 +106,7 @@ void LOG(const TCHAR* InMessage)
 {
 	if (IsVerbose())
 	{
-		UE_LOGF(LogTemp, Log, "%ls", InMessage);
+		UE_LOG(LogTemp, Log, TEXT("%s"), InMessage);
 	}
 }
 
@@ -359,7 +359,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 
 		if (ViewportInteractions.Contains(DefaultInteraction->GetInteractionName()))
 		{
-			UE_LOGF(LogTemp, Warning, "Viewport Interactions: %ls interaction has already been added.", *DefaultInteraction->GetInteractionName().ToString());
+			UE_LOG(LogTemp, Warning, TEXT("Viewport Interactions: %s interaction has already been added."), *DefaultInteraction->GetInteractionName().ToString());
 			return nullptr;
 		}
 

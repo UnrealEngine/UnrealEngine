@@ -116,22 +116,22 @@ static void PurgeInstallCache(const TArray<FString>& Args)
 			}
 		}
 
-		UE_LOGF(LogIoStoreOnDemand, Display, "Purging on demand install cache %ls", LexToString(PurgeArgs.CasType));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache %s"), LexToString(PurgeArgs.CasType));
 		IoStore->Purge(MoveTemp(PurgeArgs), [](const FOnDemandPurgeResult& Result)
 		{
 			if (Result.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Display, "Purged on demand install cache");
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purged on demand install cache"));
 			}
 			else
 			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed Purged on demand install cache: %ls", *LexToString(Result.Error.GetValue()));
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed Purged on demand install cache: %s"), *LexToString(Result.Error.GetValue()));
 			}
 		});
 	}
 	else
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Purge install cache failed, reason 'I/O store on-demand module not initialized'");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Purge install cache failed, reason 'I/O store on-demand module not initialized'"));
 	}
 }
 
@@ -159,22 +159,22 @@ static void DefragInstallCache(const TArray<FString>& Args)
 			}
 		}
 
-		UE_LOGF(LogIoStoreOnDemand, Display, "Defragging on demand install cache %ls", LexToString(DefragArgs.CasType));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache %s"), LexToString(DefragArgs.CasType));
 		IoStore->Defrag(MoveTemp(DefragArgs), [](const FOnDemandDefragResult& Result)
 		{
 			if (Result.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Display, "Defragmented on demand install cache");
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragmented on demand install cache"));
 			}
 			else
 			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to defragment on demand install cache: %ls", *LexToString(Result.Error.GetValue()));
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to defragment on demand install cache: %s"), *LexToString(Result.Error.GetValue()));
 			}
 		});
 	}
 	else
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Defrag install cache failed, reason 'I/O store on-demand module not initialized'");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Defrag install cache failed, reason 'I/O store on-demand module not initialized'"));
 	}
 }
 
@@ -197,22 +197,22 @@ static void PrintCacheUsage(const TArray<FString>& InArgs)
 		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage(UsageArgs);
 		if (!MaybeUsage.IsOk())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "iostore.CacheUsage failed: %ls", *MaybeUsage.Status().ToString());
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("iostore.CacheUsage failed: %s"), *MaybeUsage.Status().ToString());
 			return;
 		}
 
 		const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
-		UE_LOGF(LogIoStoreOnDemand, Display, "iostore.CacheUsage");
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
 		TStringBuilder<512> Sb;
 		Sb	<< TEXTVIEW("InstallCache ") << LexToString(UsageArgs.CasType) << TEXTVIEW(": ") << CacheUsage.InstallCache 
 			<< TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
-		UE_LOGF(LogIoStoreOnDemand, Display, "%ls", Sb.ToString());
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
 
 		IoStore->DumpMountedContainersToLog();
 	}
 	else
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Print cache usage failed, reason 'I/O store on-demand module not initialized'");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Print cache usage failed, reason 'I/O store on-demand module not initialized'"));
 	}
 }
 
@@ -222,13 +222,13 @@ static void MountUrl(const TArray<FString>& Args)
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
 	}
 
 	if (Args.Num() < 1)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Not enough arguments.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
 	}
 
@@ -239,7 +239,7 @@ static void MountUrl(const TArray<FString>& Args)
 	TIoStatusOr<FOnDemandHostGroup> HostGroup = SplitHostAndTocUrl(Url, TocRelativeUrl);
 	if (HostGroup.IsOk() == false)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *HostGroup.Status().ToString());
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *HostGroup.Status().ToString());
 		return;
 	}
 
@@ -264,13 +264,13 @@ static void MountFile(const TArray<FString>& Args)
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
 	}
 
 	if (Args.Num() < 2)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Not enough arguments.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
 	}
 
@@ -302,7 +302,7 @@ static void MountFile(const TArray<FString>& Args)
 
 	if (FilePaths.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find any on-demand TOC file(s) matching '%ls'", *FilenameOrWildcard);
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find any on-demand TOC file(s) matching '%s'"), *FilenameOrWildcard);
 		return;
 	}
 
@@ -312,7 +312,7 @@ static void MountFile(const TArray<FString>& Args)
 	TIoStatusOr<FOnDemandHostGroup> HostResult = SplitHostAndTocUrl(HostPath, TocRelativeUrl);
 	if (HostResult.IsOk() == false)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *HostResult.Status().ToString());
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *HostResult.Status().ToString());
 		return;
 	}
 
@@ -330,7 +330,7 @@ static void MountFile(const TArray<FString>& Args)
 
 	if (AllMountArgs.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse mount arguments");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to parse mount arguments"));
 		return;
 	}
 
@@ -351,13 +351,13 @@ static void InstallPackage(const TArray<FString>& Args)
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
 	}
 
 	if (Args.Num() < 1)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Not enough arguments.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
 	}
 
@@ -371,7 +371,7 @@ static void InstallPackage(const TArray<FString>& Args)
 
 	if (PackageId.IsValid() == false)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid package name '%ls'", *PackageName);
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid package name '%s'"), *PackageName);
 		return;
 	}
 
@@ -388,11 +388,11 @@ static void InstallPackage(const TArray<FString>& Args)
 		{
 			if (InstallResult.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed package '%ls'", *PackageName);
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully installed package '%s'"), *PackageName);
 			}
 			else
 			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to install package '%ls', reason '%ls'",
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to install package '%s', reason '%s'"),
 					*PackageName, *LexToString(InstallResult.Error.GetValue()));
 			}
 		});
@@ -404,7 +404,7 @@ static void VerifyCache()
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
 	}
 
@@ -412,11 +412,11 @@ static void VerifyCache()
 	{
 		if (VerifyResult.IsOk())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache verified OK!");
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache verified OK!"));
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Verify install cache failed, reason '%ls'",
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Verify install cache failed, reason '%s'"),
 				*LexToString(VerifyResult.Error.GetValue()));
 		}
 	});
@@ -514,7 +514,7 @@ void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Typ
 
 	if (IoStore == nullptr)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "I/O store on-demand disabled, reason '%ls'", TEXT("Failed to create I/O store"));
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("I/O store on-demand disabled, reason '%s'"), TEXT("Failed to create I/O store"));
 		return;
 	}
 
@@ -524,11 +524,11 @@ void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Typ
 
 		if (Status.GetErrorCode() == EIoErrorCode::Disabled || Status.GetErrorCode() == EIoErrorCode::NotFound)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "I/O store on-demand disabled, reason '%ls'", *Status.ToString());
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("I/O store on-demand disabled, reason '%s'"), *Status.ToString());
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "I/O store on-demand disabled, reason '%ls'", *Status.ToString());
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("I/O store on-demand disabled, reason '%s'"), *Status.ToString());
 		}
 		return;
 	}
@@ -537,11 +537,11 @@ void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Typ
 	{
 		if (Status.GetErrorCode() == EIoErrorCode::Disabled || Status.GetErrorCode() == EIoErrorCode::NotFound)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "I/O store post hotfix initialization failed, reason '%ls'", *Status.ToString());
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("I/O store post hotfix initialization failed, reason '%s'"), *Status.ToString());
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "I/O store post hotfix initialization failed, reason '%ls'", *Status.ToString());
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("I/O store post hotfix initialization failed, reason '%s'"), *Status.ToString());
 		}
 	}
 	#endif

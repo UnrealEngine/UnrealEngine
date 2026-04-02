@@ -194,7 +194,7 @@ bool FZipArchiveCompressTest::RunTest(const FString& InParameter)
 		}
 		if (NbProcessFiles == FileNames.Num())
 		{
-			UE_LOGF(LogAutomationZipArchive, Display, "Test succeded");
+			UE_LOG(LogAutomationZipArchive, Display, TEXT("Test succeded"));
 		}
 	}
 

@@ -115,16 +115,16 @@ void FUnixPlatformMemory::Init()
 	FGenericPlatformMemory::Init();
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOGF(LogInit, Log, " - Physical RAM available (not considering process quota): %d GB (%lu MB, %lu KB, %lu bytes)", 
+	UE_LOG(LogInit, Log, TEXT(" - Physical RAM available (not considering process quota): %d GB (%lu MB, %lu KB, %lu bytes)"), 
 		MemoryConstants.TotalPhysicalGB, 
 		MemoryConstants.TotalPhysical / ( 1024ULL * 1024ULL ), 
 		MemoryConstants.TotalPhysical / 1024ULL, 
 		MemoryConstants.TotalPhysical);
-	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools will grow at scale %g", GVMAPoolScale);
-	UE_LOGF(LogInit, Log, " - MemoryRangeDecommit() will %ls", 
+	UE_LOG(LogInit, Log, TEXT(" - VirtualMemoryAllocator pools will grow at scale %g"), GVMAPoolScale);
+	UE_LOG(LogInit, Log, TEXT(" - MemoryRangeDecommit() will %s"), 
 		GMemoryRangeDecommitIsNoOp ? TEXT("be a no-op (re-run with -vmapoolevict to change)") : TEXT("will evict the memory from RAM (re-run with -novmapoolevict to change)"));
-	UE_LOGF(LogInit, Log, " - PageSize %zu", MemoryConstants.PageSize);
-	UE_LOGF(LogInit, Log, " - BinnedPageSize %zu", MemoryConstants.BinnedPageSize);
+	UE_LOG(LogInit, Log, TEXT(" - PageSize %zu"), MemoryConstants.PageSize);
+	UE_LOG(LogInit, Log, TEXT(" - BinnedPageSize %zu"), MemoryConstants.BinnedPageSize);
 }
 
 bool FUnixPlatformMemory::HasForkPageProtectorEnabled()
@@ -418,7 +418,7 @@ static void MarkMappedMemoryMergable(void* Pointer, SIZE_T Size)
 		if (Ret != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%d, advice=MADV_MERGEABLE) failed with errno = %d (%ls)",
+			UE_LOG(LogHAL, Fatal, TEXT("madvise(addr=%p, length=%d, advice=MADV_MERGEABLE) failed with errno = %d (%s)"),
 				Pointer, Size, ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 			// unreachable
 		}
@@ -568,7 +568,7 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Ptr) + Size);
 		if (UNLIKELY(AllocDescriptor->Magic != FOSAllocationDescriptor::MagicType::Marker))
 		{
-			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it.", Ptr, (uint64)Size);
+			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it."), Ptr, (uint64)Size);
 			// unreachable
 			return;
 		}
@@ -580,14 +580,14 @@ void FUnixPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 
 		if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
 		{
-			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu.", PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
+			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu."), PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
 			// unreachable
 			return;
 		}
 
 		if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
 		{
-			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p", AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
+			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p"), AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
 			// unreachable
 			return;
 		}
@@ -1084,7 +1084,7 @@ bool FUnixPlatformMemory::GetForkedPageAllocationInfo(TArray<FForkedPageAllocati
 	int Fd = open("/proc/self/smaps", O_RDONLY);
 	if (Fd < 0)
 	{
-		UE_LOGF(LogHAL, Warning, "Failed to open /proc/self/smaps for pages");
+		UE_LOG(LogHAL, Warning, TEXT("Failed to open /proc/self/smaps for pages"));
 		return false;
 	}
 
@@ -1301,7 +1301,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (SharedMemoryFd == -1)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "shm_open(name='%ls', flags=0x%x, mode=0x%x) failed with errno = %d (%ls)", *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
+		UE_LOG(LogHAL, Warning, TEXT("shm_open(name='%s', flags=0x%x, mode=0x%x) failed with errno = %d (%s)"), *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 		return NULL;
 	}
@@ -1313,7 +1313,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%d) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo, 
+			UE_LOG(LogHAL, Warning, TEXT("ftruncate(fd=%d, size=%d) failed with errno = %d (%s)"), SharedMemoryFd, Size, ErrNo, 
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			shm_unlink(NameUTF8.Get());
 			return NULL;
@@ -1336,7 +1336,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
+		UE_LOG(LogHAL, Warning, TEXT("mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%s)"), Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 
 		if (bCreate)
@@ -1362,7 +1362,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%d) failed with errno = %d (%ls)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo, 
+			UE_LOG(LogHAL, Warning, TEXT("munmap(addr=%p, len=%d) failed with errno = %d (%s)"), UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo, 
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -1371,7 +1371,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "close(fd=%d) failed with errno = %d (%ls)", UnixRegion->GetFileDescriptor(), ErrNo, 
+			UE_LOG(LogHAL, Warning, TEXT("close(fd=%d) failed with errno = %d (%s)"), UnixRegion->GetFileDescriptor(), ErrNo, 
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -1383,7 +1383,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 				bAllSucceeded = false;
 
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Warning, "shm_unlink(name='%ls') failed with errno = %d (%ls)", UnixRegion->GetName(), ErrNo, 
+				UE_LOG(LogHAL, Warning, TEXT("shm_unlink(name='%s') failed with errno = %d (%s)"), UnixRegion->GetName(), ErrNo, 
 					StringCast< TCHAR >(strerror(ErrNo)).Get());
 			}
 		}
@@ -1436,7 +1436,7 @@ void FUnixPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		FCoreDelegates::GetOutOfMemoryDelegate().Broadcast();
 
 		// ErrorMsg might be unrelated to OoM error in some cases as the code that calls OnOutOfMemory could have called other system functions that modified errno
-		UE_LOGF(LogMemory, Fatal, "Ran out of memory allocating %llu bytes with alignment %u. Last error msg: %ls.", Size, Alignment, ErrorMsg);
+		UE_LOG(LogMemory, Fatal, TEXT("Ran out of memory allocating %llu bytes with alignment %u. Last error msg: %s."), Size, Alignment, ErrorMsg);
 	};
 	
 	UE_CALL_ONCE(HandleOOM);
@@ -1463,7 +1463,7 @@ void LLMFree(void* Addr, size_t Size)
 	if (Addr != nullptr && munmap(Addr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
+		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Addr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 }

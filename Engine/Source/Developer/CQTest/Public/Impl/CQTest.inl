@@ -14,7 +14,7 @@ namespace
 
 		bool Update() override
 		{
-			UE_LOGF(LogCqTest, Log, "Before Test");
+			UE_LOG(LogCqTest, Log, TEXT("Before Test"));
 
 			if (GEngine != nullptr)
 			{
@@ -48,11 +48,11 @@ namespace
 
 		bool Update() override
 		{
-			UE_LOGF(LogCqTest, Log, "RunTest");
+			UE_LOG(LogCqTest, Log, TEXT("RunTest"));
 
 			if (TestRunner.HasAnyErrors())
 			{
-				UE_LOGF(LogCqTest, Log, "Skipping Test due to existing errors");
+				UE_LOG(LogCqTest, Log, TEXT("Skipping Test due to existing errors"));
 				return true; // skip run if errors in BeforeTest
 			}
 
@@ -81,7 +81,7 @@ namespace
 
 		bool Update() override
 		{
-			UE_LOGF(LogCqTest, Log, "Running After Test");
+			UE_LOG(LogCqTest, Log, TEXT("Running After Test"));
 
 			CurrentTest.TearDown();
 			if (auto LatentActions = CurrentTest.TestCommandBuilder.BuildTearDown())
@@ -108,7 +108,7 @@ namespace
 
 		bool Update() override
 		{
-			UE_LOGF(LogCqTest, Log, "Tearing Down Test");
+			UE_LOG(LogCqTest, Log, TEXT("Tearing Down Test"));
 
 			TestRunner.SetSuppressLogWarnings(ECQTestSuppressLogBehavior::Default);
 			TestRunner.SetSuppressLogErrors(ECQTestSuppressLogBehavior::Default);

@@ -133,7 +133,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 			}
 			else
 			{
-				UE_LOGF(LogParticleSystemAuditCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageName, *PSysName);
+				UE_LOG(LogParticleSystemAuditCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *PSysName);
 				CurrentPackage = NULL;
 			}
 		}
@@ -257,7 +257,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 										UParticleModuleLocationBoneSocket* LODBoneModule = Cast<UParticleModuleLocationBoneSocket>(LODModule);
 										if (LODBoneModule == nullptr)
 										{
-											UE_LOGF(LogParticleSystemAuditCommandlet, Warning, "ParticleSystem '%ls' Emitter '%ls' LOD index '%d' has incorrect module type '%ls' when should be 'UParticleModuleLocationBoneSocket'", *PSys->GetPathName(), *Emitter->GetName(), LODIdx, LODModule == nullptr ? TEXT("nullptr") : *LODModule->GetClass()->GetName());
+											UE_LOG(LogParticleSystemAuditCommandlet, Warning, TEXT("ParticleSystem '%s' Emitter '%s' LOD index '%d' has incorrect module type '%s' when should be 'UParticleModuleLocationBoneSocket'"), *PSys->GetPathName(), *Emitter->GetName(), LODIdx, LODModule == nullptr ? TEXT("nullptr") : *LODModule->GetClass()->GetName());
 											continue;
 										}
 
@@ -285,7 +285,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 										if ( HighestBoneModule->SourceLocations.Num() != LODBoneModule->SourceLocations.Num() )
 										{
 											bMismatchedLODBoneModules = true;
-											UE_LOGF(LogParticleSystemAuditCommandlet, Log, "ParticleSystem '%ls' Emitter '%ls' LOD index '%d' SourceLocations does not match HighestLOD, this should have been fixed on load", *PSys->GetPathName(), *Emitter->GetName(), LODIdx);
+											UE_LOG(LogParticleSystemAuditCommandlet, Log, TEXT("ParticleSystem '%s' Emitter '%s' LOD index '%d' SourceLocations does not match HighestLOD, this should have been fixed on load"), *PSys->GetPathName(), *Emitter->GetName(), LODIdx);
 											continue;
 										}
 
@@ -294,7 +294,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 											if ( HighestBoneModule->SourceLocations[SourceLocationIdx].BoneSocketName != LODBoneModule->SourceLocations[SourceLocationIdx].BoneSocketName)
 											{
 												bMismatchedLODBoneModules = true;
-												UE_LOGF(LogParticleSystemAuditCommandlet, Log, "ParticleSystem '%ls' Emitter '%ls' LOD index '%d' BoneSocketNames do not match between LOD levels, this is not fatal but may be an error", *PSys->GetPathName(), *Emitter->GetName(), LODIdx);
+												UE_LOG(LogParticleSystemAuditCommandlet, Log, TEXT("ParticleSystem '%s' Emitter '%s' LOD index '%d' BoneSocketNames do not match between LOD levels, this is not fatal but may be an error"), *PSys->GetPathName(), *Emitter->GetName(), LODIdx);
 												break;
 											}
 										}
@@ -419,7 +419,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 		}
 		else
 		{
-			UE_LOGF(LogParticleSystemAuditCommandlet, Warning, "Failed to load particle system %ls", *PSysName);
+			UE_LOG(LogParticleSystemAuditCommandlet, Warning, TEXT("Failed to load particle system %s"), *PSysName);
 		}
 	}
 
@@ -428,7 +428,7 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 	::CollectGarbage(RF_NoFlags);
 
 	double ProcessParticleSystemsTime = FPlatformTime::Seconds() - StartProcessParticleSystemsTime;
-	UE_LOGF(LogParticleSystemAuditCommandlet, Log, "Took %5.3f seconds to process referenced particle systems...", ProcessParticleSystemsTime);
+	UE_LOG(LogParticleSystemAuditCommandlet, Log, TEXT("Took %5.3f seconds to process referenced particle systems..."), ProcessParticleSystemsTime);
 
 	return true;
 }
@@ -475,7 +475,7 @@ bool UParticleSystemAuditCommandlet::DumpSimpleSet(TSet<FString>& InSet, const T
 		FArchive* OutputStream = GetOutputFile(InShortFilename);
 		if (OutputStream != NULL)
 		{
-			UE_LOGF(LogParticleSystemAuditCommandlet, Log, "Dumping '%ls' results...", InShortFilename);
+			UE_LOG(LogParticleSystemAuditCommandlet, Log, TEXT("Dumping '%s' results..."), InShortFilename);
 			if (OptionalHeader != nullptr)
 			{
 				OutputStream->Logf(TEXT("%s"), OptionalHeader);
@@ -507,7 +507,7 @@ FArchive* UParticleSystemAuditCommandlet::GetOutputFile(const TCHAR* InShortFile
 	FArchive* OutputStream = IFileManager::Get().CreateDebugFileWriter(*Filename);
 	if (OutputStream == NULL)
 	{
-		UE_LOGF(LogParticleSystemAuditCommandlet, Warning, "Failed to create output stream %ls", *Filename);
+		UE_LOG(LogParticleSystemAuditCommandlet, Warning, TEXT("Failed to create output stream %s"), *Filename);
 	}
 	return OutputStream;
 }

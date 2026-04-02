@@ -6,1624 +6,236 @@
 
 #pragma once
 
-// Dependencies.
+#include "Containers/ContainersFwd.h"
+#include "Containers/Set.h"
+#include "Containers/Map.h"
+#include "Containers/BitArray.h"
+#include "Containers/SparseArray.h"
+#include "Containers/SetUtilities.h"
+#include "Containers/UnrealString.h"
+#include "Containers/Queue.h"
+#include "Templates/SharedPointerFwd.h"
+#include "Templates/RefCounting.h"
+#include "Async/TaskGraphFwd.h"
+#include "RenderResource.h"
+#include "RHIFwd.h"
+#include "RHIFeatureLevel.h"
+#include "RHIUtilities.h"
+#include "Math/MathFwd.h"
+#include "Math/DoubleFloat.h"
+#include "Math/SHMath.h"
+#include "Math/Float16Color.h"
+#include "Math/Color.h"
+#include "ShaderParameterMacros.h"
+#include "UObject/ObjectPtr.h"
+#include "RenderTransform.h"
+#include "UnifiedBuffer.h"
+#include "RenderGraphFwd.h"
+#include "RenderGraphResources.h"
+#include "GrowOnlySpanAllocator.h"
+#include "TextureLayout3d.h"
+#include "SceneRenderingAllocator.h"
+#include "SceneUpdateCommandQueue.h"
+#include "SceneManagement.h"
+#include "SceneRendering.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "PrecomputedVolumetricLightmap.h"
+#include "PrimitiveSceneProxy.h"
+#include "LightSceneInfo.h"
 
+#include "RenderGraphUtils.h"
+#include "UObject/NameTypes.h"
+#include "Tasks/Task.h"
+#include "SceneInterface.h"
+#include "MeshPassProcessor.h"
+#include "Nanite/NaniteShared.h"
+#include "Nanite/NaniteVisibility.h"
+#include "ScenePrivateBase.h"
+#include "PrimitiveComponentId.h"
+#include "RayTracingGeometryManagerTypes.h"
+#include "Experimental/Containers/RobinHoodHashTable.h"
+#include "DepthRendering.h"
+#include "RHIResources.h"
+#include "Templates/Atomic.h"
+#if RHI_RAYTRACING
+#include "RayTracing/RayTracingInstanceMask.h"
+#include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingShaderBindingTable.h"
+#endif
+#include "OIT/OIT.h"
+#include "GPUScene.h"
+#include "RayTracingMeshDrawCommands.h"
+#include "TextureLayout.h"
+#include "PrimitiveSceneInfo.h"
+#include "LightFunctionAtlas.h"
+#include "SpanAllocator.h"
+#include "SceneExtensions.h"
+#include "VirtualTextureEnum.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "PathTracingOutputInvalidateReason.h"
+#include "PrimitiveDirtyState.h"
+#include "ScenePrimitiveUpdates.h"
+#include "MaterialDomain.h"
+#include "PooledRenderTarget.h"
+#include "RHIGPUReadback.h"
+#include <atomic>
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "SceneViewState.h"
 #include "Containers/SparseSet.h"
+#include "Hash/xxhash.h"
 #include "Misc/Guid.h"
 #include "Math/RandomStream.h"
 #include "Templates/PimplPtr.h"
-#include "Templates/RefCounting.h"
 #include "RendererModule.h"
 #include "RHI.h"
-#include "RenderResource.h"
 #include "UniformBuffer.h"
-#include "SceneInterface.h"
 #include "SceneView.h"
 #include "RendererInterface.h"
 #include "SceneUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "TextureLayout3d.h"
-#include "ScenePrivateBase.h"
 #include "RenderTargetPool.h"
-#include "PrimitiveSceneInfo.h"
-#include "LightSceneInfo.h"
-#include "DepthRendering.h"
 #include "SceneHitProxyRendering.h"
-#include "TextureLayout.h"
-#include "SceneRendering.h"
 #include "LightMapRendering.h"
 #include "LightComponentId.h"
 #include "VelocityRendering.h"
 #include "VolumeRendering.h"
 #include "CommonRenderResources.h"
 #include "VisualizeTexture.h"
-#include "UnifiedBuffer.h"
 #include "DebugViewModeRendering.h"
-#include "PrecomputedVolumetricLightmap.h"
 #include "RayTracing/RaytracingOptions.h"
-#if RHI_RAYTRACING
-#include "RayTracing/RayTracingScene.h"
-#include "RayTracing/RayTracingShaderBindingTable.h"
-#endif
 #include "Nanite/Nanite.h"
 #include "Lumen/LumenViewState.h"
 #include "MegaLights/MegaLightsViewState.h"
 #include "StochasticLighting/StochasticLightingViewState.h"
 #include "VolumetricRenderTargetViewStateData.h"
 #include "TranslucentLightingViewState.h"
-#include "GPUScene.h"
 #include "DynamicBVH.h"
-#include "OIT/OIT.h"
 #include "ShadingEnergyConservation.h"
 #include "Substrate/Substrate.h"
 #include "Substrate/Glint/GlintShadingLUTs.h"
-#include "Experimental/Containers/RobinHoodHashTable.h"
-#include "SpanAllocator.h"
 #include "GlobalDistanceField.h"
 #include "Algo/RemoveIf.h"
 #include "UObject/Package.h"
-#include "LightFunctionAtlas.h"
-#include "SceneExtensions.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
-#include "ScenePrimitiveUpdates.h"
-#include "RenderTransform.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
-/** Factor by which to grow occlusion tests **/
-#define OCCLUSION_SLOP (1.0f)
+class FRHICommandListBase;
+struct IPooledRenderTarget;
+class FReflectionCaptureProxy;
+struct FGuid;
+class UReflectionCaptureComponent;
+class FReflectionCaptureShaderData;
+class FMobileReflectionCaptureShaderData;
+class ASceneCaptureCube;
+class FScene;
+struct FHairStrandsInstance;
+struct FHairTransientResources;
+class FPrecomputedVolumetricLightmap;
+class FVolumetricLightmapInterpolation;
+class FPrecomputedVolumetricLightmapData;
+class FPrimitiveSceneInfo;
+class FDistanceFieldVolumeData;
+class FRHIGPUBufferReadback;
+class FDistanceFieldObjectBuffers;
+class FGlobalShaderMap;
+struct FSceneRenderUpdateInputs;
+class FIndirectLightingCacheAllocation;
+class FSceneRenderer;
+class FViewInfo;
+class FRHITexture;
+struct FHLODSceneNodeVisibilityState;
+class FSceneViewState;
+class FRenderTarget;
+class FPixelInspectorRequest;
+class FLumenSceneData;
+class FMobileDirectionalLightShaderParameters;
+class FMobileReflectionCaptureShaderParameters;
+class FPrecomputedLightVolume;
+namespace UE::Tasks
+{
+	class FTaskEvent;
+}
+
+/* Forward declarations for FScene */
+
+class UWorld;
+class FFXSystemInterface;
+class FPrimitiveSceneProxy;
+class FSkyLightSceneProxy;
+class FLightSceneInfo;
+class FDeferredDecalProxy;
+class FPlanarReflectionSceneProxy;
+class UPlanarReflectionComponent;
+class FRayTracingPipelineState;
+class FStaticMeshBatch;
+class FSkyAtmosphereRenderSceneInfo;
+class FSkyAtmosphereSceneProxy;
+class FVolumetricCloudRenderSceneInfo;
+class FVolumetricCloudSceneProxy;
+class FLocalFogVolumeSceneProxy;
+class FSparseVolumeTextureViewerSceneProxy;
+class FPhysicsFieldSceneProxy;
+class FWindSourceSceneProxy;
+class UWindDirectionalSourceComponent;
+class UStaticMesh;
+struct FSpeedTreeWindComputation;
+class FVertexFactory;
+class FPrecomputedVisibilityHandler;
+class FGPUSkinCache;
+class FSkeletalMeshUpdater;
+class IComputeTaskWorker;
+class FRuntimeVirtualTextureSceneProxy;
+class FRayTracingDynamicGeometryUpdateManager;
+struct FViewSceneChangeSet;
+class UPrimitiveComponent;
+struct FPrimitiveSceneDesc;
+class ULightComponent;
+class UDecalComponent;
+class USceneCaptureComponent2D;
+class USceneCaptureComponentCube;
+class USkyLightComponent;
+class UTextureCube;
+class FTexture;
+class FFloat16Color;
+struct FLinearColor;
+class URuntimeVirtualTextureComponent;
+class FLightSceneProxy;
+struct FLightRenderParameters;
+class FRectLightSceneProxy;
+class IAnimBankTransformProvider;
+class IAnimRuntimeTransformProvider;
+class IAnimSequenceTransformProvider;
+class FRHIUniformBuffer;
+class FMaterialParameterCollectionInstanceResource;
+class FVirtualShadowMapArrayCacheManager;
+class AWorldSettings;
+class FCachedShadowMapData;
+class FSceneViewFamily;
+class FInstanceCullingOcclusionQueryRenderer;
+class IPrimitiveTransformUpdater;
+class FSceneViewStateInterface;
+class FGPUSceneWriteDelegate;
+struct FPersistentPrimitiveIndex;
+struct FDeferredDecalUpdateParams;
+class FReflectionCaptureData;
+class ISceneRenderBuilder;
+class FInstanceCullingManager;
+struct FPrimitiveUniformShaderParametersBuilder;
+struct FExponentialHeightFogDynamicState;
+class FOutputDevice;
+struct FCustomPrimitiveData;
+class FArchive;
+class FRHICommandListImmediate;
+struct FCustomRenderPassRendererInput;
+class FSceneExtensionsUpdaters;
+class FScenePreUpdateChangeSet;
+class FScenePostUpdateChangeSet;
+struct FUpdateInstanceCommand;
 
 /** Extern GPU stats (used in multiple modules) **/
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
-
-class AWorldSettings;
-class FMaterialParameterCollectionInstanceResource;
-class FPrecomputedLightVolume;
-class FScene;
-class UDecalComponent;
-class UExponentialHeightFogComponent;
-class ULightComponent;
-class UPlanarReflectionComponent;
-class UPrimitiveComponent;
-class UInstancedStaticMeshComponent;
-class UReflectionCaptureComponent;
-class USkyLightComponent;
-class UStaticMesh;
-class UStaticMeshComponent;
-class UTextureCube;
-class UWindDirectionalSourceComponent;
-class FDeferredDecalProxy;
-class FRHIGPUBufferReadback;
-class FRHIGPUTextureReadback;
-class FRuntimeVirtualTextureSceneProxy;
-class FLumenSceneData;
-class FVirtualShadowMapArrayCacheManager;
-class FDistanceFieldObjectBuffers;
-struct FHairStrandsInstance;
-struct FPathTracingState;
-class FSparseVolumeTextureViewerSceneProxy;
-class FExponentialHeightFogSceneInfo;
-class FStaticMeshBatch;
-enum class EVTInvalidatePriority : uint8;
-enum class ERayTracingProxyType : uint8;
-namespace DiaphragmDOF
-{
-	class FDOFViewState;
-}
-
-/** Holds information about a single primitive's occlusion. */
-class FPrimitiveOcclusionHistory
-{
-public:
-	/** The primitive the occlusion information is about. */
-	FPrimitiveComponentId PrimitiveId;
-
-	/** The occlusion query which contains the primitive's pending occlusion results. */
-	FRHIRenderQuery* PendingOcclusionQuery[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
-	uint32 PendingOcclusionQueryFrames[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames]; 
-
-	uint32 LastTestFrameNumber;
-	uint32 LastConsideredFrameNumber;
-	uint32 HZBTestIndex;
-
-	/** The last time the primitive was visible. */
-	float LastProvenVisibleTime;
-
-	/** The last time the primitive was in the view frustum. */
-	float LastConsideredTime;
-
-	/** 
-	 *	The pixels that were rendered the last time the primitive was drawn.
-	 *	It is the ratio of pixels unoccluded to the resolution of the scene.
-	 */
-	float LastPixelsPercentage;
-
-	/**
-	* For things that have subqueries (foliage), this is the non-zero
-	*/
-	int32 CustomIndex;
-
-	/** When things first become eligible for occlusion, then might be sweeping into the frustum, we are going to leave them at visible for a few frames, then start real queries.  */
-	uint8 BecameEligibleForQueryCooldown : 6;
-
-	uint8 WasOccludedLastFrame : 1;
-	uint8 OcclusionStateWasDefiniteLastFrame : 1;
-
-	/** whether or not this primitive was grouped the last time it was queried */
-	bool bGroupedQuery[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
-
-private:
-	/**
-	 *	Whether or not we need to linearly search the history for a past entry. Scanning may be necessary if for every frame there
-	 *	is a hole in PendingOcclusionQueryFrames in the same spot (ex. if for every frame PendingOcclusionQueryFrames[1] is null).
-	 *	This could lead to overdraw for the frames that attempt to read these holes by getting back nothing every time.
-	 *	This can occur when round robin occlusion queries are turned on while NumBufferedFrames is even.
-	 */
-	bool bNeedsScanOnRead;
-
-	/**
-	 *	Scan for the oldest non-stale (<= LagTolerance frames old) in the occlusion history by examining their corresponding frame numbers.
-	 *	Conditions where this is needed to get a query for read-back are described for bNeedsScanOnRead.
-	 *	Returns -1 if no such query exists in the occlusion history.
-	 */
-	inline int32 ScanOldestNonStaleQueryIndex(uint32 FrameNumber, int32 NumBufferedFrames, int32 LagTolerance) const
-	{
-		uint32 OldestFrame = UINT32_MAX;
-		int32 OldestQueryIndex = -1;
-		for (int Index = 0; Index < NumBufferedFrames; ++Index)
-		{
-			const uint32 ThisFrameNumber = PendingOcclusionQueryFrames[Index];
-			const int32 LaggedFrames = FrameNumber - ThisFrameNumber;
-			// Queries older than LagTolerance are invalid. They may have already been reused and will give incorrect results if read
-			if (PendingOcclusionQuery[Index] && LaggedFrames <= LagTolerance && ThisFrameNumber < OldestFrame)
-			{
-				OldestFrame = ThisFrameNumber;
-				OldestQueryIndex = Index;
-			}
-		}
-		return OldestQueryIndex;
-	}
-
-public:
-	/** Initialization constructor. */
-	inline FPrimitiveOcclusionHistory(FPrimitiveComponentId InPrimitiveId, int32 SubQuery)
-		: PrimitiveId(InPrimitiveId)
-		, LastTestFrameNumber(~0u)
-		, LastConsideredFrameNumber(~0u)
-		, HZBTestIndex(0)
-		, LastProvenVisibleTime(0.0f)
-		, LastConsideredTime(0.0f)
-		, LastPixelsPercentage(0.0f)
-		, CustomIndex(SubQuery)
-		, BecameEligibleForQueryCooldown(0)
-		, WasOccludedLastFrame(false)
-		, OcclusionStateWasDefiniteLastFrame(false)
-		, bNeedsScanOnRead(false)
-	{
-		for (int32 Index = 0; Index < FOcclusionQueryHelpers::MaxBufferedOcclusionFrames; Index++)
-		{
-			PendingOcclusionQuery[Index] = nullptr;
-			PendingOcclusionQueryFrames[Index] = 0;
-			bGroupedQuery[Index] = false;
-		}
-	}
-
-	inline FPrimitiveOcclusionHistory()
-		: LastTestFrameNumber(~0u)
-		, LastConsideredFrameNumber(~0u)
-		, HZBTestIndex(0)
-		, LastProvenVisibleTime(0.0f)
-		, LastConsideredTime(0.0f)
-		, LastPixelsPercentage(0.0f)
-		, CustomIndex(0)
-		, BecameEligibleForQueryCooldown(0)
-		, WasOccludedLastFrame(false)
-		, OcclusionStateWasDefiniteLastFrame(false)
-		, bNeedsScanOnRead(false)
-	{
-		for (int32 Index = 0; Index < FOcclusionQueryHelpers::MaxBufferedOcclusionFrames; Index++)
-		{
-			PendingOcclusionQuery[Index] = nullptr;
-			PendingOcclusionQueryFrames[Index] = 0;
-			bGroupedQuery[Index] = false;
-		}
-	}
-
-	inline FRHIRenderQuery* GetQueryForReading(uint32 FrameNumber, int32 NumBufferedFrames, int32 LagTolerance, bool& bOutGrouped) const
-	{
-		const int32 OldestQueryIndex = bNeedsScanOnRead ? ScanOldestNonStaleQueryIndex(FrameNumber, NumBufferedFrames, LagTolerance)
-														: FOcclusionQueryHelpers::GetQueryLookupIndex(FrameNumber, NumBufferedFrames);
-		const int32 LaggedFrames = FrameNumber - PendingOcclusionQueryFrames[OldestQueryIndex];
-		// Nenever read from queries are older than LagTolerance. They may have already been reused and will give incorrect results
-		if (OldestQueryIndex == -1 || !PendingOcclusionQuery[OldestQueryIndex] || LaggedFrames > LagTolerance)
-		{
-			bOutGrouped = false;
-			return nullptr;
-		}
-		bOutGrouped = bGroupedQuery[OldestQueryIndex];
-		return PendingOcclusionQuery[OldestQueryIndex];
-	}
-
-	inline void SetCurrentQuery(uint32 FrameNumber, FRHIRenderQuery* NewQuery, int32 NumBufferedFrames, bool bGrouped, bool bNeedsScan)
-	{
-		// Get the current occlusion query
-		const uint32 QueryIndex = FOcclusionQueryHelpers::GetQueryIssueIndex(FrameNumber, NumBufferedFrames);
-		PendingOcclusionQuery[QueryIndex] = NewQuery;
-		PendingOcclusionQueryFrames[QueryIndex] = FrameNumber;
-		bGroupedQuery[QueryIndex] = bGrouped;
-
-		bNeedsScanOnRead = bNeedsScan;
-	}
-
-	inline uint32 LastQuerySubmitFrame() const
-	{
-		uint32 Result = 0;
-
-		for (int32 Index = 0; Index < FOcclusionQueryHelpers::MaxBufferedOcclusionFrames; Index++)
-		{
-			if (!bGroupedQuery[Index])
-			{
-				Result = FMath::Max(Result, PendingOcclusionQueryFrames[Index]);
-			}
-		}
-
-		return Result;
-	}
-};
-
-struct FPrimitiveOcclusionHistoryKey
-{
-	FPrimitiveComponentId PrimitiveId;
-	int32 CustomIndex;
-
-	explicit FPrimitiveOcclusionHistoryKey(const FPrimitiveOcclusionHistory& Element)
-		: PrimitiveId(Element.PrimitiveId)
-		, CustomIndex(Element.CustomIndex)
-	{
-	}
-	FPrimitiveOcclusionHistoryKey(FPrimitiveComponentId InPrimitiveId, int32 InCustomIndex)
-		: PrimitiveId(InPrimitiveId)
-		, CustomIndex(InCustomIndex)
-	{
-	}
-};
-
-inline uint32 GetTypeHash(const FPrimitiveOcclusionHistoryKey& Key)
-{
-	return GetTypeHash(Key.PrimitiveId.PrimIDValue) ^ (GetTypeHash(Key.CustomIndex) >> 20);
-}
-
-inline bool operator==(const FPrimitiveOcclusionHistoryKey& A, const FPrimitiveOcclusionHistoryKey& B)
-{
-	return A.PrimitiveId == B.PrimitiveId && A.CustomIndex == B.CustomIndex;
-}
-
-/** Defines how the hash set indexes the FPrimitiveOcclusionHistory objects. */
-struct FPrimitiveOcclusionHistoryKeyFuncs : BaseKeyFuncs<FPrimitiveOcclusionHistory,FPrimitiveOcclusionHistoryKey>
-{
-	typedef FPrimitiveOcclusionHistoryKey KeyInitType;
-
-	static KeyInitType GetSetKey(const FPrimitiveOcclusionHistory& Element)
-	{
-		return FPrimitiveOcclusionHistoryKey(Element);
-	}
-
-	static bool Matches(KeyInitType A,KeyInitType B)
-	{
-		return A == B;
-	}
-
-	static uint32 GetKeyHash(KeyInitType Key)
-	{
-		return GetTypeHash(Key);
-	}
-};
-
-class FIndividualOcclusionHistory
-{
-	FRHIPooledRenderQuery PendingOcclusionQuery[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
-	uint32 PendingOcclusionQueryFrames[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames]; // not initialized...this is ok
-
-public:
-
-	inline void ReleaseStaleQueries(uint32 FrameNumber, int32 NumBufferedFrames)
-	{
-		for (uint32 DeltaFrame = NumBufferedFrames; DeltaFrame > 0; DeltaFrame--)
-		{
-			if (FrameNumber >= (DeltaFrame - 1))
-			{
-				uint32 TestFrame = FrameNumber - (DeltaFrame - 1);
-				const uint32 QueryIndex = FOcclusionQueryHelpers::GetQueryLookupIndex(TestFrame, NumBufferedFrames);
-				if (PendingOcclusionQueryFrames[QueryIndex] != TestFrame)
-				{
-					PendingOcclusionQuery[QueryIndex].ReleaseQuery();
-				}
-			}
-		}
-	}
-	inline void ReleaseQuery(uint32 FrameNumber, int32 NumBufferedFrames)
-	{
-		const uint32 QueryIndex = FOcclusionQueryHelpers::GetQueryLookupIndex(FrameNumber, NumBufferedFrames);
-		PendingOcclusionQuery[QueryIndex].ReleaseQuery();
-	}
-
-	inline FRHIRenderQuery* GetPastQuery(uint32 FrameNumber, int32 NumBufferedFrames)
-	{
-		// Get the oldest occlusion query
-		const uint32 QueryIndex = FOcclusionQueryHelpers::GetQueryLookupIndex(FrameNumber, NumBufferedFrames);
-		if (PendingOcclusionQuery[QueryIndex].GetQuery() && PendingOcclusionQueryFrames[QueryIndex] == FrameNumber - uint32(NumBufferedFrames))
-		{
-			return PendingOcclusionQuery[QueryIndex].GetQuery();
-		}
-		return nullptr;
-	}
-
-	inline void SetCurrentQuery(uint32 FrameNumber, FRHIPooledRenderQuery&& NewQuery, int32 NumBufferedFrames)
-	{
-		// Get the current occlusion query
-		const uint32 QueryIndex = FOcclusionQueryHelpers::GetQueryIssueIndex(FrameNumber, NumBufferedFrames);
-		PendingOcclusionQuery[QueryIndex] = MoveTemp(NewQuery);
-		PendingOcclusionQueryFrames[QueryIndex] = FrameNumber;
-	}
-};
-
-/**
- * Distance cull fading uniform buffer containing fully faded in.
- */
-class FGlobalDistanceCullFadeUniformBuffer : public TUniformBuffer< FDistanceCullFadeUniformShaderParameters >
-{
-public:
-	void InitContents()
-	{
-		FDistanceCullFadeUniformShaderParameters Parameters;
-		Parameters.FadeTimeScaleBias.X = 0.0f;
-		Parameters.FadeTimeScaleBias.Y = 1.0f;
-		SetContents(FRenderResource::GetImmediateCommandList(), Parameters);
-	}
-};
-
-/** Global primitive uniform buffer resource containing faded in */
-extern TGlobalResource< FGlobalDistanceCullFadeUniformBuffer > GDistanceCullFadedInUniformBuffer;
-
-/**
- * Dither uniform buffer containing fully faded in.
- */
-class FGlobalDitherUniformBuffer : public TUniformBuffer< FDitherUniformShaderParameters >
-{
-public:
-	void InitContents()
-	{
-		FDitherUniformShaderParameters Parameters;
-		Parameters.LODFactor = 0.0f;
-		SetContents(FRenderResource::GetImmediateCommandList(), Parameters);
-	}
-};
-
-/** Global primitive uniform buffer resource containing faded in */
-extern TGlobalResource< FGlobalDitherUniformBuffer > GDitherFadedInUniformBuffer;
-
-/**
- * Stores fading state for a single primitive in a single view
- */
-class FPrimitiveFadingState
-{
-public:
-	FPrimitiveFadingState()
-		: FadeTimeScaleBias(ForceInitToZero)
-		, FrameNumber(0)
-		, EndTime(0.0f)
-		, bIsVisible(false)
-		, bValid(false)
-	{
-	}
-
-	/** Scale and bias to use on time to calculate fade opacity */
-	FVector2D FadeTimeScaleBias;
-
-	/** The uniform buffer for the fade parameters */
-	FDistanceCullFadeUniformBufferRef UniformBuffer;
-
-	/** Frame number when last updated */
-	uint32 FrameNumber;
-
-	/** Time when fade will be finished. */
-	float EndTime;
-
-	/** Currently visible? */
-	bool bIsVisible;
-
-	/** Valid? */
-	bool bValid;
-};
-
-class FGlobalDistanceFieldCacheTypeState
-{
-public:
-	TArray<FBox> PrimitiveModifiedBounds;
-};
-
-class FGlobalDistanceFieldClipmapState
-{
-public:
-
-	FGlobalDistanceFieldClipmapState()
-	{
-		FullUpdateOriginInPages = FInt64Vector::ZeroValue;
-		LastPartialUpdateOriginInPages = FInt64Vector::ZeroValue;
-		CachedClipmapCenter = FVector3f(0.0f, 0.0f, 0.0f);
-		CachedClipmapExtent = 0.0f;
-		CacheClipmapInfluenceRadius = 0.0f;
-		CacheMostlyStaticSeparately = 1;
-		LastUsedSceneDataForFullUpdate = nullptr;
-	}
-
-	FInt64Vector FullUpdateOriginInPages;
-	FInt64Vector LastPartialUpdateOriginInPages;
-	uint32 CacheMostlyStaticSeparately;
-
-	FVector3f CachedClipmapCenter;
-	float CachedClipmapExtent;
-	float CacheClipmapInfluenceRadius;
-
-	FGlobalDistanceFieldCacheTypeState Cache[GDF_Num];
-
-	// Used to perform a full update of the clip map when the scene data changes
-	const class FDistanceFieldSceneData* LastUsedSceneDataForFullUpdate;
-};
-
-/** Maps a single primitive to it's per-view fading state data */
-typedef TMap<FPrimitiveComponentId, FPrimitiveFadingState> FPrimitiveFadingStateMap;
-
-class FOcclusionRandomStream
-{
-	enum {NumSamples = 3571};
-public:
-
-	/** Default constructor - should set seed prior to use. */
-	FOcclusionRandomStream()
-		: CurrentSample(0)
-	{
-		FRandomStream RandomStream(0x83246);
-		for (int32 Index = 0; Index < NumSamples; Index++)
-		{
-			Samples[Index] = RandomStream.GetFraction();
-		}
-		Samples[0] = 0.0f; // we want to make sure we have at least a few zeros
-		Samples[NumSamples/3] = 0.0f; // we want to make sure we have at least a few zeros
-		Samples[(NumSamples*2)/3] = 0.0f; // we want to make sure we have at least a few zeros
-	}
-
-	/** @return A random number between 0 and 1. */
-	inline float GetFraction()
-	{
-		uint32 Current = CurrentSample.fetch_add(1);
-
-		if (Current >= NumSamples)
-		{
-			Current++;
-			CurrentSample.compare_exchange_strong(Current, 0);
-			Current = 0;
-			// It is intended here to not check if exchange worked or failed. 
-			// It might be overkill to call recursively GetFraction if exchange failed. 
-			// Another thread might already have reset CurrentSample and it is acceptable 
-			// to have two threads returning the same Fraction at index 0
-		}
-		float Fraction = Samples[Current];
-		return Fraction;
-	}
-private:
-
-	/** Index of the last sample we produced **/
-	std::atomic<uint32> CurrentSample;
-	/** A list of float random samples **/
-	float Samples[NumSamples];
-};
-
-/** Random table for occlusion **/
-extern FOcclusionRandomStream GOcclusionRandomStream;
-
-
-/** HLOD tree persistent fading and visibility state */
-class FHLODVisibilityState
-{
-public:
-	FHLODVisibilityState()
-		: TemporalLODSyncTime(0.0f)
-		, FOVDistanceScaleSq(1.0f)
-		, UpdateCount(0)
-	{}
-
-	bool IsNodeFading(const int32 PrimIndex) const
-	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return PrimitiveFadingLODMap[PrimIndex];
-	}
-
-	bool IsNodeFadingOut(const int32 PrimIndex) const
-	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return PrimitiveFadingOutLODMap[PrimIndex];
-	}
-
-	bool IsNodeForcedVisible(const int32 PrimIndex) const
-	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return  ForcedVisiblePrimitiveMap[PrimIndex];
-	}
-
-	bool IsNodeForcedHidden(const int32 PrimIndex) const
-	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return ForcedHiddenPrimitiveMap[PrimIndex];
-	}
-
-	bool IsValidPrimitiveIndex(const int32 PrimIndex) const
-	{
-		return ForcedHiddenPrimitiveMap.IsValidIndex(PrimIndex);
-	}
-
-	TBitArray<>	PrimitiveFadingLODMap;
-	TBitArray<>	PrimitiveFadingOutLODMap;
-	TBitArray<>	ForcedVisiblePrimitiveMap;
-	TBitArray<>	ForcedHiddenPrimitiveMap;
-	float		TemporalLODSyncTime;
-	float		FOVDistanceScaleSq;
-	uint16		UpdateCount;
-};
-
-/** HLOD scene node persistent fading and visibility state */
-struct FHLODSceneNodeVisibilityState
-{
-	FHLODSceneNodeVisibilityState()
-		: UpdateCount(0)
-		, bWasVisible(0)
-		, bIsVisible(0)
-		, bIsFading(0)
-	{}
-
-	/** Last updated FrameCount */
-	uint16 UpdateCount;
-
-	/** Persistent visibility states */
-	uint16 bWasVisible	: 1;
-	uint16 bIsVisible	: 1;
-	uint16 bIsFading	: 1;
-};
-
-struct FShaderPrintStateData
-{
-	TRefCountPtr<FRDGPooledBuffer> StateBuffer;
-	TRefCountPtr<FRDGPooledBuffer> EntryBuffer;
-	FVector PreViewTranslation = FVector::ZeroVector;
-	bool bIsLocked = false;
-
-	void Release()
-	{
-		bIsLocked = false;
-		PreViewTranslation = FVector::ZeroVector;
-		StateBuffer = nullptr;
-		EntryBuffer = nullptr;
-	}
-};
-
-// Some resources used across frames can prevent execution of PS, CS and VS work across overlapping frames work.
-// This struct is used to transparently double buffer the sky aerial perspective volume on some platforms,
-// in order to make sure two consecutive frames have no resource dependencies, resulting in no cross frame barrier/sync point.
-struct FPersistentSkyAtmosphereData
-{
-	FPersistentSkyAtmosphereData();
-
-	void InitialiseOrNextFrame(ERHIFeatureLevel::Type FeatureLevel, FPooledRenderTargetDesc& AerialPerspectiveDesc, FRHICommandListImmediate& RHICmdList, bool bSeparatedAtmosphereMieRayLeigh);
-
-	TRefCountPtr<IPooledRenderTarget> GetCurrentCameraAerialPerspectiveVolume();
-	TRefCountPtr<IPooledRenderTarget> GetCurrentCameraAerialPerspectiveVolumeMieOnly();
-	TRefCountPtr<IPooledRenderTarget> GetCurrentCameraAerialPerspectiveVolumeRayOnly();
-
-	uint64 GetGPUSizeBytes(bool bLogSizes) const;
-
-private:
-	bool bInitialised;
-	int32 CurrentScreenResolution;
-	int32 CurrentDepthResolution;
-	EPixelFormat CurrentTextureAerialLUTFormat;
-	TRefCountPtr<IPooledRenderTarget> CameraAerialPerspectiveVolumes[2];
-	TRefCountPtr<IPooledRenderTarget> CameraAerialPerspectiveVolumesMieOnly[2];
-	TRefCountPtr<IPooledRenderTarget> CameraAerialPerspectiveVolumesRayOnly[2];
-	uint8 CameraAerialPerspectiveVolumeCount;
-	uint8 CameraAerialPerspectiveVolumeIndex;
-	bool bSeparatedAtmosphereMieRayLeigh;
-};
-
-struct FGlobalDistanceFieldStreamingReadback
-{
-	FGlobalDistanceFieldStreamingReadback()
-	{
-		PendingStreamingReadbackBuffers.SetNum(MaxPendingStreamingReadbackBuffers);
-	}
-
-	TArray<TUniquePtr<FRHIGPUBufferReadback>> PendingStreamingReadbackBuffers;
-	uint32 MaxPendingStreamingReadbackBuffers = 4;
-	uint32 ReadbackBuffersWriteIndex = 0;
-	uint32 ReadbackBuffersNumPending = 0;
-};
-
-struct FPersistentGlobalDistanceFieldData : public FRefCountedObject
-{
-	// Array of ClipmapIndex
-	TArray<int32> DeferredUpdates[GDF_Num];
-	TArray<int32> DeferredUpdatesForMeshSDFStreaming[GDF_Num];
-
-	int32	UpdateFrame = 0;
-	bool	bFirstFrame = true;
-
-	bool	bInitializedOrigins = false;
-	bool	bPendingReset = false;
-	FGlobalDistanceFieldClipmapState ClipmapState[GlobalDistanceField::MaxClipmaps];
-	int32	UpdateIndex = 0;
-	FVector	CameraVelocityOffset = FVector(0);
-	bool	bUpdateViewOrigin = true;
-	FVector	LastViewOrigin = FVector(0);
-#if WITH_MGPU
-	FRHIGPUMask LastGPUMask;
-#endif
-
-	FGlobalDistanceFieldStreamingReadback StreamingReadback[GDF_Num];
-
-	TRefCountPtr<FRDGPooledBuffer> PageFreeListAllocatorBuffer;
-	TRefCountPtr<FRDGPooledBuffer> PageFreeListBuffer;
-	TRefCountPtr<IPooledRenderTarget> PageAtlasTexture;
-	TRefCountPtr<IPooledRenderTarget> CoverageAtlasTexture;
-	TRefCountPtr<FRDGPooledBuffer> PageObjectGridBuffer;
-	TRefCountPtr<IPooledRenderTarget> PageTableCombinedTexture;
-	TRefCountPtr<IPooledRenderTarget> PageTableLayerTextures[GDF_Num];
-	TRefCountPtr<IPooledRenderTarget> MipTexture;
-
-	uint64 GetGPUSizeBytes(bool bLogSizes) const;
-};
-
-class FOcclusionFeedback : public FRenderResource
-{
-public:
-	FOcclusionFeedback();
-	~FOcclusionFeedback();
-
-	// FRenderResource interface
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseRHI() override;
-
-	void AddPrimitive(const FPrimitiveOcclusionHistoryKey& PrimitiveKey, const FVector& BoundsOrigin, const FVector& BoundsBoxExtent, FGlobalDynamicVertexBuffer& DynamicVertexBuffer);
-
-	void BeginOcclusionScope(FRDGBuilder& GraphBuilder);
-	void EndOcclusionScope(FRDGBuilder& GraphBuilder);
-
-	/** Renders the current batch and resets the batch state. */
-	void SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View);
-
-	void ReadbackResults(FRHICommandListImmediate& RHICmdList);
-	void AdvanceFrame(uint32 OcclusionFrameCounter);
-
-	inline FRDGBuffer* GetGPUFeedbackBuffer() const
-	{
-		return GPUFeedbackBuffer;
-	}
-
-	inline bool IsOccluded(const FPrimitiveOcclusionHistoryKey& PrimitiveKey) const
-	{
-		return LatestOcclusionResults.Contains(PrimitiveKey);
-	}
-
-private:
-	struct FOcclusionBatch
-	{
-		FGlobalDynamicVertexBuffer::FAllocation VertexAllocation;
-		uint32 NumBatchedPrimitives;
-	};
-
-	/** The pending batches. */
-	TArray<FOcclusionBatch, TInlineAllocator<3>> BatchOcclusionQueries;
-
-	FRDGBuffer* GPUFeedbackBuffer{};
-
-	struct FOcclusionBuffer
-	{
-		TArray<FPrimitiveOcclusionHistoryKey> BatchedPrimitives;
-		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-		uint32 OcclusionFrameCounter = 0u;
-	};
-
-	FOcclusionBuffer OcclusionBuffers[3];
-	uint32 CurrentBufferIndex;
-
-	TSet<FPrimitiveOcclusionHistoryKey> LatestOcclusionResults;
-	uint32 ResultsOcclusionFrameCounter;
-
-	//
-	FVertexDeclarationRHIRef OcclusionVertexDeclarationRHI;
-};
-
-/**
- * The scene manager's private implementation of persistent view state.
- * This class is associated with a particular camera across multiple frames by the game thread.
- * The game thread calls FRendererModule::AllocateViewState to create an instance of this private implementation.
- */
-class FSceneViewState : public FSceneViewStateInterface, public FRenderResource
-{
-public:
-
-	class FProjectedShadowKey
-	{
-	public:
-
-		inline bool operator == (const FProjectedShadowKey &Other) const
-		{
-			return ((PrimitiveId == Other.PrimitiveId) && 
-					(LightComponentId == Other.LightComponentId) && 
-					(ShadowSplitIndex == Other.ShadowSplitIndex) && 
-					(bTranslucentShadow == Other.bTranslucentShadow));
-		}
-
-		FProjectedShadowKey(const FProjectedShadowInfo& ProjectedShadowInfo);
-
-		FProjectedShadowKey(FPrimitiveComponentId InPrimitiveId, const FLightComponentId& InLightComponentId, int32 InSplitIndex, bool bInTranslucentShadow)
-			: PrimitiveId(InPrimitiveId)
-			, LightComponentId(InLightComponentId)
-			, ShadowSplitIndex(InSplitIndex)
-			, bTranslucentShadow(bInTranslucentShadow)
-		{
-		}
-
-		friend inline uint32 GetTypeHash(const FSceneViewState::FProjectedShadowKey& Key)
-		{
-			return HashCombineFast(GetTypeHash(Key.LightComponentId), GetTypeHash(Key.PrimitiveId));
-		}
-
-	private:
-		FPrimitiveComponentId PrimitiveId;
-		FLightComponentId LightComponentId;
-		int32 ShadowSplitIndex;
-		bool bTranslucentShadow;
-	};
-
-	uint32 UniqueID;
-
-	/**
-	 * Cube map captures share an origin, allowing them to share things like global distance fields and Lumen scene data.  Otherwise,
-	 * this will just be the same as UniqueID.
-	 */
-	uint32 ShareOriginUniqueID;
-
-	/**
-	 * The scene pointer may be NULL -- it's filled in by certain API calls that require a FSceneViewState and FScene to know about each other,
-	 * Whenever a ViewState and Scene get linked, this pointer is set, and a pointer to the ViewState is added to an array in the Scene.
-	 * The linking is necessary in cases where incremental FScene updates need to be reflected in cached data stored in FSceneViewState.
-	 */
-	FScene* Scene;
-
-	typedef TMap<FSceneViewState::FProjectedShadowKey, FRHIPooledRenderQuery> ShadowKeyOcclusionQueryMap;
-	TArray<ShadowKeyOcclusionQueryMap, TInlineAllocator<FOcclusionQueryHelpers::MaxBufferedOcclusionFrames> > ShadowOcclusionQueryMaps;
-
-	/** The view's occlusion query pool. */
-	FRenderQueryPoolRHIRef OcclusionQueryPool;
-	FFrameBasedOcclusionQueryPool PrimitiveOcclusionQueryPool;
-
-	FHZBOcclusionTester HZBOcclusionTests;
-	FOcclusionFeedback OcclusionFeedback;
-
-	FPersistentSkyAtmosphereData PersistentSkyAtmosphereData;
-
-	/** Storage to which compressed visibility chunks are uncompressed at runtime. */
-	TArray<uint8> DecompressedVisibilityChunk;
-
-	/** Cached visibility data from the last call to ResolvePrecomputedVisibilityData. */
-	const TArray<uint8>* CachedVisibilityChunk;
-	int32 CachedVisibilityHandlerId;
-	int32 CachedVisibilityBucketIndex;
-	int32 CachedVisibilityChunkIndex;
-
-	uint32		PendingPrevFrameNumber;
-	uint32		PrevFrameNumber;
-	double		LastRenderTime;
-	float		MotionBlurTimeScale;
-	float		MotionBlurTargetDeltaTime;
-	FMatrix44f	PrevViewMatrixForOcclusionQuery;
-	FVector		PrevViewOriginForOcclusionQuery;
-
-	// A counter incremented once each time this view is rendered.
-	uint32 OcclusionFrameCounter;
-
-	/** For this view, the set of primitives that are currently fading, either in or out. */
-	FPrimitiveFadingStateMap PrimitiveFadingStates;
-
-	TMap<int32, FIndividualOcclusionHistory> PlanarReflectionOcclusionHistories;
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	/** Are we currently in the state of freezing rendering? (1 frame where we gather what was rendered) */
-	uint32 bIsFreezing : 1;
-
-	/** Is rendering currently frozen? */
-	uint32 bIsFrozen : 1;
-
-	/** True if the CachedViewMatrices is holding frozen view matrices, otherwise false */
-	uint32 bIsFrozenViewMatricesCached : 1;
-
-	/** The set of primitives that were rendered the frame that we froze rendering */
-	TSet<FPrimitiveComponentId> FrozenPrimitives;
-
-	/** The cache view matrices at the time of freezing or the cached debug fly cam's view matrices. */
-	FViewMatrices CachedViewMatrices;
-#endif
-
-	/** HLOD persistent fading and visibility state */
-	FHLODVisibilityState HLODVisibilityState;
-	TMap<FPrimitiveComponentId, FHLODSceneNodeVisibilityState> HLODSceneNodeVisibilityStates;
-
-	/** The current frame PreExposure */
-	float PreExposure;
-
-	/** Whether to get the last exposure from GPU */
-	bool bUpdateLastExposure;
-
-private:
-	
-	// to implement eye adaptation / auto exposure changes over time
-	class FEyeAdaptationManager
-	{
-	public:
-		FEyeAdaptationManager();
-
-		void SafeRelease();
-
-		/** Get the last frame exposure value (used to compute pre-exposure) */
-		float GetLastExposure() const { return LastExposure; }
-
-		/** Get the last frame average local exposure approximation value (used to compute pre-exposure) */
-		float GetLastAverageLocalExposure() const { return LastAverageLocalExposure; }
-
-		/** Get the last frame average scene luminance (used for exposure compensation curve) */
-		float GetLastAverageSceneLuminance() const { return LastAverageSceneLuminance; }
-
-		const TRefCountPtr<FRDGPooledBuffer>& GetCurrentBuffer() const
-		{
-			return GetBuffer(CurrentBufferIndex);
-		}
-
-		const TRefCountPtr<FRDGPooledBuffer>& GetCurrentBuffer(FRDGBuilder& GraphBuilder)
-		{
-			return GetOrCreateBuffer(GraphBuilder, CurrentBufferIndex);
-		}
-
-		void SwapBuffers();
-		void UpdateLastExposureFromBuffer();
-		void EnqueueExposureBufferReadback(FRDGBuilder& GraphBuilder);
-
-		uint64 GetGPUSizeBytes(bool bLogSizes) const;
-
-	private:
-		const TRefCountPtr<IPooledRenderTarget>& GetTexture(uint32 TextureIndex) const;
-		const TRefCountPtr<IPooledRenderTarget>& GetOrCreateTexture(FRDGBuilder& GraphBuilder, uint32 TextureIndex);
-
-		const TRefCountPtr<FRDGPooledBuffer>& GetBuffer(uint32 BufferIndex) const;
-		const TRefCountPtr<FRDGPooledBuffer>& GetOrCreateBuffer(FRDGBuilder& GraphBuilder, uint32 BufferIndex);
-
-		FRHIGPUBufferReadback* GetLatestReadbackBuffer();
-
-		// TODO: Do we need to double buffer?
-		// - for readback we copy data to readback buffers
-		// - do we ever need to access prev frame exposure AFTER current frame exposure has been calculated?
-		// - should at least make it more explicit/safe by having GetCurrentBuffer() and GetPreviousBuffer()
-		//		and assert if current is accessed too early in frame.
-		static const int32 NUM_BUFFERS = 2;
-
-		static const int32 EXPOSURE_BUFFER_SIZE_IN_VECTOR4 = 2;
-
-		int32 CurrentBufferIndex = 0;
-
-		float LastExposure = 0;
-		float LastAverageLocalExposure = 1.0f;
-		float LastAverageSceneLuminance = 0; // 0 means invalid. Used for Exposure Compensation Curve.
-
-		UE_DEPRECATED(5.2, "Use ExposureBufferData instead.")
-		TRefCountPtr<IPooledRenderTarget> PooledRenderTarget[NUM_BUFFERS];
-
-		TRefCountPtr<FRDGPooledBuffer> ExposureBufferData[NUM_BUFFERS];
-		TArray<FRHIGPUBufferReadback*> ExposureReadbackBuffers;
-
-		static const uint32 MAX_READBACK_BUFFERS = 4;
-		uint32 ReadbackBuffersWriteIndex = 0;
-		uint32 ReadbackBuffersNumPending = 0;
-
-	} EyeAdaptationManager;
-
-	struct {
-		FTextureRHIRef Texture;
-		UCurveFloat* Curve = nullptr;
-#if WITH_EDITORONLY_DATA
-		TWeakObjectPtr<UCurveFloat> Curve_GameThread = nullptr;
-		FDelegateHandle CurveUpdateDelegateHandle;
-		uint32 Version = 0;
-#endif
-	} ExposureCompensationCurveLUT;
-
-	FSubstrateViewDebugData SubstrateViewDebugData;
-
-	// The LUT used by tonemapping.  In stereo this is only computed and stored by the Left Eye.
-	TRefCountPtr<IPooledRenderTarget> CombinedLUTRenderTarget;
-
-	// LUT is only valid after it has been computed, not on allocation of the RT
-	bool bValidTonemappingLUT = false;
-
-
-	// used by the Postprocess Material Blending system to avoid recreation and garbage collection of MIDs
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> MIDPool;
-	uint32 MIDUsedCount;
-
-	// counts up by one each frame, warped in 0..3 range, ResetViewState() puts it back to 0
-	int32 DistanceFieldTemporalSampleIndex;
-
-	// whether this view is a stereo counterpart to a primary view
-	bool bIsStereoView;
-
-	// The whether or not round-robin occlusion querying is enabled for this view
-	bool bRoundRobinOcclusionEnabled;
-
-public:
-	
-	// if TemporalAA is on this cycles through 0..TemporalAASampleCount-1, ResetViewState() puts it back to 0
-	int32 TemporalAASampleIndex;
-
-	// Counts up by one each frame, ResetViewState() puts it back to 0. Should be used as the seed for Halton
-	// and other per-render changes. Use OutputFrameIndex as the seed if the effect should be per output frame.
-	// Under normal rendering FrameIndex == OutputFrameIndex and there is no distinction between per-render and
-	// per-frame, but when accumulating multiple samples then FrameIndex will be unique for each accumulation sample
-	// rendered, but OutputFrameIndex will only increment per multi-sample accumulated output frame.
-	// 
-	// Can be overwritten by OverrideFrameIndexValue.
-	uint32 FrameIndex;
-
-	// Counts up by one each frame, ResetViewState() puts it back to zero. See FrameIndex for more details. This should
-	// equal FrameIndex in normal scenarios, but can differ when accumulating multiple samples to produce one output frame.
-	//
-	// Can be overwritten by OverrideOutputFrameIndexValue
-	uint32 OutputFrameIndex;
-	
-	/** Informations of to persist for the next frame's FViewInfo::PrevViewInfo.
-	 *
-	 * Under normal use case (temporal histories are not frozen), this gets cleared after setting FViewInfo::PrevViewInfo
-	 * after being copied to FViewInfo::PrevViewInfo. New temporal histories get directly written to it.
-	 *
-	 * When temporal histories are frozen (pause command, or r.Test.FreezeTemporalHistories), this keeps it's values, and the currently
-	 * rendering FViewInfo should not update it. Refer to FViewInfo::bStatePrevViewInfoIsReadOnly.
-	 */
-	FPreviousViewInfo PrevFrameViewInfo;
-
-	// Temporal AA result for light shafts of last frame
-	FTemporalAAHistory LightShaftOcclusionHistory;
-	// Temporal AA result for light shafts of last frame
-	TMap<FLightComponentId, TUniquePtr<FTemporalAAHistory> > LightShaftBloomHistoryRTs;
-
-	FIntRect DistanceFieldAOHistoryViewRect;
-	TRefCountPtr<IPooledRenderTarget> DistanceFieldAOHistoryRT;
-	TRefCountPtr<IPooledRenderTarget> DistanceFieldIrradianceHistoryRT;
-
-	// Burley Subsurface scattering variance texture from the last frame.
-	TRefCountPtr<IPooledRenderTarget> SubsurfaceScatteringQualityHistoryRT;
-
-	FLumenViewState Lumen;
-	FMegaLightsViewState MegaLights;
-
-	// Shared by Lumen and Mega Lights
-	FStochasticLightingViewState StochasticLighting;
-
-	FTranslucencyLightingViewState TranslucencyLighting;
-
-	// Heterogeneous Volumes cached data stores
-	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoVoxelGridUniformBuffer = nullptr;
-	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumVoxelGridUniformBuffer = nullptr;
-
-	FAdaptiveVolumetricShadowMapUniformBufferParameters* AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
-	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
-	TMap<int32, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>> AdaptiveVolumetricShadowMapUniformBufferMap;
-
-	TMap<int32, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>> BeerShadowMapUniformBufferMap;
-
-	// Pre-computed filter in spectral (i.e. FFT) domain along with data to determine if we need to up date it
-	struct {
-		/// @cond DOXYGEN_WARNINGS
-		void SafeRelease()
-		{
-			PhysicalRHI = nullptr;
-			Spectral.SafeRelease();
-			ConstantsBuffer.SafeRelease();
-		}
-		/// @endcond
-
-		// The 2d fourier transform of the physical space texture.
-		TRefCountPtr<IPooledRenderTarget> Spectral;
-		TRefCountPtr<FRDGPooledBuffer> ConstantsBuffer;
-
-		// The physical space source texture
-		FRHITexture* PhysicalRHI = nullptr;
-
-		// The Scale * 100 = percentage of the image space that the physical kernel represents.
-		// e.g. Scale = 1 indicates that the physical kernel image occupies the same size 
-		// as the image to be processed with the FFT convolution.
-		float Scale = 0.f;
-
-		// The size of the viewport for which the spectral kernel was calculated. 
-		FIntPoint ImageSize;
-
-		// Mip level of the physical space source texture used when caching the spectral space texture.
-		uint32 PhysicalMipLevel;
-	} BloomFFTKernel;
-
-	// Film grain
-	struct
-	{
-		/// @cond DOXYGEN_WARNINGS
-		void SafeRelease()
-		{
-			TextureRHI = nullptr;
-			ConstantsBuffer.SafeRelease();
-		}
-		/// @endcond
-		// Cache View.FilmGrainTexture in TextureRHI and compare it every frame in case a new one is set (and rebuild constant buffers if this is the case)
-		FRHITexture* TextureRHI = nullptr;
-		TRefCountPtr<FRDGPooledBuffer> ConstantsBuffer;
-	} FilmGrainCache;
-
-	TPimplPtr<DiaphragmDOF::FDOFViewState> DepthOfFieldState;
-
-	// Cached material texture samplers
-	float MaterialTextureCachedMipBias;
-	float LandscapeCachedMipBias;
-	FSamplerStateRHIRef MaterialTextureBilinearWrapedSamplerCache;
-	FSamplerStateRHIRef MaterialTextureBilinearClampedSamplerCache;
-	FSamplerStateRHIRef LandscapeWeightmapSamplerCache;
-
-#if RHI_RAYTRACING
-	// Invalidates cached results related to the path tracer so accumulated rendering can start over
-	void PathTracingInvalidate(bool InvalidateAnimationStates = true);
-	virtual uint32 GetPathTracingSampleIndex() const override;
-	virtual uint32 GetPathTracingSampleCount() const override;
-
-	// Keeps track of the internal path tracer state
-	TPimplPtr<FPathTracingState> PathTracingState;
-	uint32 PathTracingInvalidationCounter = 0;
-
-	// Ray Traced Sky Light Sample Direction Data
-	TRefCountPtr<FRDGPooledBuffer> SkyLightVisibilityRaysBuffer;
-	FIntVector SkyLightVisibilityRaysDimensions;
-
-	// List of landscape ray tracing state associated with this view, so it can be cleaned up if the view gets deleted.
-	TPimplPtr<FLandscapeRayTracingStateList> LandscapeRayTracingStates;
-
-	virtual void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) final { LandscapeRayTracingStates = MoveTemp(InLandscapeRayTracingStates); }
-	virtual FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const final { return LandscapeRayTracingStates.Get(); }
-#endif // RHI_RAYTRACING
-
-	TUniquePtr<FForwardLightingViewResources> ForwardLightingResources;
-
-	float LightScatteringHistoryPreExposure;
-	FVector2f PrevLightScatteringViewGridUVToViewRectVolumeUV;
-	FVector2f VolumetricFogPrevViewGridRectUVToResourceUV;
-	FVector2f VolumetricFogPrevUVMax;
-	FVector2f VolumetricFogPrevUVMaxForTemporalBlend;
-	FIntVector VolumetricFogPrevResourceGridSize;
-	TRefCountPtr<IPooledRenderTarget> LightScatteringHistory;
-	TRefCountPtr<IPooledRenderTarget> PrevLightScatteringConservativeDepthTexture;
-
-	/** Potentially shared to save memory in cases where multiple view states share a common origin, such as cube map capture faces. */
-	TRefCountPtr<FPersistentGlobalDistanceFieldData> GlobalDistanceFieldData;
-
-	// Sequencer state for view management
-	ESequencerState SequencerState;
-
-	FTemporalLODState TemporalLODState;
-
-	FSceneViewState* SplitScreenDebugViewState = nullptr;
-
-	FVolumetricRenderTargetViewStateData VolumetricCloudRenderTarget;
-	FTemporalRenderTargetState VolumetricCloudShadowRenderTarget[NUM_ATMOSPHERE_LIGHTS];
-	FMatrix VolumetricCloudShadowmapPreviousTranslatedWorldToLightClipMatrix[NUM_ATMOSPHERE_LIGHTS];
-	FVector VolumetricCloudShadowmapPreviousAtmosphericLightPos[NUM_ATMOSPHERE_LIGHTS];
-	FVector VolumetricCloudShadowmapPreviousAnchorPoint[NUM_ATMOSPHERE_LIGHTS];
-	FVector VolumetricCloudShadowmapPreviousAtmosphericLightDir[NUM_ATMOSPHERE_LIGHTS];
-
-	virtual FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) override
-	{
-		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructRT(GraphBuilder);
-	}
-
-	virtual FVector2f GetVolumetricCloudTextureUVScale() const override
-	{
-		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructUVScale();
-	}
-
-	virtual FVector2f GetVolumetricCloudTextureUVMax() const override
-	{
-		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructUVMax();
-	}
-
-	FHairStrandsViewStateData HairStrandsViewStateData;
-
-	FShaderPrintStateData ShaderPrintStateData;
-
-	FGlintShadingLUTsStateData GlintShadingLUTsData;
-
-	bool bLumenSceneDataAdded;
-	float LumenSurfaceCacheResolution;
-
-	// call after OnFrameRenderingSetup()
-	virtual uint32 GetCurrentTemporalAASampleIndex() const
-	{
-		return TemporalAASampleIndex;
-	}
-
-	// Returns the index of the frame with a desired power of two modulus.
-	inline uint32 GetFrameIndex(uint32 Pow2Modulus) const
-	{
-		check(FMath::IsPowerOfTwo(Pow2Modulus));
-		return FrameIndex & (Pow2Modulus - 1);
-	}
-
-	// Returns 32bits frame index.
-	inline uint32 GetFrameIndex() const
-	{
-		return FrameIndex;
-	}
-
-	// Returns the index of the output frame with a desired power of two modulus.
-	inline uint32 GetOutputFrameIndex(uint32 Pow2Modulus) const
-	{
-		check(FMath::IsPowerOfTwo(Pow2Modulus));
-		return OutputFrameIndex & (Pow2Modulus - 1);
-	}
-
-	// Returns 32bits output frame index. Matches GetFrameIndex unless using multi-sample accumulation.
-	inline uint32 GetOutputFrameIndex() const
-	{
-		return OutputFrameIndex;
-	}
-
-	// to make rendering more deterministic
-	virtual void ResetViewState()
-	{
-		TemporalAASampleIndex = 0;
-		FrameIndex = 0;
-		OutputFrameIndex = 0;
-		DistanceFieldTemporalSampleIndex = 0;
-		PreExposure = 1.f;
-
-		ResetVolumetricFogState();
-
-		ReleaseRHI();
-	}
-
-	void SetupDistanceFieldTemporalOffset(const FSceneViewFamily& Family)
-	{
-		if (!Family.bWorldIsPaused)
-		{
-			DistanceFieldTemporalSampleIndex++;
-		}
-
-		if(DistanceFieldTemporalSampleIndex >= 4)
-		{
-			DistanceFieldTemporalSampleIndex = 0;
-		}
-	}
-
-	uint32 GetDistanceFieldTemporalSampleIndex() const
-	{
-		return DistanceFieldTemporalSampleIndex;
-	}
-
-	void ResetVolumetricFogState();
-
-	/** Default constructor. */
-	FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget);
-
-private:
-	// May only be called via Destroy (ensuring it happens on the RT)
-	virtual ~FSceneViewState();
-
-public:
-	// called every frame after the view state was updated
-	void UpdateLastRenderTime(const FSceneViewFamily& Family)
-	{
-		LastRenderTime = Family.Time.GetRealTimeSeconds();
-	}
-
-	// InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
-	void TrimHistoryRenderTargets(const FScene* InScene);
-
-	/**
-	 * Calculates and stores the scale factor to apply to motion vectors based on the current game
-	 * time and view post process settings.
-	 */
-	void UpdateMotionBlurTimeScale(const FViewInfo& View);
-
-	/** 
-	 * Called every frame after UpdateLastRenderTime, sets up the information for the lagged temporal LOD transition
-	 */
-	void UpdateTemporalLODTransition(const FViewInfo& View)
-	{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bIsFrozen)
-		{
-			return;
-		}
-#endif
-
-		TemporalLODState.UpdateTemporalLODTransition(View, LastRenderTime);
-	}
-
-	/** 
-	 * Returns an array of visibility data for the given view, or NULL if none exists. 
-	 * The data bits are indexed by VisibilityId of each primitive in the scene.
-	 * This method decompresses data if necessary and caches it based on the bucket and chunk index in the view state.
-	 * InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
-	 */
-	const uint8* ResolvePrecomputedVisibilityData(FViewInfo& View, const FScene* InScene);
-
-	/**
-	 * Cleans out old entries from the primitive occlusion history, and resets unused pending occlusion queries.
-	 * @param MinHistoryTime - The occlusion history for any primitives which have been visible and unoccluded since
-	 *							this time will be kept.  The occlusion history for any primitives which haven't been
-	 *							visible and unoccluded since this time will be discarded.
-	 * @param MinQueryTime - The pending occlusion queries older than this will be discarded.
-	 */
-	void TrimOcclusionHistory(float CurrentTime, float MinHistoryTime, float MinQueryTime, int32 FrameNumber);
-
-	inline void UpdateRoundRobin(const bool bUseRoundRobin)
-	{
-		bRoundRobinOcclusionEnabled = bUseRoundRobin;
-	}
-
-	inline bool IsRoundRobinEnabled() const
-	{
-		return bRoundRobinOcclusionEnabled;
-	}
-
-	/**
-	 * Checks whether a shadow is occluded this frame.
-	 * @param Primitive - The shadow subject.
-	 * @param Light - The shadow source.
-	 */
-	bool IsShadowOccluded(FSceneViewState::FProjectedShadowKey ShadowKey, int32 NumBufferedFrames) const;
-
-	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const override final
-	{
-		FRDGPooledBuffer* Buffer = EyeAdaptationManager.GetCurrentBuffer().GetReference();
-		check(bValidEyeAdaptationBuffer && Buffer);
-		return Buffer;
-	}
-
-	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer(FRDGBuilder& GraphBuilder)
-	{
-		bValidEyeAdaptationBuffer = true;
-		return EyeAdaptationManager.GetCurrentBuffer(GraphBuilder).GetReference();
-	}
-
-	void SwapEyeAdaptationBuffers()
-	{
-		EyeAdaptationManager.SwapBuffers();
-	}
-
-	void UpdateEyeAdaptationLastExposureFromBuffer()
-	{
-		if (bUpdateLastExposure && bValidEyeAdaptationBuffer)
-		{
-			EyeAdaptationManager.UpdateLastExposureFromBuffer();
-		}
-	}
-
-	void EnqueueEyeAdaptationExposureBufferReadback(FRDGBuilder& GraphBuilder)
-	{
-		if (bUpdateLastExposure && bValidEyeAdaptationBuffer)
-		{
-			EyeAdaptationManager.EnqueueExposureBufferReadback(GraphBuilder);
-		}
-	}
-
-	float GetLastEyeAdaptationExposure() const
-	{
-		return EyeAdaptationManager.GetLastExposure();
-	}
-
-	float GetLastAverageLocalExposure() const
-	{
-		return EyeAdaptationManager.GetLastAverageLocalExposure();
-	}
-
-	float GetLastAverageSceneLuminance() const
-	{
-		return EyeAdaptationManager.GetLastAverageSceneLuminance();
-	}
-
-	FRHITexture* GetExposureCompensationCurveLUT() const
-	{
-		return ExposureCompensationCurveLUT.Texture;
-	}
-
-	virtual void SetExposureCompensationCurve(UCurveFloat* NewCurve) override;
-
-	void UpdateExposureCompensationCurveLUT(FRHICommandList& RHICmdList, UCurveFloat* Curve);
-
-	bool HasValidTonemappingLUT() const
-	{
-		return bValidTonemappingLUT;
-	}
-
-	void SetValidTonemappingLUT(bool bValid = true)
-	{
-		bValidTonemappingLUT = bValid;
-	}
-
-	static FPooledRenderTargetDesc CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput)
-	{
-		// Create the texture needed for the tonemapping LUT in one place
-		EPixelFormat LUTPixelFormat = PF_A2B10G10R10;
-		if (!UE::PixelFormat::HasCapabilities(LUTPixelFormat, EPixelFormatCapabilities::UAV))
-		{
-			LUTPixelFormat = PF_R8G8B8A8;
-		}
-		if (bNeedFloatOutput)
-		{
-			LUTPixelFormat = PF_FloatRGBA;
-		}
-#if !WITH_EDITOR
-		// Editor can enter this function frequently. Log for other build targets.
-		UE_LOGF(LogRenderer, Log, "Pixel format for LUT is %ls", GetPixelFormatString(LUTPixelFormat));
-#endif
-
-		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::CreateVolumeDesc(
-			LUTSize,
-			LUTSize,
-			LUTSize,
-			LUTPixelFormat,
-			FClearValueBinding::Transparent,
-			GFastVRamConfig.CombineLUTs,
-			TexCreate_ShaderResource | TexCreate_UAV,
-			false);
-		Desc.DebugName = TEXT("CombineLUTs");
-
-		return Desc;
-	}
-
-	// Returns a reference to the render target used for the LUT.  Allocated on the first request.
-	IPooledRenderTarget* GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput)
-	{
-		if (CombinedLUTRenderTarget.IsValid() == false || 
-			CombinedLUTRenderTarget->GetDesc().Extent.Y != LUTSize ||
-			(CombinedLUTRenderTarget->GetDesc().Format == PF_FloatRGBA) != bNeedFloatOutput)
-		{
-			// Create the texture needed for the tonemapping LUT
-			FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bNeedFloatOutput);
-
-			GRenderTargetPool.FindFreeElement(RHICmdList, Desc, CombinedLUTRenderTarget, Desc.DebugName);
-		}
-
-		return CombinedLUTRenderTarget.GetReference();
-	}
-
-	IPooledRenderTarget* GetTonemappingLUT() const
-	{
-		return CombinedLUTRenderTarget.GetReference();
-	}
-
-	FSubstrateViewDebugData& GetSubstrateViewDebugData()
-	{
-		return SubstrateViewDebugData;
-	}
-
-	// FRenderResource interface.
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		HZBOcclusionTests.InitRHI(RHICmdList);
-	}
-
-	virtual void ReleaseRHI() override;
-
-	// FSceneViewStateInterface
-	RENDERER_API virtual void Destroy() override;
-
-	virtual FSceneViewState* GetConcreteViewState() override
-	{
-		return this;
-	}
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-	{
-		Collector.AddReferencedObjects(MIDPool);
-	}
-
-	// needed for GetReusableMID()
-	virtual void OnStartPostProcessing(FSceneView& CurrentView) override
-	{
-		check(IsInGameThread());
-
-		// Needs to be done once for all viewstates.  If multiple FSceneViews are sharing the same ViewState, this will cause problems.
-		// Sharing should be illegal right now though.
-		MIDUsedCount = 0;
-	}
-
-	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
-	virtual float GetPreExposure() const override
-	{
-		return PreExposure;
-	}
-
-	// Note: OnStartPostProcessing() needs to be called each frame for each view
-	virtual UMaterialInstanceDynamic* GetReusableMID(class UMaterialInterface* InSource) override
-	{		
-		check(IsInGameThread());
-		check(InSource);
-
-		// 0 or MID (MaterialInstanceDynamic) pointer
-		auto InputAsMID = Cast<UMaterialInstanceDynamic>(InSource);
-
-		// fixup MID parents as this is not allowed, take the next MIC or Material.
-		UMaterialInterface* ParentOfTheNewMID = InputAsMID ? ToRawPtr(InputAsMID->Parent) : InSource;
-
-		// this is not allowed and would cause an error later in the code
-		check(!ParentOfTheNewMID->IsA(UMaterialInstanceDynamic::StaticClass()));
-
-		UMaterialInstanceDynamic* NewMID = 0;
-
-		if(MIDUsedCount < (uint32)MIDPool.Num())
-		{
-			NewMID = MIDPool[MIDUsedCount];
-
-			if(NewMID->Parent != ParentOfTheNewMID)
-			{
-				// create a new one
-				// garbage collector will remove the old one
-				// this should not happen too often
-				NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
-				MIDPool[MIDUsedCount] = NewMID;
-			}
-
-			// reusing an existing object means we need to clear out the Vector and Scalar parameters
-			NewMID->ClearParameterValues();
-		}
-		else
-		{
-			NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
-			check(NewMID);
-
-			MIDPool.Add(NewMID);
-		}
-
-		if(InputAsMID)
-		{
-			// parent is an MID so we need to copy the MID Vector and Scalar parameters over
-			NewMID->CopyInterpParameters(InputAsMID);
-		}
-
-		check(!FApp::CanEverRender() || NewMID->GetRenderProxy());
-		MIDUsedCount++;
-		return NewMID;
-	}
-
-	virtual void ClearMIDPool(FStringView MidParentRootPath = {}) override
-	{
-		check(IsInGameThread());
-		if (MidParentRootPath.IsEmpty())
-		{
-			MIDPool.Empty();
-			return;
-		}
-
-		FNameBuilder PackagePath;
-		const int32 RemoveNum = Algo::RemoveIf(MIDPool, [&PackagePath, MidParentRootPath](UMaterialInstanceDynamic* MID) -> bool
-		{
-			if (MID->Parent)
-			{
-				MID->Parent->GetPackage()->GetFName().ToString(PackagePath);
-				return FStringView(PackagePath).StartsWith(MidParentRootPath);
-			}
-			return false;
-		});
-
-		MIDPool.SetNum(RemoveNum);
-	}
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	virtual const FViewMatrices* GetFrozenViewMatrices() const override
-	{
-		if (bIsFrozen && bIsFrozenViewMatricesCached)
-		{
-			return &CachedViewMatrices;
-		}
-		return nullptr;
-	}
-
-	virtual void ActivateFrozenViewMatrices(FSceneView& SceneView) override
-	{
-		auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
-		if (ViewState->bIsFrozen)
-		{
-			check(ViewState->bIsFrozenViewMatricesCached);
-
-			Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
-			ViewState->bIsFrozenViewMatricesCached = false;
-		}
-	}
-
-	virtual void RestoreUnfrozenViewMatrices(FSceneView& SceneView) override
-	{
-		auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
-		if (ViewState->bIsFrozen)
-		{
-			check(!ViewState->bIsFrozenViewMatricesCached);
-
-			Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
-			ViewState->bIsFrozenViewMatricesCached = true;
-		}
-	}
-#endif
-
-	virtual FTemporalLODState& GetTemporalLODState() override
-	{
-		return TemporalLODState;
-	}
-
-	virtual const FTemporalLODState& GetTemporalLODState() const override
-	{
-		return TemporalLODState;
-	}
-
-	float GetTemporalLODTransition() const override
-	{
-		return TemporalLODState.GetTemporalLODTransition(LastRenderTime);
-	}
-
-	uint32 GetViewKey() const override
-	{
-		return UniqueID;
-	}
-
-	uint32 GetShareOriginViewKey() const
-	{
-		return ShareOriginUniqueID;
-	}
-
-	uint32 GetOcclusionFrameCounter() const
-	{
-		return OcclusionFrameCounter;
-	}
-
-	virtual SIZE_T GetSizeBytes() const override;
-	uint64 GetGPUSizeBytes(bool bLogSizes = false) const;
-
-	virtual void SetSequencerState(ESequencerState InSequencerState) override
-	{
-		SequencerState = InSequencerState;
-	}
-
-	virtual ESequencerState GetSequencerState() override
-	{
-		return SequencerState;
-	}
-
-	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution) override;
-	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;
-	virtual bool HasLumenSceneData() const override;
-
-	struct FOcclusion
-	{
-		/** Information about visibility/occlusion states in past frames for individual primitives. */
-		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs> PrimitiveOcclusionHistorySet;
-
-		/** The last occlusion query of last frame to test in the following frame to block the GPU. */
-		TArray<FRHIRenderQuery*, TInlineAllocator<FOcclusionQueryHelpers::MaxBufferedOcclusionFrames> > LastOcclusionQueryArray;
-
-		/** The number of queries requested last frame. */
-		uint32 NumRequestedQueries = 0;
-	
-	} Occlusion;
-
-	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
-	virtual void SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
-};
+DECLARE_GPU_STAT_NAMED_EXTERN(ReflectionEnvironment, TEXT("Reflection Environment"));
 
 /** Rendering resource class that manages a cubemap array for reflections. */
 class FReflectionEnvironmentCubemapArray : public FRenderResource
@@ -1685,19 +297,13 @@ public:
 	}
 };
 
-struct FReflectionCaptureSortData
+// Subset of FReflectionCaptureSortData, to support separate sorting of the key by itself.
+struct FReflectionCaptureSortKey
 {
-	FDFVector3 Position;
-	FMatrix44f BoxTransform;
-	uint32 Guid;
-	int32 CubemapIndex;
+	FXxHash64 Guid;
 	float Radius;
-	FVector4f CaptureProperties;
-	FVector4f BoxScales;
-	FVector4f CaptureOffsetAndAverageBrightness;
-	FReflectionCaptureProxy* CaptureProxy;
 
-	bool operator < (const FReflectionCaptureSortData& Other) const
+	bool operator<(const FReflectionCaptureSortKey& Other) const
 	{
 		if (Radius != Other.Radius)
 		{
@@ -1708,6 +314,22 @@ struct FReflectionCaptureSortData
 			return Guid < Other.Guid;
 		}
 	}
+
+	bool operator!=(const FReflectionCaptureSortKey& Other) const
+	{
+		return Guid != Other.Guid || Radius != Other.Radius;
+	}
+};
+
+struct FReflectionCaptureSortData : FReflectionCaptureSortKey
+{
+	FDFVector3 Position;
+	FMatrix44f BoxTransform;
+	int32 CubemapIndex;
+	FVector4f CaptureProperties;
+	FVector4f BoxScales;
+	FVector4f CaptureOffsetAndAverageBrightness;
+	FReflectionCaptureProxy* CaptureProxy;
 };
 
 
@@ -1753,6 +375,24 @@ protected:
 	TMap<FGuid, FReflectionCaptureCacheEntry> CaptureData;
 };
 
+struct FReflectionEnvironmentCachedShadow
+{
+	uint32 X;
+	uint32 Y;
+	FVector4 Position;
+	FMatrix WorldToLight;
+	FMatrix LightToWorld;
+};
+
+struct FReflectionEnvironmentCachedShadowAtlas
+{
+	TRefCountPtr<IPooledRenderTarget> AtlasRenderTarget;
+	FIntPoint AtlasSize = { 0, 0 };
+	uint32 TimesliceAtlasFrame = 0;
+	bool TimesliceAtlasFailed = false;							// Set to true if a valid shadow in the atlas couldn't be found
+	TArray<FReflectionEnvironmentCachedShadow> Shadows;
+};
+
 /** Scene state used to manage the reflection environment feature. */
 class FReflectionEnvironmentSceneData
 {
@@ -1795,6 +435,30 @@ public:
 	TUniformBufferRef<FReflectionCaptureShaderData> ReflectionCaptureUniformBuffer;
 	TUniformBufferRef<FMobileReflectionCaptureShaderData> MobileReflectionCaptureUniformBuffer;
 
+	/**
+	 * As a mobile renderer optimization, when reflection captures change, we need to selectively update only primitives that are affected by the
+	 * change.  Previously, a full primitive scene info and subsequent mesh draw command invalidation would occur for every static mesh, on any
+	 * type of reflection capture edit.  This can drop the frame rate to low single digits depending on the complexity of scene loaded, and make
+	 * dragging or slider adjusting values impossible.
+	 *
+	 * The cases where static meshes need to be updated on reflection capture changes for mobile are threefold.  First, a uniform buffer is referenced
+	 * by static mesh draw calls, which contains a pointer to the texture for reflection captures that have a user defined texture, and settings for
+	 * intensity and blending.  The proxy and its uniform buffer are recreated whenever a reflection capture is modified, and references need to be
+	 * updated to the new uniform buffer.  Second, a reflection capture index, into the sorted reflection capture array, is stored on each primitive.
+	 * The sort order can change if the capture is resized to a point where its radius changes relative to another capture, as radius is part of the
+	 * sort key.  Finally, a change to the size or transform of a capture can cause it to intersect or no longer intersect a given primitive.
+	 *
+	 * Any static mesh that references, or previously referenced, a changed reflection capture needs to be updated.  A flag on the primitive
+	 * scene proxy tracks whether its cached reflection capture has been modified.  Note that any property edit besides a transform will remove and
+	 * recreate the render proxy, so we can just handle property changes in "remove".  Transform changes only matter for cases where a capture is newly
+	 * or no longer intersected, which is detected in the call to CacheReflectionCaptures, which is run on all primitives regardless of their flags.
+	 *
+	 * Handling sort order changes is done by caching the previous sort order keys during a change, so it can be compared with the current sort order.
+	 * On a sort order change, all primitives referencing ANY capture need to be updated, since their indices may have changed, even if they are not
+	 * the specifically edited reflection capture.
+	 */
+	TArray<FReflectionCaptureSortKey> PreChangeSortOrder;
+
 	/** 
 	 * Game thread list of reflection components that have been allocated in the cubemap array. 
 	 * These are not necessarily all visible or being rendered, but their scene state is stored in the cubemap array.
@@ -1808,6 +472,16 @@ public:
 	int32 ReflectionCaptureSizeGameThread;
 	int32 DesiredReflectionCaptureSizeGameThread;
 
+	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
+	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
+
+	/** Data for timesliced runtime reflection captures */
+	UReflectionCaptureComponent* RuntimeCaptureTimesliceComponent;			/** Current component being timesliced (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_RT;								/** Mirror of above (render thread) */
+	TRefCountPtr<IPooledRenderTarget> RuntimeCaptureTarget;					/** Cached render target storing cube map faces (render thread) */
+	FReflectionEnvironmentCachedShadowAtlas RuntimeCaptureShadows;			/** Cached shadow maps shared for all cube map faces (render thread) */
+
 	FReflectionEnvironmentSceneData(ERHIFeatureLevel::Type InFeatureLevel) :
 		bRegisteredReflectionCapturesHasChanged(true),
 		bSkylightHasChanged(false),
@@ -1815,7 +489,10 @@ public:
 		CubemapArray(InFeatureLevel),
 		MaxAllocatedReflectionCubemapsGameThread(0),
 		ReflectionCaptureSizeGameThread(0),
-		DesiredReflectionCaptureSizeGameThread(0)
+		DesiredReflectionCaptureSizeGameThread(0),
+		RuntimeCaptureTimesliceComponent(nullptr),
+		RuntimeCaptureTimesliceFaceCount_GT(0),
+		RuntimeCaptureTimesliceFaceCount_RT(0)
 	{}
 
 	/** Set Data necessary to determine if GPU resources will need future updates */
@@ -1828,13 +505,19 @@ public:
 
 	/** Resets the structure to empty, useful if you want to shrink the allocation. */
 	void Reset(FScene* Scene);
+
+	/** Mark reflection captures as changed, also initializing PreChangeSortOrder. */
+	void SetRegisteredReflectionCapturesHasChanged();
 };
 
 /** Scene state used to manage hair strands. */
 class FHairStrandsSceneData
 {
 public:
-	TArray<FHairStrandsInstance*> RegisteredProxies;
+	// Ref-counted to guarantee instances stay alive while registered in the scene,
+	// preventing use-after-free when the game thread destroys groom components
+	// while the render thread is still accessing instances (e.g., during Sequencer scrubbing).
+	TArray<TRefCountPtr<FHairStrandsInstance>> RegisteredProxies;
 	FHairTransientResources* TransientResources = nullptr;
 };
 
@@ -2561,6 +1244,24 @@ public:
 	}
 
 	/** 
+	 * Looks up the PreviousLocalToWorld state for the given component.  
+	 * Returns null if none is found (the primitive has never been moved). 
+	 */
+	const FMatrix* RESTRICT GetComponentPreviousLocalToWorld(FPrimitiveComponentId PrimitiveComponentId) const
+	{
+		const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
+
+		if (VelocityData && VelocityData->PrimitiveSceneInfo)
+		{
+			check(VelocityData->bPreviousLocalToWorldValid);
+			VelocityData->LastFrameUsed = InternalFrameIndex;
+			return &VelocityData->PreviousLocalToWorld;
+		}
+
+		return nullptr;
+	}
+
+	/** 
 	 * Updates a primitives current LocalToWorld state.
 	 */
 	void UpdateTransform(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
@@ -2687,48 +1388,6 @@ private:
 	/** Recursive state updates */
 	void ApplyNodeFadingToChildren(FSceneViewState* ViewState, FLODSceneNode& Node, FHLODSceneNodeVisibilityState& NodeVisibility, const bool bIsFading, const bool bIsFadingOut);
 	void HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& Node);
-};
-
-// Enable the DEBUG_CSM_CACHING to make the debugging CSM caching with RenderDoc more easier
-#define DEBUG_CSM_CACHING 0
-
-class FCachedShadowMapData
-{
-public:
-	FWholeSceneProjectedShadowInitializer Initializer;
-	FShadowMapRenderTargetsRefCounted ShadowMap;
-	float LastUsedTime;
-	bool bCachedShadowMapHasPrimitives;
-	bool bCachedShadowMapHasNaniteGeometry;
-
-	/**
-	 * The static meshes cast shadow on this cached csm
-	 */
-	TBitArray<> StaticShadowSubjectPersistentPrimitiveIdMap;
-
-	FIntPoint ShadowBufferResolution;
-	FVector PreShadowTranslation;
-	float MaxSubjectZ;
-	float MinSubjectZ;
-
-	/**
-	* The extra static meshes cast shadow in last frame, if it exceeds the r.Shadow.MaxCSMScrollingStaticShadowSubjects, the cached csm should be rebuilt.
-	*/
-	int32 LastFrameExtraStaticShadowSubjects;
-
-	void InvalidateCachedShadow()
-	{
-		ShadowMap.Release();
-
-		StaticShadowSubjectPersistentPrimitiveIdMap.SetRange(0, StaticShadowSubjectPersistentPrimitiveIdMap.Num(), false);
-	}
-
-	FCachedShadowMapData(const FWholeSceneProjectedShadowInitializer& InInitializer, float InLastUsedTime) :
-		Initializer(InInitializer),
-		LastUsedTime(InLastUsedTime),
-		bCachedShadowMapHasPrimitives(true),
-		bCachedShadowMapHasNaniteGeometry(false)
-	{}
 };
 
 #if WITH_EDITOR
@@ -2867,12 +1526,12 @@ struct FUpdateLightColorParameters: public FSceneLightInfoUpdates::TPayloadBase<
 struct FLightSceneChangeSet
 {
 	// IDs of all lights before they were removed, IDs in this array may not be valid at all times when the change-set is used (depends on whether the callback site is before or after the given lights are removed from the scene).
-	TConstArrayView<int32> RemovedLightIds;
+	TConstArrayView<FLightSceneId> RemovedLightIds;
 	// IDs of all lights added to the scene, only available after all lights are added to the scene, may contain the same ID's as removed, as they may be reused.
-	TConstArrayView<int32> AddedLightIds;
+	TConstArrayView<FLightSceneId> AddedLightIds;
 	FSceneLightInfoUpdates& SceneLightInfoUpdates;
 	// Bit-array of at least size PreUpdateMaxIndex, with a bit set for each removed light
-	const TBitArray<SceneRenderingAllocator>& RemovedLightsMask;
+	const FSceneRendererLightBitArray& RemovedLightsMask;
 	int32 PreUpdateMaxIndex = 0;
 	int32 PostUpdateMaxIndex = 0;
 };
@@ -2881,8 +1540,10 @@ struct FViewSceneChangeSet
 {
 	TArray<FPersistentViewId, SceneRenderingAllocator> AddedViewIds;
 	TArray<FPersistentViewId> RemovedViewIds;
+	FGameTime CurrentTime;
 	bool bIsRequiresDebugMaterialChanged = false;
 };
+
 
 /** 
  * Renderer scene which is private to the renderer module.
@@ -2983,6 +1644,8 @@ public:
 	TScenePrimitiveArray<FBoxSphereBounds> PrimitiveOcclusionBounds;
 	/** Packed array of primitive components associated with the primitive. */
 	TArray<FPrimitiveComponentId> PrimitiveComponentIds;
+	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
+	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
@@ -2991,14 +1654,12 @@ public:
 	{
 		bool bDrawInGame : 1;
 		bool bRayTracingFarField : 1;
-		bool bCastHiddenShadow : 1;
-		bool bAffectIndirectLightingWhileHidden : 1;
+		bool bRetainWhileHidden : 1;
 		bool bIsVisibleInSceneCaptures : 1;
 		bool bIsVisibleInSceneCapturesOnly : 1;
-		bool bUsesLightingChannels : 1;
+		uint8 LightingChannelMask : 3;
 		bool bCachedRaytracingDataDirty : 1 = true;
-		ERayTracingProxyType ProxyGeometryType;
-		Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
+		ERayTracingProxyType ProxyGeometryType : 7;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};
 	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
@@ -3049,14 +1710,13 @@ public:
 	TArray<FTypeOffsetTableEntry> TypeOffsetTable;
 
 	/** The lights in the scene. */
-	using FLightSceneInfoCompactSparseArray = TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>;
-	FLightSceneInfoCompactSparseArray Lights;
+	FSceneLightInfoArray Lights;
 
 	/** 
 	 * Lights in the scene which are invisible, but still needed by the editor for previewing. 
 	 * Lights in this array cannot be in the Lights array.  They also are not fully set up, as AddLightSceneInfo_RenderThread is not called for them.
 	 */
-	FLightSceneInfoCompactSparseArray InvisibleLights;
+	FSceneLightInfoArray InvisibleLights;
 
 	/** Shadow casting lights that couldn't get a shadowmap channel assigned and therefore won't have valid dynamic shadows, forward renderer only. */
 	TArray<FString> OverflowingDynamicShadowedLights;
@@ -3211,6 +1871,8 @@ public:
 	// Last valid RTPSO is saved, so it could be used as fallback in future frames if background PSO compilation is enabled.
 	// This RTPSO can be used only if the only difference from previous PSO is the material hit shaders.
 	FRayTracingPipelineStateSignature LastRayTracingMaterialPipelineSignature;
+
+    bool bLastFrameUsedFallback = false;
 	
 	/** SBT object to be used with hardware ray tracing */
 	FRayTracingShaderBindingTable RayTracingSBT;
@@ -3251,9 +1913,6 @@ public:
 	/** Maps regular landscape component IDs to their Nanite proxies. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> LandscapeToNaniteProxyMap;
 
-	/** Map from light id to the cached shadowmap data for that light. */
-	TMap<int32, TArray<FCachedShadowMapData>> CachedShadowMaps;
-	
 	/** Atlas HZB textures from the previous render. */
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasHZBs;
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasCompleteHZBs;
@@ -3313,7 +1972,7 @@ public:
 	/** An octree containing the shadow-casting local lights in the scene. */
 	FSceneLightOctree LocalShadowCastingLightOctree;
 	/** An array containing IDs of shadow-casting directional lights in the scene. */
-	TArray<int32> DirectionalShadowCastingLightIDs;
+	TArray<FLightSceneId> DirectionalShadowCastingLightIDs;
 
 	/** An octree containing the primitives in the scene. */
 	FScenePrimitiveOctree PrimitiveOctree;
@@ -3478,6 +2137,7 @@ public:
 	virtual void InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason = PathTracing::EInvalidateReason::Uncategorized) override;
 	virtual void InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component) override;
 	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& bOutputVelocity) const override;
+	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const override;
 	virtual void UpdateLightTransform(ULightComponent* Light) override;
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override;
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override;
@@ -3514,6 +2174,7 @@ public:
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
+	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override;
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;
@@ -3548,6 +2209,7 @@ public:
 	FVirtualShadowMapArrayCacheManager* GetVirtualShadowMapCache();
 
 	FLumenSceneData* FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const;
+	static uint32 GetShareOriginViewKey(const FSceneViewState& View);
 	inline FLumenSceneData* GetLumenSceneData(const FViewInfo& View) const
 	{
 		if (View.ViewLumenSceneData)
@@ -3556,7 +2218,7 @@ public:
 		}
 		else
 		{
-			return FindLumenSceneData(View.ViewState ? View.ViewState->GetShareOriginViewKey() : 0, View.GPUMask.GetFirstIndex());
+			return FindLumenSceneData(View.ViewState ? GetShareOriginViewKey(*View.ViewState) : 0, View.GPUMask.GetFirstIndex());
 		}
 	}
 	inline FLumenSceneData* GetLumenSceneData(const FSceneView& View) const
@@ -3568,7 +2230,7 @@ public:
 		}
 		else
 		{
-			return FindLumenSceneData(View.State ? ((const FSceneViewState*)View.State)->GetShareOriginViewKey() : 0, View.GPUMask.GetFirstIndex());
+			return FindLumenSceneData(View.State ? GetShareOriginViewKey(*(const FSceneViewState*)View.State) : 0, View.GPUMask.GetFirstIndex());
 		}
 	}
 
@@ -3585,7 +2247,6 @@ public:
 		
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) override;
 
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override;
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override;
 
 	bool HasSkyAtmosphere() const
@@ -3602,6 +2263,26 @@ public:
 		// If the second light is not null then we enable the second light.
 		// We do not do any light1 to light0 remapping if light0 is null.
 		return AtmosphereLights[1] != nullptr;
+	}
+
+	bool IsSecondAtmosphereLightEnabledForCloud()
+	{
+		if (IsSecondAtmosphereLightEnabled())
+		{
+			// Check the scattering scale of the second light to make sure it can contribute to the clouds before enabling it, as the second atmosphere light is an expensive feature.
+			FLightSceneInfo* AtmosphericLight1Info = AtmosphereLights[1];
+			FLightSceneProxy* AtmosphericLight1 = AtmosphericLight1Info ? AtmosphericLight1Info->Proxy : nullptr;
+			if (AtmosphericLight1)
+			{
+				FLinearColor ColorScale = AtmosphericLight1->GetCloudScatteredLuminanceScale();
+				if (ColorScale.R <= 0.0f && ColorScale.G <= 0.0f && ColorScale.B <= 0.0f)
+				{
+					return false;
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// Reset all the light to default state "not being affected by atmosphere". Should only be called from render side.
@@ -3621,9 +2302,6 @@ public:
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const FPrecomputedVisibilityHandler* InPrecomputedVisibilityHandler) override;
 
-	/** Updates all static draw lists. */
-	virtual void UpdateStaticDrawLists() override;
-
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy) override;
 
@@ -3642,10 +2320,6 @@ public:
 	const class FPlanarReflectionSceneProxy* FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const;
 
 	const class FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
-
-	void FindClosestReflectionCaptures(FVector Position, const FReflectionCaptureProxy* (&SortedByDistanceOUT)[FPrimitiveSceneInfo::MaxCachedReflectionCaptureProxies]) const;
-
-	int64 GetCachedWholeSceneShadowMapsSize() const;
 
 	/**
 	 * Get the default base pass depth stencil access
@@ -3780,38 +2454,6 @@ public:
 	virtual void IncrementFrameNumber() override;
 
 	void DumpMeshDrawCommandMemoryStats();
-
-	FORCEINLINE TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(int32 LightID)
-	{
-		return CachedShadowMaps.Find(LightID);
-	}
-
-	FORCEINLINE FCachedShadowMapData& GetCachedShadowMapDataRef(int32 LightID, int32 ShadowMapIndex = 0)
-	{
-		TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return CachedShadowMapDatas[ShadowMapIndex];
-	}
-
-	FORCEINLINE const FCachedShadowMapData& GetCachedShadowMapDataRef(int32 LightID, int32 ShadowMapIndex = 0) const
-	{
-		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return CachedShadowMapDatas[ShadowMapIndex];
-	}
-
-	FORCEINLINE const FCachedShadowMapData* GetCachedShadowMapData(int32 LightID, int32 ShadowMapIndex = 0) const
-	{
-		const TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(LightID);
-
-		checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
-
-		return &CachedShadowMapDatas[ShadowMapIndex];
-	}
 
 	/**
 	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::PersistentIndex.
@@ -3953,6 +2595,9 @@ public:
      /** Update the DrawnInGame and the DrawnInEditor flags on the provided scene proxies */
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override;
 
+	/** Swaps cached shadow state for a timesliced runtime reflection capture, to avoid artifacts if the shadow is moving during the timeslice. */
+	void SwapMobileReflectionCaptureCachedShadowState();
+
 protected:
 
 private:
@@ -4020,7 +2665,7 @@ private:
 	 */
 	void RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
 
-	void UpdateLightTransform_RenderThread(int32 LightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
+	void UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
 
 	/** 
 	* Updates the contents of the given reflection capture by rendering the scene. 
@@ -4030,9 +2675,6 @@ private:
 
 	/** Updates the contents of all reflection captures in the scene.  Must be called from the game thread. */
 	void UpdateAllReflectionCaptures(const TCHAR* CaptureReason, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
-
-	/** Updates all static draw lists. */
-	void UpdateStaticDrawLists_RenderThread(FRHICommandListImmediate& RHICmdList);
 
 	/**
 	 * Shifts scene data by provided delta
@@ -4059,11 +2701,6 @@ private:
 
 	template <typename UpdatePayloadType>
 	void UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload);
-
-	/**
-	 * Update tracked scene state for cached CSM shadows
-	 */
-	void UpdateCachedShadowState(const FScenePreUpdateChangeSet &ScenePreUpdateChangeSet, const FScenePostUpdateChangeSet &ScenePostUpdateChangeSet);
 
 	FString FullWorldName;
 #if RHI_RAYTRACING

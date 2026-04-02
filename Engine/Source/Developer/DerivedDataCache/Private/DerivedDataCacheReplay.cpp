@@ -56,7 +56,7 @@ private:
 		{
 			TStringBuilder<1024> Json;
 			CompactBinaryToCompactJson(Batch.Save().AsObject(), Json);
-			UE_LOGF(LogDerivedDataCache, Verbose, "Replay: %ls", *Json);
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("Replay: %s"), *Json);
 		}
 
 		Writer->SerializeBatch(Batch);
@@ -103,11 +103,6 @@ public:
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
 	{
 		InnerCache->LegacyStats(OutNode);
-	}
-
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final
-	{
-		return InnerCache->LegacyDebugOptions(Options);
 	}
 
 	void SetReader(FCacheReplayReader&& Reader)
@@ -374,15 +369,15 @@ void FCacheStoreReplay::MergeWorkerReplays()
 		WorkerReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
 		if (Worker.Value)
 		{
-			UE_LOGF(LogDerivedDataCache, Warning,
-				"Replay: Skipped replay file '%ls' because its worker has not detached.", *WorkerReplayPath);
+			UE_LOG(LogDerivedDataCache, Warning,
+				TEXT("Replay: Skipped replay file '%s' because its worker has not detached."), *WorkerReplayPath);
 			continue;
 		}
 		if (ReadReplayFromFile(ForwardReplay, *WorkerReplayPath))
 		{
 			IFileManager::Get().Delete(*WorkerReplayPath);
-			UE_LOGF(LogDerivedDataCache, Display,
-				"Replay: Merged replay file '%ls' from a worker process.", *WorkerReplayPath);
+			UE_LOG(LogDerivedDataCache, Display,
+				TEXT("Replay: Merged replay file '%s' from a worker process."), *WorkerReplayPath);
 		}
 	}
 }
@@ -871,7 +866,7 @@ public:
 	{
 		if (--State.DispatchScope == 0)
 		{
-			UE_LOGF(LogDerivedDataCache, Display, "Replay: Dispatched %d requests in %.3lf seconds.",
+			UE_LOG(LogDerivedDataCache, Display, TEXT("Replay: Dispatched %d requests in %.3lf seconds."),
 				State.DispatchCount - StartDispatchCount, FPlatformTime::Seconds() - StartTime);
 		}
 	}
@@ -919,7 +914,7 @@ bool FCacheReplayReader::FState::SerializeBatch(FCbObjectView Batch)
 		{
 			TStringBuilder<1024> Text;
 			CompactBinaryToCompactJson(Batch, Text);
-			UE_LOGF(LogDerivedDataCache, Verbose, "Replay: %ls", *Text);
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("Replay: %s"), *Text);
 		}
 	}
 
@@ -1099,31 +1094,30 @@ static FCacheMethodFilter ParseReplayMethodFilter(const TCHAR* const CommandLine
 
 static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
 {
-	const bool bDefaultMatch = String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE;
+	const bool bDefaultMatch =
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE &&
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayKeys="), ESearchCase::IgnoreCase) == INDEX_NONE;
 	float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
 	FParse::Value(CommandLine, TEXT("-DDC-ReplayRate="), DefaultRate);
 
-	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), DefaultRate);
+	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), TEXT("-DDC-ReplayKeys="), DefaultRate);
 
-	if (KeyFilter)
+	uint32 Salt;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
 	{
-		uint32 Salt;
-		if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
+		if (Salt == 0)
 		{
-			if (Salt == 0)
-			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"Replay: Ignoring salt of 0. The salt must be a positive integer.");
-			}
-			else
-			{
-				KeyFilter.SetSalt(Salt);
-			}
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Replay: Ignoring salt of 0. The salt must be a positive integer.");
 		}
-
-		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
-			"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
+		else
+		{
+			KeyFilter.SetSalt(Salt);
+		}
 	}
+
+	UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+		"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
 
 	return KeyFilter;
 }
@@ -1200,7 +1194,7 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 			FString ReplayLoadPath;
 			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
 			{
-				UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
+				UE_LOG(LogDerivedDataCache, Display, TEXT("Replay: Loading cache replay from '%s'"), *ReplayLoadPath);
 				Reader.ReadFromFileAsync(*ReplayLoadPath, Owner);
 			}
 		}

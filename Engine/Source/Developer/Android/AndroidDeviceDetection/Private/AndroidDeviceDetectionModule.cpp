@@ -967,11 +967,11 @@ public:
 				if (!FileReader)
 				{
 					FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.bash_profile" stringByExpandingTildeInPath]));
-					UE_LOGF(LogCore, Warning, ".zshrc is missing. Falling back to .bash_profile.");
+					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bash_profile."));
 				}
 				else
 				{
-					UE_LOGF(LogCore, Warning, ".zshrc is missing. Falling back to .bashrc.");
+					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bashrc."));
 				}
 			}
 #endif
@@ -1122,7 +1122,7 @@ public:
 			// OpenGL ES 2.0 devices are no longer supported.
 			if (!bOpenGL3x)
 			{
-				UE_LOGF(LogCore, Warning, "Cannot export device info, a minimum of OpenGL ES 3 is required.");
+				UE_LOG(LogCore, Warning, TEXT("Cannot export device info, a minimum of OpenGL ES 3 is required."));
 				return;
 			}
 		} // FScopeLock ExportLock released

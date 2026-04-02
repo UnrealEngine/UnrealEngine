@@ -11,72 +11,126 @@
 #include "BuildPatchUtil.h"
 #include "BuildPatchMergeManifests.h"
 
-DECLARE_LOG_CATEGORY_CLASS(LogOptimisedDelta, Log, All);
+#include <atomic>
+
+DECLARE_LOG_CATEGORY_EXTERN(LogOptimisedDelta, Log, All);
+DEFINE_LOG_CATEGORY(LogOptimisedDelta);
 
 namespace ConfigHelpers
 {
-	int32 LoadDeltaRetries(int32 Min)
+	int32 LoadRetries(const int32 Min, const FString& PreferenceName)
 	{
-		int32 DeltaRetries = 6;
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("DeltaRetries"), DeltaRetries, GEngineIni);
+		int32 DeltaRetries = 5;
+		GConfig->GetInt(TEXT("Portal.BuildPatch"), *PreferenceName, DeltaRetries, GEngineIni);
 		DeltaRetries = FMath::Clamp<int32>(DeltaRetries, Min, 1000);
 		return DeltaRetries;
+	}
+
+	int32 LoadDeltaRetries(const int32 Min)
+	{
+		return LoadRetries(Min, TEXT("DeltaRetries"));
+	}
+
+	int32 LoadDeltaUriRetries(const int32 Min)
+	{
+		return LoadRetries(Min, TEXT("DeltaUriRetries"));
 	}
 }
 
 namespace BuildPatchServices
 {
-	class FOptimisedDelta
-		: public IOptimisedDelta
+	template<typename ResultType>
+	class TAbortablePromise
 	{
 	public:
-		FOptimisedDelta(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies&& Dependencies);
+		TAbortablePromise() = default;
+		~TAbortablePromise()
+		{
+			Abort();
+		}
+
+		void Abort()
+		{
+			if (!bSetValue)
+			{
+				SetValue(MakeShared<ResultType, ESPMode::ThreadSafe>(MakeError(UserCancelErrorCodes::UserRequested)));
+			}
+		}
+
+		TFuture<TSharedPtr<ResultType, ESPMode::ThreadSafe>> GetFuture()
+		{
+			return Promise.GetFuture();
+		}
+
+		void SetValue(TSharedPtr<ResultType, ESPMode::ThreadSafe> Result)
+		{
+			bSetValue = true;
+			Promise.SetValue(MoveTemp(Result));
+		}
+
+	private:
+		std::atomic<bool> bSetValue{ false };
+		TPromise<TSharedPtr<ResultType, ESPMode::ThreadSafe>> Promise;
+	};
+
+	class FOptimisedDelta :
+		public IOptimisedDelta,
+		public TSharedFromThis<FOptimisedDelta>
+	{
+	public:
+		FOptimisedDelta(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies Dependencies);
 
 		// IOptimisedDelta interface begin.
 		virtual const IOptimisedDelta::FResultValueOrError& GetResult() const override;
 		virtual int32 GetMetaDownloadSize() const override;
+		virtual bool IsReady() const override;
+		int32 GetDownloadResponseCode() const override;
 		// IOptimisedDelta interface end.
+
+		void Initialize();
 
 	private:
 		bool RequiresChunkDownload();
 		void OnDownloadComplete(int32 RequestId, const FDownloadRef& Download);
 		bool ShouldRetry(const FDownloadRef& Download);
+		void RequestDeltaFileUri();
+		void DeltaUriCompletionDelegate(bool bSuccessful, const FString& DeltaUri, bool bNeedRetry);
 		void SetResult(const FBuildPatchAppManifestPtr& ResultManifest);
 		void SetFailedDownload();
 
 	private:
 		const FOptimisedDeltaConfiguration Configuration;
-		IDownloadService* const DownloadService;
+		const FOptimisedDeltaDependencies Dependencies;
 		const FString RelativeDeltaFilePath;
 		const int32 DeltaRetries;
-		TUniqueFunction<void(const IOptimisedDelta::FResultValueOrError&)> OnComplete;
-		EDeltaPolicy DeltaPolicy;
-		int32 CloudDirIdx;
-		int32 RetryCount;
+		const int32 DeltaUriRetries;
+		EDeltaPolicy DeltaPolicy = Configuration.DeltaPolicy;
+		int32 CloudDirIdx = 0;
+		int32 RetryCount = 0;
+		int32 DeltaUriRetryCount = 0;
 		FDownloadProgressDelegate ChunkDeltaProgress;
 		FDownloadCompleteDelegate ChunkDeltaComplete;
+		// We use TAbortablePromise in the case when we destroy the object before actual delta is received
 		// TPromise and TFuture are restricted to types that are copyable, assignable, and default constructible. Value should not be exposed.
-		TPromise<TSharedPtr<FResultValueOrError>> ChunkDeltaPromise;
-		TFuture<TSharedPtr<FResultValueOrError>> ChunkDeltaFuture;
-		FThreadSafeCounter DownloadedBytes;
-		const TCHAR* ErrorCode;
+		TAbortablePromise<IOptimisedDelta::FResultValueOrError> ChunkDeltaPromise;
+		TFuture<TSharedPtr<FResultValueOrError, ESPMode::ThreadSafe>> ChunkDeltaFuture{ ChunkDeltaPromise.GetFuture() };
+		FThreadSafeCounter DownloadedBytes = 0;
+		const TCHAR* ErrorCode = nullptr;
+		int32 DownloadResponseCode = 0;
 	};
 
-	FOptimisedDelta::FOptimisedDelta(const FOptimisedDeltaConfiguration& InConfiguration, FOptimisedDeltaDependencies&& InDependencies)
+	FOptimisedDelta::FOptimisedDelta(const FOptimisedDeltaConfiguration& InConfiguration, FOptimisedDeltaDependencies InDependencies)
 		: Configuration(InConfiguration)
-		, DownloadService(InDependencies.DownloadService)
+		, Dependencies(MoveTemp(InDependencies))
 		, RelativeDeltaFilePath(Configuration.SourceManifest.IsValid() ? FBuildPatchUtils::GetChunkDeltaFilename(*Configuration.SourceManifest.Get(), Configuration.DestinationManifest.Get(), Configuration.DeltaFilenameTrailer) : TEXT(""))
-		, DeltaRetries(ConfigHelpers::LoadDeltaRetries(Configuration.CloudDirectories.Num()))
-		, OnComplete(MoveTemp(InDependencies.OnComplete))
-		, DeltaPolicy(Configuration.DeltaPolicy)
-		, CloudDirIdx(0)
-		, RetryCount(0)
-		, ChunkDeltaComplete(FDownloadCompleteDelegate::CreateRaw(this, &FOptimisedDelta::OnDownloadComplete))
-		, ChunkDeltaPromise()
-		, ChunkDeltaFuture(ChunkDeltaPromise.GetFuture())
-		, DownloadedBytes(0)
-		, ErrorCode(nullptr)
+		, DeltaRetries(ConfigHelpers::LoadDeltaRetries(Configuration.RetriesNumber))
+		, DeltaUriRetries(ConfigHelpers::LoadDeltaUriRetries(Configuration.RetriesNumber))
+	{}
+
+	void FOptimisedDelta::Initialize()
 	{
+		ChunkDeltaComplete = FDownloadCompleteDelegate::CreateSP(this, &FOptimisedDelta::OnDownloadComplete);
+
 		// There are some conditions in which we do not use a delta.
 		const bool bNoSourceManifest = Configuration.SourceManifest.IsValid() == false;
 		const bool bNotPatching = Configuration.InstallMode == EInstallMode::PrereqOnly;
@@ -89,8 +143,8 @@ namespace BuildPatchServices
 		// Kick off the request if we should be.
 		if (DeltaPolicy != EDeltaPolicy::Skip)
 		{
-			UE_LOGF(LogOptimisedDelta, Display, "Requesting optimised delta file %ls", *(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath));
-			DownloadService->RequestFile(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath, ChunkDeltaComplete, ChunkDeltaProgress);
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Requesting optimised delta file %s"), *RelativeDeltaFilePath);
+			RequestDeltaFileUri();
 		}
 		// Otherwise we provide the standard destination manifest.
 		else
@@ -101,7 +155,7 @@ namespace BuildPatchServices
 
 	const IOptimisedDelta::FResultValueOrError& FOptimisedDelta::GetResult() const
 	{
-		TSharedPtr<FResultValueOrError> Result = ChunkDeltaFuture.Get();
+		TSharedPtr<FResultValueOrError, ESPMode::ThreadSafe> Result = ChunkDeltaFuture.Get();
 		// Result should never be set nullptr.
 		check(Result.IsValid());
 		return *Result;
@@ -111,6 +165,11 @@ namespace BuildPatchServices
 	{
 		ChunkDeltaFuture.Wait();
 		return DownloadedBytes.GetValue();
+	}
+
+	bool FOptimisedDelta::IsReady() const
+	{
+		return ChunkDeltaFuture.IsReady();
 	}
 
 	bool FOptimisedDelta::RequiresChunkDownload()
@@ -123,7 +182,7 @@ namespace BuildPatchServices
 				const FFileManifest* OldFile = Configuration.SourceManifest->GetFileManifest(DestinationFile);
 				const FFileManifest* NewFile = Configuration.DestinationManifest->GetFileManifest(DestinationFile);
 				// Different hash means different file, missing OldFile means added file.
-				if (!OldFile || OldFile->FileHash != NewFile->FileHash)
+				if (!OldFile || OldFile->SHA1Hash != NewFile->SHA1Hash)
 				{
 					return true;
 				}
@@ -137,98 +196,118 @@ namespace BuildPatchServices
 
 	void FOptimisedDelta::OnDownloadComplete(int32 RequestId, const FDownloadRef& Download)
 	{
-		UE_LOGF(LogOptimisedDelta, Log, "Download complete for %ls, launching comlpletion task", *RelativeDeltaFilePath);
-
-		// Kick a task to finish this so as not to block the callback thread
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, RequestId, Download] 
+		DownloadResponseCode = Download->GetResponseCode();		// Store for analytics.
+		if (Download->ResponseSuccessful())
 		{
-			if (Download->ResponseSuccessful())
+			// Perform a merge with current manifest so that the delta can support missing out unnecessary information.
+			FBuildPatchAppManifestPtr NewManifest;
+			FBuildPatchAppManifestRef DeltaManifest = MakeShareable(new FBuildPatchAppManifest());
+			if (DeltaManifest->DeserializeFromData(Download->GetData()))
 			{
-				// Perform a merge with current manifest so that the delta can support missing out unnecessary information.
-				FBuildPatchAppManifestPtr NewManifest;
-				FBuildPatchAppManifestRef DeltaManifest = MakeShareable(new FBuildPatchAppManifest());
-				if (DeltaManifest->DeserializeFromData(Download->GetData()))
+				// Verify each file received matches what we expect.
+				TSet<FString> DeltaFilenameList;
+				DeltaManifest->GetFileList(DeltaFilenameList);
+				bool bDeltaAccepted = true;
+				for (const FString& DeltaFilename : DeltaFilenameList)
 				{
-					// Verify each file received matches what we expect.
-					TSet<FString> DeltaFilenameList;
-					DeltaManifest->GetFileList(DeltaFilenameList);
-					bool bDeltaAccepted = true;
-					for (const FString& DeltaFilename : DeltaFilenameList)
+					const FFileManifest* OriginalFileManifest = Configuration.DestinationManifest->GetFileManifest(DeltaFilename);
+					const FFileManifest* DeltaFileManifest = DeltaManifest->GetFileManifest(DeltaFilename);
+					if (OriginalFileManifest != nullptr && DeltaFileManifest != nullptr)
 					{
-						const FFileManifest* OriginalFileManifest = Configuration.DestinationManifest->GetFileManifest(DeltaFilename);
-						const FFileManifest* DeltaFileManifest = DeltaManifest->GetFileManifest(DeltaFilename);
-						if (OriginalFileManifest != nullptr && DeltaFileManifest != nullptr)
+						FSHAHash OriginalFileHash;
+						FSHAHash DeltaFileHash;
+						Configuration.DestinationManifest->GetFileHash(DeltaFilename, OriginalFileHash);
+						DeltaManifest->GetFileHash(DeltaFilename, DeltaFileHash);
+						if (OriginalFileHash != DeltaFileHash)
 						{
-							FSHAHash OriginalFileHash;
-							FSHAHash DeltaFileHash;
-							Configuration.DestinationManifest->GetFileHash(DeltaFilename, OriginalFileHash);
-							DeltaManifest->GetFileHash(DeltaFilename, DeltaFileHash);
-							if (OriginalFileHash != DeltaFileHash)
-							{
-								UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to file SHA1 mismatch.");
-								ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
-								bDeltaAccepted = false;
-								break;
-							}
-						}
-						else
-						{
-							UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to file list mismatch.");
+							UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to file SHA1 mismatch."));
 							ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
 							bDeltaAccepted = false;
 							break;
 						}
 					}
-					// Only use if accepted so far.
-					if (bDeltaAccepted)
+					else
 					{
-						NewManifest = FBuildMergeManifests::MergeDeltaManifest(Configuration.DestinationManifest, DeltaManifest);
-						if (!NewManifest.IsValid())
-						{
-							UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to merge failure.");
-							ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
-							bDeltaAccepted = false;
-						}
+						UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to file list mismatch."));
+						ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
+						bDeltaAccepted = false;
+						break;
 					}
 				}
-				else
+				// Only use if accepted so far.
+				if (bDeltaAccepted)
 				{
-					ErrorCode = DownloadErrorCodes::UnserialisableDeltaFile;
+					NewManifest = FBuildMergeManifests::MergeDeltaManifest(Configuration.DestinationManifest.Get(), DeltaManifest.Get());
+					if (!NewManifest.IsValid())
+					{
+						UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to merge failure."));
+						ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
+						bDeltaAccepted = false;
+					}
 				}
+			}
+			else
+			{
+				ErrorCode = DownloadErrorCodes::UnserialisableDeltaFile;
+			}
 
-				if (NewManifest.IsValid())
-				{
-					UE_LOGF(LogOptimisedDelta, Log, "Received optimised delta file successfully %ls", *RelativeDeltaFilePath);
-					DownloadedBytes.Set(Download->GetData().Num());
-					SetResult(NewManifest);
-				}
-				else if (ShouldRetry(Download))
-				{
-					++RetryCount;
-					UE_LOGF(LogOptimisedDelta, Log, "Failed to load %ls, retrying %i/%i", *RelativeDeltaFilePath, RetryCount, DeltaRetries);
-					CloudDirIdx = (CloudDirIdx + RetryCount) % Configuration.CloudDirectories.Num();
-					DownloadService->RequestFile(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath, ChunkDeltaComplete, ChunkDeltaProgress);
-				}
-				else
-				{
-					UE_LOGF(LogOptimisedDelta, Log, "Failed to load %ls, ShouldRetry = false", *RelativeDeltaFilePath);
-					SetFailedDownload();
-				}
+			if (NewManifest.IsValid())
+			{
+				UE_LOG(LogOptimisedDelta, Log, TEXT("Received optimised delta file successfully %s"), *RelativeDeltaFilePath);
+				DownloadedBytes.Set(Download->GetData().Num());
+				SetResult(NewManifest);
 			}
 			else if (ShouldRetry(Download))
 			{
 				++RetryCount;
-				UE_LOGF(LogOptimisedDelta, Log, "Failed to download (response code=%d) %ls, retrying %i/%i", Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
-				CloudDirIdx = (CloudDirIdx + RetryCount) % Configuration.CloudDirectories.Num();
-				DownloadService->RequestFile(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath, ChunkDeltaComplete, ChunkDeltaProgress);
+				UE_LOG(LogOptimisedDelta, Log, TEXT("Invalid manifest (response code=%d) %s, retrying %i/%i"), Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
+				RequestDeltaFileUri();
 			}
 			else
 			{
-				UE_LOGF(LogOptimisedDelta, Log, "Failed to download (response code=%d) %ls, ShouldRetry = false", Download->GetResponseCode(), *RelativeDeltaFilePath);
-				ErrorCode = DownloadErrorCodes::MissingDeltaFile;
+				UE_LOG(LogOptimisedDelta, Log, TEXT("Invalid manifest (response code=%d) %s, ShouldRetry = false"), Download->GetResponseCode(), *RelativeDeltaFilePath);
 				SetFailedDownload();
 			}
-		}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
+		else if (ShouldRetry(Download))
+		{
+			++RetryCount;
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed to download (response code=%d) %s, retrying %i/%i"), Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
+			RequestDeltaFileUri();
+		}
+		else
+		{
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed to download (response code=%d) %s, ShouldRetry = false"), Download->GetResponseCode(), *RelativeDeltaFilePath);
+			ErrorCode = DownloadErrorCodes::MissingDeltaFile;
+			SetFailedDownload();
+		}
+	}
+
+	void FOptimisedDelta::RequestDeltaFileUri()
+	{
+		FUriProviderCompleteDelegate DeltaUriCompletionDelegate = FUriProviderCompleteDelegate::CreateRaw(this, &FOptimisedDelta::DeltaUriCompletionDelegate);
+		Dependencies.UriProvider->RequestUri(RelativeDeltaFilePath, Configuration.DestinationManifest->GetBuildId(), DeltaUriCompletionDelegate);
+	}
+
+	void FOptimisedDelta::DeltaUriCompletionDelegate(bool bSuccessful, const FString& DeltaUri, bool bNeedRetry)
+	{
+		if (bSuccessful)
+		{
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Delta file URI response received: %s"), *DeltaUri);
+			Dependencies.DownloadService->RequestFile(DeltaUri, ChunkDeltaComplete, ChunkDeltaProgress);
+		}
+		else if (bNeedRetry && DeltaUriRetryCount < DeltaUriRetries)
+		{
+			++DeltaUriRetryCount;
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Retrying while trying to get delta URI: %d"), DeltaUriRetryCount);
+			RequestDeltaFileUri();
+		}
+		else
+		{
+			UE_LOG(LogOptimisedDelta, Log, TEXT("No delta file available"));
+			ErrorCode = DownloadErrorCodes::MissingDeltaFile;
+			SetFailedDownload();
+		}
 	}
 
 	bool FOptimisedDelta::ShouldRetry(const FDownloadRef& Download)
@@ -237,19 +316,21 @@ namespace BuildPatchServices
 		// 'no delta' response. Any other failure reason is a server or network issue which we should retry.
 		const int32 ResponseCode = Download->GetResponseCode();
 		const bool bCanRetry = ResponseCode < 400 || ResponseCode >= 500;
+		// In case of URI signature expiration (permission issue) we should retry as well
+		const bool bPermissionError = (ResponseCode == 403);
+		// 404 may occur while working with network shared folders (e.g. when they are not mounted properly).
+		const bool bNotFound = (ResponseCode == 404);
 		const bool bMayRetry = RetryCount < DeltaRetries;
-		return bCanRetry && bMayRetry;
+		return (bCanRetry || bPermissionError || bNotFound) && bMayRetry;
 	}
 
 	void FOptimisedDelta::SetResult(const FBuildPatchAppManifestPtr& ResultManifest)
 	{
-		TSharedPtr<FResultValueOrError> Result = MakeShared<FResultValueOrError>(MakeValue(ResultManifest));
-		TUniqueFunction<void(const IOptimisedDelta::FResultValueOrError&)> LocalOnComplete = MoveTemp(OnComplete);
-
+		TSharedPtr<FResultValueOrError> Result = MakeShared<FResultValueOrError, ESPMode::ThreadSafe>(MakeValue(ResultManifest));
 		ChunkDeltaPromise.SetValue(Result);
-		if (LocalOnComplete)
+		if (Dependencies.OnComplete)
 		{
-			LocalOnComplete(*Result);
+			Dependencies.OnComplete(*Result);
 		}
 	}
 
@@ -257,22 +338,25 @@ namespace BuildPatchServices
 	{
 		if (DeltaPolicy == EDeltaPolicy::TryFetchContinueWithout)
 		{
-			UE_LOGF(LogOptimisedDelta, Log, "Skipping optimised delta file.");
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Skipping optimised delta file."));
 			SetResult(Configuration.DestinationManifest);
 		}
 		else
 		{
-			UE_LOGF(LogOptimisedDelta, Log, "Failed optimised delta file fetch %ls", *RelativeDeltaFilePath);
+			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed optimised delta file fetch %s"), *RelativeDeltaFilePath);
 
-			TSharedPtr<FResultValueOrError> Result = MakeShared<FResultValueOrError>(MakeError(ErrorCode));
-			TUniqueFunction<void(const IOptimisedDelta::FResultValueOrError&)> LocalOnComplete = MoveTemp(OnComplete);
-
+			TSharedPtr<FResultValueOrError> Result = MakeShared<FResultValueOrError, ESPMode::ThreadSafe>(MakeError(ErrorCode));
 			ChunkDeltaPromise.SetValue(Result);
-			if (LocalOnComplete)
+			if (Dependencies.OnComplete)
 			{
-				LocalOnComplete(*Result);
+				Dependencies.OnComplete(*Result);
 			}
 		}
+	}
+
+	int32 FOptimisedDelta::GetDownloadResponseCode() const
+	{
+		return DownloadResponseCode;
 	}
 
 	FOptimisedDeltaConfiguration::FOptimisedDeltaConfiguration(FBuildPatchAppManifestRef InDestinationManifest)
@@ -282,9 +366,18 @@ namespace BuildPatchServices
 	{
 	}
 
-	IOptimisedDelta* FOptimisedDeltaFactory::Create(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies&& Dependencies)
+	FOptimisedDeltaDependencies::FOptimisedDeltaDependencies(TSharedRef<IUriProvider, ESPMode::ThreadSafe> InUriProvider)
+		: UriProvider(MoveTemp(InUriProvider))
+		, DownloadService(nullptr)
+		, OnComplete([](const IOptimisedDelta::FResultValueOrError&) {})
+	{
+	}
+
+	TSharedRef<IOptimisedDelta> FOptimisedDeltaFactory::Create(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies Dependencies)
 	{
 		check(Dependencies.DownloadService != nullptr);
-		return new FOptimisedDelta(Configuration, MoveTemp(Dependencies));
+		TSharedRef<FOptimisedDelta> Obj = MakeShared<FOptimisedDelta>(Configuration, MoveTemp(Dependencies));
+		Obj->Initialize();
+		return Obj;
 	}
 }

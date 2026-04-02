@@ -57,14 +57,14 @@ void FMeshVertexPainter::PaintVerticesLerpAlongAxis(UStaticMeshComponent* Static
 	if (!StaticMesh->bAllowCPUAccess)
 	{
 #if WITH_EDITOR
-		UE_LOGF(LogStaticMesh,
+		UE_LOG(LogStaticMesh,
 			Warning,
-			"bAllowCPUAccess should be set to true for StaticMesh '%ls' before calling PaintVerticesLerpAlongAxis(), otherwise the mesh geometry data isn't accessible when packed.",
+			TEXT("bAllowCPUAccess should be set to true for StaticMesh '%s' before calling PaintVerticesLerpAlongAxis(), otherwise the mesh geometry data isn't accessible when packed."),
 			*StaticMesh->GetName());
 #else
-		UE_LOGF(LogStaticMesh,
+		UE_LOG(LogStaticMesh,
 			Error,
-			"bAllowCPUAccess must be set to true for StaticMesh '%ls' before calling PaintVerticesLerpAlongAxis(), otherwise the mesh geometry data isn't accessible when packed.",
+			TEXT("bAllowCPUAccess must be set to true for StaticMesh '%s' before calling PaintVerticesLerpAlongAxis(), otherwise the mesh geometry data isn't accessible when packed."),
 			*StaticMesh->GetName());
 		return;
 #endif

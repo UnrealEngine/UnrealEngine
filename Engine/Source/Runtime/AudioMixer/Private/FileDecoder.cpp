@@ -26,13 +26,13 @@ FAudioFileReader::FAudioFileReader(const FString& InPath)
 		else
 		{
 			QualityInfo.NumChannels = 0;
-			UE_LOGF(LogTemp, Error, "Invalid file extension!");
+			UE_LOG(LogTemp, Error, TEXT("Invalid file extension!"));
 		}
 	}
 	else
 	{
 		QualityInfo.NumChannels = 0;
-		UE_LOGF(LogTemp, Error, "Invalid file %ls!", *InPath);
+		UE_LOG(LogTemp, Error, TEXT("Invalid file %s!"), *InPath);
 	}
 }
 
@@ -73,6 +73,6 @@ ICompressedAudioInfo* FAudioFileReader::GetNewDecompressorForFile(const FString&
 	{
 		return IAudioInfoFactoryRegistry::Get().Create(Found->Value);		
 	}
-	UE_LOGF(LogTemp, Error, "Unable to determin/create decompressor for '%ls'", *InPath);
+	UE_LOG(LogTemp, Error, TEXT("Unable to determin/create decompressor for '%s'"), *InPath);
 	return nullptr;
 }

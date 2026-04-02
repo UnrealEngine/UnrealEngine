@@ -64,7 +64,7 @@ void FZenDashboardLauncher::StartZenDashboard(const FString& Path, const FString
 
 	if (ZenDashboardHandle.IsValid())
 	{
-		UE_LOGF(LogZenDashboardLauncher, Log, "Launched Zen Dashboard executable: %ls %ls", *Path, *Parameters);
+		UE_LOG(LogZenDashboardLauncher, Log, TEXT("Launched Zen Dashboard executable: %s %s"), *Path, *Parameters);
 		Callback(EStartZenDashboardResult::Completed);
 	}
 	else
@@ -81,13 +81,13 @@ void FZenDashboardLauncher::CloseZenDashboard()
 	}
 	else
 	{
-		UE_LOGF(LogZenDashboardLauncher, Log, "Could not find the Zen Dashboard process handler");
+		UE_LOG(LogZenDashboardLauncher, Log, TEXT("Could not find the Zen Dashboard process handler"));
 	}
 }
 
 void FZenDashboardLauncher::BuildZenDashboard(const FString& Path, const FString& LaunchParameters, StartZenDashboardCallback Callback)
 {
-	UE_LOGF(LogZenDashboardLauncher, Log, "Could not find the Zen Dashboard executable: %ls. Attempting to build Zen Dashboard.", *Path);
+	UE_LOG(LogZenDashboardLauncher, Log, TEXT("Could not find the Zen Dashboard executable: %s. Attempting to build Zen Dashboard."), *Path);
 
 	FString Arguments;
 #if PLATFORM_WINDOWS

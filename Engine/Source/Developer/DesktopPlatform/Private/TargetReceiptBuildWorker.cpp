@@ -2,502 +2,708 @@
 
 #include "TargetReceiptBuildWorker.h"
 
+#include "Algo/Accumulate.h"
+#include "Algo/MaxElement.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "Async/ParallelFor.h"
 #include "Compression/CompressedBuffer.h"
 #include "Compression/OodleDataCompression.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/SharedString.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "DerivedDataBuildWorker.h"
+#include "DerivedDataBuildWorkerRegistry.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMath.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "IO/IoHash.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "String/ParseTokens.h"
 #include "TargetReceipt.h"
+#include "Tasks/Task.h"
+#include "Templates/Projection.h"
+#include "Templates/Tuple.h"
+
+#include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogTargetReceiptBuildWorker, Log, All);
 
-// This needs to match the version exported in DerivedDataBuildWorker.Build.cs 
-const FGuid FTargetReceiptBuildWorker::WorkerReceiptVersion(TEXT("dab5352e-a5a7-4793-a7a3-1d4acad6aff2"));
-
-FTargetReceiptBuildWorker::FWorkerPath::FWorkerPath(FStringView InLocalPathRoot, FStringView InLocalPathSuffix, FStringView InRemotePathRoot, FStringView InRemotePathSuffix)
+class FTargetReceiptBuildWorkerBuilder
 {
-	TStringBuilder<128> PathBuilder;
-	FPathViews::Append(PathBuilder, InLocalPathRoot, InLocalPathSuffix);
-	LocalPath = PathBuilder;
+	// This needs to match the version exported in DerivedDataBuildWorker.Build.cs.
+	inline static const FGuid CurrentWorkerReceiptVersion{TEXT("dab5352e-a5a7-4793-a7a3-1d4acad6aff2")};
 
-	PathBuilder.Reset();
-	FPathViews::Append(PathBuilder,
-		InRemotePathRoot.IsEmpty() ? InLocalPathRoot : InRemotePathRoot,
-		InRemotePathSuffix.IsEmpty() ? InLocalPathSuffix : InRemotePathSuffix);
-	RemotePath = PathBuilder;
-}
-
-class FPopulateWorkerFromTargetReceiptTask
-{
 public:
-	FPopulateWorkerFromTargetReceiptTask(const TCHAR* InTargetReceiptFilePath, FTargetReceiptBuildWorker* InWorker)
-	: TargetReceiptFilePath(InTargetReceiptFilePath)
-	, Worker(InWorker)
+	[[nodiscard]] inline explicit FTargetReceiptBuildWorkerBuilder(FStringView InTargetReceiptPath, const FTargetReceiptBuildWorkerParams& InParams)
+		: TargetReceiptPath(InTargetReceiptPath)
+		, Params(InParams)
+		, RelativeProjectDir([this]
+			{
+				FString Path = FPaths::ConvertRelativePathToFull(ProjectDir);
+				FString RootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+				if (!FPaths::MakePathRelativeTo(Path, *RootDir))
+				{
+					Path = TEXTVIEW("Project");
+				}
+				return Path;
+			}())
 	{
 	}
 
-	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FPopulateWorkerFromTargetReceiptTask, STATGROUP_TaskGraphTasks); }
-	ENamedThreads::Type GetDesiredThread() { return ENamedThreads::Type::AnyThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::FireAndForget; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		Worker->PopulateWorkerFromReceipt(TargetReceiptFilePath);
-	}
+	[[nodiscard]] TOptional<UE::DerivedData::FBuildWorker> Build(UE::DerivedData::IBuildWorkerRegistry& Registry);
 
 private:
-	const FString TargetReceiptFilePath;
-	FTargetReceiptBuildWorker* Worker;
-};
-
-class FTargetReceiptBuildWorkerFactory final : public UE::DerivedData::IBuildWorkerFactory
-{
-public:
-	const FTargetReceiptBuildWorker* GetWorker()
+	struct FFileMetaData
 	{
-		return (FTargetReceiptBuildWorker*)((uintptr_t)this - offsetof(class FTargetReceiptBuildWorker, InternalFactory));
-	}
+		UE::FSharedString LocalPath;
+		FString RemotePath;
+		FDateTime ModTime;
+		FSharedBuffer RawData;
+		FCompressedBuffer Data;
+		bool bExecutable = false;
+	};
 
-	void Build(UE::DerivedData::FBuildWorkerBuilder& Builder) final
-	{
-		const FTargetReceiptBuildWorker* Worker = GetWorker();
-		Builder.SetName(Worker->Name);
-		Builder.SetPath(Worker->ExecutablePaths[0].GetRemotePath());
-		Builder.SetHostPlatform(Worker->Platform);
+	[[nodiscard]] bool TryFindTargetReceipt(FStringBuilderBase& OutActiveTargetReceiptPath, FStringBuilderBase& OutActiveWorkerPackagePath);
 
-		for (int32 ExecutableIndex = 0; ExecutableIndex < Worker->ExecutablePaths.Num(); ++ExecutableIndex)
-		{
-			Builder.AddExecutable(Worker->ExecutablePaths[ExecutableIndex].GetRemotePath(), Worker->ExecutableMeta[ExecutableIndex].Key, Worker->ExecutableMeta[ExecutableIndex].Value);
-		}
+	[[nodiscard]] FFileMetaData* TryAddFile(FStringView Path);
 
-		for (const TPair<FString, FString>& EnvironmentVariable : Worker->EnvironmentVariables)
-		{
-			Builder.SetEnvironment(EnvironmentVariable.Key, EnvironmentVariable.Value);
-		}
+	[[nodiscard]] bool TryLoadWorkerVersions(FStringView ActiveTargetReceiptPath, FStringView ActiveWorkerPackagePath);
 
-		Builder.SetBuildSystemVersion(Worker->BuildSystemVersion);
+private:
+	const FStringView TargetReceiptPath;
+	const FTargetReceiptBuildWorkerParams Params;
 
-		for (const TPair<FString, FGuid>& FunctionVersion : Worker->FunctionVersions)
-		{
-			Builder.AddFunction(FTCHARToUTF8(FunctionVersion.Key), FunctionVersion.Value);
-		}
-	}
+	FString Name;
+	FString HostPlatform;
+	FGuid BuildSystemVersion;
+	TArray<TTuple<FString, FGuid>> Functions;
+	TMap<UE::FSharedString, FFileMetaData> LocalPathToMetaData;
+	TMap<FString, FString> Environment;
 
-	void FindFileData(TConstArrayView<FIoHash> RawHashes, UE::DerivedData::IRequestOwner& Owner, UE::DerivedData::FOnBuildWorkerFileDataComplete&& OnComplete) final
-	{
-		if (OnComplete)
-		{
-			const FTargetReceiptBuildWorker* Worker = GetWorker();
-			TArray<FCompressedBuffer> FileDataBuffers;
-			UE::DerivedData::FBuildWorkerFileDataCompleteParams CompleteParams;
-			for (const FIoHash& RawHash : RawHashes)
-			{
-				for (int32 ExecutableIndex = 0; ExecutableIndex < Worker->ExecutablePaths.Num(); ++ExecutableIndex)
-				{
-					const FTargetReceiptBuildWorker::FWorkerPathMeta& Meta = Worker->ExecutableMeta[ExecutableIndex];
-					if (Meta.Key == RawHash)
-					{
-						if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*Worker->ExecutablePaths[ExecutableIndex].GetLocalPath(), FILEREAD_Silent)})
-						{
-							const int64 TotalSize = Ar->TotalSize();
-							FUniqueBuffer MutableBuffer = FUniqueBuffer::Alloc(uint64(TotalSize));
-							Ar->Serialize(MutableBuffer.GetData(), TotalSize);
-							if (Ar->Close())
-							{
-								FileDataBuffers.Emplace(FCompressedBuffer::Compress(
-										MutableBuffer.MoveToShared(),
-										ECompressedBufferCompressor::NotSet,
-										ECompressedBufferCompressionLevel::None
-									));
-							}
-						}
-					}
-				}
-			}
-
-			if (FileDataBuffers.Num() == RawHashes.Num())
-			{
-				CompleteParams.Status = UE::DerivedData::EStatus::Ok;
-				CompleteParams.Files = FileDataBuffers;
-				OnComplete(MoveTemp(CompleteParams));
-			}
-			else
-			{
-				CompleteParams.Status = UE::DerivedData::EStatus::Error;
-				OnComplete(MoveTemp(CompleteParams));
-			}
-		}
-	}
-};
-
-FTargetReceiptBuildWorker::FTargetReceiptBuildWorker(const TCHAR* TargetReceiptFilePath)
-: bAbortRequested(false)
-, bEnabled(false)
-{
-#if WITH_EDITOR
-	static_assert(sizeof(FTargetReceiptBuildWorkerFactory) == sizeof(IPureVirtual), "FTargetReceiptBuildWorkerFactory type must always compile to something equivalent to an IPureVirtual size.");
-	FTargetReceiptBuildWorkerFactory* WorkerFactory = GetWorkerFactory();
-	new(WorkerFactory) FTargetReceiptBuildWorkerFactory();
-	PopulateTaskRef = TGraphTask<FPopulateWorkerFromTargetReceiptTask>::CreateTask().ConstructAndDispatchWhenReady(TargetReceiptFilePath, this);
-#endif
-}
-
-FTargetReceiptBuildWorker::~FTargetReceiptBuildWorker()
-{
-#if WITH_EDITOR
-	bAbortRequested = true;
-	if (PopulateTaskRef.IsValid())
-	{
-		PopulateTaskRef->Wait();
-	}
-
-	FTargetReceiptBuildWorkerFactory* WorkerFactory = GetWorkerFactory();
-	if (bEnabled)
-	{
-		IModularFeatures::Get().UnregisterModularFeature(UE::DerivedData::IBuildWorkerFactory::FeatureName, WorkerFactory);
-	}
-	WorkerFactory->~FTargetReceiptBuildWorkerFactory();
-#endif
-}
-
-FTargetReceiptBuildWorkerFactory* FTargetReceiptBuildWorker::GetWorkerFactory()
-{
-	return (FTargetReceiptBuildWorkerFactory*)&InternalFactory;
-}
-
-bool FTargetReceiptBuildWorker::TryAddExecutablePath(FStringView Path)
-{
-	if (Path.IsEmpty())
-	{
-		UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Empty executable path encountered while populating worker '%ls': '%.*ls'", *Name, Path.Len(), Path.GetData());
-		return false;
-	}
-
-	if (!Path.StartsWith(TEXT("$(")))
-	{
-		UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Absolute or unprefixed executable path variable encountered while populating worker '%ls': '%.*ls'", *Name, Path.Len(), Path.GetData());
-		return false;
-	}
-
-	int32 EndVariableIndex = Path.Find(TEXT(")"));
-	if (EndVariableIndex == INDEX_NONE)
-	{
-		UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Malformed executable path variable encountered while populating worker '%ls': '%.*ls'", *Name, Path.Len(), Path.GetData());
-		return false;
-	}
-
-	FStringView PrefixVariable = Path.Mid(2, EndVariableIndex - 2);
-	if (PrefixVariable == TEXT("EngineDir"))
-	{
-		ExecutablePaths.Emplace(FPaths::EngineDir(), Path.RightChop(EndVariableIndex + 2), TEXT("Engine"));
-	}
-	else if (PrefixVariable == TEXT("ProjectDir"))
-	{
-		FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-		FString RootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
-		if (FPaths::MakePathRelativeTo(ProjectDir, *RootDir))
-		{
-			ExecutablePaths.Emplace(FPaths::ProjectDir(), Path.RightChop(EndVariableIndex + 2), ProjectDir);
-		}
-		else
-		{
-			ExecutablePaths.Emplace(FPaths::ProjectDir(), Path.RightChop(EndVariableIndex + 2), TEXT("Project"));
-		}
-	}
-	else
-	{
-		FString TempVariableName(PrefixVariable);
-		FString EnvironmentVariableValue = FPlatformMisc::GetEnvironmentVariable(*TempVariableName);
-		if (EnvironmentVariableValue.IsEmpty())
-		{
-			UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Unknown executable path variable encountered while populating worker '%ls': '%ls'", *Name, *TempVariableName);
-			return false;
-		}
-		ExecutablePaths.Emplace(EnvironmentVariableValue, Path.RightChop(EndVariableIndex + 2), TempVariableName);
-		// By having a dependency that starts with an environment variable, we implicitly create an environment variable to be remoted.
-		// The variable will have the same name as the variable we used, and its value will be a path relative to the platform specific binaries directory with the same name as the variable.
-		EnvironmentVariables.FindOrAdd(TempVariableName, FString(TEXT("..\\..\\..\\")) + TempVariableName);
-	}
-
-	return true;
-}
-
-void FTargetReceiptBuildWorker::PopulateWorkerFromReceipt(const FString& TargetReceiptFilePath)
-{
-	if (bAbortRequested)
-	{
-		return;
-	}
+	UE::FSharedString LocalLaunchPath;
+	FDateTime MostRecentFileModTime;
 
 	IFileManager& FileManager = IFileManager::Get();
-	FString FinalTargetReceiptFilePath;
-	FString FinalPublishedVersionFilePath;
-	FString FinalGeneratedVersionFilePath;
-	if (TargetReceiptFilePath.StartsWith(TEXT("$(ProjectDir)")))
+	const FString EngineDir = FPaths::EngineDir();
+	const FString ProjectDir = FPaths::ProjectDir();
+	const FString RelativeProjectDir;
+	const FStringView EngineDirPrefix = TEXTVIEW("$(EngineDir)");
+	const FStringView ProjectDirPrefix = TEXTVIEW("$(ProjectDir)");
+};
+
+TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build(UE::DerivedData::IBuildWorkerRegistry& Registry)
+{
+	const double StartTime = FPlatformTime::Seconds();
+
+	TStringBuilder<256> ActiveTargetReceiptPath;
+	TStringBuilder<256> ActiveWorkerPackagePath(InPlace, Params.WorkerPackagePath);
+	if (!TryFindTargetReceipt(ActiveTargetReceiptPath, ActiveWorkerPackagePath))
 	{
-		FinalTargetReceiptFilePath = FPaths::ConvertRelativePathToFull(TargetReceiptFilePath.Replace(TEXT("$(ProjectDir)"), *FPaths::ProjectDir()));
-		FinalPublishedVersionFilePath = FinalTargetReceiptFilePath + TEXT(".BuildVersion");
-		FinalGeneratedVersionFilePath = FPaths::ConvertRelativePathToFull(TargetReceiptFilePath.Replace(TEXT("$(ProjectDir)"), *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("GeneratedWorkerBuildVersions"))) + TEXT(".BuildVersion"));
+		return {};
 	}
-	else if (TargetReceiptFilePath.StartsWith(TEXT("$(EngineDir)")))
+
+	const FDateTime TargetReceiptModTime = FileManager.GetTimeStamp(*WriteToString<256>(ActiveTargetReceiptPath));
+	const FDateTime WorkerPackageModTime = FileManager.GetTimeStamp(*WriteToString<256>(ActiveWorkerPackagePath));
+
+	if (TargetReceiptModTime == FDateTime::MinValue())
 	{
-		// Target receipts declared to be in the engine directory may end up in the project directory if they were compiled
-		// with a uproject file on the commandline.  For this reason we allow for the possibility that the target receipt path
-		// can be tried with both the true engine directory or the engine directory treated as the project directory.
-		// Pick whichever is newer (more recently modified).
-		FString ReceiptEnginePath = TargetReceiptFilePath.Replace(TEXT("$(EngineDir)"), *FPaths::EngineDir());
-		FString ReceiptProjectPath = TargetReceiptFilePath.Replace(TEXT("$(EngineDir)"), *FPaths::ProjectDir());
-		FDateTime ReceiptEngineTimeStamp;
-		FDateTime ReceiptProjectTimeStamp;
-		FileManager.GetTimeStampPair(*ReceiptEnginePath, *ReceiptProjectPath, ReceiptEngineTimeStamp, ReceiptProjectTimeStamp);
-		if (ReceiptProjectTimeStamp > ReceiptEngineTimeStamp)
+		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ActiveWorkerPackagePath))
 		{
-			FinalTargetReceiptFilePath = FPaths::ConvertRelativePathToFull(ReceiptProjectPath);
-			FinalPublishedVersionFilePath = FinalTargetReceiptFilePath + TEXT(".BuildVersion");
-			FinalGeneratedVersionFilePath = FPaths::ConvertRelativePathToFull(TargetReceiptFilePath.Replace(TEXT("$(EngineDir)"), *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("GeneratedWorkerBuildVersions"))) + TEXT(".BuildVersion"));
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
+				"Target receipt does not exist at '{ActiveTargetReceipt}'. "
+				"Using existing build worker package at '{Path}' for '{TargetReceipt}'.",
+				ActiveTargetReceiptPath, ActiveWorkerPackagePath, TargetReceiptPath);
+			return Worker;
 		}
-		else
+		return {};
+	}
+
+	UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose, "Using target receipt '{TargetReceipt}'", ActiveTargetReceiptPath);
+
+	if (WorkerPackageModTime > TargetReceiptModTime && !Params.bAlwaysBuild)
+	{
+		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ActiveWorkerPackagePath))
 		{
-			FinalTargetReceiptFilePath = FPaths::ConvertRelativePathToFull(ReceiptEnginePath);
-			FinalPublishedVersionFilePath = FinalTargetReceiptFilePath + TEXT(".BuildVersion");
-			FinalGeneratedVersionFilePath = FPaths::ConvertRelativePathToFull(TargetReceiptFilePath.Replace(TEXT("$(EngineDir)"), *FPaths::Combine(FPaths::EngineSavedDir(), TEXT("GeneratedWorkerBuildVersions"))) + TEXT(".BuildVersion"));
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
+				"Target receipt has not been modified since the build worker package was created. "
+				"Using existing build worker package at '{Path}' for '{TargetReceipt}'.",
+				ActiveWorkerPackagePath, TargetReceiptPath);
+			return Worker;
 		}
-	}
-	else
-	{
-		UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Unknown prefix for target receipt path: '%ls'", *TargetReceiptFilePath);
-		return;
-	}
-	
-	if (!FPaths::FileExists(FinalTargetReceiptFilePath))
-	{
-		// This case should return without emitting a warning.
-		return;
 	}
 
 	FTargetReceipt TargetReceipt;
-	if (!TargetReceipt.Read(FinalTargetReceiptFilePath, false))
+	if (!TargetReceipt.Read(FString(ActiveTargetReceiptPath), /*bExpandVariables*/ false))
 	{
-		UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt failed to parse: '%ls'", *TargetReceiptFilePath);
-		return;
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning, "Failed to parse target receipt '{TargetReceipt}'", TargetReceiptPath);
+		return {};
 	}
 
-	if (bAbortRequested)
+	if (Params.ShouldAbort && Params.ShouldAbort())
 	{
-		return;
+		return {};
 	}
 
+	// Store the name and platform early to allow their use during loading and logging.
 	Name = TargetReceipt.TargetName;
-	Platform = TargetReceipt.Platform;
-	if (!TryAddExecutablePath(TargetReceipt.Launch))
+	HostPlatform = TargetReceipt.Platform;
+
+	if (FFileMetaData* File = TryAddFile(TargetReceipt.Launch))
 	{
-		return;
+		File->bExecutable = true;
+		LocalLaunchPath = File->LocalPath;
+	}
+	else
+	{
+		return {};
 	}
 
-	FGuid ReceiptInlineBuildSystemVersion;
-	TArray<TPair<FString, FGuid>> ReceiptInlineFunctionVersions;
-	bool bUsableBuildWorker = false;
-	for (const FReceiptProperty& Property : TargetReceipt.AdditionalProperties)
+	for (const FBuildProduct& BuildProduct : TargetReceipt.BuildProducts)
 	{
-		if (Property.Name == TEXT("DerivedDataBuildWorkerReceiptVersion"))
+		if (!Params.bIncludeSymbols && BuildProduct.Type == TEXTVIEW("SymbolFile"))
 		{
-			bUsableBuildWorker = FGuid(Property.Value) == WorkerReceiptVersion;
+			continue;
 		}
-		else if (Property.Name == TEXT("DerivedDataBuildWorkerBuildSystemVersion"))
+		if (FFileMetaData* File = TryAddFile(BuildProduct.Path))
 		{
-			if (!FGuid::Parse(Property.Value, ReceiptInlineBuildSystemVersion))
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt contains inline build system version guid that could not be parsed: '%ls'", *Property.Value);
-				return;
-			}
+			File->bExecutable = BuildProduct.Type == TEXTVIEW("Executable");
 		}
-		else if (Property.Name == TEXT("DerivedDataBuildWorkerFunctionVersion"))
+		else
 		{
-			TArray<FString> FunctionComponents;
-			if (2 != Property.Value.ParseIntoArray(FunctionComponents, TEXT(":")))
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt contains inline function version declaration that could not be parsed: '%ls'", *Property.Value);
-				return;
-			}
-
-			FGuid VersionGuid;
-			if (!FGuid::Parse(FunctionComponents[1], VersionGuid))
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt contains inline function version guid that could not be parsed: '%ls'", *Property.Value);
-				return;
-			}
-
-			ReceiptInlineFunctionVersions.Emplace(FunctionComponents[0], MoveTemp(VersionGuid));
+			return {};
 		}
-		else if (Property.Name == TEXT("UnstagedRuntimeDependency"))
-		{
-			if (!TryAddExecutablePath(Property.Value))
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt referenced an unstaged dependency that was not usable: '%ls'", *Property.Value);
-				return;
-			}
-		}
-	}
-
-	if (!bUsableBuildWorker)
-	{
-		return;
 	}
 
 	for (const FRuntimeDependency& RuntimeDependency : TargetReceipt.RuntimeDependencies)
 	{
 		if (RuntimeDependency.Path.EndsWith(TEXT(".uproject")))
 		{
-			// uproject files are not needed for build workers
+			// uproject files are not needed by build workers.
 			continue;
 		}
-		if (!TryAddExecutablePath(RuntimeDependency.Path))
+		if (!TryAddFile(RuntimeDependency.Path))
 		{
-			UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Target receipt referenced a runtime dependency that was not usable: '%ls'", *RuntimeDependency.Path);
-			return;
+			return {};
 		}
 	}
-	
-	if (bAbortRequested)
+
+	// Scan the additional properties for build worker versions.
+	FGuid BuildWorkerReceiptVersion;
+
+	for (const FReceiptProperty& Property : TargetReceipt.AdditionalProperties)
 	{
-		return;
+		if (Property.Name == TEXTVIEW("DerivedDataBuildWorkerReceiptVersion"))
+		{
+			if (!FGuid::Parse(Property.Value, BuildWorkerReceiptVersion))
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Invalid build worker receipt version '{Version}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+					Property.Value, Name, TargetReceiptPath);
+				return {};
+			}
+		}
+		else if (Property.Name == TEXTVIEW("DerivedDataBuildWorkerBuildSystemVersion"))
+		{
+			if (!FGuid::Parse(Property.Value, BuildSystemVersion))
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Invalid build worker build system version '{Version}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+					Property.Value, Name, TargetReceiptPath);
+				return {};
+			}
+		}
+		else if (Property.Name == TEXTVIEW("DerivedDataBuildWorkerFunctionVersion"))
+		{
+			TArray<FStringView, TInlineAllocator<2>> FunctionComponents;
+			UE::String::ParseTokens(Property.Value, TEXT(':'), FunctionComponents);
+			if (FunctionComponents.Num() != 2)
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Invalid build worker function name and version '{Version}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+					Property.Value, Name, TargetReceiptPath);
+				return {};
+			}
+
+			FGuid FunctionVersion;
+			if (!FGuid::Parse(FunctionComponents[1], FunctionVersion))
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Invalid build worker function version '{Version}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+					FunctionComponents[1], Name, TargetReceiptPath);
+				return {};
+			}
+
+			Functions.Emplace(FunctionComponents[0], MoveTemp(FunctionVersion));
+		}
+		else if (Property.Name == TEXTVIEW("UnstagedRuntimeDependency"))
+		{
+			if (!TryAddFile(Property.Value))
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Unusable unstaged dependency '{Path}' referenced by '{Name}' at '{TargetReceipt}'.", Property.Value, Name, TargetReceiptPath);
+				return {};
+			}
+		}
 	}
 
-	// Open executable files to check for existence and gather hash info for them
-	int32 MetaIndex = 0;
-	ExecutableMeta.AddDefaulted(ExecutablePaths.Num());
-	// Consider the receipt file when computing newest executable modification time
-	FDateTime NewestExecutableModificationTime = FileManager.GetTimeStamp(*FinalTargetReceiptFilePath);
-	for (const FWorkerPath& ExecutablePath : ExecutablePaths)
+	if (BuildWorkerReceiptVersion != CurrentWorkerReceiptVersion)
 	{
-		FWorkerPathMeta& Meta = ExecutableMeta[MetaIndex];
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
+			"Ignoring target with no build worker receipt version for '{Name}' at path '{TargetReceipt}'...", Name, TargetReceiptPath);
+		return {};
+	}
 
-		FString LocalExecutablePath = ExecutablePath.GetLocalPath();
+	if (Params.ShouldAbort && Params.ShouldAbort())
+	{
+		return {};
+	}
 
-		if (TUniquePtr<FArchive> Ar{FileManager.CreateFileReader(*LocalExecutablePath, FILEREAD_Silent)})
+	// Find the most recently modified file referenced by the target receipt.
+	MostRecentFileModTime = Algo::MaxElementBy(LocalPathToMetaData,
+		Projection(&TPair<UE::FSharedString, FFileMetaData>::Value, &FFileMetaData::ModTime))->Value.ModTime;
+
+	if (WorkerPackageModTime > MostRecentFileModTime && !Params.bAlwaysBuild)
+	{
+		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ActiveWorkerPackagePath))
 		{
-			FDateTime ModificationTime = FileManager.GetTimeStamp(*LocalExecutablePath);
-			if (ModificationTime > NewestExecutableModificationTime)
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
+				"Files referenced by the target receipt have not been modified since the build worker package was created. "
+				"Using existing build worker package at '{Path}' for '{Name}' at path '{TargetReceipt}'.",
+				ActiveWorkerPackagePath, Name, TargetReceiptPath);
+			return Worker;
+		}
+	}
+
+	if (!BuildSystemVersion.IsValid() && !TryLoadWorkerVersions(ActiveTargetReceiptPath, ActiveWorkerPackagePath))
+	{
+		return {};
+	}
+
+	if (Params.ShouldAbort && Params.ShouldAbort())
+	{
+		return {};
+	}
+
+	UE_LOGFMT(LogTargetReceiptBuildWorker, Log, "Building a build worker package from {FileCount} files referenced by '{TargetReceipt}'...",
+		LocalPathToMetaData.Num(), TargetReceiptPath);
+
+	// Load the referenced files from disk.
+	for (TPair<UE::FSharedString, FFileMetaData>& It : LocalPathToMetaData)
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose, "Loading file '{Path}' for '{Name}' at path '{TargetReceipt}'...",
+			It.Value.LocalPath, Name, TargetReceiptPath);
+		if (TUniquePtr<FArchive> Ar{FileManager.CreateFileReader(*It.Value.LocalPath, FILEREAD_Silent)})
+		{
+			const int64 TotalSize = FPlatformMath::Max(0, Ar->TotalSize());
+			FUniqueBuffer Data = FUniqueBuffer::Alloc(uint64(TotalSize));
+			Ar->Serialize(Data.GetData(), TotalSize);
+			if (!Ar->Close())
 			{
-				NewestExecutableModificationTime = ModificationTime;
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning, "Failed to read file '{Path}' for '{Name}' at path '{TargetReceipt}'.",
+					It.Value.LocalPath, Name, TargetReceiptPath);
+				return {};
 			}
-			const int64 TotalSize = Ar->TotalSize();
-			FUniqueBuffer MutableBuffer = FUniqueBuffer::Alloc(uint64(TotalSize));
-			Ar->Serialize(MutableBuffer.GetData(), TotalSize);
-			Meta.Key = FIoHash::HashBuffer(MutableBuffer.GetView());
-			Meta.Value = uint64(TotalSize);
-			Ar->Close();
+			It.Value.RawData = Data.MoveToShared();
 		}
 		else
 		{
-			UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Executable file not present: '%ls'", *LocalExecutablePath);
-			return;
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Warning, "Failed to open file '{Path}' for '{Name}' at path '{TargetReceipt}'.",
+				It.Value.LocalPath, Name, TargetReceiptPath);
+			return {};
 		}
-		++MetaIndex;
+
+		if (Params.ShouldAbort && Params.ShouldAbort())
+		{
+			return {};
+		}
+	}
+	const uint64 TotalFileSize = Algo::TransformAccumulate(LocalPathToMetaData,
+		Projection(&TPair<UE::FSharedString, FFileMetaData>::Value, &FFileMetaData::RawData, &FSharedBuffer::GetSize), uint64(0));
+
+	// Hash and optionally compress the files.
+	ParallelFor(TEXT("CompressBuildWorker"), LocalPathToMetaData.Num(), /*MinBatchSize*/ 1, [this](int32 Index)
+	{
+		FFileMetaData& MetaData = LocalPathToMetaData.Get(FSetElementId::FromInteger(Index)).Value;
+		if (Params.bSkipCompression)
+		{
+			MetaData.Data = FCompressedBuffer::Compress(MetaData.RawData, ECompressedBufferCompressor::NotSet, ECompressedBufferCompressionLevel::None);
+		}
+		else
+		{
+			MetaData.Data = FCompressedBuffer::Compress(MetaData.RawData, ECompressedBufferCompressor::Kraken, ECompressedBufferCompressionLevel::Normal);
+		}
+		MetaData.RawData.Reset();
+	});
+
+	// Build the build worker package.
+	UE::DerivedData::FBuildWorkerBuilder Builder = Registry.CreateWorker();
+	Builder.SetName(WriteToUtf8String<64>(Name));
+	Builder.SetPath(WriteToUtf8String<256>(LocalPathToMetaData[LocalLaunchPath].RemotePath));
+	Builder.SetHostPlatform(WriteToUtf8String<64>(HostPlatform));
+	Builder.SetBuildSystemVersion(BuildSystemVersion);
+	for (const TTuple<FString, FGuid>& Function : Functions)
+	{
+		Builder.AddFunction(WriteToUtf8String<64>(Function.Key), Function.Value);
+	}
+	for (const TPair<UE::FSharedString, FFileMetaData>& It : LocalPathToMetaData)
+	{
+		if (It.Value.bExecutable)
+		{
+			Builder.AddExecutable(WriteToUtf8String<256>(It.Value.RemotePath), It.Value.Data);
+		}
+		else
+		{
+			Builder.AddFile(WriteToUtf8String<256>(It.Value.RemotePath), It.Value.Data);
+		}
+	}
+	for (const TPair<FString, FString>& Env : Environment)
+	{
+		Builder.SetEnvironment(WriteToUtf8String<64>(Env.Key), WriteToUtf8String<192>(Env.Value));
 	}
 
-	if (ReceiptInlineBuildSystemVersion.IsValid())
+	// Build workers require this directory to exist for correct operation.
+	Builder.AddDirectory(WriteToUtf8String<64>("Engine/Binaries/", HostPlatform));
+
+	UE::DerivedData::FBuildWorker Worker = Builder.Build(ActiveWorkerPackagePath);
+
+	const double EndTime = FPlatformTime::Seconds();
+
+	const int64 PackageSize = FileManager.FileSize(*ActiveWorkerPackagePath);
+	UE_LOGFMT(LogTargetReceiptBuildWorker, Log, "Created build worker package from '{TargetReceipt}' in {Time} seconds. "
+		"Package is {PackageSizeMB} MiB. Input is {FileSizeMB} MiB in {FileCount} files.",
+		TargetReceiptPath, EndTime - StartTime, PackageSize / 1024 / 1024, TotalFileSize / 1024 / 1024, LocalPathToMetaData.Num());
+
+	return Worker;
+}
+
+bool FTargetReceiptBuildWorkerBuilder::TryFindTargetReceipt(
+	FStringBuilderBase& OutActiveTargetReceiptPath,
+	FStringBuilderBase& OutActiveWorkerPackagePath)
+{
+	if (TargetReceiptPath.StartsWith(EngineDirPrefix))
 	{
-		// Accept version information declared inline in the target receipt.
-		BuildSystemVersion = MoveTemp(ReceiptInlineBuildSystemVersion);
-		FunctionVersions = MoveTemp(ReceiptInlineFunctionVersions);
+		// A target that is expected to be in the engine directory will be found in the project
+		// directory if a project was provided at build time. Check both targets and take the one
+		// with the more recent modification time.
+		const FStringView TargetReceiptRelativePath = TargetReceiptPath.RightChop(EngineDirPrefix.Len() + 1);
+		const FString EngineReceiptPath = FPaths::ConvertRelativePathToFull(EngineDir + TargetReceiptRelativePath);
+		const FString ProjectReceiptPath = FPaths::ConvertRelativePathToFull(ProjectDir + TargetReceiptRelativePath);
+		FDateTime EngineReceiptModTime;
+		FDateTime ProjectReceiptModTime;
+		FileManager.GetTimeStampPair(*EngineReceiptPath, *ProjectReceiptPath, EngineReceiptModTime, ProjectReceiptModTime);
+
+		FString ActiveSavedDir;
+		if (ProjectReceiptModTime > EngineReceiptModTime)
+		{
+			OutActiveTargetReceiptPath = ProjectReceiptPath;
+			ActiveSavedDir = FPaths::ProjectSavedDir();
+		}
+		else
+		{
+			OutActiveTargetReceiptPath = EngineReceiptPath;
+			ActiveSavedDir = FPaths::EngineSavedDir();
+		}
+
+		if (OutActiveWorkerPackagePath.Len() == 0)
+		{
+			const FString WorkerPackageRelativePath =
+				FPaths::Combine(TEXTVIEW("BuildWorkers"), FPathViews::GetBaseFilenameWithPath(TargetReceiptRelativePath)) + TEXTVIEW(".worker");
+			if (EngineReceiptModTime == FDateTime::MinValue() && ProjectReceiptModTime == FDateTime::MinValue())
+			{
+				// When neither target receipt exists, check which build worker package is newer.
+				const FString EngineWorkerPackagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), WorkerPackageRelativePath));
+				const FString ProjectWorkerPackagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), WorkerPackageRelativePath));
+				FDateTime EngineWorkerPackageModTime;
+				FDateTime ProjectWorkerPackageModTime;
+				FileManager.GetTimeStampPair(*EngineWorkerPackagePath, *ProjectWorkerPackagePath, EngineWorkerPackageModTime, ProjectWorkerPackageModTime);
+				if (ProjectWorkerPackageModTime > EngineWorkerPackageModTime)
+				{
+					OutActiveTargetReceiptPath = ProjectReceiptPath;
+					OutActiveWorkerPackagePath = ProjectWorkerPackagePath;
+				}
+				else
+				{
+					OutActiveTargetReceiptPath = EngineReceiptPath;
+					OutActiveWorkerPackagePath = EngineWorkerPackagePath;
+				}
+			}
+			else
+			{
+				OutActiveWorkerPackagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(ActiveSavedDir, WorkerPackageRelativePath));
+			}
+		}
+		return true;
+	}
+
+	if (TargetReceiptPath.StartsWith(ProjectDirPrefix))
+	{
+		const FStringView TargetReceiptRelativePath = TargetReceiptPath.RightChop(ProjectDirPrefix.Len() + 1);
+		OutActiveTargetReceiptPath = FPaths::ConvertRelativePathToFull(ProjectDir + TargetReceiptRelativePath);
+		if (OutActiveWorkerPackagePath.Len() == 0)
+		{
+			OutActiveWorkerPackagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(),
+				TEXTVIEW("BuildWorkers"), FPathViews::GetBaseFilenameWithPath(TargetReceiptRelativePath)) + TEXTVIEW(".worker"));
+		}
+		return true;
+	}
+
+	if (TargetReceiptPath.StartsWith(TEXTVIEW("$(")))
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning, "Unknown prefix for target receipt path '{TargetReceipt}'.", TargetReceiptPath);
+		return false;
+	}
+
+	if (OutActiveWorkerPackagePath.Len() == 0)
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Error, "The build worker package path must be provided because the "
+			"target receipt path '{TargetReceipt}' is not prefixed with '{EngineDirPrefix}' or '{ProjectDirPrefix}'.",
+			TargetReceiptPath, EngineDirPrefix, ProjectDirPrefix);
+		return false;
+	}
+
+	OutActiveTargetReceiptPath = TargetReceiptPath;
+	return true;
+}
+
+FTargetReceiptBuildWorkerBuilder::FFileMetaData* FTargetReceiptBuildWorkerBuilder::TryAddFile(FStringView Path)
+{
+	if (Path.IsEmpty())
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+			"Empty path found in target receipt for '{Name}' at path '{TargetReceipt}'.", Name, TargetReceiptPath);
+		return {};
+	}
+
+	TStringBuilder<256> LocalPath;
+	TStringBuilder<256> RemotePath;
+
+	if (Path.StartsWith(EngineDirPrefix))
+	{
+		FPathViews::Append(LocalPath, EngineDir, Path.RightChop(EngineDirPrefix.Len() + 1));
+		FPathViews::Append(RemotePath, ANSITEXTVIEW("Engine"), Path.RightChop(EngineDirPrefix.Len() + 1));
+	}
+	else if (Path.StartsWith(ProjectDirPrefix))
+	{
+		FPathViews::Append(LocalPath, ProjectDir, Path.RightChop(ProjectDirPrefix.Len() + 1));
+		FPathViews::Append(RemotePath, RelativeProjectDir, Path.RightChop(ProjectDirPrefix.Len() + 1));
 	}
 	else
 	{
-		// Gather system and function version information from the process
-		FString VersionFilePath;
-		FCbObject VersionObject;
-		if (FPaths::FileExists(FinalPublishedVersionFilePath))
+		if (!Path.StartsWith(TEXTVIEW("$(")))
 		{
-			VersionFilePath = FinalPublishedVersionFilePath;
-
-			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*FinalPublishedVersionFilePath, FILEREAD_Silent)})
-			{
-				*Ar << VersionObject;
-			}
-			else
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Could not read published version file: '%ls'", *TargetReceipt.Launch);
-				return;
-			}
-		}
-		else
-		{
-			VersionFilePath = FinalGeneratedVersionFilePath;
-
-			if (TargetReceipt.Platform != FPlatformProcess::GetBinariesSubdirectory())
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Log, "Target lacked published version information and isn't made for the current platform: '%ls'", *TargetReceipt.Launch);
-				return;
-			}
-
-			FDateTime VersionFileModificationTime = FileManager.GetTimeStamp(*FinalGeneratedVersionFilePath);
-			if (VersionFileModificationTime < NewestExecutableModificationTime)
-			{
-				FString CommandLine = TEXT("-Version=\"") + FinalGeneratedVersionFilePath + TEXT("\"");
-				FProcHandle WorkerProcHandle = FPlatformProcess::CreateProc(*FPaths::ConvertRelativePathToFull(ExecutablePaths[0].GetLocalPath()), *CommandLine, true, true, true, nullptr, 0, nullptr, nullptr);
-				if (!WorkerProcHandle.IsValid())
-				{
-					UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Failed to launch worker: '%ls'", *TargetReceipt.Launch);
-					return;
-				}
-
-				uint64 WorkerStartTime = FPlatformTime::Cycles64();
-				while (FPlatformProcess::IsProcRunning(WorkerProcHandle))
-				{
-					FPlatformProcess::Sleep(0.1f);
-					if (bAbortRequested || (FPlatformTime::ToSeconds64(FPlatformTime::Cycles64()-WorkerStartTime) > 10))
-					{
-						UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Aborted launch of worker: '%ls'", *TargetReceipt.Launch);
-						FPlatformProcess::TerminateProc(WorkerProcHandle, true);
-						FPlatformProcess::CloseProc(WorkerProcHandle);
-						return;
-					}
-				}
-
-				FPlatformProcess::CloseProc(WorkerProcHandle);
-
-				if (!FPaths::FileExists(FinalGeneratedVersionFilePath) || (FileManager.GetTimeStamp(*FinalGeneratedVersionFilePath) < NewestExecutableModificationTime))
-				{
-					UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Worker did not produce version file: '%ls'", *TargetReceipt.Launch);
-					return;
-				}
-			}
-
-			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*FinalGeneratedVersionFilePath, FILEREAD_Silent)})
-			{
-				*Ar << VersionObject;
-			}
-			else
-			{
-				UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Worker did not produce readable version file: '%ls'", *TargetReceipt.Launch);
-				return;
-			}
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+				"Absolute or unprefixed path '{Path}' found in target receipt for '{Name}' at path '{TargetReceipt}'.",
+				Path, Name, TargetReceiptPath);
+			return {};
 		}
 
-		BuildSystemVersion = VersionObject["BuildSystemVersion"].AsUuid();
-		if (!BuildSystemVersion.IsValid())
+		const int32 EndVariableIndex = Path.Find(TEXTVIEW(")"));
+		if (EndVariableIndex == INDEX_NONE)
 		{
-			UE_LOGF(LogTargetReceiptBuildWorker, Warning, "Invalid build system version in version file: '%ls'", *VersionFilePath);
-			return;
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+				"Expected ')' following '$(' in path '{Path}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+				Path, Name, TargetReceiptPath);
+			return {};
 		}
 
-		FCbArrayView FunctionsArrayView = VersionObject["Functions"].AsArrayView();
-		for (FCbFieldView FunctionFieldView : FunctionsArrayView)
+		const FStringView RelativePath = Path.RightChop(EndVariableIndex + 2);
+		const FStringView EnvVarName = Path.Mid(2, EndVariableIndex - 2);
+		const FString EnvVarValue = FPlatformMisc::GetEnvironmentVariable(*WriteToString<64>(EnvVarName));
+		if (EnvVarValue.IsEmpty())
 		{
-			FCbObjectView FunctionObjectView = FunctionFieldView.AsObjectView();
-			FunctionVersions.Emplace(FunctionObjectView["Name"].AsString(), FunctionObjectView["Version"].AsUuid());
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+				"Unknown environment variable '{EnvVar}' in path '{Path}' in target receipt for '{Name}' at path '{TargetReceipt}'.",
+				EnvVarName, Path, Name, TargetReceiptPath);
+			return {};
+		}
+
+		// Depending on an environment variable to locate the file now creates an implicit
+		// dependency on the environment variable when executing the worker later.
+		// Files within this local directory are remapped to a directory within the worker root
+		// that is named the same as the environment variable. That path needs to be added to the
+		// environment of the worker to allow it to resolve these files when it executes.
+		FPathViews::Append(RemotePath, "..", "..", "..", EnvVarName);
+		Environment.Emplace(EnvVarName, RemotePath);
+		FPathViews::Append(RemotePath, RelativePath);
+		FPathViews::Append(LocalPath, EnvVarValue, RelativePath);
+	}
+
+	FDateTime ModTime = FileManager.GetTimeStamp(*LocalPath);
+	if (ModTime == FDateTime::MinValue())
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+			"Missing file '{LocalPath}' referenced by target receipt for '{Name}' at path '{TargetReceipt}'.", LocalPath, Name, TargetReceiptPath);
+		return {};
+	}
+
+	FFileMetaData MetaData;
+	MetaData.LocalPath = LocalPath;
+	MetaData.RemotePath = RemotePath;
+	MetaData.ModTime = ModTime;
+	return &LocalPathToMetaData.FindOrAdd(MetaData.LocalPath, MetaData);
+}
+
+bool FTargetReceiptBuildWorkerBuilder::TryLoadWorkerVersions(FStringView ActiveTargetReceiptPath, FStringView ActiveWorkerPackagePath)
+{
+	FCbObject VersionObject;
+
+	TStringBuilder<256> VersionPath(InPlace, ActiveTargetReceiptPath, TEXTVIEW(".BuildVersion"));
+	if (!FileManager.FileExists(*VersionPath))
+	{
+		if (FPlatformProcess::GetBinariesSubdirectory() != HostPlatform)
+		{
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Log,
+				"The build worker is for platform '{HostPlatform}' and does not have published versions for '{Name}' at path '{TargetReceipt}'.",
+				HostPlatform, Name, TargetReceiptPath);
+			return false;
+		}
+
+		VersionPath = ActiveWorkerPackagePath;
+		VersionPath.Append(TEXTVIEW(".BuildVersion"));
+
+		FDateTime VersionFileModificationTime = FileManager.GetTimeStamp(*VersionPath);
+		if (VersionFileModificationTime < MostRecentFileModTime)
+		{
+			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
+				"Launching '{LaunchPath}' to report versions for '{Name}'...", LocalLaunchPath, Name);
+
+			TStringBuilder<256> CommandLineParams(InPlace, TEXTVIEW("-Version=\""), VersionPath, TEXTVIEW("\""));
+			FProcHandle WorkerProcHandle = FPlatformProcess::CreateProc(
+				*FPaths::ConvertRelativePathToFull(FString(LocalLaunchPath)),
+				*CommandLineParams,
+				/*bLaunchDetached*/ true,
+				/*bLaunchHidden*/ true,
+				/*bLaunchReallyHidden*/ true,
+				/*OutProcessID*/ nullptr,
+				/*PriorityModifier*/ 0,
+				/*OptionalWorkingDirectory*/ nullptr,
+				/*PipeWriteChild*/ nullptr);
+			if (!WorkerProcHandle.IsValid())
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"Failed to launch build worker '{LaunchPath}' to report versions for '{Name}'.", LocalLaunchPath, Name);
+				return false;
+			}
+
+			uint64 WorkerStartTime = FPlatformTime::Cycles64();
+			while (FPlatformProcess::IsProcRunning(WorkerProcHandle))
+			{
+				FPlatformProcess::Sleep(0.1f);
+				if ((Params.ShouldAbort && Params.ShouldAbort()) || (FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - WorkerStartTime) > 10))
+				{
+					UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+						"Aborted build worker '{LaunchPath}' version reporting for '{Name}'.", LocalLaunchPath, Name);
+					FPlatformProcess::TerminateProc(WorkerProcHandle, /*bKillTree*/ true);
+					FPlatformProcess::CloseProc(WorkerProcHandle);
+					return false;
+				}
+			}
+
+			FPlatformProcess::CloseProc(WorkerProcHandle);
+
+			if (FileManager.GetTimeStamp(*VersionPath) < MostRecentFileModTime)
+			{
+				UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+					"The build worker '{LaunchPath}' did not produce a version file for '{Name}'.", LocalLaunchPath, Name);
+				return false;
+			}
 		}
 	}
 
-	IModularFeatures::Get().RegisterModularFeature(UE::DerivedData::IBuildWorkerFactory::FeatureName, GetWorkerFactory());
-	bEnabled = true;
+	if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*VersionPath, FILEREAD_Silent)})
+	{
+		*Ar << VersionObject;
+	}
+	else
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+			"Failed to load build worker version file '{VersionPath}' for '{Name}'.", VersionPath, Name);
+		return false;
+	}
+
+	BuildSystemVersion = VersionObject["BuildSystemVersion"].AsUuid();
+	if (!BuildSystemVersion.IsValid())
+	{
+		UE_LOGFMT(LogTargetReceiptBuildWorker, Warning,
+			"Invalid build worker build system version in published version file '{VersionPath}' for '{Name}'.", VersionPath, Name);
+		return false;
+	}
+
+	for (FCbFieldView FunctionField : VersionObject["Functions"])
+	{
+		Functions.Emplace(FunctionField["Name"].AsString(), FunctionField["Version"].AsUuid());
+	}
+
+	return true;
 }
+
+TOptional<UE::DerivedData::FBuildWorker> CreateBuildWorkerFromTargetReceipt(
+	FStringView TargetReceiptPath,
+	UE::DerivedData::IBuildWorkerRegistry& Registry,
+	const FTargetReceiptBuildWorkerParams& Params)
+{
+	FTargetReceiptBuildWorkerBuilder Builder(TargetReceiptPath, Params);
+	return Builder.Build(Registry);
+}
+
+#if WITH_EDITOR
+class FTargetReceiptBuildWorkerFactory final : public UE::DerivedData::IBuildWorkerFactory
+{
+public:
+	explicit FTargetReceiptBuildWorkerFactory(FStringView TargetReceiptFilePath)
+		: TargetReceiptPath(TargetReceiptFilePath)
+	{
+		IModularFeatures::Get().RegisterModularFeature(UE::DerivedData::IBuildWorkerFactory::FeatureName, this);
+	}
+
+	~FTargetReceiptBuildWorkerFactory() final
+	{
+		IModularFeatures::Get().UnregisterModularFeature(UE::DerivedData::IBuildWorkerFactory::FeatureName, this);
+	}
+
+	void CreateWorkers(UE::DerivedData::IBuildWorkerRegistry& Registry) final
+	{
+		CreateWorkerTask = UE::Tasks::Launch(TEXT("TargetReceiptBuildWorkerFactory"), [this, &Registry]
+		{
+			const auto ShouldAbort = [this] { return bAborted.load(std::memory_order_relaxed); };
+			if (TOptional<UE::DerivedData::FBuildWorker> Worker = CreateBuildWorkerFromTargetReceipt(TargetReceiptPath, Registry, {.ShouldAbort = ShouldAbort}))
+			{
+				Registry.RegisterWorker(MoveTemp(*Worker), this);
+			}
+		});
+	}
+
+	void AbortCreateWorkers() final
+	{
+		bAborted.store(true, std::memory_order_relaxed);
+		CreateWorkerTask.Wait();
+	}
+
+private:
+	UE::FSharedString TargetReceiptPath;
+	UE::Tasks::FTask CreateWorkerTask;
+	std::atomic<bool> bAborted = false;
+};
+#endif // WITH_EDITOR
+
+FTargetReceiptBuildWorker::FTargetReceiptBuildWorker(FStringView TargetReceiptFilePath)
+{
+#if WITH_EDITOR
+	Factory = MakePimpl<FTargetReceiptBuildWorkerFactory>(TargetReceiptFilePath);
+#endif
+}
+
+FTargetReceiptBuildWorker::~FTargetReceiptBuildWorker() = default;

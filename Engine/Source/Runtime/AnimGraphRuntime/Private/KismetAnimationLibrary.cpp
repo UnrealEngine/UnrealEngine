@@ -134,7 +134,7 @@ float UKismetAnimationLibrary::K2_CalculateVelocityFromPositionHistory(
 
 	if (History.Positions.Num() != History.Velocities.Num())
 	{
-		UE_LOGF(LogAnimation, Warning, "Position History has a different number of position and velocity samples.");
+		UE_LOG(LogAnimation, Warning, TEXT("Position History has a different number of position and velocity samples."));
 		return 0.f;
 	}
 
@@ -249,7 +249,7 @@ float UKismetAnimationLibrary::K2_EndProfilingTimer(bool bLog, const FString& Lo
 	
 	if (ProfilingTimers.Num() == 0)
 	{
-		UE_LOGF(LogAnimation, Warning, "Unbalanced use of Start & End Profiling Timer nodes.");
+		UE_LOG(LogAnimation, Warning, TEXT("Unbalanced use of Start & End Profiling Timer nodes."));
 		return 0.f;
 	}
 
@@ -262,11 +262,11 @@ float UKismetAnimationLibrary::K2_EndProfilingTimer(bool bLog, const FString& Lo
 	{
 		if (LogPrefix.IsEmpty())
 		{
-			UE_LOGF(LogAnimation, Warning, "%.03f ms", Delta);
+			UE_LOG(LogAnimation, Warning, TEXT("%.03f ms"), Delta);
 		}
 		else
 		{
-			UE_LOGF(LogAnimation, Warning, "[%ls] %.03f ms", *LogPrefix, Delta);
+			UE_LOG(LogAnimation, Warning, TEXT("[%s] %.03f ms"), *LogPrefix, Delta);
 		}
 	}
 

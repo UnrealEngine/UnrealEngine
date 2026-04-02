@@ -86,7 +86,7 @@ namespace Audio
 			return new FOpusEncoder(QualityInfo, 4096);
 		}
 #endif
-		UE_LOGF(LogTemp, Error, "Invalid file extension %ls.", *Extension);
+		UE_LOG(LogTemp, Error, TEXT("Invalid file extension %s."), *Extension);
 		return nullptr;
 	}
 

@@ -305,7 +305,7 @@ void FTestConsoleVariable::Set(const FString& Value)
 		ConsoleVariable->AsVariable()->SetWithCurrentPriority(*Value);
 
 #if WITH_AUTOMATION_TESTS
-		UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was set with the value '%ls'.", *ConsoleVariableName, *Value);
+		UE_LOG(LogEngineAutomationTests, Verbose, TEXT("CVar '%s' was set with the value '%s'."), *ConsoleVariableName, *Value);
 #endif // WITH_AUTOMATION_TESTS
 	}
 }
@@ -331,7 +331,7 @@ void FTestConsoleVariable::Restore()
 			ConsoleVariable->AsVariable()->SetWithCurrentPriority(*OriginalValue);
 
 #if WITH_AUTOMATION_TESTS
-			UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was restored with the original value '%ls'.", *ConsoleVariableName, *OriginalValue);
+			UE_LOG(LogEngineAutomationTests, Verbose, TEXT("CVar '%s' was restored with the original value '%s'."), *ConsoleVariableName, *OriginalValue);
 #endif // WITH_AUTOMATION_TESTS
 		}
 
@@ -533,7 +533,7 @@ namespace AutomationCommon
 			FString ScreenshotPath = GetScreenshotPath(MapAndTest);
 			FString TempCaptureFilePath = FPaths::ChangeExtension(FPaths::ConvertRelativePathToFull(FPaths::AutomationDir() / TEXT("Incoming/") / ScreenshotPath), TEXT(".rdc"));
 
-			UE_LOGF(LogEngineAutomationTests, Log, "Taking Frame Trace: %ls", *TempCaptureFilePath);
+			UE_LOG(LogEngineAutomationTests, Log, TEXT("Taking Frame Trace: %s"), *TempCaptureFilePath);
 
 			IRenderCaptureProvider::Get().CaptureFrame(GEngine->GameViewport->Viewport, 0, TempCaptureFilePath);
 			FlushRenderingCommands();
@@ -553,7 +553,7 @@ namespace AutomationCommon
 			}
 			else
 			{
-				UE_LOGF(LogEngineAutomationTests, Warning, "Failed taking frame trace: %ls", *TempCaptureFilePath);
+				UE_LOG(LogEngineAutomationTests, Warning, TEXT("Failed taking frame trace: %s"), *TempCaptureFilePath);
 			}
 		}
 
@@ -672,7 +672,7 @@ namespace AutomationCommon
 			{
 				FAutomationTestFramework::Get().OnScreenshotCaptured().ExecuteIfBound(ImageData, ComparisonParameters);
 
-				UE_LOGF(LogEditorAutomationTests, Log, "Requesting image %ls to be compared.", *ComparisonParameters.ScreenshotPath);
+				UE_LOG(LogEditorAutomationTests, Log, TEXT("Requesting image %s to be compared."), *ComparisonParameters.ScreenshotPath);
 
 				FAutomationTestFramework::Get().OnScreenshotCompared.AddRaw(this, &FAutomationImageComparisonRequest::OnComparisonComplete);
 				Initiate = true;
@@ -806,7 +806,7 @@ bool FWaitLatentCommand::Update()
 
 bool FEditorAutomationLogCommand::Update()
 {
-	UE_LOGF(LogEditorAutomationTests, Log, "%ls", *LogText);
+	UE_LOG(LogEditorAutomationTests, Log, TEXT("%s"), *LogText);
 	return true;
 }
 
@@ -827,7 +827,7 @@ bool FLoadGameMapCommand::Update()
 	check(GEngine->GetWorldContexts().Num() == 1);
 	check(GEngine->GetWorldContexts()[0].WorldType == EWorldType::Game);
 
-	UE_LOGF(LogEngineAutomationTests, Log, "Loading Map Now. '%ls'", *MapName);
+	UE_LOG(LogEngineAutomationTests, Log, TEXT("Loading Map Now. '%s'"), *MapName);
 	GEngine->Exec(GEngine->GetWorldContexts()[0].World(), *FString::Printf(TEXT("Open %s"), *MapName));
 	return true;
 }
@@ -987,13 +987,13 @@ bool FWaitForInteractiveFrameRate::Update()
 
 	if (FApp::CanEverRender() == false)
 	{
-		UE_LOGF(LogEngineAutomationLatentCommand, Log, "FWaitForInteractiveFrameRate: FApp::CanEverRender() == false. Passing wait immediately.");
+		UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("FWaitForInteractiveFrameRate: FApp::CanEverRender() == false. Passing wait immediately."));
 		return true;
 	}
 
 	if (StartTimeOfWait == 0)
 	{
-		UE_LOGF(LogEngineAutomationLatentCommand, Log, "FWaitForInteractiveFrameRate: Starting wait for framerate of >= %.f FPS", DesiredFrameRate);
+		UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("FWaitForInteractiveFrameRate: Starting wait for framerate of >= %.f FPS"), DesiredFrameRate);
 		StartTimeOfWait = TimeNow;
 		LastReportTime = TimeNow;
 		LastTickTime = TimeNow;
@@ -1028,7 +1028,7 @@ bool FWaitForInteractiveFrameRate::Update()
 
 	if (ElapsedWaitTime > LastSecond)
 	{
-		UE_LOGF(LogEngineAutomationLatentCommand, Display, "FWaitForInteractiveFrameRate: After %.f secs Current: %.02f, Average: %.02f, Desired: %.02f", ElapsedWaitTime, CurrentFrameRate, AverageFrameRate, DesiredFrameRate);
+		UE_LOG(LogEngineAutomationLatentCommand, Display, TEXT("FWaitForInteractiveFrameRate: After %.f secs Current: %.02f, Average: %.02f, Desired: %.02f"), ElapsedWaitTime, CurrentFrameRate, AverageFrameRate, DesiredFrameRate);
 		LastSecond = FMath::CeilToInt(ElapsedWaitTime);
 	}
 	*/
@@ -1039,7 +1039,7 @@ bool FWaitForInteractiveFrameRate::Update()
 		{
 			const double FailedTimeAtFrameRate = (TimeNow - StartTimeOfAcceptableFrameRate);
 
-			UE_LOGF(LogEngineAutomationLatentCommand, Display, "FWaitForInteractiveFrameRate: Dropped below minimal framerate of %.f after %.02f secs. Now %.02f FPS ", 
+			UE_LOG(LogEngineAutomationLatentCommand, Display, TEXT("FWaitForInteractiveFrameRate: Dropped below minimal framerate of %.f after %.02f secs. Now %.02f FPS "), 
 				DesiredFrameRate, FailedTimeAtFrameRate, AverageFrameRate);
 		}
 		StartTimeOfAcceptableFrameRate = 0;		
@@ -1054,7 +1054,7 @@ bool FWaitForInteractiveFrameRate::Update()
 		{
 			if (TimeAtFrameRate >= Duration)
 			{
-				UE_LOGF(LogEngineAutomationLatentCommand, Log, "FWaitForInteractiveFrameRate: Hit %.02f FPS for %.f seconds after %.f seconds of waiting", AverageFrameRate, TimeAtFrameRate, ElapsedWaitTime);
+				UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("FWaitForInteractiveFrameRate: Hit %.02f FPS for %.f seconds after %.f seconds of waiting"), AverageFrameRate, TimeAtFrameRate, ElapsedWaitTime);
 				return true;
 			}
 		}
@@ -1063,7 +1063,7 @@ bool FWaitForInteractiveFrameRate::Update()
 	if (ElapsedWaitTime >= MaxWaitTime)
 	{
 		FString Msg = FString::Printf(TEXT("FWaitForInteractiveFrameRate: Game did not reach %.02f FPS within %.02f seconds. Current FPS=%.f. Giving up."), DesiredFrameRate, MaxWaitTime, AverageFrameRate);
-		UE_LOGF(LogEngineAutomationLatentCommand, Display, "%ls", *Msg);
+		UE_LOG(LogEngineAutomationLatentCommand, Display, TEXT("%s"), *Msg);
 
 		if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
 		{
@@ -1077,12 +1077,12 @@ bool FWaitForInteractiveFrameRate::Update()
 	{
 		if (AtDesiredFramerate)
 		{
-			UE_LOGF(LogEngineAutomationLatentCommand, Display, "FWaitForInteractiveFrameRate: Waited %.f seconds. Will timeout in %.f. Current FPS=%.f for %.02f secs", 
+			UE_LOG(LogEngineAutomationLatentCommand, Display, TEXT("FWaitForInteractiveFrameRate: Waited %.f seconds. Will timeout in %.f. Current FPS=%.f for %.02f secs"), 
 				ElapsedWaitTime, MaxWaitTime- ElapsedWaitTime, AverageFrameRate, TimeAtFrameRate);
 		}
 		else
 		{
-			UE_LOGF(LogEngineAutomationLatentCommand, Display, "FWaitForInteractiveFrameRate: Waited %.f seconds. Will timeout in %.f. Current FPS=%.f ", 
+			UE_LOG(LogEngineAutomationLatentCommand, Display, TEXT("FWaitForInteractiveFrameRate: Waited %.f seconds. Will timeout in %.f. Current FPS=%.f "), 
 				ElapsedWaitTime, MaxWaitTime - ElapsedWaitTime, AverageFrameRate);
 
 		}
@@ -1122,7 +1122,7 @@ bool FWaitForEngineFramesCommand::Update()
 
 bool FExecStringLatentCommand::Update()
 {
-	UE_LOGF(LogEngineAutomationLatentCommand, Log, "Executing the console command: '%ls'", *ExecCommand);
+	UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("Executing the console command: '%s'"), *ExecCommand);
 
 	if (GEngine->GameViewport)
 	{
@@ -1157,11 +1157,11 @@ bool FStreamAllResourcesLatentCommand::Update()
 
 	if(GStreamAllResourcesStillInFlight)
 	{
-		UE_LOGF(LogEngineAutomationLatentCommand, Warning, "StreamAllResources() waited for %.2fs but %d resources are still in flight.", Time - LocalStartTime, GStreamAllResourcesStillInFlight);
+		UE_LOG(LogEngineAutomationLatentCommand, Warning, TEXT("StreamAllResources() waited for %.2fs but %d resources are still in flight."), Time - LocalStartTime, GStreamAllResourcesStillInFlight);
 	}
 	else
 	{
-		UE_LOGF(LogEngineAutomationLatentCommand, Log, "StreamAllResources() waited for %.2fs (max duration: %.2f).", Time - LocalStartTime, Duration);
+		UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("StreamAllResources() waited for %.2fs (max duration: %.2f)."), Time - LocalStartTime, Duration);
 	}
 
 	return true;
@@ -1174,7 +1174,7 @@ bool FExecWorldStringLatentCommand::Update()
 	check(GEngine->GetWorldContexts().Num() == 1);
 	check(GEngine->GetWorldContexts()[0].WorldType == EWorldType::Game);
 
-	UE_LOGF(LogEngineAutomationLatentCommand, Log, "Running Exec Command. '%ls'", *ExecCommand);
+	UE_LOG(LogEngineAutomationLatentCommand, Log, TEXT("Running Exec Command. '%s'"), *ExecCommand);
 	GEngine->Exec(GEngine->GetWorldContexts()[0].World(), *ExecCommand);
 	return true;
 }
@@ -1204,12 +1204,12 @@ bool FWaitForShadersToFinishCompilingInGame::Update()
 
 			if (ShadersCompiling)
 			{
-				UE_LOGF(LogEditorAutomationTests, Log, "Waiting for %i shaders to finish.", GShaderCompilingManager->GetNumRemainingJobs() + GShaderCompilingManager->GetNumPendingJobs());
+				UE_LOG(LogEditorAutomationTests, Log, TEXT("Waiting for %i shaders to finish."), GShaderCompilingManager->GetNumRemainingJobs() + GShaderCompilingManager->GetNumPendingJobs());
 			}
 
 			if (AssetsCompiling)
 			{
-				UE_LOGF(LogEditorAutomationTests, Log, "Waiting for %i assets to finish.", FAssetCompilingManager::Get().GetNumRemainingAssets());
+				UE_LOG(LogEditorAutomationTests, Log, TEXT("Waiting for %i assets to finish."), FAssetCompilingManager::Get().GetNumRemainingAssets());
 			}
 		}
 
@@ -1236,7 +1236,7 @@ bool FWaitForShadersToFinishCompilingInGame::Update()
 
 	if (DidCompileSomething)
 	{
-		UE_LOGF(LogEditorAutomationTests, Log, "Done waiting for shaders to finish.");
+		UE_LOG(LogEditorAutomationTests, Log, TEXT("Done waiting for shaders to finish."));
 		DidCompileSomething = false;
 	}
 #endif
@@ -1260,7 +1260,7 @@ DEFINE_ENGINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FEngineAutomationLogComman
 
 bool FEngineAutomationLogCommand::Update()
 {
-	UE_LOGF(LogEngineAutomationTests, Log, "%ls", *LogText);
+	UE_LOG(LogEngineAutomationTests, Log, TEXT("%s"), *LogText);
 	return true;
 }
 
@@ -1306,11 +1306,11 @@ bool FProjectMapsCycleTest::RunTest(const FString& Parameters)
 				FPaths::GetExtension(ActualName, /*bIncludeDot=*/true) == FPackageName::GetMapPackageExtension())
 			{
 				CycleMaps.Add(ActualName);
-				UE_LOGF(LogEngineAutomationTests, Display, "Found Map %ls on command line. Cycle Test will be use this map", *ActualName);
+				UE_LOG(LogEngineAutomationTests, Display, TEXT("Found Map %s on command line. Cycle Test will be use this map"), *ActualName);
 			}
 			else
 			{
-				UE_LOGF(LogEngineAutomationTests, Fatal, "Cound not find package for Map '%ls' specified on command line.", *ActualName);
+				UE_LOG(LogEngineAutomationTests, Fatal, TEXT("Cound not find package for Map '%s' specified on command line."), *ActualName);
 			}
 		}
 	}
@@ -1339,7 +1339,7 @@ bool FProjectMapsCycleTest::RunTest(const FString& Parameters)
 			{
 				FString StartupMap = MapSettings->GetGameDefaultMap();
 				// Else pick the editor startup and game startup maps (if they are different).
-				UE_LOGF(LogEngineAutomationTests, Display, "No MapsToCycle specified in DefaultEngine.ini [/Script/Engine.AutomationTestSettings]. Using GameStartup Map %ls", *StartupMap);
+				UE_LOG(LogEngineAutomationTests, Display, TEXT("No MapsToCycle specified in DefaultEngine.ini [/Script/Engine.AutomationTestSettings]. Using GameStartup Map %s"), *StartupMap);
 				CycleMaps.Add(StartupMap);
 			}
 		}
@@ -1348,7 +1348,7 @@ bool FProjectMapsCycleTest::RunTest(const FString& Parameters)
 	// Uh-oh
 	if (CycleMaps.Num() == 0)
 	{
-		UE_LOGF(LogEngineAutomationTests, Fatal, "No automation or default maps are configured for cycling!");
+		UE_LOG(LogEngineAutomationTests, Fatal, TEXT("No automation or default maps are configured for cycling!"));
 	}
 
 	for (int i = 1; i <= CycleCount; i++)
@@ -1362,7 +1362,7 @@ bool FProjectMapsCycleTest::RunTest(const FString& Parameters)
 			{
 				if (!FPackageName::SearchForPackageOnDisk(MapPackageName, NULL, &MapPackageName))
 				{
-					UE_LOGF(LogEditorAutomationTests, Error, "Couldn't resolve map for PIE test from %ls to valid package name!", *MapPackageName);
+					UE_LOG(LogEditorAutomationTests, Error, TEXT("Couldn't resolve map for PIE test from %s to valid package name!"), *MapPackageName);
 					continue;
 				}
 			}

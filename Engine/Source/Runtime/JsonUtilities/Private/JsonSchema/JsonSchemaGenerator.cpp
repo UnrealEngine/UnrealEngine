@@ -14,6 +14,8 @@
 #include "JsonUtilitiesModularFeature.h"
 #include "UObject/FieldPathProperty.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 using namespace UE::JsonSchema;
 
@@ -41,47 +43,6 @@ namespace
 		
 		return (bSuccess ? OutString : TEXT(""));
 	}
-	
-	bool CanPropertyBeDirectlyRepresentedInJson(const FValidConstFProperty& Property)
-	{
-		return !(
-			// Object, Classes, interfaces (pointer-like types)..
-			Property->IsA<FObjectPropertyBase>() || 
-			Property->IsA<FClassProperty>() ||
-			Property->IsA<FSoftClassProperty>() ||
-			Property->IsA<FInterfaceProperty>() ||	
-			Property->IsA<FFieldPathProperty>() ||
-			// Delegates..
-			Property->IsA<FDelegateProperty>() || 
-			Property->IsA<FMulticastDelegateProperty>() || 
-			Property->IsA<FMulticastInlineDelegateProperty>() || 
-			Property->IsA<FMulticastSparseDelegateProperty>());
-	}
-	
-	bool CanStructBeDirectlyRepresentedInJson(const FValidConstUStruct& Struct, FJsonSchemaEditorMetadata& EditorMetadata)
-	{
-		bool bCanAllPropertiesBeAcceptedForJson = true;
-		for (const FProperty* Property : TFieldRange<FProperty>(Struct))
-		{
-			if (!CanPropertyBeDirectlyRepresentedInJson(Property))
-			{
-				const FString InputOrOutputParamString = (Property->HasAnyPropertyFlags(CPF_ReturnParm) ? 
-					TEXT("return") : TEXT("input"));
-				
-				UE_LOG(LogJson, Error, TEXT(
-					"Illegal property type for Json - " // Warning, this string necessary during testing, do not change.
-					"UFunction '%s' %s param '%s' is type %s, and cannot be directly represented in the JSON schema."),
-					*Struct->GetPathName(), 
-					*InputOrOutputParamString, 
-					*Property->GetName(), 
-					*Property->GetCPPType());
-				
-				bCanAllPropertiesBeAcceptedForJson = false;
-			}
-		}
-		
-		return bCanAllPropertiesBeAcceptedForJson;
-	}
 }
 
 //
@@ -97,131 +58,160 @@ public:
 	{
 	}
 	
-	TSharedPtr<FJsonObject> VisitRoot(const FVisitorTarget& VisitorTarget, 
-		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
+	TSharedPtr<FJsonObject> VisitRoot(const FVisitorTarget& VisitorTarget,
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const void* InstanceMemory)
 	{
-		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
+		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ?
 			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
-		
+
 		VisitorStack.Empty(); // Precaution.
-		
-		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, MakeShared<FJsonObject>()); 
+
+		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, MakeShared<FJsonObject>(), InstanceMemory);
 		VisitorStack.Add(RootStackElement);
-		
+
 		while (!VisitorStack.IsEmpty())
 		{
 			const FVisitorStackElement StackElement = VisitorStack.Pop();
-			
+
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
-				if (!VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
-					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter, 
-					StackElement.Flags))
+				if (!VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(),
+					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter,
+					StackElement.Flags, StackElement.InstanceMemory))
 				{
 					return nullptr;
 				}
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				if (!VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(), 
-					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter))
+				if (!VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter,
+					StackElement.Flags, StackElement.InstanceMemory))
 				{
 					return nullptr;
 				}
 			}
 		}
-	
+
 		return RootStackElement.OutputSchema;
 	}
 	
-	bool VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema, 
-		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
+	bool VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema,
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 		
-		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		bool ValidProperty = false;
+		if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
 		{
-			BuildJsonForOptionalProperty(*OptionalProperty, PropertyFilter, OutputSchema);
+			ValidProperty = PropertyFilter.CustomCb->Execute(Property, "", OutputSchema);
+		}
+
+		if (ValidProperty)
+		{
+			// Do nothing because the CustomCb handled it.
+		}
+		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			ValidProperty = BuildJsonForOptionalProperty(*OptionalProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
 		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 		{
-			BuildJsonForStructProperty(*StructProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForStructProperty(*StructProperty, PropertyFilter, OutputSchema, InstanceMemory);
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+		{
+			// This will catch UObject* and UClass*.
+			ValidProperty = BuildJsonForObjectProperty(*ObjectProperty, OutputSchema);
+		}
+		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		{
+			// This will catch SoftObjectPtr and SoftClassPtr.
+			ValidProperty = BuildJsonForObjectProperty(*SoftObjectProperty, OutputSchema);
 		}
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 		{
-			BuildJsonForArrayProperty(*ArrayProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForArrayProperty(*ArrayProperty, PropertyFilter, OutputSchema);
 		}
 		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
 		{
-			BuildJsonForSetProperty(*SetProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForSetProperty(*SetProperty, PropertyFilter, OutputSchema);
 		}
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 		{
-			BuildJsonForMapProperty(*MapProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForMapProperty(*MapProperty, PropertyFilter, OutputSchema);
 		}
 		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 		{
-			if (EnumProperty->GetEnum())
-			{
-				BuildJsonForEnumDefinition(*EnumProperty->GetEnum(), OutputSchema);
-			}
+			ValidProperty = BuildJsonForEnumDefinition(EnumProperty->GetEnum(), OutputSchema);							
 		}
 		else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
 		{
-			BuildJsonForNumericProperty(*NumericProperty, OutputSchema);
+			ValidProperty = BuildJsonForNumericProperty(*NumericProperty, OutputSchema);
 		}
 		else if (CastField<FBoolProperty>(Property))
 		{
-			BuildJsonForBoolProperty(OutputSchema);
+			ValidProperty = BuildJsonForBoolProperty(OutputSchema);
 		}
 		else if (CastField<FStrProperty>(Property) || 
 			CastField<FTextProperty>(Property) || 
 			CastField<FNameProperty>(Property) ||
 			CastField<FUtf8StrProperty>(Property))
 		{
-			BuildJsonForStringProperty(OutputSchema);
-		}
-		else
-		{
-			UE_LOGF(LogJson, Error, "Property \"%ls\" type %ls unhandled during Json schema generation.",
-				*Property->GetName(), 
-				*Property->GetCPPType());
-			
-			return false;
+			ValidProperty = BuildJsonForStringProperty(OutputSchema);
 		}
 
+		if (!ValidProperty)		
+		{
+			// This means we've hit an unsupported property, which is either an error or a warning depending on
+			// whether all properties are required or not. Generally all properties are only required for UFunctions.
+			const FString Message = FString::Printf(TEXT("Property \"%s\" type %s unhandled during Json schema generation."),
+				*Property->GetName(), *Property->GetCPPType());
+			if ((static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::RequireAllProperties)) == 0)
+			{
+				UE_LOG(LogJson, Warning, TEXT("%s"), *Message);
+				return true;
+			}
+			else
+			{
+				UE_LOG(LogJson, Error, TEXT("%s"), *Message);
+				return false;
+			}
+		}
 
 		// Add all property metadata, if any.
 		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
 		{
-			for (const TTuple<FString, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
+			for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
-				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(Tuple.Key);
+				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
 				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
 			}
+		}
+
+		if (static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::SkipDescription))
+		{
+			OutputSchema->RemoveField(TEXT("description"));
 		}
 		
 		return true;
 	}
 	
-	bool VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema, 
+	bool VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags)
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 
 		const bool bUseJsonRpcFormat = Struct->IsA(UFunction::StaticClass());
 		
-		// If using JSON RPC format, check that all properties can be accepted.
-		if (bUseJsonRpcFormat && !CanStructBeDirectlyRepresentedInJson(Struct, EditorMetadata))
-		{
-			return false;
-		}
-		
 		// Only include "type": "object" in this top-level schema if it's not a function, and so not following JSON RPC format.
 		if (!bUseJsonRpcFormat)
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			OutputSchema->SetStringField(TEXT("title"), Struct->GetName());
 		}
 
 		// Special case handling for FJsonObjectWrapper, where we know this must be a Json object.   
@@ -233,16 +223,16 @@ public:
 		// Add all struct metadata.
 		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct) && EditorMetadata.RootStructMetadata)
 		{
-			for (const TTuple<FString, TSharedPtr<FJsonValue>>& Tuple : EditorMetadata.RootStructMetadata->Values)
+			for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& Tuple : EditorMetadata.RootStructMetadata->Values)
 			{
-				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(Tuple.Key);
+				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
 				OutputSchema->SetField(JsonMemberName, Tuple.Value);
 			}
 		}
 
 		// If property is to be included - Adds property to JSON and possibly the required list, and also adds to the visitor stack for processing.
 		// Returns whether the property was included.
-		auto MaybeIncludeProperty = [this, PropertyFilter, Flags](const FProperty* Property,
+		auto MaybeIncludeProperty = [this, PropertyFilter, Flags, bUseJsonRpcFormat, InstanceMemory](const FProperty* Property,
 			const TSharedRef<FJsonObject>& PropertiesSchema, TArray<TSharedPtr<FJsonValue>>& RequiredPropertiesArray) -> bool
 			{
 				const FString PropertyName = Property->GetAuthoredName();
@@ -265,12 +255,17 @@ public:
 				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(PropertyName); 
 				PropertiesSchema->SetObjectField(JsonMemberName, PropertySchema);
 				
+				const void* PropertyInstanceMemory = InstanceMemory
+					? static_cast<const uint8*>(InstanceMemory) + Property->GetOffset_ForInternal()
+					: nullptr;
+
 				VisitorStack.Emplace(
-					FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
-					EVisitorStackElementFlags::None, 
-					EditorMetadata.CurrentPropertyMemberPath, 
+					FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
+					bUseJsonRpcFormat ? EVisitorStackElementFlags::RequireAllProperties : EVisitorStackElementFlags::None,
+					EditorMetadata.CurrentPropertyMemberPath,
 					NewPropertyFilter,
-					PropertySchema);
+					PropertySchema,
+					PropertyInstanceMemory);
 
 				const TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
 
@@ -381,13 +376,18 @@ public:
 	
 private:
 	
-	static void BuildJsonForEnumDefinition(const UEnum& EnumDef, const TSharedRef<FJsonObject>& OutputSchema)
+	static bool BuildJsonForEnumDefinition(const UEnum* EnumDef, const TSharedRef<FJsonObject>& OutputSchema)
 	{
+		if (!EnumDef)
+		{
+			return false;
+		}
+
 		FJsonDomBuilder::FArray EnumNames;
-		const int32 NumEnum = EnumDef.NumEnums();
+		const int32 NumEnum = EnumDef->NumEnums();
 		for (int32 EnumIndex = 0; EnumIndex < NumEnum; ++EnumIndex)
 		{
-			const FString StringValue = EnumDef.GetAuthoredNameStringByIndex(EnumIndex);
+			const FString StringValue = EnumDef->GetAuthoredNameStringByIndex(EnumIndex);
 			if (StringValue.EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
 			{
 				continue;
@@ -396,119 +396,219 @@ private:
 		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
+		OutputSchema->SetStringField(TEXT("title"), EnumDef->GetName());
 		OutputSchema->SetField(TEXT("enum"), EnumNames.AsJsonValue());
+		return true;
 	}
 
-	void BuildJsonForOptionalProperty(const FOptionalProperty& OptionalProperty, 
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
+	bool BuildJsonForOptionalProperty(const FOptionalProperty& OptionalProperty,
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const void* InstanceMemory)
 	{
+		// If the optional is set, pass the inner value pointer so that runtime-typed properties
+		// (e.g. FInstancedStruct) inside a TOptional can produce an accurate schema.
+		// GetValuePointerForReadIfSet returns nullptr when the optional is unset, which is the
+		// correct fallback (the inner property visitor will use a static/type-only schema).
+		const void* InnerInstanceMemory = InstanceMemory
+			? OptionalProperty.GetValuePointerForReadIfSet(InstanceMemory)
+			: nullptr;
+
 		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), OptionalProperty.GetValueProperty()), 
-			EVisitorStackElementFlags::None, 
-			EditorMetadata.CurrentPropertyMemberPath, 
+			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), OptionalProperty.GetValueProperty()),
+			EVisitorStackElementFlags::None,
+			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
-			OutputSchema);
+			OutputSchema,
+			InnerInstanceMemory);
+		return true;
 	}
 
-	void BuildJsonForStructProperty(const FStructProperty& StructProperty, 
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
+	bool BuildJsonForStructProperty(const FStructProperty& StructProperty,
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const void* InstanceMemory)
 	{
+		if (StructProperty.Struct == FInstancedStruct::StaticStruct())
+		{
+			// With instance memory, push the actual struct so VisitUStruct generates the full schema.
+			if (InstanceMemory)
+			{
+				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(InstanceMemory);
+				if (InstancedStruct->IsValid())
+				{
+					VisitorStack.Emplace(
+						FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InstancedStruct->GetScriptStruct()),
+						EVisitorStackElementFlags::None,
+						EditorMetadata.CurrentPropertyMemberPath,
+						PropertyFilter,
+						OutputSchema,
+						InstancedStruct->GetMemory());
+					return true;
+				}
+			}
+			// No instance or invalid struct: static fallback.
+			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			OutputSchema->SetStringField(TEXT("title"), TEXT("FInstancedStruct"));
+			OutputSchema->SetStringField(TEXT("description"),
+				TEXT("Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch."));
+			TSharedPtr<FJsonObject> StructTypeSchema = MakeShared<FJsonObject>();
+			StructTypeSchema->SetStringField(TEXT("type"), TEXT("string"));
+			StructTypeSchema->SetStringField(TEXT("description"),
+				TEXT("UScriptStruct path name for polymorphic type identification (e.g. /Script/Module.StructName)."));
+			TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
+			Properties->SetObjectField(TEXT("_structType"), StructTypeSchema);
+			OutputSchema->SetObjectField(TEXT("properties"), Properties);
+			return true;
+		}
+
+		if (StructProperty.Struct == FInstancedPropertyBag::StaticStruct())
+		{
+			// With instance memory, push the actual UPropertyBag so VisitUStruct generates the full schema.
+			if (InstanceMemory)
+			{
+				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(InstanceMemory);
+				if (Bag->IsValid())
+				{
+					if (const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct())
+					{
+						VisitorStack.Emplace(
+							FVisitorTarget(TInPlaceType<FValidConstUStruct>(), BagStruct),
+							EVisitorStackElementFlags::None,
+							EditorMetadata.CurrentPropertyMemberPath,
+							PropertyFilter,
+							OutputSchema,
+							Bag->GetValue().GetMemory());
+						return true;
+					}
+				}
+			}
+			// No instance or invalid bag: static fallback.
+			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			OutputSchema->SetStringField(TEXT("title"), TEXT("FInstancedPropertyBag"));
+			return true;
+		}
+
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstUStruct>(), StructProperty.Struct),
 			EVisitorStackElementFlags::None,
-			EditorMetadata.CurrentPropertyMemberPath, 
+			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
-			OutputSchema);
+			OutputSchema,
+			InstanceMemory);
+		OutputSchema->SetStringField(TEXT("title"), StructProperty.Struct->GetName());
+		return true;
 	}
 
-	void BuildJsonForArrayProperty(const FArrayProperty& ArrayProperty, 
+	bool BuildJsonForArrayProperty(const FArrayProperty& ArrayProperty,
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner), 
-			EVisitorStackElementFlags::None,
-			EditorMetadata.CurrentPropertyMemberPath, 
+			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner),
+			EVisitorStackElementFlags::SkipDescription,
+			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
-			ItemsJson);
-		
-		// Don't double-up the description for the inner items. Especially as the description will be written for the container e.g: "A list of ..."
-		ItemsJson->RemoveField(TEXT("description"));
-		
+			ItemsJson,
+			// No instance memory: a TArray can hold elements of different runtime types (e.g. each
+			// FInstancedStruct element may have a distinct UScriptStruct), so there is no single
+			// representative instance. The element visitor falls back to a static/type-only schema.
+			nullptr);
+
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
+		return true;
 	}
 
-	void BuildJsonForSetProperty(const FSetProperty& SetProperty, 
+	bool BuildJsonForSetProperty(const FSetProperty& SetProperty,
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp), 
-			EVisitorStackElementFlags::None, 
-			EditorMetadata.CurrentPropertyMemberPath, 
+			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp),
+			EVisitorStackElementFlags::SkipDescription,
+			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
-			ItemsJson);
-
-		// Don't double-up the description for the inner items. Especially as the description will be written for the container e.g: "A list of ..."
-		ItemsJson->RemoveField(TEXT("description"));
+			ItemsJson,
+			// No instance memory: same reasoning as BuildJsonForArrayProperty - TSet has no
+			// single representative element to drive runtime-typed schema generation.
+			nullptr);
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetBoolField(TEXT("uniqueItems"), true);
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
+		return true;
 	}
 
-	void BuildJsonForMapProperty(const FMapProperty& MapProperty, 
+	bool BuildJsonForMapProperty(const FMapProperty& MapProperty, 
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
 	{
-		if (ensureMsgf(MapProperty.KeyProp->IsA<FStrProperty>(), 
-			TEXT("BuildJsonForMapProperty() - Unsupported map key type for %s. JSON-compatible map keys must be FString. Map will be skipped."), 
-			*EditorMetadata.CurrentPropertyMemberPath))
+		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>())
 		{
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
 			VisitorStack.Emplace(
 				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp), 
-				EVisitorStackElementFlags::None, 
+				EVisitorStackElementFlags::SkipDescription,
 				EditorMetadata.CurrentPropertyMemberPath, 
 				PropertyFilter,
-				MapValuesJson);
-
-			// Don't double-up the description for the map values. Especially as the description will be written for the container e.g: "A map of ..."
-			MapValuesJson->RemoveField(TEXT("description"));
+				MapValuesJson,
+				// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
+				// single representative element to drive runtime-typed schema generation.
+				nullptr);
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);
+			return true;
 		}
+		return false;
 	}
 
-	static void BuildJsonForNumericProperty(const FNumericProperty& NumericProperty, const TSharedRef<FJsonObject>& OutputSchema)
+	bool BuildJsonForObjectProperty(const FObjectPropertyBase& ObjectProperty, const TSharedRef<FJsonObject>& OutputSchema)
+	{
+		// This mirrors the behavior of JsonObjectConverter which exports instance objects by value instead of by reference.
+		if (ObjectProperty.HasAnyPropertyFlags(CPF_PersistentInstance))
+		{
+			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+		}
+		else
+		{
+			OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
+		}
+		OutputSchema->SetStringField(TEXT("title"), ObjectProperty.PropertyClass.GetName());
+		return true;
+	}
+
+	static bool BuildJsonForNumericProperty(const FNumericProperty& NumericProperty, const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		if (const UEnum* EnumDef = NumericProperty.GetIntPropertyEnum())
 		{
-			BuildJsonForEnumDefinition(*EnumDef, OutputSchema);
+			return BuildJsonForEnumDefinition(EnumDef, OutputSchema);
 		}
 		else if (NumericProperty.IsFloatingPoint())
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("number"));
+			return true;
 		}
 		else if (NumericProperty.IsInteger())
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("integer"));
+			return true;
 		}
+		return false;
 	}
 
-	static void BuildJsonForBoolProperty(const TSharedRef<FJsonObject>& OutputSchema)
+	static bool BuildJsonForBoolProperty(const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		OutputSchema->SetStringField(TEXT("type"), TEXT("boolean"));
+		return true;
 	}
 
-	static void BuildJsonForStringProperty(const TSharedRef<FJsonObject>& OutputSchema)
+	static bool BuildJsonForStringProperty(const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
+		return true;
 	}
 
 	FVisitorStack VisitorStack;
-	FJsonSchemaEditorMetadata& EditorMetadata; 
+	FJsonSchemaEditorMetadata& EditorMetadata; 	
 };
 
 //
@@ -523,7 +623,8 @@ private:
 //
 
 /*static*/ TSharedPtr<FJsonObject> FJsonSchemaGenerator::FPropertyToJsonSchemaObject(TNotNull<const FProperty*> Property,
-	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata,
+	const void* InstanceMemory)
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
@@ -533,14 +634,15 @@ private:
 	}
 	else if (IJsonUtilitiesModularFeature* ModuleFeature = IJsonUtilitiesModularFeature::Get())
 	{
-		EditorMetadata = ModuleFeature->FPropertyToJsonSchemaMetadata(Property, PropertyFilter);
+		EditorMetadata = ModuleFeature->FPropertyToJsonSchemaMetadata(Property, PropertyFilter, InstanceMemory);
 	}
-	
+
 	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
-		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
-		FJsonSchemaMemberPath(*Property->GetAuthoredName()),\
-		PropertyFilter);
+		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
+		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
+		PropertyFilter,
+		InstanceMemory);
 }
 
 /*static*/ FString FJsonSchemaGenerator::FPropertyToJsonSchemaString(TNotNull<const FProperty*> Property,
@@ -565,7 +667,8 @@ private:
 }
 
 /*static*/ TSharedPtr<FJsonObject> FJsonSchemaGenerator::UStructToJsonSchemaObject(TNotNull<const UStruct*> Struct,
-	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata,
+	const void* InstanceMemory)
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
@@ -575,14 +678,15 @@ private:
 	}
 	else if (IJsonUtilitiesModularFeature* ModuleFeature = IJsonUtilitiesModularFeature::Get())
 	{
-		EditorMetadata = ModuleFeature->UStructToJsonSchemaMetadata(Struct, PropertyFilter);
+		EditorMetadata = ModuleFeature->UStructToJsonSchemaMetadata(Struct, PropertyFilter, InstanceMemory);
 	}
-	
+
 	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
-		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct), 
+		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct),
 		FJsonSchemaMemberPath(),
-		PropertyFilter);
+		PropertyFilter,
+		InstanceMemory);
 }
 
 /*static*/ FString FJsonSchemaGenerator::UStructToJsonSchemaString(TNotNull<const UStruct*> Struct,

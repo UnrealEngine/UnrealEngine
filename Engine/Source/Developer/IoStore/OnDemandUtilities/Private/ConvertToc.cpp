@@ -105,7 +105,7 @@ FContainerMeta FContainerMeta::Load(const FString& Directory)
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to load container meta '%ls'", *FullPath);
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to load container meta '%s'"), *FullPath);
 		}
 	}
 
@@ -142,12 +142,12 @@ TArray<UE::IoStore::Serialization::V1::FOnDemandTocReader> LoadContainerTocs(con
 		TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(FilePath);
 		if (MaybeReader.IsOk())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Display, "Loaded '%ls'", *FilePath);
+			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded '%s'"), *FilePath);
 			Readers.Add(MaybeReader.ConsumeValueOrDie());
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read on-demand TOC '%ls', reason: %ls",
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand TOC '%s', reason: %s"),
 				*PathOrDir, *MaybeReader.Status().ToString());
 		}
 	}
@@ -169,28 +169,28 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 	FString FilePath = FString(Context.Get<FStringView>(TEXT("-Path")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid filename");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid filename"));
 		return -1;
 	}
 
 	FString OutFilePath = FString(Context.Get<FStringView>(TEXT("-Out")));
 	if (OutFilePath.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid JSON output filename");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid JSON output filename"));
 		return -1;
 	}
 
 	const FString Ext = FPaths::GetExtension(OutFilePath).ToLower();
 	if (Ext != TEXT("json") && Ext != TEXT("csv"))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid output file extension");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid output file extension"));
 		return -1;
 	}
 
 	TArray<FOnDemandTocReader> Readers = LoadContainerTocs(FilePath);
 	if (Readers.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find container TOC file(s)");
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find container TOC file(s)"));
 		return -1;
 	}
 
@@ -224,7 +224,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 
 					if (MaybeContainerView.IsOk() == false)
 					{
-						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read on-demand container TOC '%ls', reason: %ls",
+						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand container TOC '%s', reason: %s"),
 							*FilePath, *MaybeContainerView.Status().ToString());
 						return -1;
 					}
@@ -278,7 +278,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 
 							if (Ar.IsError() || Ar.IsCriticalError())
 							{
-								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to serialize container header");
+								UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to serialize container header"));
 							}
 							else
 							{
@@ -331,7 +331,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 
 		if (!FFileHelper::SaveStringToFile(Json.ToView(), *OutFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to save JSON '%ls'", *OutFilePath);
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to save JSON '%s'"), *OutFilePath);
 			return -1;
 		}
 	}
@@ -340,7 +340,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 		TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*OutFilePath));
 		if (!Ar.IsValid())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open '%ls' for writing", *OutFilePath);
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open '%s' for writing"), *OutFilePath);
 			return -1;
 		}
 
@@ -355,7 +355,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 
 				if (MaybeContainerView.IsOk() == false)
 				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read on-demand container TOC '%ls', reason: %ls",
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand container TOC '%s', reason: %s"),
 						*FilePath, *MaybeContainerView.Status().ToString());
 					return -1;
 				}
@@ -387,7 +387,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 		}
 	}
 
-	UE_LOGF(LogIoStoreOnDemand, Display, "Saved '%ls'", *OutFilePath);
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saved '%s'"), *OutFilePath);
 
 	return 0;
 }

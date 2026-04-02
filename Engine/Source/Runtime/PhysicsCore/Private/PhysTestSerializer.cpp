@@ -40,12 +40,12 @@ void FPhysTestSerializer::Serialize(const TCHAR* FilePrefix)
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileWriter(*UseFileName));
 	if (File)
 	{
-		UE_LOGF(LogPhysicsCore, Log, "PhysTestSerialize File: %ls", *UseFileName);
+		UE_LOG(LogPhysicsCore, Log, TEXT("PhysTestSerialize File: %s"), *UseFileName);
 		Serialize(*File);
 	}
 	else
 	{
-		UE_LOGF(LogPhysicsCore, Warning, "Could not create PhysTestSerialize file(%ls)", *UseFileName);
+		UE_LOG(LogPhysicsCore, Warning, TEXT("Could not create PhysTestSerialize file(%s)"), *UseFileName);
 	}
 }
 

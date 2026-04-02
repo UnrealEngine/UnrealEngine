@@ -21,6 +21,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/WildcardString.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/CompactBinary.h"
@@ -112,7 +113,7 @@ bool FBuildWorkerProgram::ParseCommandLine(const TCHAR* CommandLine)
 
 	if (const int32 InputDirectoryCount = InputDirectoryPaths.Num(); InputDirectoryCount > 1)
 	{
-		UE_LOGF(LogDerivedDataBuildWorker, Error, "A maximum of one input directory can be specified, but %d were specified.", InputDirectoryCount);
+		UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("A maximum of one input directory can be specified, but %d were specified."), InputDirectoryCount);
 		bCommandLineIsValid = false;
 	}
 	else if (InputDirectoryCount == 1)
@@ -122,7 +123,7 @@ bool FBuildWorkerProgram::ParseCommandLine(const TCHAR* CommandLine)
 
 	if (const int32 OutputDirectoryCount = OutputDirectoryPaths.Num(); OutputDirectoryCount > 1)
 	{
-		UE_LOGF(LogDerivedDataBuildWorker, Error, "A maximum of one input directory can be specified, but %d were specified.", OutputDirectoryCount);
+		UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("A maximum of one input directory can be specified, but %d were specified."), OutputDirectoryCount);
 		bCommandLineIsValid = false;
 	}
 	else if (OutputDirectoryCount == 1)
@@ -132,7 +133,7 @@ bool FBuildWorkerProgram::ParseCommandLine(const TCHAR* CommandLine)
 
 	if (ActionPathPatterns.IsEmpty() && VersionPaths.IsEmpty())
 	{
-		UE_LOGF(LogDerivedDataBuildWorker, Error, "No build action files or version files specified on the command line.");
+		UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("No build action files or version files specified on the command line."));
 		bCommandLineIsValid = false;
 	}
 
@@ -141,7 +142,7 @@ bool FBuildWorkerProgram::ParseCommandLine(const TCHAR* CommandLine)
 		FWildcardString ActionPathWildcard(ActionPathPattern);
 		if (ActionPathWildcard.ContainsWildcards())
 		{
-			UE_LOGF(LogDerivedDataBuildWorker, Error, "Wildcards in build action file paths are not supported yet: '%ls'", *ActionPathWildcard);
+			UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("Wildcards in build action file paths are not supported yet: '%s'"), *ActionPathWildcard);
 			bCommandLineIsValid = false;
 		}
 		else
@@ -173,8 +174,8 @@ bool FBuildWorkerProgram::ReportVersions()
 	Writer.BeginObject();
 
 	Writer << "BuildSystemVersion" << BuildSystemVersion;
-	UE_LOGF(LogDerivedDataBuildWorker, Display, "BuildSystemVersion: '%ls'", *WriteToString<64>(BuildSystemVersion));
-	UE_LOGF(LogDerivedDataBuildWorker, Display, "Functions:");
+	UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("BuildSystemVersion: '%s'"), *WriteToString<64>(BuildSystemVersion));
+	UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("Functions:"));
 
 	Writer.BeginArray("Functions");
 	for (const TPair<FString, FGuid>& Function : Functions)
@@ -183,7 +184,7 @@ bool FBuildWorkerProgram::ReportVersions()
 		Writer << "Name" << Function.Key;
 		Writer << "Version" << Function.Value;
 		Writer.EndObject();
-		UE_LOGF(LogDerivedDataBuildWorker, Display, "%30ls : '%ls'", *Function.Key, *WriteToString<64>(Function.Value));
+		UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("%30s : '%s'"), *Function.Key, *WriteToString<64>(Function.Value));
 	}
 	Writer.EndArray();
 
@@ -197,7 +198,7 @@ bool FBuildWorkerProgram::ReportVersions()
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataBuildWorker, Error, "Unable to open %ls for writing", *VersionPath);
+			UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("Unable to open %s for writing"), *VersionPath);
 		}
 	}
 
@@ -218,7 +219,7 @@ bool FBuildWorkerProgram::Build()
 		FRequestBarrier Barrier(Owner);
 		for (const FString& ActionPath : ActionPaths)
 		{
-			UE_LOGF(LogDerivedDataBuildWorker, Log, "Loading build action '%ls'", *ActionPath);
+			UE_LOG(LogDerivedDataBuildWorker, Log, TEXT("Loading build action '%s'"), *ActionPath);
 			FCbObject ActionObject;
 			if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(*ActionPath, FILEREAD_Silent)})
 			{
@@ -226,12 +227,12 @@ bool FBuildWorkerProgram::Build()
 			}
 			else
 			{
-				UE_LOGF(LogDerivedDataBuildWorker, Error, "Missing build action '%ls'", *ActionPath);
+				UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("Missing build action '%s'"), *ActionPath);
 				return false;
 			}
 			if (FOptionalBuildAction Action = FBuildAction::Load({ActionPath}, MoveTemp(ActionObject)); Action.IsNull())
 			{
-				UE_LOGF(LogDerivedDataBuildWorker, Error, "Invalid build action '%ls'", *ActionPath);
+				UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("Invalid build action '%s'"), *ActionPath);
 				return false;
 			}
 			else if (!ResolveInputExists(Action.Get()))
@@ -260,15 +261,15 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 		switch (Message.Level)
 		{
 		case EBuildOutputMessageLevel::Error:
-			UE_LOGF(LogDerivedDataBuildWorker, Error, "%ls (Build of '%ls' by %ls.)",
+			UE_LOG(LogDerivedDataBuildWorker, Error, TEXT("%s (Build of '%s' by %s.)"),
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		case EBuildOutputMessageLevel::Warning:
-			UE_LOGF(LogDerivedDataBuildWorker, Warning, "%ls (Build of '%ls' by %ls.)",
+			UE_LOG(LogDerivedDataBuildWorker, Warning, TEXT("%s (Build of '%s' by %s.)"),
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		case EBuildOutputMessageLevel::Display:
-			UE_LOGF(LogDerivedDataBuildWorker, Display, "%ls (Build of '%ls' by %ls.)",
+			UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("%s (Build of '%s' by %s.)"),
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		default:
@@ -312,8 +313,8 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 					continue;
 				}
 			}
-			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Failed to store build output %ls for build of '%ls' by %ls.",
+			UE_LOG(LogDerivedDataBuildWorker, Error,
+				TEXT("Failed to store build output %s for build of '%s' by %s."),
 				*WriteToString<48>(Value.GetRawHash()), *Name, *WriteToString<32>(Function));
 		}
 	}
@@ -327,8 +328,8 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 	}
 	else
 	{
-		UE_LOGF(LogDerivedDataBuildWorker, Error,
-			"Failed to store build output to '%ls' for build of '%ls' by %ls.",
+		UE_LOG(LogDerivedDataBuildWorker, Error,
+			TEXT("Failed to store build output to '%s' for build of '%s' by %s."),
 			*OutputPath, *Name, *WriteToString<32>(Function));
 	}
 }
@@ -343,8 +344,8 @@ bool FBuildWorkerProgram::ResolveInputExists(const FBuildAction& Action) const
 		if (!IFileManager::Get().FileExists(*Path))
 		{
 			bValid = false;
-			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Input '%ls' with raw hash %ls is missing for build of '%ls' by %ls.", *WriteToString<64>(Key),
+			UE_LOG(LogDerivedDataBuildWorker, Error,
+				TEXT("Input '%s' with raw hash %s is missing for build of '%s' by %s."), *WriteToString<64>(Key),
 				*WriteToString<48>(RawHash), *Action.GetName(), *WriteToString<32>(Action.GetFunction()));
 		}
 	});
@@ -368,8 +369,8 @@ void FBuildWorkerProgram::ResolveInputData(const FBuildAction& Action, IRequestO
 		else
 		{
 			Status = EStatus::Error;
-			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Input '%ls' with raw hash %ls is missing for build of '%ls' by %ls.", *WriteToString<64>(Key),
+			UE_LOG(LogDerivedDataBuildWorker, Error,
+				TEXT("Input '%s' with raw hash %s is missing for build of '%s' by %s."), *WriteToString<64>(Key),
 				*WriteToString<48>(RawHash), *Action.GetName(), *WriteToString<32>(Action.GetFunction()));
 		}
 	});
@@ -418,7 +419,7 @@ TUniquePtr<FArchive> FBuildWorkerProgram::OpenOutput(FStringView ActionPath, con
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], const TCHAR* ExtraArgs, const TCHAR* LoadModules)
 {
 	ON_SCOPE_EXIT
 	{
@@ -432,7 +433,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, TEXT("-Unattended")))
+	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, ExtraArgs))
 	{
 		return ErrorLevel;
 	}
@@ -451,11 +452,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	ModuleManager.LoadModule(TEXT("DerivedDataCache"));
 
 	TArray<FName> Modules;
-	ModuleManager.FindModules(TEXT("*"), Modules);
-	for (FName Module : Modules)
+	UE::String::ParseTokens(LoadModules, '+', [&ModuleManager](FStringView ModulePattern)
 	{
-		ModuleManager.LoadModule(Module);
-	}
+		TArray<FName> Modules;
+		ModuleManager.FindModules(*WriteToString<64>(ModulePattern), Modules);
+		for (FName Module : Modules)
+		{
+			ModuleManager.LoadModule(Module);
+		}
+	});
 
 	if (!Program.ReportVersions())
 	{
@@ -467,7 +472,12 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		return 1;
 	}
 
-	UE_LOGF(LogDerivedDataBuildWorker, Display, "Worker completed in %fms", FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()-WorkerStartTime));
+	UE_LOG(LogDerivedDataBuildWorker, Log, TEXT("Worker completed in %.3fms"), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()-WorkerStartTime));
 
 	return 0;
+}
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	return BuildWorkerMain(ArgC, ArgV, TEXT("-Unattended"), TEXT("*"));
 }

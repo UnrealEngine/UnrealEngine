@@ -2334,7 +2334,7 @@ class TObjectArrayIterator
 	// test iterator, all items
 	for ( TObjectArrayIterator<APawn> It(TestPawns); It; ++It )
 	{
-		UE_LOGF(LogUObjectGlobals, Log, "Item %ls",*It->GetFullName());
+		UE_LOG(LogUObjectGlobals, Log, TEXT("Item %s"),*It->GetFullName());
 	}
 	*/
 public:

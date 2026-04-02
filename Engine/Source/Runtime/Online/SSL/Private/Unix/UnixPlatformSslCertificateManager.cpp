@@ -31,11 +31,11 @@ void FUnixPlatformSslCertificateManager::BuildRootCertificateArray()
 	for (const TCHAR* CurrentBundle : KnownBundlePaths)
 	{
 		FString FileName(CurrentBundle);
-		UE_LOGF(LogSsl, Log, "Checking if '%ls' exists", *FileName);
+		UE_LOG(LogSsl, Log, TEXT("Checking if '%s' exists"), *FileName);
 
 		if (FPaths::FileExists(FileName))
 		{
-			UE_LOGF(LogSsl, Log, "Loading certificates from %ls", *FileName);
+			UE_LOG(LogSsl, Log, TEXT("Loading certificates from %s"), *FileName);
 			AddPEMFileToRootCertificateArray(FileName);
 			return;
 		}
@@ -43,11 +43,11 @@ void FUnixPlatformSslCertificateManager::BuildRootCertificateArray()
 
 	if (RootCertificateArray.Num() > 0)
 	{
-		UE_LOGF(LogSsl, Warning, "Unable to find a cert bundle in any of known locations. Platform provided certificates will not be used");
+		UE_LOG(LogSsl, Warning, TEXT("Unable to find a cert bundle in any of known locations. Platform provided certificates will not be used"));
 	}
 	else
 	{
-		UE_LOGF(LogSsl, Warning, "Unable to find a cert bundle in any of known locations. TLS may not work.");
+		UE_LOG(LogSsl, Warning, TEXT("Unable to find a cert bundle in any of known locations. TLS may not work."));
 	}
 }
 

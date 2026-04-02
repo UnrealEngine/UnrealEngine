@@ -36,7 +36,7 @@ bool FNetPredictionTestSyncState::ShouldReconcile(const FNetPredictionTestSyncSt
 
 void FNetPredictionTestSyncState::Interpolate(const FNetPredictionTestSyncState* From, const FNetPredictionTestSyncState* To, float Percent)
 {
-	UE_LOGF(LogNetworkPredictionTests, Verbose, "Interpolate: from {%.2f, %.2f} to {%.2f, %.2f}, pct %.2f.",
+	UE_LOG(LogNetworkPredictionTests, Verbose, TEXT("Interpolate: from {%.2f, %.2f} to {%.2f, %.2f}, pct %.2f."),
 		From->AutoCounter, From->InputCounter, To->AutoCounter, To->InputCounter, Percent);
 
 	AutoCounter = FMath::Lerp(From->AutoCounter, To->AutoCounter, Percent);
@@ -59,14 +59,14 @@ FNetPredictionTestDriver::FNetPredictionTestDriver(UNetworkPredictionWorldManage
 
 void FNetPredictionTestDriver::ProduceInput(const int32 DeltaTimeMS, FNetPredictionTestInputCmd* Cmd)
 {
-	UE_LOGF(LogNetworkPredictionTests, Verbose, "ProduceInput: %ls. SimFrame: %d", *DebugName, Proxy.GetPendingFrame());
+	UE_LOG(LogNetworkPredictionTests, Verbose, TEXT("ProduceInput: %s. SimFrame: %d"), *DebugName, Proxy.GetPendingFrame());
 
 	Cmd->bIncrement = bInputPressed;
 }
 
 void FNetPredictionTestDriver::SimulationTick(const FNetSimTimeStep& TimeStep, const TNetSimInput<FNetPredictionTestStateTypes>& SimInput, const TNetSimOutput<FNetPredictionTestStateTypes>& SimOutput)
 {
-	UE_LOGF(LogNetworkPredictionTests, Verbose, "SimulationTick: %ls. Frame: %d", *DebugName, TimeStep.Frame);
+	UE_LOG(LogNetworkPredictionTests, Verbose, TEXT("SimulationTick: %s. Frame: %d"), *DebugName, TimeStep.Frame);
 
 	SimOutput.Sync->InputCounter = SimInput.Sync->InputCounter;
 	if (SimInput.Cmd->bIncrement)
@@ -79,14 +79,14 @@ void FNetPredictionTestDriver::SimulationTick(const FNetSimTimeStep& TimeStep, c
 
 void FNetPredictionTestDriver::InitializeSimulationState(FNetPredictionTestSyncState* OutSync, void* OutAux)
 {
-	UE_LOGF(LogNetworkPredictionTests, Verbose, "InitializeSimulationState: %ls", *DebugName);
+	UE_LOG(LogNetworkPredictionTests, Verbose, TEXT("InitializeSimulationState: %s"), *DebugName);
 	OutSync->AutoCounter = 0.0f;
 	OutSync->InputCounter = 0.0f;
 }
 
 void FNetPredictionTestDriver::FinalizeFrame(const FNetPredictionTestSyncState* SyncState, const void* AuxState)
 {
-	UE_LOGF(LogNetworkPredictionTests, Verbose, "FinalizeFrame: %ls. AutoCounter: %.2f, InputCounter: %.2f", *DebugName, SyncState->AutoCounter, SyncState->InputCounter);
+	UE_LOG(LogNetworkPredictionTests, Verbose, TEXT("FinalizeFrame: %s. AutoCounter: %.2f, InputCounter: %.2f"), *DebugName, SyncState->AutoCounter, SyncState->InputCounter);
 }
 
 void FNetPredictionTestDriver::SetHiddenForInterpolation(bool bInHidden)

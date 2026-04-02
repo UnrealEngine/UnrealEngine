@@ -1195,13 +1195,13 @@ void FHittestGrid::LogGrid() const
 
 	TempString += "\n";
 
-	UE_LOGF(LogHittestDebug, Warning, "\n%ls", *TempString);
+	UE_LOG(LogHittestDebug, Warning, TEXT("\n%s"), *TempString);
 
 	for (TSparseArray<FWidgetData>::TConstIterator It(WidgetArray); It; ++It)
 	{
 		const FWidgetData& CurWidgetData = *It;
 		const TSharedPtr<SWidget> CachedWidget = CurWidgetData.GetWidget();
-		UE_LOGF(LogHittestDebug, Warning, "  [%d][%lld] => %ls @ %ls",
+		UE_LOG(LogHittestDebug, Warning, TEXT("  [%d][%lld] => %s @ %s"),
 			It.GetIndex(),
 			CurWidgetData.PrimarySort,
 			CachedWidget.IsValid() ? *CachedWidget->ToString() : TEXT("Invalid Widget"),

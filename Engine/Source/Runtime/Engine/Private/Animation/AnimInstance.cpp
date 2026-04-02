@@ -2108,7 +2108,7 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 						else
 						{
 							// Actor has event, but with different parameters. Print warning
-							UE_LOGF(LogAnimNotify, Warning, "Anim notifier named %ls, but the parameter number does not match or not of the correct type", *FuncName.ToString());
+							UE_LOG(LogAnimNotify, Warning, TEXT("Anim notifier named %s, but the parameter number does not match or not of the correct type"), *FuncName.ToString());
 						}
 					}
 				}
@@ -2329,7 +2329,7 @@ void UAnimInstance::Montage_Advance(float DeltaSeconds)
 			if (MontageInstance.IsValid())
 			{
 				// print blending time and weight and montage name
-				UE_LOGF(LogAnimMontage, Warning, "%d. Montage (%ls), DesiredWeight(%0.2f), CurrentWeight(%0.2f), BlendingTime(%0.2f)",
+				UE_LOG(LogAnimMontage, Warning, TEXT("%d. Montage (%s), DesiredWeight(%0.2f), CurrentWeight(%0.2f), BlendingTime(%0.2f)"),
 					I + 1, *MontageInstance->Montage->GetName(), MontageInstance->GetDesiredWeight(), MontageInstance->GetWeight(),
 					MontageInstance->GetBlendTime());
 			}
@@ -2811,14 +2811,14 @@ float UAnimInstance::Montage_PlayInternal(UAnimMontage* MontageToPlay, const FMo
 
 			OnMontageStarted.Broadcast(MontageToPlay);
 
-			UE_LOGF(LogAnimMontage, Verbose, "Montage_Play: AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
+			UE_LOG(LogAnimMontage, Verbose, TEXT("Montage_Play: AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
 				*NewInstance->Montage->GetName(), NewInstance->GetDesiredWeight(), NewInstance->GetWeight());
 
 			return (ReturnValueType == EMontagePlayReturnType::MontageLength) ? MontageLength : (MontageLength / (InPlayRate*MontageToPlay->RateScale));
 		}
 		else
 		{
-			UE_LOGF(LogAnimMontage, Warning, "Playing a Montage (%ls) for the wrong Skeleton (%ls) instead of (%ls).",
+			UE_LOG(LogAnimMontage, Warning, TEXT("Playing a Montage (%s) for the wrong Skeleton (%s) instead of (%s)."),
 				*GetNameSafe(MontageToPlay), *GetNameSafe(CurrentSkeleton), *GetNameSafe(MontageToPlay->GetSkeleton()));
 		}
 	}
@@ -3717,7 +3717,7 @@ void UAnimInstance::ClearMontageInstanceReferences(FAnimMontageInstance& InMonta
 		// Make sure it's been removed from our ActiveMap though
 		if (ActiveMontagesMap.FindKey(&InMontageInstance) != nullptr)
 		{
-			UE_LOGF(LogAnimation, Warning, "%ls: null montage found in the montage instance array!!", *GetName());
+			UE_LOG(LogAnimation, Warning, TEXT("%s: null montage found in the montage instance array!!"), *GetName());
 		}
 	}
 
@@ -3815,7 +3815,7 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 #if DO_CHECK
 	if(bInitializing)
 	{
-		UE_LOGF(LogAnimation, Warning, "Performing linked layer operations in initialization may produce unexpected results, please use the BlueprintLinkedAnimationLayersInitialized event to perform linked layer operations.");
+		UE_LOG(LogAnimation, Warning, TEXT("Performing linked layer operations in initialization may produce unexpected results, please use the BlueprintLinkedAnimationLayersInitialized event to perform linked layer operations."));
 	}
 #endif
 	
@@ -3825,7 +3825,7 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 		if (NewClass && IAnimClassInterface::GetFromClass(NewClass) == nullptr)
 		{
 			// Invalid layer class (i.e passing in a native C++ class instead of an animation blueprint)
-			UE_LOGF(LogAnimation, Warning, "Performing linked layer operations with an invalid layer class: %ls", *NewClass->GetName());
+			UE_LOG(LogAnimation, Warning, TEXT("Performing linked layer operations with an invalid layer class: %s"), *NewClass->GetName());
 			return;
 		}
 
@@ -4583,12 +4583,12 @@ void UAnimInstance::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 // 
 void UAnimInstance::LockAIResources(bool bLockMovement, bool LockAILogic)
 {
-	UE_LOGF(LogAnimation, Error, "%ls: LockAIResources is no longer supported. Please use LockAIResourcesWithAnimation instead.", *GetName());	
+	UE_LOG(LogAnimation, Error, TEXT("%s: LockAIResources is no longer supported. Please use LockAIResourcesWithAnimation instead."), *GetName());	
 }
 
 void UAnimInstance::UnlockAIResources(bool bUnlockMovement, bool UnlockAILogic)
 {
-	UE_LOGF(LogAnimation, Error, "%ls: UnlockAIResources is no longer supported. Please use UnlockAIResourcesWithAnimation instead.", *GetName());
+	UE_LOG(LogAnimation, Error, TEXT("%s: UnlockAIResources is no longer supported. Please use UnlockAIResourcesWithAnimation instead."), *GetName());
 }
 
 bool UAnimInstance::GetTimeToClosestMarker(FName SyncGroup, FName MarkerName, float& OutMarkerTime) const
@@ -4627,7 +4627,7 @@ void UAnimInstance::UpdateMontageEvaluationData()
 	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
 
 	Proxy.GetMontageEvaluationData().Reset(MontageInstances.Num());
-	UE_LOGF(LogAnimMontage, Verbose, "UpdateMontageEvaluationData Starting: Owner: %ls",	*GetNameSafe(GetOwningActor()));
+	UE_LOG(LogAnimMontage, Verbose, TEXT("UpdateMontageEvaluationData Starting: Owner: %s"),	*GetNameSafe(GetOwningActor()));
 
 	for (FAnimMontageInstance* MontageInstance : MontageInstances)
 	{
@@ -4635,7 +4635,7 @@ void UAnimInstance::UpdateMontageEvaluationData()
 		// because we don't want to evaluate them if 0 weight
 		if (MontageInstance->Montage && MontageInstance->GetWeight() > ZERO_ANIMWEIGHT_THRESH)
 		{
-			UE_LOGF(LogAnimMontage, Verbose, "UpdateMontageEvaluationData : AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
+			UE_LOG(LogAnimMontage, Verbose, TEXT("UpdateMontageEvaluationData : AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
 						*MontageInstance->Montage->GetName(), MontageInstance->GetDesiredWeight(), MontageInstance->GetWeight());
 
 			Proxy.GetMontageEvaluationData().Add(

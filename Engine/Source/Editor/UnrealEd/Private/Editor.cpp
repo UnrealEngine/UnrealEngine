@@ -2096,7 +2096,7 @@ void ExecuteInvalidateCachedShaders(const TArray< FString >& Args)
 	if(Args.Num() == 0)
 	{
 		// todo: log error, at least one command is needed
-		UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\nAs this command should not be executed accidentally it requires you to specify an extra parameter.");
+		UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\nAs this command should not be executed accidentally it requires you to specify an extra parameter."));
 		return;
 	}
 
@@ -2114,22 +2114,22 @@ void ExecuteInvalidateCachedShaders(const TArray< FString >& Args)
 		{
 			if(SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FileName) == ECommandResult::Failed)
 			{
-				UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\nCouldn't check out \"ShaderVersion.ush\"");
+				UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\nCouldn't check out \"ShaderVersion.ush\""));
 				return;
 			}
 		}
 		else if(!SourceControlState->IsSourceControlled())
 		{
-			UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is not under revision control.");
+			UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is not under revision control."));
 		}
 		else if(SourceControlState->IsCheckedOutOther())
 		{
-			UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is already checked out by someone else\n(UE SourceControl needs to be fixed to allow multiple checkout.)");
+			UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is already checked out by someone else\n(UE SourceControl needs to be fixed to allow multiple checkout.)"));
 			return;
 		}
 		else if(SourceControlState->IsDeleted())
 		{
-			UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is marked for delete");
+			UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\n\"ShaderVersion.ush\" is marked for delete"));
 			return;
 		}
 	}
@@ -2150,11 +2150,11 @@ void ExecuteInvalidateCachedShaders(const TArray< FString >& Args)
 		FileHandle->Write((const uint8*)TCHAR_TO_ANSI(*Guid), Guid.Len());
 		delete FileHandle;
 
-		UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders succeeded\n\"ShaderVersion.ush\" was updated.\n");
+		UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders succeeded\n\"ShaderVersion.ush\" was updated.\n"));
 	}
 	else
 	{
-		UE_LOGF(LogConsoleResponse, Display, "r.InvalidateCachedShaders failed\nCouldn't open \"ShaderVersion.ush\".\n");
+		UE_LOG(LogConsoleResponse, Display, TEXT("r.InvalidateCachedShaders failed\nCouldn't open \"ShaderVersion.ush\".\n"));
 	}
 }
 

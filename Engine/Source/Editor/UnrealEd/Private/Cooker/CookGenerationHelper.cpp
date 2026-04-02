@@ -144,8 +144,8 @@ void ICookPackageSplitter::WarnIfDeprecatedVirtualNotCalled(const TCHAR* Functio
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	if (!bDeprecatedVirtualCalledAsExpected)
 	{
-		UE_LOGF(LogCook, Warning,
-			"ICookPackageSplitter::%ls has been deprecated. Implement version that takes FPopulateContext instead.",
+		UE_LOG(LogCook, Warning,
+			TEXT("ICookPackageSplitter::%s has been deprecated. Implement version that takes FPopulateContext instead."),
 			FunctionName);
 	}
 	bDeprecatedVirtualCalledAsExpected = false;
@@ -174,7 +174,7 @@ FGenerationHelper::FGenerationHelper(FPackageData& InOwner)
 
 FGenerationHelper::~FGenerationHelper()
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: Destructed.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Destructed."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	NotifyCompletion(ICookPackageSplitter::ETeardown::Complete);
@@ -239,7 +239,7 @@ void FGenerationHelper::Initialize(const UObject* InSplitDataObject,
 	check(InSplitDataObject);
 	if (InitializeStatus != EInitializeStatus::Uninitialized)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: Redundant initialize ignored.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Redundant initialize ignored."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 		// If we already have a splitter, keep the old and throw out the new. The old one
 		// still contains some state.
@@ -270,7 +270,7 @@ void FGenerationHelper::Initialize(const UObject* InSplitDataObject,
 		DoesGeneratedRequireGeneratorValue = ICookPackageSplitter::EGeneratedRequiresGenerator::Save;
 	}
 
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: Initialized.", *WriteToString<256>(GetOwner().GetPackageName()));
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Initialized."), *WriteToString<256>(GetOwner().GetPackageName()));
 }
 
 void FGenerationHelper::InitializeAsInvalid()
@@ -288,7 +288,7 @@ void FGenerationHelper::Uninitialize()
 	{
 		return;
 	}
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: Uninitialized.", *WriteToString<256>(GetOwner().GetPackageName()));
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Uninitialized."), *WriteToString<256>(GetOwner().GetPackageName()));
 
 	// Demote stalled packages; we will be garbage collecting so they no longer need to be preserved.
 	// And we need to demote them so that they drop their references to the generation helper and allow it to be
@@ -392,7 +392,7 @@ void FGenerationHelper::OnNumSavedUpdated()
 
 	FName PackageName = GetOwner().GetPackageName();
 	bSentAllSavesCompleted = true;
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: All saves completed (%d/%d).",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: All saves completed (%d/%d)."),
 		*WriteToString<256>(PackageName), NumSaved, NumAllSaved);
 	if (!COTFS.CookWorkerClient)
 	{
@@ -455,8 +455,10 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 						{
 							MinNumSaved = FMath::Min(MinNumSaved, PlatformPair.Value.NumSaved);
 						}
-						UE_LOGF(LogCook, Error,
-							"Package %ls is still stalled on the CookDirector during FGenerationHelper::OnAllSavesCompleted. " "This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called." "\n\tNumAllSaved == %d. NumSaved == %d. Info.HasSaved == %ls.",
+						UE_LOG(LogCook, Error,
+							TEXT("Package %s is still stalled on the CookDirector during FGenerationHelper::OnAllSavesCompleted. ")
+							TEXT("This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called.")
+							TEXT("\n\tNumAllSaved == %d. NumSaved == %d. Info.HasSaved == %s."),
 							*Info.PackageData->GetPackageName().ToString(), PackagesToGenerate.Num() + 1, MinNumSaved,
 							Info.HasSavedEveryPlatform() ? TEXT("true") : TEXT("false"));
 						FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
@@ -467,8 +469,8 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 					{
 						// Otherwise, when called on the CookDirector, demote them out of save but keep them in the assigned to worker state.
 						Info.PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::GarbageCollected);
-						UE_LOGF(LogCookGenerationHelper, Verbose,
-							"%ls generated package %ls: DemoteStalledPackage from SaveStalledAssignedToWorker to AssignedToWorker.",
+						UE_LOG(LogCookGenerationHelper, Verbose,
+							TEXT("%s generated package %s: DemoteStalledPackage from SaveStalledAssignedToWorker to AssignedToWorker."),
 							*WriteToString<256>(GetOwner().GetPackageName()),
 							*WriteToString<256>(Info.PackageData->GetPackageName()));
 					}
@@ -476,7 +478,7 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 				else
 				{
 					// Demoting stalled packages on a Client just returns them to Idle.
-					UE_LOGF(LogCookGenerationHelper, Verbose, "%ls generated package %ls: DemoteStalledPackage from %ls to Idle.",
+					UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: DemoteStalledPackage from %s to Idle."),
 						*WriteToString<256>(GetOwner().GetPackageName()),
 						*WriteToString<256>(Info.PackageData->GetPackageName()),
 						LexToString(Info.PackageData->GetState()));
@@ -501,8 +503,8 @@ void FGenerationHelper::ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPa
 	if (PackageData.GetState() != ExpectedState)
 	{
 		const TCHAR* Which = COTFS.CookDirector.IsValid() ? TEXT("the CookDirector") : TEXT("a CookWorker");
-		UE_LOGF(LogCook, Error,
-			"In %ls, package %ls is stalled on %ls, but is in state %ls. We expect stalled packages on %ls to be in state %ls.",
+		UE_LOG(LogCook, Error,
+			TEXT("In %s, package %s is stalled on %s, but is in state %s. We expect stalled packages on %s to be in state %s."),
 			Caller,
 			*PackageData.GetPackageName().ToString(), Which, LexToString(PackageData.GetState()),
 			Which, LexToString(ExpectedState));
@@ -668,13 +670,13 @@ void FGenerationHelper::DiagnoseWhyNotShutdown()
 
 	if (IsInitialized())
 	{
-		UE_LOGF(LogCook, Error, "%ls", *Message);
+		UE_LOG(LogCook, Error, TEXT("%s"), *Message);
 	}
 	else
 	{
-		UE_LOGF(LogCook, Warning, "%ls", *Message);
+		UE_LOG(LogCook, Warning, TEXT("%s"), *Message);
 	}
-	UE_LOGF(LogCook, Display, "Diagnostics:\n%ls", *Lines);
+	UE_LOG(LogCook, Display, TEXT("Diagnostics:\n%s"), *Lines);
 }
 
 void FGenerationHelper::ForceUninitialize()
@@ -757,16 +759,16 @@ void FGenerationHelper::SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& 
 				{
 					if (!Obj->HasAnyFlags(RF_Public))
 					{
-						UE_LOGF(LogCook, Error,
-							"SplitterData object %ls must be publicly referenceable so we can keep them from being garbage collected",
+						UE_LOG(LogCook, Error,
+							TEXT("SplitterData object %s must be publicly referenceable so we can keep them from being garbage collected"),
 							*Obj->GetFullName());
 						return false;
 					}
 
 					if (SplitterType)
 					{
-						UE_LOGF(LogCook, Error,
-							"Found more than one registered Cook Package Splitter for package %ls.",
+						UE_LOG(LogCook, Error,
+							TEXT("Found more than one registered Cook Package Splitter for package %s."),
 							*PackageName.ToString());
 						return false;
 					}
@@ -817,7 +819,7 @@ void FGenerationHelper::SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& 
 	ICookPackageSplitter* SplitterInstance = SplitterType->CreateInstance(LocalSplitDataObject);
 	if (!SplitterInstance)
 	{
-		UE_LOGF(LogCook, Error, "Error instantiating Cook Package Splitter %ls for object %ls.",
+		UE_LOG(LogCook, Error, TEXT("Error instantiating Cook Package Splitter %s for object %s."),
 			*SplitterType->GetSplitterDebugName(), *LocalSplitDataObject->GetFullName());
 		return;
 	}
@@ -961,8 +963,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 	if (!IsValid())
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOGF(LogCook, Error,
-			"TryReportGenerationManifest failed for package %ls: Called on an invalid FGenerationHelper.",
+		UE_LOG(LogCook, Error,
+			TEXT("TryReportGenerationManifest failed for package %s: Called on an invalid FGenerationHelper."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -974,8 +976,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 	if (!OwnerObject)
 	{
 		// Unexpected, we found it earlier when we marked valid.
-		UE_LOGF(LogCook, Error,
-			"TryReportGenerationManifest failed for package %ls: Valid GenerationHelper but could not find OwnerObject.",
+		UE_LOG(LogCook, Error,
+			TEXT("TryReportGenerationManifest failed for package %s: Valid GenerationHelper but could not find OwnerObject."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -1002,8 +1004,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			if (!GeneratorDatas.IsEmpty())
 			{
 				// Deprecated in UE 5.7
-				UE_LOGF(LogCook, Warning,
-					"%ls is overriding deprecated ICookPackageSplitter::GetGenerateList. Implement ReportGenerationManifest instead. - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
+				UE_LOG(LogCook, Warning,
+					TEXT("%s is overriding deprecated ICookPackageSplitter::GetGenerateList. Implement ReportGenerationManifest instead. - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."),
 					*GetRegisteredSplitterType()->GetSplitterDebugName());
 				Manifest.GeneratedPackages = MoveTemp(GeneratorDatas);
 			}
@@ -1028,8 +1030,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 	{
 		if (!SplitterData.GetCreateAsMap().IsSet())
 		{
-			UE_LOGF(LogCook, Error,
-				"PackageSplitter did not specify whether CreateAsMap is true for generated package. Splitter=%ls, Generated=%ls.",
+			UE_LOG(LogCook, Error,
+				TEXT("PackageSplitter did not specify whether CreateAsMap is true for generated package. Splitter=%s, Generated=%s."),
 				*this->GetSplitDataObjectName().ToString(), *OwnerPackageName.ToString());
 			return false;
 		}
@@ -1042,8 +1044,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			false /* bRequireExists */, bCreateAsMap);
 		if (!PackageData)
 		{
-			UE_LOGF(LogCook, Error,
-				"PackageSplitter could not find mounted filename for generated packagepath. Splitter=%ls, Generated=%ls.",
+			UE_LOG(LogCook, Error,
+				TEXT("PackageSplitter could not find mounted filename for generated packagepath. Splitter=%s, Generated=%s."),
 				*this->GetSplitDataObjectName().ToString(), *PackageName);
 			return false;
 		}
@@ -1054,8 +1056,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 		PackageData->SetDoesGeneratedRequireGenerator(DoesGeneratedRequireGeneratorValue);
 		if (IFileManager::Get().FileExists(*PackageData->GetFileName().ToString()))
 		{
-			UE_LOGF(LogCook, Warning,
-				"PackageSplitter specified a generated package that already exists in the workspace domain. Splitter=%ls, Generated=%ls.",
+			UE_LOG(LogCook, Warning,
+				TEXT("PackageSplitter specified a generated package that already exists in the workspace domain. Splitter=%s, Generated=%s."),
 				*this->GetSplitDataObjectName().ToString(), *PackageName);
 			return false;
 		}
@@ -1080,16 +1082,16 @@ bool FGenerationHelper::TryReportGenerationManifest()
 		{
 			if (Iter->Category != UE::AssetRegistry::EDependencyCategory::Package)
 			{
-				UE_LOGF(LogCook, Error,
-					"PackageSplitter specified a dependency with category %d rather than category Package. Dependency will be ignored. Splitter=%ls, Generated=%ls.",
+				UE_LOG(LogCook, Error,
+					TEXT("PackageSplitter specified a dependency with category %d rather than category Package. Dependency will be ignored. Splitter=%s, Generated=%s."),
 					(int32)Iter->Category, *this->GetSplitDataObjectName().ToString(), *PackageName);
 				Iter.RemoveCurrent();
 			}
 			TStringBuilder<256> DependencyPackageName(InPlace, Iter->AssetId.PackageName);
 			if (ICookPackageSplitter::IsUnderGeneratedPackageSubPath(DependencyPackageName))
 			{
-				UE_LOGF(LogCook, Error,
-					"PackageSplitter specified a dependency for one generated package on another generated package. Only dependencies on non-generated packages are allowed. Dependency will be ignored. Splitter=%ls, Generated=%ls, Dependency=%ls.",
+				UE_LOG(LogCook, Error,
+					TEXT("PackageSplitter specified a dependency for one generated package on another generated package. Only dependencies on non-generated packages are allowed. Dependency will be ignored. Splitter=%s, Generated=%s, Dependency=%s."),
 					*this->GetSplitDataObjectName().ToString(), *PackageName, *DependencyPackageName);
 				Iter.RemoveCurrent();
 			}
@@ -1135,8 +1137,10 @@ bool FGenerationHelper::TryReportGenerationManifest()
 		for (TPair<FPackageData*, int32>& Pair : AlreadyExistingInfoPackageToIndex)
 		{
 			UnusedExistingIndexes.Add(Pair.Value);
-			UE_LOGF(LogCook, Warning,
-				"Unexpected generated package (local TryReportGenerationManifest). A remote cookworker reported generated package %ls for generator %ls," " but when TryReportGenerationManifest was called on the CookDirector, this package was not listed." " This is unexpected and causes minor performance problems in the cook.",
+			UE_LOG(LogCook, Warning,
+				TEXT("Unexpected generated package (local TryReportGenerationManifest). A remote cookworker reported generated package %s for generator %s,")
+				TEXT(" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed.")
+				TEXT(" This is unexpected and causes minor performance problems in the cook."),
 				*Pair.Key->GetPackageName().ToString(), *OwnerPackageData.GetPackageName().ToString());
 		}
 		Algo::Sort(UnusedExistingIndexes);
@@ -1145,8 +1149,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			PackagesToGenerate.RemoveAt(UnusedIndex);
 		}
 	}
-	UE_LOGF(LogCookGenerationHelper, Verbose,
-		"%ls: TryReportGenerationManifest: %d packages to generate, %d previously recorded, %d/%d already saved.",
+	UE_LOG(LogCookGenerationHelper, Verbose,
+		TEXT("%s: TryReportGenerationManifest: %d packages to generate, %d previously recorded, %d/%d already saved."),
 		*WriteToString<256>(GetOwner().GetPackageName()), PackagesToGenerate.Num(),
 		NumAlreadyExisting, MinNumSaved, PackagesToGenerate.Num() + 1);
 
@@ -1236,8 +1240,8 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	if (!bReportedManifest)
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOGF(LogCook, Error,
-			"TryCallPopulateGeneratorPackage called for package %ls without a previous successful call to TryReportGenerationManifest.",
+		UE_LOG(LogCook, Error,
+			TEXT("TryCallPopulateGeneratorPackage called for package %s without a previous successful call to TryReportGenerationManifest."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -1246,16 +1250,16 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	UObject* LocalSplitDataObject = this->FindOrLoadSplitDataObject();
 	if (!LocalSplitDataObject)
 	{
-		UE_LOGF(LogCook, Error,
-			"Failed to call PopulateGeneratorPackage, CookPackageSplitter missing. Splitter=%ls",
+		UE_LOG(LogCook, Error,
+			TEXT("Failed to call PopulateGeneratorPackage, CookPackageSplitter missing. Splitter=%s"),
 			*GetSplitDataObjectName().ToString());
 		return false;
 	}
 	UPackage* LocalOwnerPackage = LocalSplitDataObject->GetPackage();
 	if (!COTFS.TryConstructGeneratedPackagesForPopulate(OwnerPackageData, *this, InOutGeneratedPackagesForPopulate))
 	{
-		UE_LOGF(LogCook, Error,
-			"PackageSplitter unexpected failure: could not ConstructGeneratedPackagesForPreSave. Splitter=%ls",
+		UE_LOG(LogCook, Error,
+			TEXT("PackageSplitter unexpected failure: could not ConstructGeneratedPackagesForPreSave. Splitter=%s"),
 			*GetSplitDataObjectName().ToString());
 		return false;
 	}
@@ -1303,11 +1307,11 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 
 		if (!bPopulateSucceeded)
 		{
-			UE_LOGF(LogCook, Error, "CookPackageSplitter returned false from PopulateGeneratorPackage. Splitter=%ls",
+			UE_LOG(LogCook, Error, TEXT("CookPackageSplitter returned false from PopulateGeneratorPackage. Splitter=%s"),
 				*GetSplitDataObjectName().ToString());
 			return false;
 		}
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: PopulateGeneratorPackage.",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		// PopulateGenerator may have moved objects out of the package; detect them and add them to ObjectsToMove.
@@ -1379,8 +1383,12 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			check(Info != &OwnerInfo); // NewPackage != LocalOwnerPackage, so Info != OwnerInfo
 			if (CookPackageSplitterInstance->RequiresEmptyPackageBeforePopulate(NewPackage))
 			{
-				UE_LOGF(LogCook, Error,
-					"CookPackageSplitter moved an object from the generator package into a generated package during PopulateGeneratorPackage. " "This behavior is only allowed if RequiresEmptyPackageBeforePopulate returns false for the generated package. " "Edit the splitter code to either not move the object during Populate, or to return false for RequiresEmptyPackageBeforePopulate." "\n\tSplitter=%ls" "\n\tMoved Object=%ls",
+				UE_LOG(LogCook, Error,
+					TEXT("CookPackageSplitter moved an object from the generator package into a generated package during PopulateGeneratorPackage. ")
+					TEXT("This behavior is only allowed if RequiresEmptyPackageBeforePopulate returns false for the generated package. ")
+					TEXT("Edit the splitter code to either not move the object during Populate, or to return false for RequiresEmptyPackageBeforePopulate.")
+					TEXT("\n\tSplitter=%s")
+					TEXT("\n\tMoved Object=%s"),
 					*GetSplitDataObjectName().ToString(), *PackagePair.Key->GetPathName());
 			}
 			else
@@ -1413,7 +1421,7 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	}
 	else
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: PopulateGeneratorPackage Skipped because !IsSaveGenerator().",
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage Skipped because !IsSaveGenerator()."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 	}
@@ -1434,8 +1442,8 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	if (!bReportedManifest)
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOGF(LogCook, Error,
-			"TryCallPopulateGeneratedPackage called for package %ls without a previous successful call to TryReportGenerationManifest.",
+		UE_LOG(LogCook, Error,
+			TEXT("TryCallPopulateGeneratedPackage called for package %s without a previous successful call to TryReportGenerationManifest."),
 			*Info.GetPackageName());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -1444,8 +1452,8 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	UObject* LocalSplitDataObject = this->FindOrLoadSplitDataObject();
 	if (!LocalSplitDataObject)
 	{
-		UE_LOGF(LogCook, Error,
-			"Failed to call TryCallPopulateGeneratedPackage, CookPackageSplitter missing. Splitter=%ls",
+		UE_LOG(LogCook, Error,
+			TEXT("Failed to call TryCallPopulateGeneratedPackage, CookPackageSplitter missing. Splitter=%s"),
 			*GetSplitDataObjectName().ToString());
 		return false;
 	}
@@ -1481,8 +1489,9 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 
 	if (!bPopulateSucceeded)
 	{
-		UE_LOGF(LogCook, Error,
-			"CookPackageSplitter returned false from PopulateGeneratedPackage. Splitter=%ls" "\nGeneratedPackage: %ls",
+		UE_LOG(LogCook, Error,
+			TEXT("CookPackageSplitter returned false from PopulateGeneratedPackage. Splitter=%s")
+			TEXT("\nGeneratedPackage: %s"),
 			*GetSplitDataObjectName().ToString(), *Info.GetPackageName());
 		return false;
 	}
@@ -1491,7 +1500,7 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	Info.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
 	Info.BuildResultDependencies.Append(MoveTemp(PopulateData.BuildResultDependencies));
 
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls generated package %ls: PopulateGeneratedPackage.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: PopulateGeneratedPackage."),
 		*WriteToString<256>(GetOwner().GetPackageName()),
 		*WriteToString<256>(Info.PackageData->GetPackageName()));
 
@@ -1508,7 +1517,7 @@ void FGenerationHelper::StartOwnerSave()
 	{
 		return;
 	}
-	UE_LOGF(LogCook, Display, "Splitting Package %ls with splitter %ls acting on object %ls.",
+	UE_LOG(LogCook, Display, TEXT("Splitting Package %s with splitter %s acting on object %s."),
 		*WriteToString<256>(GetOwner().GetPackageName()),
 		*GetRegisteredSplitterType()->GetSplitterDebugName(),
 		*WriteToString<256>(GetSplitDataObjectName()));
@@ -1521,7 +1530,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 	{
 		return;
 	}
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: StartQueueGeneratedPackages.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: StartQueueGeneratedPackages."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	NotifyStartQueueGeneratedPackages(COTFS, FWorkerId::Local());
@@ -1599,10 +1608,10 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 			if (bLegacyBuildDependencies)
 			{
-				UE_LOGF(LogCook, Display,
-					"Found %d cooked package(s) in package store for generator package %ls.",
+				UE_LOG(LogCook, Display,
+					TEXT("Found %d cooked package(s) in package store for generator package %s."),
 					NumLegacyIterativePrevious, *WriteToString<256>(GetOwner().GetPackageName()));
-				UE_LOGF(LogCook, Display, "Keeping %d. Recooking %d. Removing %d.",
+				UE_LOG(LogCook, Display, TEXT("Keeping %d. Recooking %d. Removing %d."),
 					NumLegacyIterativeUnmodified, NumLegacyIterativeModified, NumLegacyIterativeRemoved);
 			}
 		}
@@ -1630,7 +1639,7 @@ bool FGenerationHelper::FDirectorAPI::HasStartedQueueGeneratedPackages() const
 
 void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: EndQueueGeneratedPackages.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: EndQueueGeneratedPackages."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	bHasFinishedQueueGeneratedPackages = true;
@@ -1640,7 +1649,7 @@ void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 void FGenerationHelper::EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId)
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: EndQueueGeneratedPackagesOnDirector.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: EndQueueGeneratedPackagesOnDirector."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	// Note this function can be called on an uninitialized Generator; the generator is only needed
@@ -1691,8 +1700,8 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 		{
 			// PumpRequests has completed and we marked ourselves and all generated packages as incrementally skipped,
 			// so we no longer need the PreviouslyCookedData or this entire GenerationHelper
-			UE_LOGF(LogCookGenerationHelper, Verbose,
-				"%ls: RequestFencePassed and found to be entirely incrementally skipped for %ls.",
+			UE_LOG(LogCookGenerationHelper, Verbose,
+				TEXT("%s: RequestFencePassed and found to be entirely incrementally skipped for %s."),
 				*WriteToString<256>(GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 			PlatformData.ClearKeepForIncremental(*this, TargetPlatform);
 			PlatformData.PreviousGeneratedPackages.Empty();
@@ -1727,7 +1736,7 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 	{
 		if (FirstNotSkippedTargetPlatform)
 		{
-			UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: RequestFencePassed, but not yet HasFinishedQueueGeneratedPackages.",
+			UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed, but not yet HasFinishedQueueGeneratedPackages."),
 				*WriteToString<256>(GetOwner().GetPackageName()));
 		}
 	}
@@ -1735,7 +1744,7 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 
 void FGenerationHelper::OnSkipSaveExistingGenerator()
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SkipSaveExistingGenerator.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SkipSaveExistingGenerator."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 	bSkipSaveExistingGenerator = true;
 	bSaveGenerator = false;
@@ -1743,7 +1752,7 @@ void FGenerationHelper::OnSkipSaveExistingGenerator()
 
 void FGenerationHelper::OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer& COTFS)
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: RequestFencePassed, and HasFinishedQueueGeneratedPackages.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed, and HasFinishedQueueGeneratedPackages."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	bQueuedGeneratedPackagesFencePassed = true;
@@ -1771,8 +1780,8 @@ UPackage* FGenerationHelper::TryCreateGeneratedPackage(FCookGenerationInfo& Gene
 	UPackage* LocalOwnerPackage = FindOrLoadOwnerPackage(GetOwner().GetPackageDatas().GetCookOnTheFlyServer());
 	if (!LocalOwnerPackage)
 	{
-		UE_LOGF(LogCook, Error,
-			"TryCreateGeneratedPackage: could not load ParentGeneratorPackage %ls for GeneratedPackage %ls",
+		UE_LOG(LogCook, Error,
+			TEXT("TryCreateGeneratedPackage: could not load ParentGeneratorPackage %s for GeneratedPackage %s"),
 			*GetOwner().GetPackageName().ToString(), *GeneratedPackageName);
 		return nullptr;
 	}
@@ -1862,7 +1871,7 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 		COTFS.RecordExternalActorDependencies(GetExternalActorDependencies());
 	}
 
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: Generator package saved.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Generator package saved."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 }
 
@@ -1876,7 +1885,7 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 	FCookGenerationInfo* Info = FindInfo(PackageData);
 	if (!Info)
 	{
-		UE_LOGF(LogCook, Error, "GeneratedInfo missing for package %ls.",
+		UE_LOG(LogCook, Error, TEXT("GeneratedInfo missing for package %s."),
 			*PackageData.GetPackageName().ToString());
 		return;
 	}
@@ -1978,7 +1987,7 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 
 	OutAssetPackageData = AssetPackageData;
 
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls generated package %ls: Generated package saved for platform %ls.",
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: Generated package saved for platform %s."),
 		*WriteToString<256>(GetOwner().GetPackageName()),
 		*WriteToString<256>(Info->PackageData->GetPackageName()), *TargetPlatform->PlatformName());
 }
@@ -2065,8 +2074,8 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 		UPackage* LocalOwnerPackage = Info.IsGenerator() ? Package : GetOwnerPackage();
 		if (!SplitObject || !Package || !LocalOwnerPackage)
 		{
-			UE_LOGF(LogCook, Warning,
-				"PackageSplitter: %ls on %ls was GarbageCollected before we finished saving it. This prevents us from calling PostSave and may corrupt other packages that it altered during Populate. Splitter=%ls.",
+			UE_LOG(LogCook, Warning,
+				TEXT("PackageSplitter: %s on %s was GarbageCollected before we finished saving it. This prevents us from calling PostSave and may corrupt other packages that it altered during Populate. Splitter=%s."),
 				(!Package ? TEXT("UPackage") :
 					(!LocalOwnerPackage ? TEXT("ParentGenerator UPackage") : TEXT("SplitDataObject"))),
 				*Info.GetPackageName(),
@@ -2188,8 +2197,14 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 			}
 			UPackage* LocalOwnerPackage = Info.IsGenerator() ? Package : GetOwnerPackage();
 
-			UE_LOGF(LogCook, Error,
-				"CookPackageSplitter failure: We are demoting a %ls package from save and removing our references that keep its objects loaded." "\nThis will allow the objects to be garbage collected and cause failures in the splitter which expects them to remain loaded." "\n\tPackage=%ls, Splitter=%ls, " "\n\tReleaseSaveReason=%ls, CurrentState=%ls, CurrentSubState=%ls, NewState=%ls," "\n\tPackagePtr=%ls, Package->IsFullyLoaded()=%ls," "\n\tOwnerPackagePtr=%ls, OwnerPackage->IsFullyLoaded()=%ls," "\n\tGetCachedObjectsInOuter->Num()==%d, Num nulls in GetCachedObjectsInOuter==%d, First null=='%ls'",
+			UE_LOG(LogCook, Error,
+				TEXT("CookPackageSplitter failure: We are demoting a %s package from save and removing our references that keep its objects loaded.")
+				TEXT("\nThis will allow the objects to be garbage collected and cause failures in the splitter which expects them to remain loaded.")
+				TEXT("\n\tPackage=%s, Splitter=%s, ")
+				TEXT("\n\tReleaseSaveReason=%s, CurrentState=%s, CurrentSubState=%s, NewState=%s,")
+				TEXT("\n\tPackagePtr=%s, Package->IsFullyLoaded()=%s,")
+				TEXT("\n\tOwnerPackagePtr=%s, OwnerPackage->IsFullyLoaded()=%s,")
+				TEXT("\n\tGetCachedObjectsInOuter->Num()==%d, Num nulls in GetCachedObjectsInOuter==%d, First null=='%s'"),
 				Info.IsGenerator() ? TEXT("generator") : TEXT("generated"),
 				*Info.GetPackageName(),
 				*GetSplitDataObjectName().ToString(), LexToString(ReleaseSaveReason),
@@ -2208,8 +2223,9 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 	}
 	else if (Info.CachedObjectsInOuterInfo.Num() > 0)
 	{
-		UE_LOGF(LogCook, Error,
-			"CookPackageSplitter logic error: A %ls package has !Info.HasTakenOverCachedCookedPlatformData(), but Info.CachedObjectsInOuterInfo.Num() == %d > 0. This should be impossible.\n" "Package=%ls, PackageState=%ls, SaveSubState=%ls",
+		UE_LOG(LogCook, Error,
+			TEXT("CookPackageSplitter logic error: A %s package has !Info.HasTakenOverCachedCookedPlatformData(), but Info.CachedObjectsInOuterInfo.Num() == %d > 0. This should be impossible.\n")
+			TEXT("Package=%s, PackageState=%s, SaveSubState=%s"),
 			Info.IsGenerator() ? TEXT("generator") : TEXT("generated"), Info.CachedObjectsInOuterInfo.Num(),
 			*Info.GetPackageName(), LexToString(Info.PackageData->GetState()), LexToString(Info.PackageData->GetSaveSubState()));
 		Info.CachedObjectsInOuterInfo.Empty();
@@ -2295,8 +2311,8 @@ void FGenerationHelper::FetchExternalActorDependencies()
 
 void FGenerationHelper::SetPreviousGeneratedPackages(const ITargetPlatform* TargetPlatform, TMap<FName, FAssetPackageData>&& Packages)
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose,
-		"%ls: SetPreviousGeneratedPackages with %d generated packages for platform %ls.",
+	UE_LOG(LogCookGenerationHelper, Verbose,
+		TEXT("%s: SetPreviousGeneratedPackages with %d generated packages for platform %s."),
 		*WriteToString<256>(GetOwner().GetPackageName()), Packages.Num(), *TargetPlatform->PlatformName());
 	FPlatformData& PlatformData = FindCheckedPlatformData(TargetPlatform);
 	PlatformData.SetKeepForIncremental(*this, TargetPlatform);
@@ -2522,8 +2538,10 @@ void FGenerationHelper::TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer&
 	{
 		if (!FindInfo(PackageData))
 		{
-			UE_LOGF(LogCook, Warning,
-				"Unexpected generated package (discovery replication). A remote cookworker reported generated package %ls for generator %ls," " but when TryReportGenerationManifest was called on the CookDirector, this package was not listed." " This is unexpected and causes minor performance problems in the cook.",
+			UE_LOG(LogCook, Warning,
+				TEXT("Unexpected generated package (discovery replication). A remote cookworker reported generated package %s for generator %s,")
+				TEXT(" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed.")
+				TEXT(" This is unexpected and causes minor performance problems in the cook."),
 				*PackageData.GetPackageName().ToString(), *GetOwner().GetPackageName().ToString());
 		}
 	}
@@ -2573,16 +2591,16 @@ void FGenerationHelper::MarkPackageIncrementallySkipped(FPackageData& PackageDat
 	bool bGenerator = &PackageData == &GetOwner();
 	if (bGenerator)
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose,
-			"%ls: %ls",
+		UE_LOG(LogCookGenerationHelper, Verbose,
+			TEXT("%s: %s"),
 			*WriteToString<256>(GetOwner().GetPackageName()),
 			bIncrementallySkipped ? TEXT("generator found to be entirely incrementally skippable.")
 			: TEXT("generator found to be NOT incrementally skippable. Generation will be reexecuted."));
 	}
 	else
 	{
-		UE_LOGF(LogCookGenerationHelper, Verbose,
-			"%ls generated package %ls: %ls",
+		UE_LOG(LogCookGenerationHelper, Verbose,
+			TEXT("%s generated package %s: %s"),
 			*WriteToString<256>(GetOwner().GetPackageName()),
 			*WriteToString<256>(PackageData.GetPackageName()),
 			bIncrementallySkipped ? TEXT("generated package found to be incrementally skippable.")
@@ -2627,16 +2645,18 @@ void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>
 			if (FoundPackage)
 			{
 				Owner.SetPackage(FoundPackage);
-				UE_LOGF(LogCook, Warning,
-					"CookPackageSplitter's package pointer was unexpectedly set to null by garbage collection while the package is still in the %ls state, %ls substate, but the package is still in memory." "\n\tPackage=%ls, Splitter=%ls.",
+				UE_LOG(LogCook, Warning,
+					TEXT("CookPackageSplitter's package pointer was unexpectedly set to null by garbage collection while the package is still in the %s state, %s substate, but the package is still in memory.")
+					TEXT("\n\tPackage=%s, Splitter=%s."),
 					LexToString(Owner.GetState()), LexToString(Owner.GetSaveSubState()),
 					*Owner.GetPackageName().ToString(), *GetSplitDataObjectName().ToString());
 			}
 		}
 		if (!Owner.GetPackage() || !GetWeakSplitDataObject())
 		{
-			UE_LOGF(LogCook, Error,
-				"CookPackageSplitter's %ls was deleted by garbage collection while the package is still in the %ls state, %ls substate. This will break the generation." "\n\tPackage=%ls, Splitter=%ls.",
+			UE_LOG(LogCook, Error,
+				TEXT("CookPackageSplitter's %s was deleted by garbage collection while the package is still in the %s state, %s substate. This will break the generation.")
+				TEXT("\n\tPackage=%s, Splitter=%s."),
 				(!Owner.GetPackage() ? TEXT("package") : TEXT("splitter object")),
 				LexToString(Owner.GetState()), LexToString(Owner.GetSaveSubState()),
 				*Owner.GetPackageName().ToString(), *GetSplitDataObjectName().ToString());
@@ -2661,8 +2681,9 @@ void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>
 		{
 			if (!Info.PackageData->IsKeepReferencedDuringGC() && !Info.HasSavedEveryPlatform() && !bHasIssuedWarning)
 			{
-				UE_LOGF(LogCook, Warning,
-					"PackageSplitter found a package it generated that was not removed from memory during garbage collection. This will cause errors later during population." "\n\tSplitter=%ls, Generated=%ls.", *GetSplitDataObjectName().ToString(),
+				UE_LOG(LogCook, Warning,
+					TEXT("PackageSplitter found a package it generated that was not removed from memory during garbage collection. This will cause errors later during population.")
+					TEXT("\n\tSplitter=%s, Generated=%s."), *GetSplitDataObjectName().ToString(),
 					*Info.GetPackageName());
 				
 				{
@@ -2685,8 +2706,10 @@ void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>
 			const TWeakObjectPtr<UPackage>& KeepPtr = *Iter;
 			if (!KeepPtr.Get())
 			{
-				UE_LOGF(LogCook, Warning,
-					"PackageSplitter returned a package in OutKeepReferencedPackages that the cooker tried to keep referenced, but it was removed by garbage collection anyway." " This might cause errors during save of the generated packages." "\n\tSplitter=%ls, Generated=%ls.",
+				UE_LOG(LogCook, Warning,
+					TEXT("PackageSplitter returned a package in OutKeepReferencedPackages that the cooker tried to keep referenced, but it was removed by garbage collection anyway.")
+					TEXT(" This might cause errors during save of the generated packages.")
+					TEXT("\n\tSplitter=%s, Generated=%s."),
 					*GetSplitDataObjectName().ToString(),
 					*Info.GetPackageName());
 				Iter.RemoveCurrentSwap();
@@ -2716,8 +2739,10 @@ void FGenerationHelper::VerifyGeneratorPackageGarbageCollected(FCookGCDiagnostic
 			{
 				Identifier = FString::Printf(TEXT("GeneratorPackage=%s"), *GeneratorPackageName);
 			}
-			UE_LOGF(LogCook, Error,
-				"PackageSplitter found the Generator package still in memory after it should have been deleted by GC." "\n\tThis is unexpected since garbage has been collected and the package should have been unreferenced so it should have been collected, and will break population of Generated packages." "\n\tSplitter=%ls", *Identifier);
+			UE_LOG(LogCook, Error,
+				TEXT("PackageSplitter found the Generator package still in memory after it should have been deleted by GC.")
+				TEXT("\n\tThis is unexpected since garbage has been collected and the package should have been unreferenced so it should have been collected, and will break population of Generated packages.")
+			TEXT("\n\tSplitter=%s"), *Identifier);
 			EReferenceChainSearchMode SearchMode = EReferenceChainSearchMode::Shortest
 				| EReferenceChainSearchMode::PrintAllResults
 				| EReferenceChainSearchMode::FullChain;
@@ -2746,8 +2771,11 @@ void FGenerationHelper::UpdateSaveAfterGarbageCollect(const FPackageData& Packag
 		{
 			if (IsUseInternalReferenceToAvoidGarbageCollect() && Info->HasTakenOverCachedCookedPlatformData())
 			{
-				UE_LOGF(LogCook, Error,
-					"The generator package of a generated package was unloaded during garbage collection after the generated package started generating. " "This will cause errors during save of the generated package." "\n\tSplitter=%ls, Generated=%ls" "\n\tGeneratorPackage=%ls, GeneratorPackage->IsFullyLoaded()=%ls",
+				UE_LOG(LogCook, Error,
+					TEXT("The generator package of a generated package was unloaded during garbage collection after the generated package started generating. ")
+					TEXT("This will cause errors during save of the generated package.")
+					TEXT("\n\tSplitter=%s, Generated=%s")
+					TEXT("\n\tGeneratorPackage=%s, GeneratorPackage->IsFullyLoaded()=%s"),
 					*GetSplitDataObjectName().ToString(),
 					*Info->PackageData->GetPackageName().ToString(),
 					LocalOwnerPackage == nullptr ? TEXT("<null>") : TEXT("<nonnull>"),
@@ -2805,8 +2833,10 @@ void FGenerationHelper::UpdateSaveAfterGarbageCollect(const FPackageData& Packag
 				}
 			}
 		}
-		UE_LOGF(LogCook, Error,
-			"A %ls package had some of its UObjects deleted during garbage collection after it started generating. This will cause errors during save of the package." "\n\tDeleted object: %ls" "\n\tSplitter=%ls%ls",
+		UE_LOG(LogCook, Error,
+			TEXT("A %s package had some of its UObjects deleted during garbage collection after it started generating. This will cause errors during save of the package.")
+			TEXT("\n\tDeleted object: %s")
+			TEXT("\n\tSplitter=%s%s"),
 			Info->IsGenerator() ? TEXT("Generator") : TEXT("Generated"),
 			*DeletedObject,
 			*GetSplitDataObjectName().ToString(),
@@ -2927,8 +2957,8 @@ void FCookGenerationInfo::TakeOverCachedObjectsAndAddMoved(FGenerationHelper& Ge
 	{
 		if (!IsValid(Object))
 		{
-			UE_LOGF(LogCook, Warning,
-				"CookPackageSplitter found non-valid object %ls returned from %ls on Splitter %ls%ls. Ignoring it.",
+			UE_LOG(LogCook, Warning,
+				TEXT("CookPackageSplitter found non-valid object %s returned from %s on Splitter %s%s. Ignoring it."),
 				Object ? *Object->GetFullName() : TEXT("<null>"),
 				IsGenerator() ? TEXT("PopulateGeneratorPackage") : TEXT("PopulateGeneratedPackage"),
 				*GenerationHelper.GetSplitDataObjectName().ToString(),
@@ -2995,8 +3025,10 @@ EPollStatus FCookGenerationInfo::RefreshPackageObjects(FGenerationHelper& Genera
 		PackageData->SetSaveSubState(DemotionState);
 		if (++PackageData->GetNumRetriesBeginCacheOnObjects() > FPackageData::GetMaxNumRetriesBeginCacheOnObjects())
 		{
-			UE_LOGF(LogCook, Error,
-				"Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in a generated package, but keeps finding new objects.\n" "Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n" "Splitter: %ls%ls. Most recent created object: %ls.",
+			UE_LOG(LogCook, Error,
+				TEXT("Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in a generated package, but keeps finding new objects.\n")
+				TEXT("Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n")
+				TEXT("Splitter: %s%s. Most recent created object: %s."),
 				*GenerationHelper.GetSplitDataObjectName().ToString(),
 				IsGenerator() ? TEXT("") : *FString::Printf(TEXT(", Package: %s"),
 					*PackageData->GetPackageName().ToString()),
@@ -3105,8 +3137,10 @@ void FCookGenerationInfo::AddKeepReferencedPackages(FGenerationHelper& Generatio
 		TWeakObjectPtr<UPackage>& WeakPtr = KeepReferencedPackages.Emplace_GetRef(Package);
 		if (!WeakPtr.Get())
 		{
-			UE_LOGF(LogCook, Warning,
-				"PackageSplitter returned a package in OutKeepReferencedPackages that is already marked as garbage." " This might cause errors during save of the generated packages." "\n\tSplitter=%ls, Generated=%ls.",
+			UE_LOG(LogCook, Warning,
+				TEXT("PackageSplitter returned a package in OutKeepReferencedPackages that is already marked as garbage.")
+				TEXT(" This might cause errors during save of the generated packages.")
+				TEXT("\n\tSplitter=%s, Generated=%s."),
 				*GenerationHelper.GetSplitDataObjectName().ToString(),
 				*GetPackageName());
 
@@ -3224,8 +3258,8 @@ void FGenerationHelper::SetBeginCookConfigSettings()
 	{
 		if (!SaveOrder.IsEmpty() && SaveOrder != TEXT("None"))
 		{
-			UE_LOGF(LogCook, Error,
-				"Invalid setting Editor:[CookSettings]:MPCookGeneratorSaveOrder=%ls. Expected values are 'GeneratorFirst', 'GeneratedFirst', or 'None'. Falling back to default 'None'.",
+			UE_LOG(LogCook, Error,
+				TEXT("Invalid setting Editor:[CookSettings]:MPCookGeneratorSaveOrder=%s. Expected values are 'GeneratorFirst', 'GeneratedFirst', or 'None'. Falling back to default 'None'."),
 				*SaveOrder);
 		}
 		GenerationHelperPrivate::RequiredSaveOrder = GenerationHelperPrivate::ERequiredSaveOrder::None;

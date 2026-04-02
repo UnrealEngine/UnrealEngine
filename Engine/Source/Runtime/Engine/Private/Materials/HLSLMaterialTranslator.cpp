@@ -62,6 +62,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Templates/GuardValueAccessors.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataCache.h"
 #include "MaterialCachedData.h"
@@ -129,7 +130,7 @@ struct FCsvLogFile
 			FString FilePath = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / FString::Printf(TEXT("MaterialTranslationLog-%d.csv"), MultiprocessId);
 			if (!FFileHelper::SaveStringToFile(LogContent, *FilePath))
 			{
-				UE_LOGF(LogMaterial, Display, "Cannot open MaterialTranslation log file '%ls'", *FilePath);
+				UE_LOG(LogMaterial, Display, TEXT("Cannot open MaterialTranslation log file '%s'"), *FilePath);
 			}
 		}
 	}
@@ -423,8 +424,8 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 				
 				if (!Collection && Object)
 				{
-					UE_LOGF(LogMaterial, Error,
-						"FEnvironmentDefines.ParameterCollections had object %ls which is not a UMaterialParameterCollection; setting it to null.",
+					UE_LOG(LogMaterial, Error,
+						TEXT("FEnvironmentDefines.ParameterCollections had object %s which is not a UMaterialParameterCollection; setting it to null."),
 						*Object->GetFullName());
 				}
 
@@ -542,6 +543,20 @@ static inline const TCHAR * GetFloatZeroVector(uint32 NumComponents)
 		check(0);
 		return TEXT("");
 	}
+}
+
+static FString FormatUnsupportedMaterialDomainError(const FMaterialExternalCodeDeclaration& InExternalCode, const FName& AssetPathName)
+{
+	TStringBuilder<1024> SupportedMaterialDomainsString;
+	for (EMaterialDomain Domain : InExternalCode.Domains)
+	{
+		if (SupportedMaterialDomainsString.Len() > 0)
+		{
+			SupportedMaterialDomainsString.Append(TEXT(", "));
+		}
+		SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
+	}
+	return FString::Printf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *AssetPathName.ToString(), *SupportedMaterialDomainsString);
 }
 
 void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
@@ -688,7 +703,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 	{
 		SubstrateTranslatorData.SubstrateCompilationConfig = *InSubstrateCompilationConfig;
 	}
-	SubstrateTranslatorData.Initialize(Material, MaterialCompilationOutput, this, nullptr);
+	SubstrateTranslatorData.Initialize(Material->GetMaterialInterface(), MaterialCompilationOutput, this, nullptr);
 
 	EnvironmentDefines.Reset(new FEnvironmentDefines);
 
@@ -985,7 +1000,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 
 		if ((CustomOutputNodeBitmask & FMaterialAttributeDefinitionMap::GetBitmask(CustomAttribute.AttributeID)) != 0)
 		{
-			UE_LOGF(LogMaterial, Display, "The material sets custom output '%ls' using both MaterialAttributes and a custom output node! The value set via MaterialAttributes will be ignored.", *CustomAttribute.AttributeName);
+			UE_LOG(LogMaterial, Display, TEXT("The material sets custom output '%s' using both MaterialAttributes and a custom output node! The value set via MaterialAttributes will be ignored."), *CustomAttribute.AttributeName);
 			continue;
 		}
 
@@ -1173,18 +1188,14 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	static const bool bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
 	if (bVerbose)
 	{
-		UE_LOGF(LogMaterial, Display, "Translating material '%ls'", *Material->GetMaterialInterface()->GetFullName());
+		UE_LOG(LogMaterial, Display, TEXT("Translating material '%s'"), *Material->GetMaterialInterface()->GetFullName());
 	}
 
 	// We call FindObject to serialize the array of Parameter Collections used by this material in EnvironmentDefines,
 	// but this can happen during save. FindObject is illegal during save because if the discovered objects
 	// are serialized into the package it will cause a crash on package load. But we are not storing the results
 	// of FindObject into the package so it is okay to remove the restriction.
-	TOptional<TGuardValue<bool>> IsSavingPackageGuard;
-	if (IsInGameThread())
-	{
-		IsSavingPackageGuard.Emplace(GIsSavingPackage, false);
-	}
+	TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 	static const bool bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
 
@@ -1226,7 +1237,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	{
 		if (bVerbose)
 		{
-			UE_LOGF(LogMaterial, Display, "Material '%ls' translation results retrieved from DDC.", *Material->GetMaterialInterface()->GetFullName());
+			UE_LOG(LogMaterial, Display, TEXT("Material '%s' translation results retrieved from DDC."), *Material->GetMaterialInterface()->GetFullName());
 		}
 
 		STAT(double SerializeTime = FPlatformTime::Seconds());
@@ -1259,7 +1270,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	{
 		if (bVerbose)
 		{
-			UE_LOGF(LogMaterial, Display, "Material '%ls' completed full translation.", *Material->GetMaterialInterface()->GetFullName());
+			UE_LOG(LogMaterial, Display, TEXT("Material '%s' completed full translation."), *Material->GetMaterialInterface()->GetFullName());
 		}
 
 		// Material not in cache. If translation was succesful, finalize the results and push them to the DDC
@@ -1271,7 +1282,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		{
 			if (bVerbose)
 			{
-				UE_LOGF(LogMaterial, Display, "Pushing material '%ls' translation results to DDCn.", *Material->GetMaterialInterface()->GetFullName());
+				UE_LOG(LogMaterial, Display, TEXT("Pushing material '%s' translation results to DDC."), *Material->GetMaterialInterface()->GetFullName());
 			}
 
 			PushResultsToDDC();
@@ -1708,6 +1719,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		Material->IsTessellationEnabled() &&
 		IsMaterialPropertyUsed(MP_Displacement, Chunk[MP_Displacement], FLinearColor(-1, 0, 0, 0), 1);
 
+	const bool bUsesOpacityMask = IsMaterialPropertyUsed(MP_OpacityMask, Chunk[MP_OpacityMask], FLinearColor(1, 0, 0, 0), 1);
+
 	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
 	const bool bHasFirstPersonOutput = (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
 	bUsesFirstPersonInterpolation = bHasFirstPersonOutput;
@@ -1716,6 +1729,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	MaterialCompilationOutput.bUsesPixelDepthOffset = bUsesPixelDepthOffset;
 	MaterialCompilationOutput.bUsesDisplacement = bUsesDisplacement;
 	MaterialCompilationOutput.bUsesCustomizedUVs = Material->GetNumCustomizedUVs() > 0;
+	MaterialCompilationOutput.bUsesOpacityMask = bUsesOpacityMask;
 
 	static const FGuid TemporalResponsivenessGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("TemporalResponsiveness"));
 	static const FGuid MotionVectorWorldOffsetGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("MotionVectorWorldOffset"));
@@ -1733,6 +1747,10 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	{
 		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
 		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Anisotropy;
+	}
+	if (uint16(MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures & (ESubstrateBsdfFeature::Toon | ESubstrateBsdfFeature::Anisotropy)) > 0)
+	{
+		MaterialCompilationOutput.bUsesAnisotropy = true;
 	}
 
 	/**
@@ -2332,6 +2350,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityLocalLightShadow);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityDirectionalLightShadow);
 
+	OutEnvironment.SetDefine(TEXT("MATERIAL_SAMPLES_CACHE"), Material->SamplesMaterialCache() || Material->IsDefaultMaterial());
 
 	check(MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num() == EnvironmentDefines->VirtualPageTypes.Num());
 	for (int i = 0; i < EnvironmentDefines->VirtualPageTypes.Num(); ++i)
@@ -2388,7 +2407,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		UMaterialParameterCollection* ParameterCollection = EnvironmentDefines->ParameterCollections[CollectionIndex];
 		if (!ParameterCollection)
 		{
-			UE_LOGF(LogMaterial, Warning, "Null parameter collection found in environment defines while translating material.");
+			UE_LOG(LogMaterial, Warning, TEXT("Null parameter collection found in environment defines while translating material."));
 			continue;
 		}
 
@@ -2398,7 +2417,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		// Check that the parameter collection uniform buffer structure is valid
 		if (!ParameterCollection->HasValidUniformBufferStruct())
 		{
-			UE_LOGF(LogMaterial, Warning, "Invalid parameter collection uniform buffer struct found in environment defines while translating material.");
+			UE_LOG(LogMaterial, Warning, TEXT("Invalid parameter collection uniform buffer struct found in environment defines while translating material."));
 			continue;
 		}
 
@@ -3576,7 +3595,7 @@ int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeD
 		checkf(Material != nullptr, TEXT("Missing material while emitting external HLSL code '%s'"), *InExternalCode.Name.ToString());
 		if (InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
 		{
-			return Error(*MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(InExternalCode, Material->GetAssetPath()));
+			return Error(*FormatUnsupportedMaterialDomainError(InExternalCode, Material->GetAssetPath()));
 		}
 	}
 
@@ -4058,7 +4077,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 			TextureInputIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual].AddUnique(TextureUniformExpression);
 			GenerateCode = false;
 			break;
-		default: UE_LOGF(LogMaterial, Fatal,"Unrecognized texture material value type: %u",(int32)CodeChunk.Type);
+		default: UE_LOG(LogMaterial, Fatal,TEXT("Unrecognized texture material value type: %u"),(int32)CodeChunk.Type);
 		};
 		if(GenerateCode)
 		{
@@ -4089,7 +4108,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 	}
 	else
 	{
-		UE_LOGF(LogMaterial, Fatal,"User input of unknown type: %ls",DescribeType(CodeChunk.Type));
+		UE_LOG(LogMaterial, Fatal,TEXT("User input of unknown type: %s"),DescribeType(CodeChunk.Type));
 	}
 
 
@@ -6432,6 +6451,11 @@ int32 FHLSLMaterialTranslator::DynamicBranch(int32 Condition, int32 A, int32 B)
 		return B;
 	}
 
+	if (A == B)
+	{
+		return A;
+	}
+
 	EMaterialValueType TypeA = GetParameterType(A);
 	EMaterialValueType TypeB = GetParameterType(B);
 	if (IsLWCType(TypeA) || IsLWCType(TypeB))
@@ -6918,11 +6942,13 @@ static FString ApplySamplerType(const FString& InSampleCode, EMaterialSamplerTyp
 	case SAMPLERTYPE_VirtualLinearGrayscale:
 		DstSampleCode = FString::Printf(TEXT("ProcessMaterialLinearGreyscaleTextureLookup(%s)"), *InSampleCode);
 		break;
-
-	case SAMPLERTYPE_Normal:
-	case SAMPLERTYPE_VirtualNormal:
+		
 		// Normal maps need to be unpacked in the pixel shader.
-		DstSampleCode = FString::Printf( TEXT("UnpackNormalMap(%s)"), *InSampleCode );
+	case SAMPLERTYPE_Normal:
+		DstSampleCode = FString::Printf(TEXT("UnpackNormalMap(%s)"), *InSampleCode);
+		break;
+	case SAMPLERTYPE_VirtualNormal:
+		DstSampleCode = FString::Printf( TEXT("UnpackNormalMapVT(%s)"), *InSampleCode );
 		break;
 
 	case SAMPLERTYPE_Masks:
@@ -7133,7 +7159,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		SampleInfo.PageTableUniformIndex = AddCodeChunkInner(
 			MCT_Unexposed, TEXT("VTPageTableUniform"),
 			EDerivativeStatus::NotAware, false,
-			TEXT("VTPageTableUniform_Unpack(%s.PackedUniform)"), *GetParameterCode(TextureUniform->GetTextureIndex())
+			TEXT("MaterialCacheUnpackPageTableUniform(%s.PackedUniform)"), *GetParameterCode(TextureUniform->GetTextureIndex())
 		);
 
 		// Physical texture indexing assumes TagIndex * Stride + LayerIndex
@@ -7475,7 +7501,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 	if (IsDebugTextureSampleEnabled() && !IsDerivativeValid(UvDerivativeStatus))
 	{
-		UE_LOGF(LogMaterial, Warning, "Unknown derivatives: '%ls'[%ls]: %ls", *Material->GetDebugName(), *Material->GetAssetPath().ToString(), *AtParameterCodeChunk(CoordinateIndex).DefinitionAnalytic);
+		UE_LOG(LogMaterial, Warning, TEXT("Unknown derivatives: '%s'[%s]: %s"), *Material->GetDebugName(), *Material->GetAssetPath().ToString(), *AtParameterCodeChunk(CoordinateIndex).DefinitionAnalytic);
 	}
 
 	if (bStoreTexCoordScales)
@@ -8515,10 +8541,10 @@ int32 FHLSLMaterialTranslator::Texture(UTexture* InTexture, int32& TextureRefere
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
 		const TArray<TObjectPtr<UObject>>& ReferencedTextures = Material->GetMatDefaultTextures();
-		UE_LOGF(LogMaterial, Error, "Compiler->Texture() failed to find texture '%ls' in referenced list of size '%i':", *InTexture->GetName(), ReferencedTextures.Num());
+		UE_LOG(LogMaterial, Error, TEXT("Compiler->Texture() failed to find texture '%s' in referenced list of size '%i':"), *InTexture->GetName(), ReferencedTextures.Num());
 		for (int32 i = 0; i < ReferencedTextures.Num(); ++i)
 		{
-			UE_LOGF(LogMaterial, Error, "%i: '%ls'", i, ReferencedTextures[i] ? *ReferencedTextures[i]->GetName() : TEXT("nullptr"));
+			UE_LOG(LogMaterial, Error, TEXT("%i: '%s'"), i, ReferencedTextures[i] ? *ReferencedTextures[i]->GetName() : TEXT("nullptr"));
 		}
 	}
 #endif
@@ -12373,7 +12399,7 @@ int32 FHLSLMaterialTranslator::SkyLightEnvMapSample(int32 DirectionCodeChunk, in
 	}
 	if (Material->IsSky())
 	{
-		UE_LOGF(LogMaterial, Warning, "Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game.");
+		UE_LOG(LogMaterial, Warning, TEXT("Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game."));
 	}
 
 	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyLightEnvMapSample(%s, %s)"), *GetParameterCode(DirectionCodeChunk), *GetParameterCode(RoughnessCodeChunk));
@@ -13106,6 +13132,16 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 	int32 CustomTangent_Tangent,
 	FSubstrateOperator* PromoteToOperator)
 {
+	if (Normal == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid normal input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
+	if (ClearCoat_Normal == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid clear coat normal input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
 	const FString NormalCode = GetParameterCode(Normal);
 	const FString TangentCode = Tangent != INDEX_NONE ? *GetParameterCode(Tangent) : TEXT("NONE");
 	const int32 RawTangent = Tangent != INDEX_NONE ? Tangent : Normal;
@@ -13129,6 +13165,12 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 			bHasDynamicShadingModels = false;	// No need to go dynamic when there is only a single shading model selected.
 			InShadingModel = ShadingModel(MaterialShadingModels.GetFirstShadingModel());
 		}
+	}
+
+	if (InShadingModel == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid shading model input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
 	}
 
 	if (PromoteToOperator)
@@ -13397,9 +13439,31 @@ int32 FHLSLMaterialTranslator::SubstrateHairBSDF(int32 BaseColor, int32 Scatter,
 
 int32 FHLSLMaterialTranslator::SubstrateEyeBSDF(int32 DiffuseAlbedo, int32 Roughness, int32 IrisMask, int32 IrisDistance, int32 IrisNormal, int32 IrisPlaneNormal, int32 SSSProfileId, int32 EmissiveColor, int32 CorneaNormal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
+	if (PromoteToOperator)
+	{
+		return AddCodeChunk(
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
+			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+			*SubstrateGetCastParameterCode(DiffuseAlbedo, MCT_Float3),
+			*SubstrateGetCastParameterCode(Roughness, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisMask, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisDistance, MCT_Float),
+			*SubstrateGetCastParameterCode(IrisNormal, MCT_Float3),
+			*SubstrateGetCastParameterCode(IrisPlaneNormal, MCT_Float3),
+			*SubstrateGetCastParameterCode(SSSProfileId, MCT_Float),
+			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+			*SharedLocalBasisIndexMacro,
+			PromoteToOperator->Index,
+			PromoteToOperator->BSDFIndex,
+			PromoteToOperator->LayerDepth,
+			PromoteToOperator->bIsBottom ? 1 : 0,
+			*GetParameterCode(CorneaNormal),
+			*GetParameterCode(IrisNormal)
+		);
+	}
+
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
-		*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+		MCT_Substrate, TEXT("GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s)"),
 		*SubstrateGetCastParameterCode(DiffuseAlbedo, MCT_Float3),
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
 		*SubstrateGetCastParameterCode(IrisMask, MCT_Float),
@@ -13408,13 +13472,7 @@ int32 FHLSLMaterialTranslator::SubstrateEyeBSDF(int32 DiffuseAlbedo, int32 Rough
 		*SubstrateGetCastParameterCode(IrisPlaneNormal, MCT_Float3),
 		*SubstrateGetCastParameterCode(SSSProfileId, MCT_Float),
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
-		*SharedLocalBasisIndexMacro,
-		PromoteToOperator->Index,
-		PromoteToOperator->BSDFIndex,
-		PromoteToOperator->LayerDepth,
-		PromoteToOperator->bIsBottom ? 1 : 0,
-		*GetParameterCode(CorneaNormal),
-		*GetParameterCode(IrisNormal)
+		*SharedLocalBasisIndexMacro
 	);
 }
 
@@ -13447,26 +13505,32 @@ int32 FHLSLMaterialTranslator::SubstrateSingleLayerWaterBSDF(
 
 int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	int32 ToonProfileId,
-	int32 DiffuseColor, int32 SpecularColor, int32 Roughness, int32 Anisotropy,
+	int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
 	int32 EmissiveColor, int32 Normal,
+	int32 PatternUVs,
+	int32 Anisotropy, int32 Tangent,
 	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
+	if (ToonProfileId <= INDEX_NONE)
+	{
+		Errorf(TEXT("Substrate error: invalid Toon profile specified (asset: %s [%s]: ).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
+
 	if (PromoteToOperator)
 	{
-		if (ToonProfileId <= INDEX_NONE)
-		{
-			Errorf(TEXT("Substrate error: invalid Toon profile specified (asset: %s [%s]: ).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
-			return INDEX_NONE;
-		}
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
 			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
-			*SubstrateGetCastParameterCode(DiffuseColor, MCT_Float3),
-			*SubstrateGetCastParameterCode(SpecularColor, MCT_Float3),
+			*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
+			*SubstrateGetCastParameterCode(Metallic, MCT_Float),
+			*SubstrateGetCastParameterCode(Specular, MCT_Float),
 			*SubstrateGetCastParameterCode(Roughness, MCT_Float),
-			*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
 			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+			*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
+			*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+			*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 			*SharedLocalBasisIndexMacro,
 			*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			PromoteToOperator->Index,
@@ -13478,13 +13542,16 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
 		*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
-		*SubstrateGetCastParameterCode(DiffuseColor, MCT_Float3),
-		*SubstrateGetCastParameterCode(SpecularColor, MCT_Float3),
+		*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
+		*SubstrateGetCastParameterCode(Metallic, MCT_Float),
+		*SubstrateGetCastParameterCode(Specular, MCT_Float),
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
-		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+		*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
+		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+		*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 		*SharedLocalBasisIndexMacro,
 		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)
 	);
@@ -13887,7 +13954,7 @@ int32 FHLSLMaterialTranslator::SubstrateCompilePreview(int32 SubstrateDataCodeCh
 
 bool FHLSLMaterialTranslator::SubstrateSkipsOpacityEvaluation()
 {
-	return !IsTranslucentBlendMode(Material)
+	return !IsTranslucentBlendMode(*Material)
 		&& GetSubstrateMaterialExportType() == ESubstrateMaterialExport::SME_None	// We never skip when exporting information
 		&& Material->GetShadingModels().CountShadingModels() == 1
 		&& !Material->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)
@@ -13934,7 +14001,7 @@ int32 FHLSLMaterialTranslator::SubstrateThicknessStackGetThicknessCode(int32 Ind
 	int32 OutCode = INDEX_NONE;
 	if (ThicknessExpression == nullptr)
 	{
-		UE_LOGF(LogMaterial, Error, " SubstrateThichkness: %i could not be found)", Index);
+		UE_LOG(LogMaterial, Error, TEXT(" SubstrateThichkness: %i could not be found)"), Index);
 	}
 	else if (ThicknessExpression->ExpressionInput)
 	{
@@ -14211,6 +14278,13 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 
 		int32 CustomExpressionIndex = CustomExpressions.Num();
 		FString Code = Custom->Code;
+
+		// Detect clip() or discard. These conditionally kill pixels and may require additional shader permutations. 
+		if (Custom->HasPixelDiscard())
+		{
+			MaterialCompilationOutput.bUsesCustomHLSLPixelDiscard = true;
+		}
+
 		if (!Code.Contains(TEXT("return")))
 		{
 			Code = FString("return ") + Code + TEXT(";");
@@ -14869,7 +14943,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		if (NumSetMaterials == 0)
 		{
 			// Should not really end up here
-			UE_LOGF(LogMaterial, Warning, "Unknown material shading model(s). Setting to MSM_DefaultLit");
+			UE_LOG(LogMaterial, Warning, TEXT("Unknown material shading model(s). Setting to MSM_DefaultLit"));
 			EnvironmentDefines->MaterialShadingModelEnabled |= 1 << MSM_DefaultLit;
 		}
 	}
@@ -14888,7 +14962,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)
 			{
-				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported.");
+				UE_LOG(LogMaterial, Fatal, TEXT("Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported."));
 			}
 
 			EnvironmentDefines->bMaterialVolumetricAdvanced = true;
@@ -14911,7 +14985,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)
 			{
-				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionEmptySpaceSkippingOutput node is supported.");
+				UE_LOG(LogMaterial, Fatal, TEXT("Only a single UMaterialExpressionEmptySpaceSkippingOutput node is supported."));
 			}
 			EnvironmentDefines->bMaterialVolumetricCloudEmptySpaceSkippingOutput = true;
 		}
@@ -15199,6 +15273,19 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 			for (int32 i = 0; i < Tag.Layers.Num(); i++)
 			{
 				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+				
+				// Special case
+				if (Layer.bYCoCg)
+				{
+					GeneratedCommon += FString::Printf(
+						TEXT("\tABuffer.%s = VirtualTextureUnpackBaseColorYCoCg(Layer%i.xyzw);\n"),
+						*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Layer.Attributes[0]), LocalCounter++),
+						i
+					);
+					
+					check(Layer.Attributes.Num() == 1);
+					continue;
+				}
 
 				if (Layer.Identity == EMaterialCacheAttributeIdentity::None)
 				{
@@ -15211,7 +15298,7 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							default:
 								break;
 							case EMaterialCacheAttribute::Normal:
-								Value = FString::Printf(TEXT("float3(%s * 2.0f - 1.0f, 1)"), *Value);
+								Value = FString::Printf(TEXT("OctahedronToUnitVector(%s * 2.0f - 1.0f)"), *Value);
 								break;
 						}
 						
@@ -15248,10 +15335,8 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						}
 						case EMaterialCacheAttributeIdentity::NormalSpecularOpacity:
 						{
-							// TODO[MP]: Support world-space with typical Octa encoding, if precision allows
-								
 							GeneratedCommon += FString::Printf(
-								TEXT("\tABuffer.%s = float3(Layer%i.xy * 2.0f - 1.0f, 1);\n"),
+								TEXT("\tABuffer.%s = OctahedronToUnitVector(Layer%i.xy * 2.0f - 1.0f);\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), LocalCounter++),
 								i
 							);
@@ -15262,6 +15347,33 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 								i
 							);
 								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.w;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.y;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.z;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), LocalCounter++),
+								i
+							);
+							
 							GeneratedCommon += FString::Printf(
 								TEXT("\tABuffer.%s = Layer%i.w;\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), LocalCounter++),
@@ -15280,6 +15392,21 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							GeneratedCommon += FString::Printf(
 								TEXT("\tABuffer.%s = Layer%i.yzw;\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::RoughnessMetallic:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.y;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), LocalCounter++),
 								i
 							);
 							break;
@@ -15402,7 +15529,7 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						default:
 							break;
 						case EMaterialCacheAttribute::Normal:
-							Value = FString::Printf(TEXT("%s.xy * 0.5f + 0.5f"), *Value);
+							Value = FString::Printf(TEXT("UnitVectorToOctahedron(%s.xyz) * 0.5f + 0.5f"), *Value);
 							break;
 						}
 						
@@ -15441,14 +15568,29 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							int32 NormalIndex = LocalCounter++;
 							int32 SpecularIndex = LocalCounter++;
 							int32 OpacityIndex = LocalCounter++;
-
-							// UnitVectorToOctahedron(normalize(ABuffer.%s)) * 0.5f + 0.5f
 						
 							GeneratedPass += FString::Printf(
-								TEXT("\tLayer%u = float4(ABuffer.%s.xy * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
+								TEXT("\tLayer%u = float4(UnitVectorToOctahedron(ABuffer.%s.xyz) * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), NormalIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity:
+						{
+							int32 SpecularIndex = LocalCounter++;
+							int32 RoughnessIndex = LocalCounter++;
+							int32 MetallicIndex = LocalCounter++;
+							int32 OpacityIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s, ABuffer.%s, ABuffer.%s);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
 							);
 							break;
@@ -15463,6 +15605,19 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), PositionIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::RoughnessMetallic:
+						{
+							int32 RoughnessIndex = LocalCounter++;
+							int32 MetallicIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s, 0, 0);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex)
 							);
 							break;
 						}

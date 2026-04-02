@@ -122,7 +122,7 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 		if (!SoundWaveProxyReaderPtr.IsValid())
 		{
 			bHasErrorWithDecoder = true;
-			UE_LOGF(LogAudioMixer, Warning, "Unable to make a sound wave proxy reader for sound wave '%ls' in the sound wave scrubber.", *SoundWaveProxyPtr->GetFName().ToString());
+			UE_LOG(LogAudioMixer, Warning, TEXT("Unable to make a sound wave proxy reader for sound wave '%s' in the sound wave scrubber."), *SoundWaveProxyPtr->GetFName().ToString());
 			return;
 		}
 	}

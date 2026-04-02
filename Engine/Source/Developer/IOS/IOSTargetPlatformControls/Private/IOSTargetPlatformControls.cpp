@@ -90,7 +90,7 @@ static FString OutputMessage;
 static void OnOutput(FString Message)
 {
     OutputMessage += Message;
-    UE_LOGF(LogTemp, Display, "%ls\n", *Message);
+    UE_LOG(LogTemp, Display, TEXT("%s\n"), *Message);
 }
 
 bool FIOSTargetPlatformControls::IsSdkInstalled(bool bProjectHasCode, FString& OutTutorialPath) const
@@ -110,7 +110,7 @@ bool FIOSTargetPlatformControls::IsSdkInstalled(bool bProjectHasCode, FString& O
 		FPlatformProcess::Sleep(0.01f);
 	}
 	int RetCode = IPPProcess->GetReturnCode();
-//	UE_LOGF(LogTemp, Display, "%ls", *OutputMessage);
+//	UE_LOG(LogTemp, Display, TEXT("%s"), *OutputMessage);
 
 	bool biOSSDKInstalled = IFileManager::Get().DirectoryExists(*OutputMessage);
 #else
@@ -298,7 +298,7 @@ int32 FIOSTargetPlatformControls::CheckRequirements(bool bProjectHasCode, EBuild
 		FPlatformProcess::Sleep(0.01f);
 	}
 	int RetCode = IPPProcess->GetReturnCode();
-//	UE_LOGF(LogTemp, Display, "%ls", *OutputMessage);
+//	UE_LOG(LogTemp, Display, TEXT("%s"), *OutputMessage);
 	if (RetCode == 14)
 	{
 		OutTutorialPath = FString("/Engine/Tutorial/Mobile/CreatingInfoPlist.CreatingInfoPlist");

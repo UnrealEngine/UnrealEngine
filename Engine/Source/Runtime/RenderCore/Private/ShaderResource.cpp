@@ -30,19 +30,9 @@
 #include "Interfaces/IShaderFormat.h"
 #endif
 
-DECLARE_LOG_CATEGORY_CLASS(LogShaderWarnings, Log, Log);
-
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
 TCsvPersistentCustomStat<int>* CsvStatNumShaderMapsUsedForRendering = nullptr;
 #endif
-
-static int32 GShaderCompilerEmitWarningsOnLoad = 0;
-static FAutoConsoleVariableRef CVarShaderCompilerEmitWarningsOnLoad(
-	TEXT("r.ShaderCompiler.EmitWarningsOnLoad"),
-	GShaderCompilerEmitWarningsOnLoad,
-	TEXT("When 1, shader compiler warnings are emitted to the log for all shaders as they are loaded."),
-	ECVF_Default
-);
 
 FName GetShaderCompressionFormat()
 {
@@ -231,15 +221,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FShaderMapResourceCode::Finalize()
 {
-	FSHA1 Hasher;
-	Hasher.Update((uint8*)ShaderHashes.GetData(), ShaderHashes.Num() * sizeof(FSHAHash));
-	Hasher.Final();
-	Hasher.GetHash(ResourceHash.Hash);
+	uint64 Combined = 0;
+	for (const FShaderHash& Hash : ShaderHashes)
+	{
+		Combined += Hash.Hash;
+	}
+	ResourceHash.Hash = Combined;
 	ApplyResourceStats(*this);
-
-#if WITH_EDITORONLY_DATA
-	LogShaderCompilerWarnings();
-#endif
 }
 
 uint32 FShaderMapResourceCode::GetSizeBytes() const
@@ -253,7 +241,7 @@ uint32 FShaderMapResourceCode::GetSizeBytes() const
 	return static_cast<uint32>(Size);
 }
 
-int32 FShaderMapResourceCode::FindShaderIndex(const FSHAHash& InHash) const
+int32 FShaderMapResourceCode::FindShaderIndex(const FShaderHash& InHash) const
 {
 	return Algo::BinarySearch(ShaderHashes, InHash);
 }
@@ -275,7 +263,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapResourceCode::AddShaderCode);
 
-	const FSHAHash& InHash = Output.OutputHash;
+	const FShaderHash& InHash = Output.OutputHash;
 	FString DebugName = Key.ToString();
 	uint64 ShaderTypeHash = Key.ShaderType->GetHashedName().GetHash();
 	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
@@ -292,7 +280,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, MoveTemp(ShaderStatsSorted), DebugInfo);
+		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), MoveTemp(ShaderStatsSorted), DebugInfo);
 #endif
 
 		ShaderCodeResources.Insert(CodeResource, Index);
@@ -303,14 +291,14 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
 		// same bytecode for the sake of determinism in the results saved to DDC.
-		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, DebugInfo);
+		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), DebugInfo);
 		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
 
@@ -318,10 +306,10 @@ void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& Debug
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
-	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, InCompilerWarnings, DebugInfo);
+	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, DebugInfo);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
@@ -333,17 +321,6 @@ void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& De
 
 	Entry.ConditionalSetSymbolBuffer(InSymbols);
 
-	for (const FShaderCompilerError& Warning : InCompilerWarnings)
-	{
-		FString ModifiedWarning = !DebugName.IsEmpty() ? FString::Printf(TEXT("%s [%s]"), *Warning.GetErrorString(), *DebugName) : Warning.GetErrorString();
-		// Maintain sorted order in Entry.CompilerWarnings & deduplicate
-		const int32 WarningIndex = Algo::LowerBound(Entry.CompilerWarnings, ModifiedWarning);
-		if (WarningIndex >= Entry.CompilerWarnings.Num() || Entry.CompilerWarnings[WarningIndex] != ModifiedWarning)
-		{
-			Entry.CompilerWarnings.Insert(ModifiedWarning, WarningIndex);
-		}
-	}
-	
 	const int32 HashIndex = Algo::LowerBound(Entry.ShaderTypeHashes, ShaderTypeHash);
 	if (HashIndex >= Entry.ShaderTypeHashes.Num() || Entry.ShaderTypeHashes[HashIndex] != ShaderTypeHash)
 	{
@@ -364,7 +341,7 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 			WarningMessage << TEXT("\nNew entry contains:\n");
 			WarningMessage.Join(ShaderStatistics, TEXT(", "));
 			WarningMessage << TEXT("\nShader statistics are assumed to be a property of the bytecode and so must match when bytecode matches.");
-			UE_LOGF(LogShaders, Warning, "%ls", WarningMessage.ToString());
+			UE_LOG(LogShaders, Warning, TEXT("%s"), WarningMessage.ToString());
 		};
 
 	if (Entry.ShaderStatistics.Num() != ShaderStatistics.Num())
@@ -385,22 +362,6 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 	}
 }
 
-void FShaderMapResourceCode::LogShaderCompilerWarnings()
-{
-	if (ShaderEditorOnlyDataEntries.Num() > 0 && GShaderCompilerEmitWarningsOnLoad != 0)
-	{
-		// Emit all the compiler warnings seen whilst serializing/loading this shader to the log.
-		// Since successfully compiled shaders are stored in the DDC, we'll get the compiler warnings
-		// even if we didn't compile the shader this run.
-		for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
-		{
-			for (const FString& CompilerWarning : Entry.CompilerWarnings)
-			{
-				UE_LOGF(LogShaderWarnings, Warning, "%ls", *CompilerWarning);
-			}
-		}
-	}
-}
 #endif // WITH_EDITORONLY_DATA
 
 void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
@@ -456,13 +417,6 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 	}
 #endif // WITH_EDITORONLY_DATA
 	ApplyResourceStats(*this);
-
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading())
-	{
-		LogShaderCompilerWarnings();
-	}
-#endif
 }
 
 #if WITH_EDITORONLY_DATA
@@ -702,7 +656,7 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 	return Shader;
 }
 
-FSHAHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)
+FShaderHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)
 {
 	return Code->ShaderHashes[ShaderIndex];
 }
@@ -714,7 +668,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 	// we can't have this called on the wrong platform's shaders
 	if (!ArePlatformsCompatible(GMaxRHIShaderPlatform, GetPlatform()))
 	{
-		UE_LOGF(LogShaders, Fatal, "FShaderMapResource_InlineCode::InitRHI got platform %ls but it is not compatible with %ls",
+		UE_LOG(LogShaders, Fatal, TEXT("FShaderMapResource_InlineCode::InitRHI got platform %s but it is not compatible with %s"),
 			*LegacyShaderPlatformToShaderFormat(GetPlatform()).ToString(), *LegacyShaderPlatformToShaderFormat(GMaxRHIShaderPlatform).ToString());
 		// unreachable
 		return nullptr;
@@ -735,25 +689,25 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		ShaderCodeView = MakeArrayView(reinterpret_cast<const uint8*>(UncompressedCode), UncompressedSize);
 	}
 
-	const FSHAHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
+	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(ShaderCodeView);
 	const EShaderFrequency Frequency = ShaderCodeResource.GetFrequency();
 
 	TRefCountPtr<FRHIShader> RHIShader;
 	switch (Frequency)
 	{
-	case SF_Vertex: RHIShader = RHICreateVertexShader(ShaderCodeView, ShaderHash); break;
-	case SF_Mesh: RHIShader = RHICreateMeshShader(ShaderCodeView, ShaderHash); break;
-	case SF_Amplification: RHIShader = RHICreateAmplificationShader(ShaderCodeView, ShaderHash); break;
-	case SF_Pixel: RHIShader = RHICreatePixelShader(ShaderCodeView, ShaderHash); break;
-	case SF_Geometry: RHIShader = RHICreateGeometryShader(ShaderCodeView, ShaderHash); break;
-	case SF_Compute: RHIShader = RHICreateComputeShader(ShaderCodeView, ShaderHash); break;
-	case SF_WorkGraphRoot: RHIShader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphRoot); break;
-	case SF_WorkGraphComputeNode: RHIShader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphComputeNode); break;
+	case SF_Vertex: RHIShader = RHICreateVertexShader(CreateShaderDesc); break;
+	case SF_Mesh: RHIShader = RHICreateMeshShader(CreateShaderDesc); break;
+	case SF_Amplification: RHIShader = RHICreateAmplificationShader(CreateShaderDesc); break;
+	case SF_Pixel: RHIShader = RHICreatePixelShader(CreateShaderDesc); break;
+	case SF_Geometry: RHIShader = RHICreateGeometryShader(CreateShaderDesc); break;
+	case SF_Compute: RHIShader = RHICreateComputeShader(CreateShaderDesc); break;
+	case SF_WorkGraphRoot: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
+	case SF_WorkGraphComputeNode: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
 		{
-			RHIShader = RHICreateRayTracingShader(ShaderCodeView, ShaderHash, Frequency);
+			RHIShader = RHICreateRayTracingShader(CreateShaderDesc, Frequency);
 		}
 #endif // RHI_RAYTRACING
 		break;
@@ -761,11 +715,12 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		checkNoEntry();
 		break;
 	}
+	const FShaderHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
 	if (UNLIKELY(RHIShader == nullptr))
 	{
 		if (bRequired)
 		{
-			UE_LOGF(LogShaders, Fatal, "FShaderMapResource_InlineCode::InitRHI is unable to create a shader: frequency=%d, hash=%ls.", static_cast<int32>(Frequency), *ShaderHash.ToString());
+			UE_LOG(LogShaders, Fatal, TEXT("FShaderMapResource_InlineCode::InitRHI is unable to create a shader: frequency=%d, hash=%s."), static_cast<int32>(Frequency), *ShaderHash.ToString());
 		}
 		return nullptr;
 	}

@@ -225,8 +225,8 @@ bool FLongPackagePathsSingleton::TryNormalizeLongPackageNamePath(FStringView InL
 	{
 		if (!bSilenceLogs)
 		{
-			UE_LOGF(LogPackageName, Error,
-				"Invalid LongPackageName for mount point: \"%.*ls\". Callstack:",
+			UE_LOG(LogPackageName, Error,
+				TEXT("Invalid LongPackageName for mount point: \"%.*s\". Callstack:"),
 				InLongPackageName.Len(), InLongPackageName.GetData());
 			FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
 		}
@@ -256,7 +256,7 @@ bool FLongPackagePathsSingleton::TryNormalizeLocalPath(FStringView InLocalPath,
 			OutLocalPathAbsolute = InLocalPath;
 			if (!bSilenceLogs)
 			{
-				UE_LOGF(LogPackageName, Warning, "Unable to convert mount point relative path: %.*ls",
+				UE_LOG(LogPackageName, Warning, TEXT("Unable to convert mount point relative path: %.*s"),
 					InLocalPath.Len(), InLocalPath.GetData());
 			}
 		}
@@ -344,11 +344,11 @@ void FLongPackagePathsSingleton::BroadcastMountPointMounted(
 		*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
 	if (IsEngineStartupModuleLoadingComplete())
 	{
-		UE_LOGF(LogPackageName, Log, "%ls", *Message);
+		UE_LOG(LogPackageName, Log, TEXT("%s"), *Message);
 	}
 	else
 	{
-		UE_LOGF(LogPackageName, Verbose, "%ls", *Message);
+		UE_LOG(LogPackageName, Verbose, TEXT("%s"), *Message);
 	}
 #endif
 
@@ -368,8 +368,9 @@ void FLongPackagePathsSingleton::InsertMountPoint(const TRefCountPtr<UE::Package
 	FMountPoint* MountPoint = PublicMountPoint->AsFMountPoint();
 	if (!MountPoint)
 	{
-		UE_LOGF(LogPackageName, Error,
-			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+		UE_LOG(LogPackageName, Error,
+			TEXT("IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. ")
+			TEXT("LongPackageName: %.*s, LocalPathStandard: %.*s"),
 			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
 			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
@@ -432,8 +433,8 @@ void FLongPackagePathsSingleton::RemoveMountPoint(const FString& RootPath, const
 	if (!TryNormalizePaths(RootPath, ContentPath, SearchKey.LongPackageName,
 		SearchKey.LocalPathStandard, LocalPathAbsolute, true /* bSilenceLogs */))
 	{
-		UE_LOGF(LogPackageName, Display,
-			"FPackageName: Mount point remove failed: invalid input LongPackageName ('%ls') or LocalPath ('%ls').",
+		UE_LOG(LogPackageName, Display,
+			TEXT("FPackageName: Mount point remove failed: invalid input LongPackageName ('%s') or LocalPath ('%s')."),
 			*RootPath, *ContentPath);
 		return;
 	}
@@ -446,8 +447,8 @@ void FLongPackagePathsSingleton::RemoveMountPoint(const FString& RootPath, const
 		FMountPointKeyByPtr* ExistingPtr = MountPoints.FindByHash(SearchHash, SearchKey);
 		if (!ExistingPtr)
 		{
-			UE_LOGF(LogPackageName, Display,
-				"FPackageName: Mount point remove failed: no MountPoint found mapping '%ls' to '%ls'",
+			UE_LOG(LogPackageName, Display,
+				TEXT("FPackageName: Mount point remove failed: no MountPoint found mapping '%s' to '%s'"),
 				*SearchKey.LocalPathStandard, *SearchKey.LongPackageName);
 			return;
 		}
@@ -472,7 +473,7 @@ bool FLongPackagePathsSingleton::TryRemoveMountPointInternal(
 	// refcount is required by the SetMounted call within this function to decide whether the MountPoint is externally referenced
 	if (!MountPoint->IsRemovable())
 	{
-		UE_LOGF(LogPackageName, Display, "FPackageName: Mount point remove failed: MountPoint mapping '%ls' to '%ls' is a default mapping and is not removable.",
+		UE_LOG(LogPackageName, Display, TEXT("FPackageName: Mount point remove failed: MountPoint mapping '%s' to '%s' is a default mapping and is not removable."),
 			*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
 		return false;
 	}
@@ -556,7 +557,7 @@ void FLongPackagePathsSingleton::BroadcastMountPointDismounted(
 	using namespace UE::PackageName;
 
 	check(PublicMountPoint && PublicMountPoint.GetReference() == MountPoint);
-	UE_LOGF(LogPackageName, Display, "FPackageName: Mount point removed: '%ls' unmounted from '%ls'",
+	UE_LOG(LogPackageName, Display, TEXT("FPackageName: Mount point removed: '%s' unmounted from '%s'"),
 		*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
 	// Let subscribers know that a content path was unmounted
 	FPackageName::OnMountPointDismounted().Broadcast(PublicMountPoint);
@@ -574,8 +575,9 @@ void FLongPackagePathsSingleton::RemoveMountPoint(const TRefCountPtr<UE::Package
 	FMountPoint* MountPoint = PublicMountPoint->AsFMountPoint();
 	if (!MountPoint)
 	{
-		UE_LOGF(LogPackageName, Error,
-			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+		UE_LOG(LogPackageName, Error,
+			TEXT("IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. ")
+			TEXT("LongPackageName: %.*s, LocalPathStandard: %.*s"),
 			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
 			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
@@ -947,8 +949,8 @@ FLongPackagePathsSingleton::~FLongPackagePathsSingleton()
 				constexpr bool bAllowedToCallLog = false;
 				if (bAllowedToCallLog)
 				{
-					UE_LOGF(LogPackageName, Error,
-						"MountPoint is still referenced during FLongPackagePathsSingleton destruction; this will leak memory or will cause a crash if the MountPoint is released later. MountPoint: %ls, %ls",
+					UE_LOG(LogPackageName, Error,
+						TEXT("MountPoint is still referenced during FLongPackagePathsSingleton destruction; this will leak memory or will cause a crash if the MountPoint is released later. MountPoint: %s, %s"),
 						*MountPoint->GetRootPath(), *MountPoint->GetContentPathRelative());
 				}
 			}
@@ -967,7 +969,7 @@ void FLongPackagePathsSingleton::ExecDumpMountPoints(const TArray<FString>& Args
 {
 	using namespace UE::PackageName;
 
-	UE_LOGF(LogPackageName, Log, "Valid mount points:");
+	UE_LOG(LogPackageName, Log, TEXT("Valid mount points:"));
 
 	TArray<TRefCountPtr<FMountPoint>> ReportMountPoints;
 	{
@@ -989,15 +991,15 @@ void FLongPackagePathsSingleton::ExecDumpMountPoints(const TArray<FString>& Args
 		});
 	for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
 	{
-		UE_LOGF(LogPackageName, Log, "	'%ls' -> '%ls'", *MountPoint->GetRootPath(), *MountPoint->GetContentPathRelative());
+		UE_LOG(LogPackageName, Log, TEXT("	'%s' -> '%s'"), *MountPoint->GetRootPath(), *MountPoint->GetContentPathRelative());
 	}
 
-	UE_LOGF(LogPackageName, Log, "Removable mount points:");
+	UE_LOG(LogPackageName, Log, TEXT("Removable mount points:"));
 	for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
 	{
 		if (MountPoint->IsRemovable())
 		{
-			UE_LOGF(LogPackageName, Log, "	'%ls'", *MountPoint->GetRootPath());
+			UE_LOG(LogPackageName, Log, TEXT("	'%s'"), *MountPoint->GetRootPath());
 		}
 	}
 }
@@ -1006,9 +1008,9 @@ void FLongPackagePathsSingleton::ExecInsertMountPoint(const TArray<FString>& Arg
 {
 	if ( Args.Num() < 2 )
 	{
-		UE_LOGF(LogPackageName, Log, "Usage: PackageName.RegisterMountPoint <RootPath> <ContentPath>");
-		UE_LOGF(LogPackageName, Log, "Example ContentPath: '../../../ProjectName/Content/'");
-		UE_LOGF(LogPackageName, Log, "Example RootPath: '/Game/'");
+		UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.RegisterMountPoint <RootPath> <ContentPath>"));
+		UE_LOG(LogPackageName, Log, TEXT("Example ContentPath: '../../../ProjectName/Content/'"));
+		UE_LOG(LogPackageName, Log, TEXT("Example RootPath: '/Game/'"));
 		return;
 	}
 
@@ -1017,19 +1019,19 @@ void FLongPackagePathsSingleton::ExecInsertMountPoint(const TArray<FString>& Arg
 
 	if (RootPath.IsEmpty() || ContentPath.IsEmpty())
 	{
-		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid empty path, expected non-empty RootPath and ContentPath.");
+		UE_LOG(LogPackageName, Error, TEXT("PackageName.RegisterMountPoint: Invalid empty path, expected non-empty RootPath and ContentPath."));
 		return;
 	}
 
 	if (ContentPath[0] == TEXT('/'))
 	{
-		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid ContentPath, should not start with '/'! Example: '../../../ProjectName/Content/'");
+		UE_LOG(LogPackageName, Error, TEXT("PackageName.RegisterMountPoint: Invalid ContentPath, should not start with '/'! Example: '../../../ProjectName/Content/'"));
 		return;
 	}
 
 	if (RootPath[0] != TEXT('/'))
 	{
-		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid RootPath, should start with a '/'! Example: '/Game/'");
+		UE_LOG(LogPackageName, Error, TEXT("PackageName.RegisterMountPoint: Invalid RootPath, should start with a '/'! Example: '/Game/'"));
 		return;
 	}
 		
@@ -1042,12 +1044,12 @@ void FLongPackagePathsSingleton::ExecRemoveMountPoint(const TArray<FString>& Arg
 
 	if ( Args.Num() < 1 || Args.Num() > 2 )
 	{
-		UE_LOGF(LogPackageName, Log, "Usage: PackageName.UnregisterMountPoint <Path>");
-		UE_LOGF(LogPackageName, Log, "Removes either a Root or Content path if the path is unambiguous");
-		UE_LOGF(LogPackageName, Log, "Usage: PackageName.UnregisterMountPoint <RootPath> <ContentPath>");
-		UE_LOGF(LogPackageName, Log, "Removes a specific Root path to Content path mapping");
-		UE_LOGF(LogPackageName, Log, "Example ContentPath: '../../../ProjectName/Content/'");
-		UE_LOGF(LogPackageName, Log, "Example RootPath: '/Game/'");
+		UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.UnregisterMountPoint <Path>"));
+		UE_LOG(LogPackageName, Log, TEXT("Removes either a Root or Content path if the path is unambiguous"));
+		UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.UnregisterMountPoint <RootPath> <ContentPath>"));
+		UE_LOG(LogPackageName, Log, TEXT("Removes a specific Root path to Content path mapping"));
+		UE_LOG(LogPackageName, Log, TEXT("Example ContentPath: '../../../ProjectName/Content/'"));
+		UE_LOG(LogPackageName, Log, TEXT("Example RootPath: '/Game/'"));
 		return;
 	}
 
@@ -1055,7 +1057,7 @@ void FLongPackagePathsSingleton::ExecRemoveMountPoint(const TArray<FString>& Arg
 	{
 		if (Arg.IsEmpty())
 		{
-			UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Invalid empty path, expected non-empty root or content paths.");
+			UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Invalid empty path, expected non-empty root or content paths."));
 			return;
 		}
 	}
@@ -1087,19 +1089,19 @@ void FLongPackagePathsSingleton::ExecRemoveMountPoint(const TArray<FString>& Arg
 			}
 			if (ContentPathRelatives.Num() == 0)
 			{
-				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Root path '%ls' is not mounted!",
+				UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Root path '%s' is not mounted!"),
 					*LongPackageName);
 				return;
 			}
 
 			if (ContentPathRelatives.Num() > 1)
 			{
-				UE_LOGF(LogPackageName, Error,
-					"PackageName.UnregisterMountPoint: Root path '%ls' is mounted to multiple content paths, specify content path to unmount explicitly!",
+				UE_LOG(LogPackageName, Error,
+					TEXT("PackageName.UnregisterMountPoint: Root path '%s' is mounted to multiple content paths, specify content path to unmount explicitly!"),
 					*LongPackageName);
 				for (const FString& ContentPathRelative : ContentPathRelatives)
 				{
-					UE_LOGF(LogPackageName, Error, "- %ls", *ContentPathRelative);
+					UE_LOG(LogPackageName, Error, TEXT("- %s"), *ContentPathRelative);
 				}
 				return;
 			}
@@ -1128,16 +1130,16 @@ void FLongPackagePathsSingleton::ExecRemoveMountPoint(const TArray<FString>& Arg
 
 			if (RootPaths.Num() == 0)
 			{
-				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Content path '%ls' is not mounted!", *LocalPathStandard);
+				UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Content path '%s' is not mounted!"), *LocalPathStandard);
 				return;
 			}
 
 			if (RootPaths.Num() > 1)
 			{
-				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Content path '%ls' is mounted to multiple root paths, specify root path to unmount explicitly!", *LocalPathStandard);
+				UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Content path '%s' is mounted to multiple root paths, specify root path to unmount explicitly!"), *LocalPathStandard);
 				for (const FString& MountRootPath: RootPaths)
 				{
-					UE_LOGF(LogPackageName, Error, "- %ls", *MountRootPath);
+					UE_LOG(LogPackageName, Error, TEXT("- %s"), *MountRootPath);
 				}
 				return;
 			}
@@ -1203,8 +1205,8 @@ void FPackageName::InternalFilenameToLongPackageName(FStringView InFilename, FSt
 
 	if (bIsValidLongPackageName && Result.Len() != Filename.Len())
 	{
-		UE_LOGF(LogPackageName, Warning, "TryConvertFilenameToLongPackageName was passed an ObjectPath (%.*ls) rather than a PackageName or FilePath; it will be converted to the PackageName. "
-			"Accepting ObjectPaths is deprecated behavior and will be removed in a future release; TryConvertFilenameToLongPackageName will fail on ObjectPaths.", InFilename.Len(), InFilename.GetData());
+		UE_LOG(LogPackageName, Warning, TEXT("TryConvertFilenameToLongPackageName was passed an ObjectPath (%.*s) rather than a PackageName or FilePath; it will be converted to the PackageName. "
+			"Accepting ObjectPaths is deprecated behavior and will be removed in a future release; TryConvertFilenameToLongPackageName will fail on ObjectPaths."), InFilename.Len(), InFilename.GetData());
 	}
 
 	auto TryGetLocalPathResult = [&Paths, &OutPackageName](FStringView SearchName)
@@ -1373,7 +1375,13 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 			}
 		}
 
-		UE_LOGF(LogPackageName, Display, "FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:" "\n\tInFilename=%ls" "\n\tConvertToRelativePath=%ls" "\n\tConvertRelativePathToFull=%ls" "\n\tRootDir=%ls" "\n\tBaseDir=%ls" "\n\tContentRoots listed below...",
+		UE_LOG(LogPackageName, Display, TEXT("FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:")
+			TEXT("\n\tInFilename=%s")
+			TEXT("\n\tConvertToRelativePath=%s")
+			TEXT("\n\tConvertRelativePathToFull=%s")
+			TEXT("\n\tRootDir=%s")
+			TEXT("\n\tBaseDir=%s")
+			TEXT("\n\tContentRoots listed below..."),
 			*InFilename, *IFileManager::Get().ConvertToRelativePath(*InFilename),
 			*FPaths::ConvertRelativePathToFull(InFilename), FPlatformMisc::RootDir(), FPlatformProcess::BaseDir()
 			);
@@ -1384,12 +1392,12 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 			{
 				const FString& RelativeRoot = ContentRootsArrayRelative[RootIdx];
 				const FString& AbsoluteRoot = ContentRootsArrayAbsolute[RootIdx];
-				UE_LOGF(LogPackageName, Display, "\t\t%ls", *RelativeRoot);
-				UE_LOGF(LogPackageName, Display, "\t\t\t%ls", *AbsoluteRoot)
+				UE_LOG(LogPackageName, Display, TEXT("\t\t%s"), *RelativeRoot);
+				UE_LOG(LogPackageName, Display, TEXT("\t\t\t%s"), *AbsoluteRoot)
 			}
 		}
 		
-		UE_LOGF(LogPackageName, Fatal, "%ls", *FailureReason);
+		UE_LOG(LogPackageName, Fatal, TEXT("%s"), *FailureReason);
 	}
 	return Result;
 }
@@ -1434,7 +1442,7 @@ FString FPackageName::LongPackageNameToFilename(const FString& InLongPackageName
 	FString Result;
 	if (!TryConvertLongPackageNameToFilename(InLongPackageName, Result, InExtension))
 	{
-		UE_LOGF(LogPackageName, Fatal,"LongPackageNameToFilename failed to convert '%ls'. Path does not map to any roots.", *InLongPackageName);
+		UE_LOG(LogPackageName, Fatal,TEXT("LongPackageNameToFilename failed to convert '%s'. Path does not map to any roots."), *InLongPackageName);
 	}
 	return Result;
 }
@@ -2408,7 +2416,7 @@ bool FPackageName::DoesPackageExist(const FString& LongPackageName, FString* Out
 	if (!TryConvertToMountedPackagePath(LongPackageName, PackagePath, FailureReason))
 	{
 		FString Message = FString::Printf(TEXT("DoesPackageExist called on PackageName that will always return false. Reason: %s"), *FormatErrorAsString(LongPackageName, FailureReason));
-		UE_LOGF(LogPackageName, Warning, "%ls", *Message);
+		UE_LOG(LogPackageName, Warning, TEXT("%s"), *Message);
 		return false;
 	}
 	if (!DoesPackageExist(PackagePath, false /* bMatchCaseOnDisk */, &PackagePath))
@@ -2526,7 +2534,7 @@ FPackageName::EPackageLocationFilter FPackageName::InternalDoesPackageExistEx(co
 	if (!TryConvertToMountedPackagePath(LongPackageName, PackagePath, FailureReason))
 	{
 		FString Message = FString::Printf(TEXT("DoesPackageExist called on PackageName that will always return false. Reason: %s"), *FormatErrorAsString(LongPackageName, FailureReason));
-		UE_LOGF(LogPackageName, Warning, "%ls", *Message);
+		UE_LOG(LogPackageName, Warning, TEXT("%s"), *Message);
 		return EPackageLocationFilter::None;
 	}
 
@@ -2552,7 +2560,7 @@ FPackageName::EPackageLocationFilter FPackageName::InternalDoesPackageExistEx(co
 	FText Reason;
 	if (!FPackageName::IsValidTextForLongPackageName(PackageName, &Reason))
 	{
-		UE_LOGF(LogPackageName, Error, "DoesPackageExist: DoesPackageExist FAILED: '%ls' is not a long packagename name. Reason: %ls", *PackageName, *Reason.ToString());
+		UE_LOG(LogPackageName, Error, TEXT("DoesPackageExist: DoesPackageExist FAILED: '%s' is not a long packagename name. Reason: %s"), *PackageName, *Reason.ToString());
 		return EPackageLocationFilter::None;
 	}
 
@@ -2672,7 +2680,7 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 		EPackageExtension RequiredExtension = FPackagePath::ParseExtension(PackageName, &ExtensionStart);
 		if (RequiredExtension == EPackageExtension::Custom || ExtensionToSegment(RequiredExtension) != EPackageSegment::Header)
 		{
-			UE_LOGF(LogPackageName, Warning, "SearchForPackageOnDisk: Invalid extension in packagename %ls. Searching for any header extension instead.", *PackageName);
+			UE_LOG(LogPackageName, Warning, TEXT("SearchForPackageOnDisk: Invalid extension in packagename %s. Searching for any header extension instead."), *PackageName);
 			RequiredExtension = EPackageExtension::Unspecified;
 		}
 		TStringBuilder<128> PackageWildCard;
@@ -2704,7 +2712,7 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 				{
 					if (!FirstResult.IsEmpty())
 					{
-						UE_LOGF(LogPackageName, Warning, "SearchForPackageOnDisk: Found ambiguous long package name for '%ls'. Returning '%ls', but could also be '%ls'.", *PackageName,
+						UE_LOG(LogPackageName, Warning, TEXT("SearchForPackageOnDisk: Found ambiguous long package name for '%s'. Returning '%s', but could also be '%s'."), *PackageName,
 							*FirstResult.GetDebugNameWithExtension(), *FoundPackagePath.GetDebugNameWithExtension());
 					}
 					else
@@ -2731,11 +2739,11 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 
 	if ( bResult )
 	{
-		UE_LOGF(LogPackageName, Log, "SearchForPackageOnDisk took %7.3fs to resolve %ls.", ThisTime, *PackageName);
+		UE_LOG(LogPackageName, Log, TEXT("SearchForPackageOnDisk took %7.3fs to resolve %s."), ThisTime, *PackageName);
 	}
 	else
 	{
-		UE_LOGF(LogPackageName, Log, "SearchForPackageOnDisk took %7.3fs, but failed to resolve %ls.", ThisTime, *PackageName);
+		UE_LOG(LogPackageName, Log, TEXT("SearchForPackageOnDisk took %7.3fs, but failed to resolve %s."), ThisTime, *PackageName);
 	}
 
 	return bResult;
@@ -2773,12 +2781,12 @@ FString FPackageName::GetNormalizedObjectPath(const FString& ObjectPath)
 	{
 		FString LongPath;
 
-		UE_LOGF(LogPackageName, Warning, "Asset path \"%ls\" is in short form, which is unsupported and -- even if valid -- resolving it will be really slow.", *ObjectPath);
-		UE_LOGF(LogPackageName, Warning, "Please consider resaving package in order to speed-up loading.");
+		UE_LOG(LogPackageName, Warning, TEXT("Asset path \"%s\" is in short form, which is unsupported and -- even if valid -- resolving it will be really slow."), *ObjectPath);
+		UE_LOG(LogPackageName, Warning, TEXT("Please consider resaving package in order to speed-up loading."));
 		
 		if (!FPackageName::TryConvertShortPackagePathToLongInObjectPath(ObjectPath, LongPath))
 		{
-			UE_LOGF(LogPackageName, Warning, "Asset path \"%ls\" could not be resolved.", *ObjectPath);
+			UE_LOG(LogPackageName, Warning, TEXT("Asset path \"%s\" could not be resolved."), *ObjectPath);
 		}
 
 		return LongPath;
@@ -2811,7 +2819,7 @@ FString FPackageName::GetDelegateResolvedPackagePath(const FString& InSourcePack
 			FString ResolvedPath;
 			if (Delegate.Execute(PathName, ResolvedPath))
 			{
-				UE_LOGF(LogPackageName, Display, "Package '%ls' was resolved to '%ls'", *PathName, *ResolvedPath);
+				UE_LOG(LogPackageName, Display, TEXT("Package '%s' was resolved to '%s'"), *PathName, *ResolvedPath);
 				PathName = ResolvedPath;
 				WasResolved = true;
 			}
@@ -2977,7 +2985,7 @@ UE::Core::FVersePath FPackageName::GetVersePath(const FTopLevelAssetPath& AssetP
 		AlreadyLogged.Add(VerseModule, &bAlreadyInSet);
 		if (!bAlreadyInSet)
 		{
-			UE_LOGF(LogCore, Display, "Unable to make a VersePath for object '%ls' with path '%ls'", *AssetPath.ToString(), *VerseModule);
+			UE_LOG(LogCore, Display, TEXT("Unable to make a VersePath for object '%s' with path '%s'"), *AssetPath.ToString(), *VerseModule);
 		}
 	}
 #endif
@@ -3944,7 +3952,7 @@ FText FPackageName::FormatErrorAsText(FStringView InPath, EErrorCode ErrorCode)
 	case EErrorCode::LongPackageNames_PathWithDoubleSlash:
 		return FText::Format(NSLOCTEXT("Core", "LongPackageNames_PathWithDoubleSlash", "Input '{InPath}' contains '//', which is invalid for LongPackageNames."), Args);
 	default:
-		UE_LOGF(LogPackageName, Warning, "FPackageName::FormatErrorAsText: Invalid ErrorCode %d", static_cast<int32>(ErrorCode));
+		UE_LOG(LogPackageName, Warning, TEXT("FPackageName::FormatErrorAsText: Invalid ErrorCode %d"), static_cast<int32>(ErrorCode));
 		return FText::Format(NSLOCTEXT("Core", "PackageNameUndocumentedError", "Input '{InPath} caused undocumented internal error."), Args);
 	}
 }
@@ -3954,18 +3962,18 @@ void ConsoleCommandImplConvertFilenameToLongPackageName(const TArray<FString>& A
 {
 	if (Args.IsEmpty())
 	{
-		UE_LOGF(LogPackageName, Display, "Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>.");
+		UE_LOG(LogPackageName, Display, TEXT("Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>."));
 		return;
 	}
 
 	FString LongPackageName;
 	if (!FPackageName::TryConvertFilenameToLongPackageName(Args[0], LongPackageName))
 	{
-		UE_LOGF(LogPackageName, Display, "");
+		UE_LOG(LogPackageName, Display, TEXT(""));
 		return;
 	}
 
-	UE_LOGF(LogPackageName, Display, "%ls", *LongPackageName);
+	UE_LOG(LogPackageName, Display, TEXT("%s"), *LongPackageName);
 }
 
 static FAutoConsoleCommand ConsoleCommandConvertFilenameToLongPackageName(
@@ -3978,18 +3986,18 @@ void ConsoleCommandImplConvertLongPackageNameToFilename(const TArray<FString>& A
 {
 	if (Args.IsEmpty())
 	{
-		UE_LOGF(LogPackageName, Display, "Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>.");
+		UE_LOG(LogPackageName, Display, TEXT("Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>."));
 		return;
 	}
 
 	FString Filename;
 	if (!FPackageName::TryConvertLongPackageNameToFilename(Args[0], Filename))
 	{
-		UE_LOGF(LogPackageName, Display, "");
+		UE_LOG(LogPackageName, Display, TEXT(""));
 		return;
 	}
 
-	UE_LOGF(LogPackageName, Display, "%ls", *Filename);
+	UE_LOG(LogPackageName, Display, TEXT("%s"), *Filename);
 }
 
 static FAutoConsoleCommand ConsoleCommandConvertLongPackageNameToFilename(

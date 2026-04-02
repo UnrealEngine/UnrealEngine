@@ -1,19 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/CompactifyMode.h"
-#include "Interfaces/IBuildPatchServicesModule.h"
+
+#include "BuildPatchSettings.h"
 #include "BuildPatchTool.h"
+#include "Interfaces/IBuildPatchServicesModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
-#include "BuildPatchSettings.h"
+#include "ToolModes/ToolModesHelp.h"
 
 using namespace BuildPatchTool;
 
 class FCompactifyToolMode : public IToolMode
 {
 public:
-	FCompactifyToolMode(IBuildPatchServicesModule& InBpsInterface)
+	FCompactifyToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
 		: BpsInterface(InBpsInterface)
+		, CommandLine(InCommandLine)
 	{}
 
 	virtual ~FCompactifyToolMode()
@@ -30,22 +33,11 @@ public:
 		// Print help if requested
 		if (bHelp)
 		{
-			UE_LOGF(LogBuildPatchTool, Display, "COMPACTIFY MODE");
-			UE_LOGF(LogBuildPatchTool, Display, "This tool supports the removal of redundant patch data from a cloud directory.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "Required arguments:");
-			UE_LOGF(LogBuildPatchTool, Display, "  -mode=Compactify           Must be specified to launch the tool in compactify mode.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -CloudDir=\"\"               Specifies in quotes the cloud directory where manifest files and chunks to be compactified can be found.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -DataAgeThreshold=2        The minimum age in days of chunk files that will be deleted. Any unreferenced chunks older than this will be deleted.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "Optional arguments:");
-			UE_LOGF(LogBuildPatchTool, Display, "  -preview                   Log all the actions it will take to update internal structures, but don't actually execute them.");
-			UE_LOGF(LogBuildPatchTool, Display, "  -DeletedChunkLogFile=\"\"    Log the list of paths of deleted chunk files to this specified filename. All paths are relative to CloudDir.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
-			UE_LOGF(LogBuildPatchTool, Display, "NB: If -DataAgeThreshold is not supplied, then all unreferenced existing data is eligible for deletion by the compactify process.");
-			UE_LOGF(LogBuildPatchTool, Display, "");
+			PrintHelp<FCompactifyToolModeHelp>();
 			return EReturnCode::OK;
 		}
+
+		LogConfig();
 
 		// Grab options
 		BuildPatchServices::FCompactifyConfiguration Configuration;
@@ -65,7 +57,7 @@ private:
 	{
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+		FCommandLine::Parse(CommandLine, Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -77,15 +69,22 @@ private:
 		if (!(PARSE_SWITCH(CloudDir)
 		   && PARSE_SWITCH(DataAgeThreshold)))
 		{
-			UE_LOGF(LogBuildPatchTool, Error, "CloudDir and DataAgeThreshold are required parameters");
+			UE_LOG(LogBuildPatchTool, Error, TEXT("CloudDir and DataAgeThreshold are required parameters"));
 			return false;
 		}
+
+		if (CloudDir.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("CloudDir argument can't be empty"));
+			return false;
+		}
+
 		NormalizeUriPath(CloudDir);
 
 		// Check required numeric values
-		if (!DataAgeThreshold.IsNumeric())
+		if (!DataAgeThreshold.IsNumeric() || TCString<TCHAR>::Atod(*DataAgeThreshold) < 0.0)
 		{
-			UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -DataAgeThreshold=%ls", *DataAgeThreshold);
+			UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -DataAgeThreshold=%s"), *DataAgeThreshold);
 			return false;
 		}
 
@@ -98,8 +97,19 @@ private:
 #undef PARSE_SWITCH
 	}
 
+	void LogConfig() const
+	{
+		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for CompactifyMode------"));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   DataAgeThreshold: %s"), *DataAgeThreshold);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   DeletedChunkLogFile: %s"), *DeletedChunkLogFile);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   bPreview: %s"), bPreview ? TEXT("true") : TEXT("false"));
+	}
+
 private:
+	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
+	const TCHAR* CommandLine;
 	bool bHelp;
 	FString CloudDir;
 	FString DataAgeThreshold;
@@ -107,7 +117,4 @@ private:
 	bool bPreview;
 };
 
-BuildPatchTool::IToolModeRef BuildPatchTool::FCompactifyToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
-{
-	return MakeShareable(new FCompactifyToolMode(BpsInterface));
-}
+IMPLEMENT_BPT_MODE(Compactify, FCompactifyToolMode);

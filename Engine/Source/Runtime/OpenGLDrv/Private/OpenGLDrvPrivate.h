@@ -294,7 +294,7 @@ inline void FindPrimitiveType(uint32 InPrimitiveType, uint32 InNumPrimitives, GL
 		NumElements = InNumPrimitives;
 		break;
 	default:
-		UE_LOGF(LogRHI, Fatal,"Unsupported primitive type %u", InPrimitiveType);
+		UE_LOG(LogRHI, Fatal,TEXT("Unsupported primitive type %u"), InPrimitiveType);
 		break;
 	}
 }

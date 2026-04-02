@@ -106,7 +106,7 @@ static void GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequen
 					}
 					else
 					{
-						UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid bone name %ls for Animation Sequence %ls supplied for GetBonePosesForTime", *BoneName.ToString(), *AnimationSequenceBase->GetName());
+						UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid bone name %s for Animation Sequence %s supplied for GetBonePosesForTime"), *BoneName.ToString(), *AnimationSequenceBase->GetName());
 						Poses[BoneNameIndex] = FTransform::Identity;
 					}
 				}			
@@ -114,12 +114,12 @@ static void GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequen
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Error, "Invalid or no bone names specified to retrieve poses given Animation Sequence %ls in GetBonePosesForTime", *AnimationSequenceBase->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Error, TEXT("Invalid or no bone names specified to retrieve poses given Animation Sequence %s in GetBonePosesForTime"), *AnimationSequenceBase->GetName());
 		}	
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBonePosesForTime");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBonePosesForTime"));
 	}
 }
 
@@ -132,7 +132,7 @@ void UAnimationBlueprintLibrary::GetNumFrames(const UAnimSequenceBase* Animation
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetNumFrames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetNumFrames"));
 	}
 }
 
@@ -145,7 +145,7 @@ void UAnimationBlueprintLibrary::GetNumKeys(const UAnimSequenceBase* AnimationSe
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetNumKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetNumKeys"));
 	}
 }
 
@@ -158,7 +158,7 @@ void UAnimationBlueprintLibrary::GetAnimationTrackNames(const UAnimSequenceBase*
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBoneTrackNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBoneTrackNames"));
 	}	
 }
 
@@ -175,7 +175,7 @@ void UAnimationBlueprintLibrary::GetMontageSlotNames(const UAnimMontage* Animati
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Montage supplied for GetMontageSlotNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Montage supplied for GetMontageSlotNames"));
 	}
 }
 
@@ -205,14 +205,14 @@ void UAnimationBlueprintLibrary::GetAnimationCurveNames(const UAnimSequenceBase*
 
 			default:
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid CurveType supplied for GetCurveNames");
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid CurveType supplied for GetCurveNames"));
 			}
 		}
 		
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetCurveNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetCurveNames"));
 	}
 }
 
@@ -220,7 +220,7 @@ FTransform UAnimationBlueprintLibrary::ExtractRootTrackTransform(const UAnimSequ
 {
 	if (AnimationSequenceBase == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for ExtractRootTrackTransform");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for ExtractRootTrackTransform"));
 		return FTransform::Identity;
 	}
 	
@@ -237,7 +237,7 @@ void UAnimationBlueprintLibrary::GetBoneCompressionSettings(const UAnimSequence*
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBoneCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBoneCompressionSettings"));
 		return;
 	}
 
@@ -248,13 +248,13 @@ void UAnimationBlueprintLibrary::SetBoneCompressionSettings(UAnimSequence* Anima
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetBoneCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetBoneCompressionSettings"));
 		return;
 	}
 
 	if (CompressionSettings == nullptr || !CompressionSettings->AreSettingsValid())
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Bone Compression Settings supplied for SetBoneCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Bone Compression Settings supplied for SetBoneCompressionSettings"));
 		return;
 	}
 
@@ -265,7 +265,7 @@ void UAnimationBlueprintLibrary::GetCurveCompressionSettings(const UAnimSequence
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetCurveCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetCurveCompressionSettings"));
 		return;
 	}
 
@@ -276,13 +276,13 @@ void UAnimationBlueprintLibrary::SetCurveCompressionSettings(UAnimSequence* Anim
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetCurveCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetCurveCompressionSettings"));
 		return;
 	}
 
 	if (CompressionSettings == nullptr || !CompressionSettings->AreSettingsValid())
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Bone Compression Settings supplied for SetCurveCompressionSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Bone Compression Settings supplied for SetCurveCompressionSettings"));
 		return;
 	}
 
@@ -293,7 +293,7 @@ void UAnimationBlueprintLibrary::GetVariableFrameStrippingSettings(const UAnimSe
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid VariableFrameStrippingSettings supplied for GetVariableFrameStrippingSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid VariableFrameStrippingSettings supplied for GetVariableFrameStrippingSettings"));
 		return;
 	}
 
@@ -304,13 +304,13 @@ void UAnimationBlueprintLibrary::SetVariableFrameStrippingSettings(UAnimSequence
 {
 	if (AnimationSequence == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetVariableFrameStrippingSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetVariableFrameStrippingSettings"));
 		return;
 	}
 
 	if (VariableFrameStrippingSettings == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid VariableFrameStrippingSettings supplied for SetVariableFrameStrippingSettings");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid VariableFrameStrippingSettings supplied for SetVariableFrameStrippingSettings"));
 		return;
 	}
 
@@ -325,7 +325,7 @@ void UAnimationBlueprintLibrary::GetAdditiveAnimationType(const UAnimSequence* A
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetAdditiveAnimationType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetAdditiveAnimationType"));
 	}
 }
 
@@ -337,7 +337,7 @@ void UAnimationBlueprintLibrary::SetAdditiveAnimationType(UAnimSequence* Animati
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetAdditiveAnimationType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetAdditiveAnimationType"));
 	}
 }
 
@@ -349,7 +349,7 @@ void UAnimationBlueprintLibrary::GetAdditiveBasePoseType(const UAnimSequence* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetAdditiveBasePoseType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetAdditiveBasePoseType"));
 	}
 }
 
@@ -361,7 +361,7 @@ void UAnimationBlueprintLibrary::SetAdditiveBasePoseType(UAnimSequence* Animatio
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetAdditiveBasePoseType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetAdditiveBasePoseType"));
 	}
 }
 
@@ -373,7 +373,7 @@ void UAnimationBlueprintLibrary::GetAnimationInterpolationType(const UAnimSequen
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetAnimationInterpolationType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetAnimationInterpolationType"));
 	}
 }
 
@@ -385,7 +385,7 @@ void UAnimationBlueprintLibrary::SetAnimationInterpolationType(UAnimSequence* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetAnimationInterpolationType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetAnimationInterpolationType"));
 	}
 }
 
@@ -398,7 +398,7 @@ bool UAnimationBlueprintLibrary::IsRootMotionEnabled(const UAnimSequence* Animat
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for IsRootMotionEnabled");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for IsRootMotionEnabled"));
 	}
 
 	return bEnabled;
@@ -412,7 +412,7 @@ void UAnimationBlueprintLibrary::SetRootMotionEnabled(UAnimSequence* AnimationSe
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetRootMotionEnabled");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetRootMotionEnabled"));
 	}
 }
 
@@ -424,7 +424,7 @@ void  UAnimationBlueprintLibrary::GetRootMotionLockType(const UAnimSequence* Ani
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetRootMotionLockType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetRootMotionLockType"));
 	}
 }
 
@@ -436,7 +436,7 @@ void UAnimationBlueprintLibrary::SetRootMotionLockType(UAnimSequence* AnimationS
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for SetRootMotionLockType");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for SetRootMotionLockType"));
 	}	
 }
 
@@ -449,7 +449,7 @@ bool UAnimationBlueprintLibrary::IsRootMotionLockForced(const UAnimSequence* Ani
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for IsRootMotionLockForced");	
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for IsRootMotionLockForced"));	
 	}
 
 	return bIsLocked;
@@ -463,7 +463,7 @@ void UAnimationBlueprintLibrary::SetIsRootMotionLockForced(UAnimSequence* Animat
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for SetIsRootMotionLockForced");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for SetIsRootMotionLockForced"));
 	}
 }
 
@@ -476,7 +476,7 @@ void UAnimationBlueprintLibrary::GetAnimationSyncMarkers(const UAnimSequence* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetAnimationSyncMarkers");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetAnimationSyncMarkers"));
 	}
 }
 
@@ -489,7 +489,7 @@ void UAnimationBlueprintLibrary::GetUniqueMarkerNames(const UAnimSequence* Anima
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetUniqueMarkerNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetUniqueMarkerNames"));
 	}
 }
 
@@ -520,18 +520,18 @@ void UAnimationBlueprintLibrary::AddAnimationSyncMarker(UAnimSequence* Animation
 		{
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist in Animation Sequence %ls", *TrackName.ToString(), *AnimationSequence->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist in Animation Sequence %s"), *TrackName.ToString(), *AnimationSequence->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", Time, *AnimationSequence->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), Time, *AnimationSequence->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationSyncMarker");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationSyncMarker"));
 	}
 	
 }
@@ -545,7 +545,7 @@ bool UAnimationBlueprintLibrary::IsValidAnimationSyncMarkerName(const UAnimSeque
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for IsValidAnimationSyncMarkerName");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for IsValidAnimationSyncMarkerName"));
 	}
 
 	return bIsValid;	
@@ -569,7 +569,7 @@ int32 UAnimationBlueprintLibrary::RemoveAnimationSyncMarkersByName(UAnimSequence
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAnimationSyncMarkersByName");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAnimationSyncMarkersByName"));
 	}
 	
 	return NumRemovedMarkers;
@@ -596,12 +596,12 @@ int32 UAnimationBlueprintLibrary::RemoveAnimationSyncMarkersByTrack(UAnimSequenc
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAnimationSyncMarkersByTrack");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAnimationSyncMarkersByTrack"));
 	}	
 	
 	return NumRemovedMarkers;
@@ -619,7 +619,7 @@ void UAnimationBlueprintLibrary::RemoveAllAnimationSyncMarkers(UAnimSequence* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAllAnimationSyncMarkers");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAllAnimationSyncMarkers"));
 	}
 }
 
@@ -632,7 +632,7 @@ void UAnimationBlueprintLibrary::GetAnimationNotifyEvents(const UAnimSequenceBas
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetAnimationNotifyEvents");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetAnimationNotifyEvents"));
 	}	
 }
 
@@ -648,7 +648,7 @@ void UAnimationBlueprintLibrary::GetAnimationNotifyEventNames(const UAnimSequenc
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetAnimationNotifyEventNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetAnimationNotifyEventNames"));
 	}	
 }
 
@@ -694,18 +694,18 @@ UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEvent(UAnimSequenceBa
 		{
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", StartTime, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyEvent");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyEvent"));
 	}
 
 	return Notify;
@@ -772,28 +772,28 @@ UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEventFromSource(UAnim
 		{
 			if (!bValidNotify)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Notify in AddAnimationNotifyEventObject");
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Notify in AddAnimationNotifyEventObject"));
 			}
 			
 			if (bValidNotifyState)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Adding Animation Notify States is not supported yet.")
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Adding Animation Notify States is not supported yet."))
 			}
 			
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", StartTime, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyEventObject");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyEventObject"));
 	}
 
 	return ResNotify;
@@ -843,18 +843,18 @@ UAnimNotifyState* UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(UAnim
 		{
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", StartTime, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyStateEvent");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyStateEvent"));
 	}
 
 	return NotifyState;
@@ -888,29 +888,29 @@ void UAnimationBlueprintLibrary::AddAnimationNotifyEventObject(UAnimSequenceBase
 		{
 			if (!bValidNotify)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Notify in AddAnimationNotifyEventObject");
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Notify in AddAnimationNotifyEventObject"));
 			}
 
 			if (!bValidOuter)
 			{
 				const FString NotifyName = bValidNotify ? Notify->GetName() : "Invalid Notify";
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify %ls Outer is not %ls", *NotifyName, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify %s Outer is not %s"), *NotifyName, *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", StartTime, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyEventObject");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyEventObject"));
 	}
 }
 
@@ -944,29 +944,29 @@ void UAnimationBlueprintLibrary::AddAnimationNotifyStateEventObject(UAnimSequenc
 		{
 			if (!bValidNotifyState)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Notify in AddAnimationNotifyEventObject");
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Notify in AddAnimationNotifyEventObject"));
 			}
 
 			if (!bValidOuter)
 			{
 				const FString NotifyName = bValidNotifyState ? NotifyState->GetName() : "Invalid Notify";
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify %ls Outer is not %ls", *NotifyName, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify %s Outer is not %s"), *NotifyName, *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTrackName)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 			}
 
 			if (!bIsValidTime)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "%f is outside of Animation Sequence %ls range", StartTime, *AnimationSequenceBase->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyEventObject");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyEventObject"));
 	}
 }
 
@@ -1055,12 +1055,12 @@ static void ReplaceAnimNotifies_Helper(UAnimSequenceBase* AnimationSequence, UCl
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Notify Class for ReplaceAnimNotifies");
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Notify Class for ReplaceAnimNotifies"));
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for ReplaceAnimNotifies");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for ReplaceAnimNotifies"));
 	}
 }
 
@@ -1078,15 +1078,15 @@ void UAnimationBlueprintLibrary::CopyAnimNotifiesFromSequence(UAnimSequenceBase*
 {
 	if (SourceAnimationSequenceBase == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Source Animation Sequence for CopyAnimNotifiesFromSequence");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Source Animation Sequence for CopyAnimNotifiesFromSequence"));
 	}
 	else if (DestinationAnimSequenceBase == nullptr)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Destination Animation Sequence for CopyAnimNotifiesFromSequence");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Destination Animation Sequence for CopyAnimNotifiesFromSequence"));
 	}
 	else if (SourceAnimationSequenceBase == DestinationAnimSequenceBase)
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Source and Destination Animation Sequence are the same for CopyAnimNotifiesFromSequence");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Source and Destination Animation Sequence are the same for CopyAnimNotifiesFromSequence"));
 	}
 	else
 	{
@@ -1111,7 +1111,7 @@ int32 UAnimationBlueprintLibrary::RemoveAnimationNotifyEventsByName(UAnimSequenc
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAnimationNotifyEventsByName");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAnimationNotifyEventsByName"));
 	}	
 
 	return NumRemovedEvents;
@@ -1137,12 +1137,12 @@ int32 UAnimationBlueprintLibrary::RemoveAnimationNotifyEventsByTrack(UAnimSequen
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAnimationNotifyEventsByTrack");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAnimationNotifyEventsByTrack"));
 	}
 	
 
@@ -1161,7 +1161,7 @@ void UAnimationBlueprintLibrary::GetAnimationNotifyTrackNames(const UAnimSequenc
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetAnimationNotifyTrackNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetAnimationNotifyTrackNames"));
 	}
 }
 
@@ -1182,12 +1182,12 @@ void UAnimationBlueprintLibrary::AddAnimationNotifyTrack(UAnimSequenceBase* Anim
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls already exists on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s already exists on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddAnimationNotifyTrack");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyTrack"));
 	}
 	
 }
@@ -1232,7 +1232,7 @@ void UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(UAnimSequenceBase* A
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAnimationNotifyTrack");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAnimationNotifyTrack"));
 	}
 }
 
@@ -1258,7 +1258,7 @@ void UAnimationBlueprintLibrary::RemoveAllAnimationNotifyTracks(UAnimSequenceBas
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAllAnimationNotifyTracks");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAllAnimationNotifyTracks"));
 	}	
 }
 
@@ -1271,7 +1271,7 @@ bool UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(const UAnimSequenceB
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for IsValidAnimNotifyTrackName");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for IsValidAnimNotifyTrackName"));
 	}
 
 	return bIsValid;	
@@ -1321,12 +1321,12 @@ void UAnimationBlueprintLibrary::GetAnimationSyncMarkersForTrack(const UAnimSequ
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddVectorCurveKey");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddVectorCurveKey"));
 	}
 }
 
@@ -1348,12 +1348,12 @@ void UAnimationBlueprintLibrary::GetAnimationNotifyEventsForTrack(const UAnimSeq
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Animation Notify Track %ls does not exist on Animation Sequence %ls", *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddVectorCurveKey");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddVectorCurveKey"));
 	}
 }
 
@@ -1380,25 +1380,25 @@ void UAnimationBlueprintLibrary::AddCurve(UAnimSequenceBase* AnimationSequenceBa
 			if (!bCurveAdded)
 			{
 				// Curve already existed
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Curve %ls already exists on the Skeleton %ls.", *CurveName.ToString(), *AnimationSequenceBase->GetSkeleton()->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Curve %s already exists on the Skeleton %s."), *CurveName.ToString(), *AnimationSequenceBase->GetSkeleton()->GetName());
 			}
 		}
 		else
 		{
 			if (!bValidMetaData)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Curve type to be create as metadata, currently only float curves are supported as metadata.");
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Curve type to be create as metadata, currently only float curves are supported as metadata."));
 			}
 			
 			if (!bValidTransformCurveData)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Transform Curve name, the supplied name %ls does not exist on the Skeleton %ls.", *CurveName.ToString(), AnimationSequenceBase->GetSkeleton() ? *AnimationSequenceBase->GetSkeleton()->GetName() : TEXT("Invalid Skeleton"));
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Transform Curve name, the supplied name %s does not exist on the Skeleton %s."), *CurveName.ToString(), AnimationSequenceBase->GetSkeleton() ? *AnimationSequenceBase->GetSkeleton()->GetName() : TEXT("Invalid Skeleton"));
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for AddCurve");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for AddCurve"));
 	}	
 }
 
@@ -1413,12 +1413,12 @@ void UAnimationBlueprintLibrary::RemoveCurve(UAnimSequenceBase* AnimationSequenc
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Could not find SmartName Container for Curve Name %ls while trying to remove the curve", *CurveName.ToString());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Could not find SmartName Container for Curve Name %s while trying to remove the curve"), *CurveName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveCurve");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveCurve"));
 	}
 }
 
@@ -1433,7 +1433,7 @@ void UAnimationBlueprintLibrary::RemoveAllCurveData(UAnimSequenceBase* Animation
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAllCurveData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAllCurveData"));
 	}
 }
 
@@ -1451,7 +1451,7 @@ void UAnimationBlueprintLibrary::AddTransformationCurveKey(UAnimSequenceBase* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddTransformationCurveKey");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddTransformationCurveKey"));
 	}
 
 }
@@ -1466,12 +1466,12 @@ void UAnimationBlueprintLibrary::AddTransformationCurveKeys(UAnimSequenceBase* A
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Number of Time values %i does not match the number of Transforms %i in AddTransformationCurveKeys", Times.Num(), Transforms.Num());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Number of Time values %i does not match the number of Transforms %i in AddTransformationCurveKeys"), Times.Num(), Transforms.Num());
 		}	
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddTransformationCurveKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddTransformationCurveKeys"));
 	}
 }
 
@@ -1490,7 +1490,7 @@ void UAnimationBlueprintLibrary::AddFloatCurveKey(UAnimSequenceBase* AnimationSe
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddFloatCurveKey");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddFloatCurveKey"));
 	}
 
 }
@@ -1505,12 +1505,12 @@ void UAnimationBlueprintLibrary::AddFloatCurveKeys(UAnimSequenceBase* AnimationS
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Number of Time values %i does not match the number of Values %i in AddFloatCurveKeys", Times.Num(), Values.Num());			
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Number of Time values %i does not match the number of Values %i in AddFloatCurveKeys"), Times.Num(), Values.Num());			
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddFloatCurveKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddFloatCurveKeys"));
 	}
 
 	
@@ -1530,7 +1530,7 @@ void UAnimationBlueprintLibrary::AddVectorCurveKey(UAnimSequenceBase* AnimationS
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddVectorCurveKey");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddVectorCurveKey"));
 	}
 
 }
@@ -1545,12 +1545,12 @@ void UAnimationBlueprintLibrary::AddVectorCurveKeys(UAnimSequenceBase* Animation
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Number of Time values %i does not match the number of Vectors %i in AddVectorCurveKeys", Times.Num(), Vectors.Num());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Number of Time values %i does not match the number of Vectors %i in AddVectorCurveKeys"), Times.Num(), Vectors.Num());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddVectorCurveKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddVectorCurveKeys"));
 	}
 }
 
@@ -1641,12 +1641,12 @@ void UAnimationBlueprintLibrary::DoesBoneNameExist(UAnimSequence* AnimationSeque
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "No Skeleton found for Animation Sequence %ls", *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("No Skeleton found for Animation Sequence %s"), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for DoesBoneNameExist");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for DoesBoneNameExist"));
 	}
 }
 
@@ -1664,7 +1664,7 @@ int32 UAnimationBlueprintLibrary::GetNumCurveMetaData(const USkeleton* Skeleton)
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for GetNumCurveMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetNumCurveMetaData"));
 	}
 
 	return 0;
@@ -1678,7 +1678,7 @@ bool UAnimationBlueprintLibrary::AddCurveMetaData(USkeleton* Skeleton, FName Cur
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for AddCurveMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for AddCurveMetaData"));
 	}
 
 	return false;
@@ -1692,7 +1692,7 @@ void UAnimationBlueprintLibrary::GetCurveMetaDataNames(const USkeleton* Skeleton
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for GetCurveMetaDataNames");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataNames"));
 	}
 }
 
@@ -1704,7 +1704,7 @@ bool UAnimationBlueprintLibrary::RenameCurveMetaData(USkeleton* Skeleton, FName 
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for RenameCurveMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for RenameCurveMetaData"));
 	}
 
 	return false;
@@ -1718,7 +1718,7 @@ bool UAnimationBlueprintLibrary::RemoveCurveMetaData(USkeleton* Skeleton, FName 
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for RemoveCurveMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for RemoveCurveMetaData"));
 	}
 
 	return false;
@@ -1732,7 +1732,7 @@ bool UAnimationBlueprintLibrary::GetCurveMetaDataMaterial(const USkeleton* Skele
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for GetCurveMetaDataMaterial");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataMaterial"));
 	}
 
 	return false;
@@ -1746,7 +1746,7 @@ bool UAnimationBlueprintLibrary::GetCurveMetaDataMorphTarget(const USkeleton* Sk
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for GetCurveMetaDataMorphTarget");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataMorphTarget"));
 	}
 
 	return false;
@@ -1760,7 +1760,7 @@ void UAnimationBlueprintLibrary::SetCurveMetaDataMaterial(USkeleton* Skeleton, F
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for SetCurveMetaDataMaterial");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for SetCurveMetaDataMaterial"));
 	}
 }
 
@@ -1773,7 +1773,7 @@ void UAnimationBlueprintLibrary::SetCurveMetaDataMorphTarget(USkeleton* Skeleton
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Skeleton ptr for SetCurveMetaDataMorphTarget");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for SetCurveMetaDataMorphTarget"));
 	}
 }
 
@@ -1785,7 +1785,7 @@ void UAnimationBlueprintLibrary::GetFloatKeys(UAnimSequenceBase* AnimationSequen
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetFloatKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetFloatKeys"));
 	}
 }
 
@@ -1797,7 +1797,7 @@ void UAnimationBlueprintLibrary::GetVectorKeys(UAnimSequenceBase* AnimationSeque
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetVectorKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetVectorKeys"));
 	}
 }
 
@@ -1809,7 +1809,7 @@ void UAnimationBlueprintLibrary::GetTransformationKeys(UAnimSequenceBase* Animat
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetTransformationKeys");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetTransformationKeys"));
 	}
 }
 
@@ -1824,11 +1824,11 @@ float UAnimationBlueprintLibrary::GetFloatValueAtTime(UAnimSequenceBase* Animati
 		    return Curve->Evaluate(Time);
 	    }
     
-	    UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Float Curve Name for given Animation Sequence");
+	    UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Float Curve Name for given Animation Sequence"));
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetFloatValueAtTime");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetFloatValueAtTime"));
 	}
 
 	return 0.0f;
@@ -1862,7 +1862,7 @@ bool UAnimationBlueprintLibrary::DoesCurveExist(UAnimSequenceBase* AnimationSequ
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for DoesCurveExist");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for DoesCurveExist"));
 	}
 
 	return bExistingCurve;
@@ -1894,13 +1894,13 @@ void UAnimationBlueprintLibrary::AddMetaData(UAnimationAsset* AnimationAsset, TS
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Failed to create instance for %ls", *MetaDataClass->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Failed to create instance for %s"), *MetaDataClass->GetName());
 		}
 		
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddMetaData"));
 	}
 }
 
@@ -1914,19 +1914,19 @@ void UAnimationBlueprintLibrary::AddMetaDataObject(UAnimationAsset* AnimationAss
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Outer for MetaData Instance %ls is not Animation Sequence %ls", *MetaDataObject->GetName(), *AnimationAsset->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Outer for MetaData Instance %s is not Animation Sequence %s"), *MetaDataObject->GetName(), *AnimationAsset->GetName());
 		}		
 	}
 	else 
 	{
 		if (!AnimationAsset)
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for AddMetaDataObject");
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddMetaDataObject"));
 		}
 		
 		if (!MetaDataObject)
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid MetaDataObject for AddMetaDataObject");
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid MetaDataObject for AddMetaDataObject"));
 		}
 	}
 }
@@ -1939,7 +1939,7 @@ void UAnimationBlueprintLibrary::RemoveAllMetaData(UAnimationAsset* AnimationAss
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveAllMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveAllMetaData"));
 	}
 }
 
@@ -1951,7 +1951,7 @@ void UAnimationBlueprintLibrary::RemoveMetaData(UAnimationAsset* AnimationAsset,
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveMetaData"));
 	}
 }
 
@@ -1965,7 +1965,7 @@ void UAnimationBlueprintLibrary::RemoveMetaDataOfClass(UAnimationAsset* Animatio
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for RemoveMetaDataOfClass");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for RemoveMetaDataOfClass"));
 	}	
 }
 
@@ -1978,7 +1978,7 @@ void UAnimationBlueprintLibrary::GetMetaData(const UAnimationAsset* AnimationAss
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetMetaData");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetMetaData"));
 	}
 }
 
@@ -1998,7 +1998,7 @@ void UAnimationBlueprintLibrary::GetMetaDataOfClass(const UAnimationAsset* Anima
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for GetMetaDataOfClass");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for GetMetaDataOfClass"));
 	}
 }
 
@@ -2017,7 +2017,7 @@ bool UAnimationBlueprintLibrary::ContainsMetaDataOfClass(const UAnimationAsset* 
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence for ContainsMetaDataOfClass");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for ContainsMetaDataOfClass"));
 	}
 
 	return bContainsMetaData;	
@@ -2043,30 +2043,30 @@ void UAnimationBlueprintLibrary::AddVirtualBone(const UAnimSequence* AnimationSe
 				}
 				else
 				{
-					UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Virtual bone between %ls and %ls already exists on Skeleton %ls", *SourceBoneName.ToString(), *TargetBoneName.ToString(), *Skeleton->GetName());
+					UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Virtual bone between %s and %s already exists on Skeleton %s"), *SourceBoneName.ToString(), *TargetBoneName.ToString(), *Skeleton->GetName());
 				}
 			}
 			else
 			{
 				if (!bSourceBoneExists)
 				{
-					UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Bone Name %ls does not exist on Skeleton %ls", *SourceBoneName.ToString(), *Skeleton->GetName());
+					UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Bone Name %s does not exist on Skeleton %s"), *SourceBoneName.ToString(), *Skeleton->GetName());
 				}
 
 				if (!bTargetBoneExists)
 				{
-					UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Bone Name %ls does not exist on Skeleton %ls", *TargetBoneName.ToString(), *Skeleton->GetName());
+					UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Bone Name %s does not exist on Skeleton %s"), *TargetBoneName.ToString(), *Skeleton->GetName());
 				}			
 			}		
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "No Skeleton found for Animation Sequence %ls", *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("No Skeleton found for Animation Sequence %s"), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for AddVirtualBone");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for AddVirtualBone"));
 	}
 }
 
@@ -2086,17 +2086,17 @@ void UAnimationBlueprintLibrary::RemoveVirtualBone(const UAnimSequence* Animatio
 			}
 			else
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Virtual Bone Name %ls already exists on Skeleton %ls", *VirtualBoneName.ToString(), *Skeleton->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Virtual Bone Name %s already exists on Skeleton %s"), *VirtualBoneName.ToString(), *Skeleton->GetName());
 			}
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "No Skeleton found for Animation Sequence %ls", *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("No Skeleton found for Animation Sequence %s"), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for RemoveVirtualBone");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for RemoveVirtualBone"));
 	}
 }
 
@@ -2111,7 +2111,7 @@ void UAnimationBlueprintLibrary::RemoveVirtualBones(const UAnimSequence* Animati
 			{
 				if (!DoesVirtualBoneNameExistInternal(Skeleton, VirtualBoneName))
 				{
-					UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Virtual Bone Name %ls already exists on Skeleton %ls", *VirtualBoneName.ToString(), *Skeleton->GetName());
+					UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Virtual Bone Name %s already exists on Skeleton %s"), *VirtualBoneName.ToString(), *Skeleton->GetName());
 				}
 			}			
 
@@ -2120,12 +2120,12 @@ void UAnimationBlueprintLibrary::RemoveVirtualBones(const UAnimSequence* Animati
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "No Skeleton found for Animation Sequence %ls", *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("No Skeleton found for Animation Sequence %s"), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for RemoveVirtualBones");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for RemoveVirtualBones"));
 	}
 }
 
@@ -2146,12 +2146,12 @@ void UAnimationBlueprintLibrary::RemoveAllVirtualBones(const UAnimSequence* Anim
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "No Skeleton found for Animation Sequence %ls", *AnimationSequence->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("No Skeleton found for Animation Sequence %s"), *AnimationSequence->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for RemoveAllVirtualBones");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for RemoveAllVirtualBones"));
 	}
 }
 
@@ -2170,7 +2170,7 @@ void UAnimationBlueprintLibrary::GetSequenceLength(const UAnimSequenceBase* Anim
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetSequenceLength");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetSequenceLength"));
 	}
 }
 
@@ -2183,7 +2183,7 @@ void UAnimationBlueprintLibrary::GetRateScale(const UAnimSequenceBase* Animation
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetRateScale");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetRateScale"));
 	}
 }
 
@@ -2195,7 +2195,7 @@ void UAnimationBlueprintLibrary::SetRateScale(UAnimSequenceBase* AnimationSequen
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for SetRateScale");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for SetRateScale"));
 	}
 }
 
@@ -2208,7 +2208,7 @@ void UAnimationBlueprintLibrary::GetFrameAtTime(const UAnimSequenceBase* Animati
 	}
 	else
 	{		
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetFrameAtTime");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetFrameAtTime"));
 	}
 }
 
@@ -2221,7 +2221,7 @@ void UAnimationBlueprintLibrary::GetTimeAtFrame(const UAnimSequenceBase* Animati
 	}
 	else
 	{		
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetTimeAtFrame");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetTimeAtFrame"));
 	}
 }
 
@@ -2239,7 +2239,7 @@ void UAnimationBlueprintLibrary::IsValidTime(const UAnimSequenceBase* AnimationS
 	}
 	else
 	{		
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for IsValidTime");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for IsValidTime"));
 	}
 }
 
@@ -2592,12 +2592,12 @@ void UAnimationBlueprintLibrary::FindBonePathToRoot(const UAnimSequenceBase* Ani
 		}
 		else
 		{
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Bone name %ls not found in Skeleton %ls", *BoneName.ToString(), *AnimationSequenceBase->GetSkeleton()->GetName());
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Bone name %s not found in Skeleton %s"), *BoneName.ToString(), *AnimationSequenceBase->GetSkeleton()->GetName());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for FindBonePathToRoot");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for FindBonePathToRoot"));
 	}
 }
 
@@ -2648,7 +2648,7 @@ void UAnimationBlueprintLibrary::RemoveBoneAnimation(UAnimSequence* AnimationSeq
 		else
 		{
 			// print warning with track index
-			UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Bone Name for the animation.");
+			UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Bone Name for the animation."));
 		}
 	}
 }
@@ -2698,7 +2698,7 @@ void UAnimationBlueprintLibrary::RemoveBoneSelectiveAnimation(UAnimSequence* Ani
 							else
 							{
 								// print info with track index
-								UE_LOGF(LogAnimationBlueprintLibrary, Display, "Invalid Child Exclusion Bone:");
+								UE_LOG(LogAnimationBlueprintLibrary, Display, TEXT("Invalid Child Exclusion Bone:"));
 							}
 						} 
 					}
@@ -2729,7 +2729,7 @@ void UAnimationBlueprintLibrary::RemoveBoneSelectiveAnimation(UAnimSequence* Ani
 		else
 		{
 			// print info with track index
-			UE_LOGF(LogAnimationBlueprintLibrary, Display, "Invalid Bone Name for the animation.");
+			UE_LOG(LogAnimationBlueprintLibrary, Display, TEXT("Invalid Bone Name for the animation."));
 		}
 	}
 }
@@ -2769,7 +2769,7 @@ void UAnimationBlueprintLibrary::GetAnimationGraphs(UAnimBlueprint* AnimationBlu
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Blueprint");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Blueprint"));
 	}
 }
 
@@ -2856,7 +2856,7 @@ void UAnimationBlueprintLibrary::AddNodeAssetOverride(UAnimBlueprint* AnimBluepr
 
 						if (bPrintAppliedOverrides)
 						{
-							UE_LOGF(LogAnimationBlueprintLibrary, Display, "Set Animation Blueprint asset override for %ls\n\tAnimation Node: %ls\n\tAnimation Node Bueprint: %ls\n\tOriginal: %ls\n\tOverride: %ls",
+							UE_LOG(LogAnimationBlueprintLibrary, Display, TEXT("Set Animation Blueprint asset override for %s\n\tAnimation Node: %s\n\tAnimation Node Bueprint: %s\n\tOriginal: %s\n\tOverride: %s"),
 								*AnimBlueprint->GetPathName(),
 								*GetOverrideNodeTitle(),
 								*OverrideNode->GetAnimBlueprint()->GetPathName(),
@@ -2868,7 +2868,7 @@ void UAnimationBlueprintLibrary::AddNodeAssetOverride(UAnimBlueprint* AnimBluepr
 					else
 					{
 						
-						UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Found matching pre-existing Animation Blueprint asset override for %ls\n\tAnimation Node: %ls\n\tAnimation Node Bueprint: %ls\n\tOriginal: %ls\n\tOverride: %ls",
+						UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Found matching pre-existing Animation Blueprint asset override for %s\n\tAnimation Node: %s\n\tAnimation Node Bueprint: %s\n\tOriginal: %s\n\tOverride: %s"),
 								*AnimBlueprint->GetPathName(),
 								*GetOverrideNodeTitle(),
 								*OverrideNode->GetAnimBlueprint()->GetPathName(),
@@ -2885,25 +2885,25 @@ void UAnimationBlueprintLibrary::AddNodeAssetOverride(UAnimBlueprint* AnimBluepr
 			}
 			else
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Error, "Failed to add override as Target and Override class do not match, expected %ls but found %ls", *Target->GetClass()->GetName(), *Override->GetClass()->GetName());
+				UE_LOG(LogAnimationBlueprintLibrary, Error, TEXT("Failed to add override as Target and Override class do not match, expected %s but found %s"), *Target->GetClass()->GetName(), *Override->GetClass()->GetName());
 			}
 		}
 		else
 		{
 			if (Target == nullptr)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Error, "Failed to add override as provided Target asset is invalid");
+				UE_LOG(LogAnimationBlueprintLibrary, Error, TEXT("Failed to add override as provided Target asset is invalid"));
 			}
 			
 			if (Override == nullptr)
 			{
-				UE_LOGF(LogAnimationBlueprintLibrary, Error, "Failed to add override as provided Override asset is invalid");
+				UE_LOG(LogAnimationBlueprintLibrary, Error, TEXT("Failed to add override as provided Override asset is invalid"));
 			}
 		}
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Error, "Failed to add override as provided Animation Blueprint is invalid");
+		UE_LOG(LogAnimationBlueprintLibrary, Error, TEXT("Failed to add override as provided Animation Blueprint is invalid"));
 	}
 }
 
@@ -2920,7 +2920,7 @@ void UAnimationBlueprintLibrary::GetBonePoseForTime(const UAnimSequenceBase* Ani
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBonePoseForTime");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBonePoseForTime"));
 	}
 }
 
@@ -2937,7 +2937,7 @@ void UAnimationBlueprintLibrary::GetBonePoseForFrame(const UAnimSequenceBase* An
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBonePoseForFrame");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBonePoseForFrame"));
 	}
 }
 
@@ -2955,7 +2955,7 @@ void UAnimationBlueprintLibrary::GetBonePosesForFrame(const UAnimSequenceBase* A
 	}
 	else
 	{
-		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBonePosesForFrame");
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence supplied for GetBonePosesForFrame"));
 	}
 }
 

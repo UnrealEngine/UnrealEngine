@@ -217,7 +217,7 @@ void FNetworkProfiler::EnableTracking( bool bShouldEnableTracking )
 
 	if( bShouldEnableTracking )
 	{
-		UE_LOGF(LogNet, Log, "Network Profiler: ENABLED");
+		UE_LOG(LogNet, Log, TEXT("Network Profiler: ENABLED"));
 	}
 
 	// Flush existing session in progress if we're disabling tracking and it was enabled.
@@ -706,7 +706,7 @@ void FNetworkProfiler::TrackSessionChange( bool bShouldContinueTracking, const F
 {
 	if ( bIsTrackingEnabled || bShouldTrackingBeEnabled )
 	{
-		UE_LOGF( LogNet, Log, "Network Profiler: TrackSessionChange.  InURL: %ls", *InURL.ToString() );
+		UE_LOG( LogNet, Log, TEXT( "Network Profiler: TrackSessionChange.  InURL: %s" ), *InURL.ToString() );
 
 		// Session change might occur while other thread uses low level networking.
 		SCOPE_LOCK_REF(CriticalSection);
@@ -714,11 +714,11 @@ void FNetworkProfiler::TrackSessionChange( bool bShouldContinueTracking, const F
 		// End existing tracking session.
 		if( FileWriter )
 		{	
-			UE_LOGF( LogNet, Log, "Network Profiler: Closing session file for '%ls'", *CurrentHeader.GetURL() );
+			UE_LOG( LogNet, Log, TEXT( "Network Profiler: Closing session file for '%s'" ), *CurrentHeader.GetURL() );
 
 			if ( !bHasNoticeableNetworkTrafficOccured )
 			{
-				UE_LOGF( LogNet, Warning, "Network Profiler: Nothing important happened" );
+				UE_LOG( LogNet, Warning, TEXT( "Network Profiler: Nothing important happened" ) );
 			}
 
 			// Write end of stream marker.
@@ -760,7 +760,7 @@ void FNetworkProfiler::TrackSessionChange( bool bShouldContinueTracking, const F
 			FileWriter = new FTransactionallySafeArchiveWriter( TUniquePtr<FArchive>( IFileManager::Get().CreateFileWriter( *FinalFileName, FILEWRITE_EvenIfReadOnly )));
 			check( FileWriter );
 			
-			UE_LOGF(LogNet, Log, "Network Profiler: Creating session file at location %ls", *FinalFileName);
+			UE_LOG(LogNet, Log, TEXT("Network Profiler: Creating session file at location %s"), *FinalFileName);
 
 			// Reset the arrays and maps so that they will match up for the new profile.
 			NameToNameTableIndexMap.Reset();
@@ -970,7 +970,7 @@ bool FNetworkProfiler::Exec( UWorld * InWorld, const TCHAR* Cmd, FOutputDevice &
 		TrackSessionChange( true, InWorld != nullptr ? InWorld->URL : FURL() );
 		if ( FileWriter == nullptr )
 		{
-			UE_LOGF(LogNet, Warning, "FNetworkProfiler::Exec: FAILED to create file writer!");
+			UE_LOG(LogNet, Warning, TEXT("FNetworkProfiler::Exec: FAILED to create file writer!"));
 			EnableTracking( false );
 		}
 	}

@@ -1609,7 +1609,7 @@ bool FLowLevelMemTracker::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 	{
 		if (FParse::Command(&Cmd, TEXT("LLMEM")))
 		{
-			UE_LOGF(LogHAL, Warning, "Cannot execute LLMEM command! LLM is not enabled.");
+			UE_LOG(LogHAL, Warning, TEXT("Cannot execute LLMEM command! LLM is not enabled."));
 			return true;
 		}
 		return false;
@@ -1916,7 +1916,7 @@ void FLLMGlobals::BootstrapInitializeInner()
 	// just make sure this part isn't reentrant.
 	if (bBeganInitializedTracking != false)
 	{
-		UE_LOGF(LogInit, Fatal, "FLowLevelMemTracker::BootstrapInitialize is not reentrant");
+		UE_LOG(LogInit, Fatal, TEXT("FLowLevelMemTracker::BootstrapInitialize is not reentrant"));
 	}
 	bBeganInitializedTracking = true;
 
@@ -2019,7 +2019,7 @@ void FLLMGlobals::UpdateStatsPerFrameInner(const TCHAR* LogName)
 	if (bFirstTimeUpdating)
 	{
 		// Nothing needed here yet
-		UE_LOGF(LogInit, Log, "First time updating LLM stats...");
+		UE_LOG(LogInit, Log, TEXT("First time updating LLM stats..."));
 		bFirstTimeUpdating = false;
 	}
 	TickInnerNoLock();
@@ -2233,8 +2233,8 @@ void FLLMGlobals::PublishDataPerFrame(const TCHAR* LogName)
 			static bool bWarningGiven = false;
 			if (!bWarningGiven)
 			{
-				UE_LOGF(LogHAL, Warning,
-					"Attempted to enable LLM.TrackPeaks, but LLM_ENABLED_TRACK_PEAK_MEMORY is not defined to 1. You will need to enable the define");
+				UE_LOG(LogHAL, Warning,
+					TEXT("Attempted to enable LLM.TrackPeaks, but LLM_ENABLED_TRACK_PEAK_MEMORY is not defined to 1. You will need to enable the define"));
 				bWarningGiven = true;
 			}
 		}
@@ -2325,7 +2325,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 	{
 		if (bLocalTraceWriterEnabled)
 		{
-			UE_LOGF(LogInit, Log, "LLM enabled due to UE_TRACE MemTagChannel being enabled");
+			UE_LOG(LogInit, Log, TEXT("LLM enabled due to UE_TRACE MemTagChannel being enabled"));
 		}
 		bShouldDisable = false;
 	}
@@ -2337,8 +2337,8 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		LLMCheck(EnabledState == EEnabled::Disabled);
 		if (!bShouldDisable)
 		{
-			UE_LOGF(LogInit, Log,
-				"LLM - Ignoring request to enable LLM; it is not available on the current platform");
+			UE_LOG(LogInit, Log,
+				TEXT("LLM - Ignoring request to enable LLM; it is not available on the current platform"));
 		}
 		return;
 	}
@@ -2411,8 +2411,8 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		// We do not support activating ELLMTagSets other than ELLMTagSet::None when not using LLM_ALLOW_NAMES_TAGS,
 		// because we need to assume we can use just the first TagData of the FActiveTags to
 		// map from ELLMTag -> FActiveTags, see FindOrAddAllocationGroup.
-		UE_LOGF(LogInit, Warning,
-			"Attempted to use LLMTAGSETS, but LLM_ALLOW_NAMES_TAGS is not defined to 1. You will need to enable the define");
+		UE_LOG(LogInit, Warning,
+			TEXT("Attempted to use LLMTAGSETS, but LLM_ALLOW_NAMES_TAGS is not defined to 1. You will need to enable the define"));
 #endif
 	}
 	// These calls to FindOrAddTagData must occur outside of EnableStateLock to avoid deadlock due to
@@ -2482,7 +2482,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		CVarLLMTrackPeaks->Set(TrackPeaks);
 	}
 
-	UE_LOGF(LogInit, Log, "LLM enabled CsvWriter: %ls TraceWriter: %ls",
+	UE_LOG(LogInit, Log, TEXT("LLM enabled CsvWriter: %s TraceWriter: %s"),
 		bCsvWriterEnabled ? TEXT("on") : TEXT("off"), bTraceWriterEnabled ? TEXT("on") : TEXT("off"));
 
 	// Disable hitchdetector because LLM is already slow enough.
@@ -3486,7 +3486,7 @@ void FLLMGlobals::PublishDataSingleFrameInner()
 {
 	if (bAutoPublish)
 	{
-		UE_LOGF(LogHAL, Error, "Command must be used with the -llmdisableautopublish command line parameter.");
+		UE_LOG(LogHAL, Error, TEXT("Command must be used with the -llmdisableautopublish command line parameter."));
 	}
 	else
 	{
@@ -5781,7 +5781,7 @@ static bool PageFinder(const FForkedPageAllocation& LHS, const uint64 AddressRHS
 bool FLLMTracker::DumpForkedAllocationInfo()
 {
 #if UE_ONLY_USE_PLATFORM_TRACKER
-	UE_LOGF(LogHAL, Error, "UE_ONLY_USE_PLATFORM_TRACKER=1 is defined so reading Allocations from LLM is not available.");
+	UE_LOG(LogHAL, Error, TEXT("UE_ONLY_USE_PLATFORM_TRACKER=1 is defined so reading Allocations from LLM is not available."));
 	return false;
 #else
 	// Try to associate the allocations with a page range so we can determine whether it's
@@ -5984,19 +5984,19 @@ bool FLLMTracker::DumpForkedAllocationInfo()
 		switch (ErrorData.ErrorType)
 		{
 		case EErrorType::NotInPagesList:
-			UE_LOGF(LogHAL, Error, "Can't find allocation 0x%llx in the pages list!", ErrorData.Ptr);
+			UE_LOG(LogHAL, Error, TEXT("Can't find allocation 0x%llx in the pages list!"), ErrorData.Ptr);
 			break;
 		case EErrorType::InvalidAllocationGroup:
-			UE_LOGF(LogHAL, Error, "Allocation 0x%llx has a null AllocationGroup!", ErrorData.Ptr);
+			UE_LOG(LogHAL, Error, TEXT("Allocation 0x%llx has a null AllocationGroup!"), ErrorData.Ptr);
 			break;
 		case EErrorType::InvalidSystemsTag:
-			UE_LOGF(LogHAL, Error, "Allocation 0x%llx has a null SystemsTag!", ErrorData.Ptr);
+			UE_LOG(LogHAL, Error, TEXT("Allocation 0x%llx has a null SystemsTag!"), ErrorData.Ptr);
 			break;
 		case EErrorType::InvalidSize:
-			UE_LOGF(LogHAL, Error, "Allocation 0x%llx has negative size!", ErrorData.Ptr);
+			UE_LOG(LogHAL, Error, TEXT("Allocation 0x%llx has negative size!"), ErrorData.Ptr);
 			break;
 		case EErrorType::ExtendedBeyondPages:
-			UE_LOGF(LogHAL, Error, "Allocation 0x%llu extended beyond the pages!", ErrorData.Ptr);
+			UE_LOG(LogHAL, Error, TEXT("Allocation 0x%llu extended beyond the pages!"), ErrorData.Ptr);
 			break;
 		}
 	}
@@ -6058,11 +6058,11 @@ bool FLLMTracker::DumpForkedAllocationInfo()
 
 	if (FFileHelper::SaveStringArrayToFile(Lines, *UniqueFilename) == false)
 	{
-		UE_LOGF(LogHAL, Error, "Failed to write LLM Private/Shared CSV file: %ls\n", *UniqueFilename);
+		UE_LOG(LogHAL, Error, TEXT("Failed to write LLM Private/Shared CSV file: %s\n"), *UniqueFilename);
 		return false;
 	}
 
-	UE_LOGF(LogHAL, Log, "Wrote LLM Private/Shared CSV file: %ls", *UniqueFilename);
+	UE_LOG(LogHAL, Log, TEXT("Wrote LLM Private/Shared CSV file: %s"), *UniqueFilename);
 	return true;
 #endif // else !UE_ONLY_USE_PLATFORM_TRACKER
 }
@@ -6117,11 +6117,11 @@ bool FLLMTracker::DumpTags()
 
 	if (FFileHelper::SaveStringArrayToFile(Lines, *UniqueFilename) == false)
 	{
-		UE_LOGF(LogHAL, Error, "Failed to write LLM Tags CSV file: %ls\n", *UniqueFilename);
+		UE_LOG(LogHAL, Error, TEXT("Failed to write LLM Tags CSV file: %s\n"), *UniqueFilename);
 		return false;
 	}
 
-	UE_LOGF(LogHAL, Log, "Wrote LLM Tags CSV file: %ls", *UniqueFilename);
+	UE_LOG(LogHAL, Log, TEXT("Wrote LLM Tags CSV file: %s"), *UniqueFilename);
 	return true;
 }
 
@@ -7229,7 +7229,7 @@ void FLLMCsvWriter::AddRow(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSiz
 
 	if (CVarLLMWriteInterval.GetValueOnAnyThread())
 	{
-		UE_LOGF(LogHAL, Log, "Wrote LLM csv line %d", WriteCount);
+		UE_LOG(LogHAL, Log, TEXT("Wrote LLM csv line %d"), WriteCount);
 	}
 
 	if (CVarLLMCsvFlushEveryRow.GetValueOnAnyThread())

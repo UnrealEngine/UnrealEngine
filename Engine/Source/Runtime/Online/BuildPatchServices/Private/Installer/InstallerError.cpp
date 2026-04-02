@@ -30,6 +30,8 @@ namespace BuildPatchServices
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_UserCanceled", "User cancelled.");
 			case EBuildPatchInstallError::PrerequisiteError: 
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_PrerequisiteError", "The necessary prerequisites have failed to install. Please contact support.");
+			case EBuildPatchInstallError::CustomUninstallActionError: 
+				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_UninstallCustomActionError", "The application's uninstall action has failed to execute. Please contact support.");
 			case EBuildPatchInstallError::InitializationError: 
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_InitializationError", "The installer failed to initialize. Please contact support.");
 			case EBuildPatchInstallError::PathLengthExceeded: 
@@ -77,7 +79,7 @@ namespace BuildPatchServices
 		virtual void SetError(EBuildPatchInstallError InErrorType, const TCHAR* InErrorSubType, uint32 InErrorCode, FText InErrorText) override;
 		virtual int32 RegisterForErrors(FOnErrorDelegate Delegate) override;
 		virtual void UnregisterForErrors(int32 Handle) override;
-		virtual void Reset() override;
+		virtual void ResetError(bool bPreserveCancelled) override;
 		// IInstallerError interface end.
 
 	private:
@@ -156,11 +158,11 @@ namespace BuildPatchServices
 			RegisteredDelegates.GenerateValueArray(DelegatesToCall);
 			if (IsCancelled())
 			{
-				UE_LOGF(LogBuildPatchServices, Log, "%ls %ls", *EnumToString(ErrorType), *ErrorCode);
+				UE_LOG(LogBuildPatchServices, Log, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
 			}
 			else
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "%ls %ls", *EnumToString(ErrorType), *ErrorCode);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
 			}
 		}
 		ThreadLockCs.Unlock();
@@ -184,9 +186,13 @@ namespace BuildPatchServices
 		RegisteredDelegates.Remove(Handle);
 	}
 
-	void FInstallerError::Reset()
+	void FInstallerError::ResetError(bool bPreserveCancelled)
 	{
 		FScopeLock ScopeLock(&ThreadLockCs);
+		if (bPreserveCancelled && IsCancelled())
+		{
+			return;
+		}
 		ErrorType = EBuildPatchInstallError::NoError;
 		ErrorCode = InstallErrorPrefixes::ErrorTypeStrings[static_cast<int32>(ErrorType)];
 		ErrorText = GetStandardErrorText(ErrorType);
@@ -196,25 +202,4 @@ namespace BuildPatchServices
 	{
 		return new FInstallerError();
 	}
-
-	FString EnumToString(const EBuildPatchInstallError& InErrorType)
-	{
-		switch (InErrorType)
-		{
-			case EBuildPatchInstallError::NoError: return TEXT("SUCCESS");
-			case EBuildPatchInstallError::DownloadError: return TEXT("EBuildPatchInstallError::DownloadError");
-			case EBuildPatchInstallError::FileConstructionFail: return TEXT("EBuildPatchInstallError::FileConstructionFail");
-			case EBuildPatchInstallError::MoveFileToInstall: return TEXT("EBuildPatchInstallError::MoveFileToInstall");
-			case EBuildPatchInstallError::BuildVerifyFail: return TEXT("EBuildPatchInstallError::BuildVerifyFail");
-			case EBuildPatchInstallError::ApplicationClosing: return TEXT("EBuildPatchInstallError::ApplicationClosing");
-			case EBuildPatchInstallError::ApplicationError: return TEXT("EBuildPatchInstallError::ApplicationError");
-			case EBuildPatchInstallError::UserCanceled: return TEXT("EBuildPatchInstallError::UserCanceled");
-			case EBuildPatchInstallError::PrerequisiteError: return TEXT("EBuildPatchInstallError::PrerequisiteError");
-			case EBuildPatchInstallError::InitializationError: return TEXT("EBuildPatchInstallError::InitializationError");
-			case EBuildPatchInstallError::PathLengthExceeded: return TEXT("EBuildPatchInstallError::PathLengthExceeded");
-			case EBuildPatchInstallError::OutOfDiskSpace: return TEXT("EBuildPatchInstallError::OutOfDiskSpace");
-			default: return TEXT("EBuildPatchInstallError::InvalidOrMax");
-		}
-	}
-
 }

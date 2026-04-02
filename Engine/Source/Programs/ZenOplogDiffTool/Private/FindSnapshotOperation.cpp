@@ -14,7 +14,7 @@ IOplogDiffOperation::ERunningState FFindSnapshot::Run()
 		FoundSnapshot = PendingResult.Get();
 		if (FoundSnapshot)
 		{
-			UE_LOGF(LogZenOplogDiffTool, Display, "Found matching build:\nHost: %ls\nNamespace: %ls\nBucket: %ls\nBuildID: %ls",
+			UE_LOG(LogZenOplogDiffTool, Display, TEXT("Found matching build:\nHost: %s\nNamespace: %s\nBucket: %s\nBuildID: %s"),
 				*FoundSnapshot->CloudHost,
 				*FoundSnapshot->Namespace,
 				*FoundSnapshot->Bucket,
@@ -23,7 +23,7 @@ IOplogDiffOperation::ERunningState FFindSnapshot::Run()
 		}
 		else
 		{
-			UE_LOGF(LogZenOplogDiffTool, Error, "Failed to find a matching build");
+			UE_LOG(LogZenOplogDiffTool, Error, TEXT("Failed to find a matching build"));
 			return ERunningState::Error;
 		}
 	}

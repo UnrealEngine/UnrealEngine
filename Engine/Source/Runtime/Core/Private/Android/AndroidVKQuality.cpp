@@ -48,7 +48,7 @@ namespace AndroidVKQuality
 
 		if (!VKQualityLib)
 		{
-			UE_LOGF(LogAndroid, Warning, "VKQuality: libvkquality.so could not be loaded");
+			UE_LOG(LogAndroid, Warning, TEXT("VKQuality: libvkquality.so could not be loaded"));
 			return false;
 		}
 
@@ -59,7 +59,7 @@ namespace AndroidVKQuality
 
 		if (!bLoadedAllEntryPoints)
 		{
-			UE_LOGF(LogAndroid, Warning, "VKQuality: not all entrypoints were loaded correctly");
+			UE_LOG(LogAndroid, Warning, TEXT("VKQuality: not all entrypoints were loaded correctly"));
 			// unload .so
 			UnloadVkQuality();
 			return false;
@@ -79,7 +79,7 @@ namespace AndroidVKQuality
 
 		if (Result != kSuccess)
 		{
-			UE_LOGF(LogAndroid, Warning, "VKQuality: initialization failed with error %d", Result);		
+			UE_LOG(LogAndroid, Warning, TEXT("VKQuality: initialization failed with error %d"), Result);		
 			// unload .so
 			UnloadVkQuality();
 			return false;
@@ -115,7 +115,7 @@ namespace AndroidVKQuality
 		{
 			ENUM_VKQUALITY_RECOMMENDATIONS(ENUM_VKQUALITY_RECOMMENDATION_CASE);
 			default:
-				UE_LOGF(LogAndroid, Warning, "VKQuality: unrecognized recommendation %d", Recommendation);
+				UE_LOG(LogAndroid, Warning, TEXT("VKQuality: unrecognized recommendation %d"), Recommendation);
 				return TEXT("");
 				break;
 		}

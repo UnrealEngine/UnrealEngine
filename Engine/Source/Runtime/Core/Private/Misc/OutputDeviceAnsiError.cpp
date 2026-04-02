@@ -30,14 +30,14 @@ void FOutputDeviceAnsiError::Serialize( const TCHAR* Msg, ELogVerbosity::Type Ve
 	{
 		// First appError.
 		GIsCriticalError = 1;
-		UE_LOGF(LogHAL, Error, "appError called: %ls", Msg );
+		UE_LOG(LogHAL, Error, TEXT("appError called: %s"), Msg );
 		FCString::Strncpy( GErrorHist, Msg, UE_ARRAY_COUNT(GErrorHist) );
 		FCString::StrncatTruncateDest( GErrorHist, UE_ARRAY_COUNT(GErrorHist), TEXT("\r\n\r\n") );
 		ErrorPos = FCString::Strlen(GErrorHist);
 	}
 	else
 	{
-		UE_LOGF(LogHAL, Error, "Error reentered: %ls", Msg );
+		UE_LOG(LogHAL, Error, TEXT("Error reentered: %s"), Msg );
 	}
 
 	UE_DEBUG_BREAK();
@@ -61,7 +61,7 @@ void FOutputDeviceAnsiError::Serialize( const TCHAR* Msg, ELogVerbosity::Type Ve
 		}
 		else
 		{
-			UE_LOGF(LogHAL, Error, "%ls", Msg );
+			UE_LOG(LogHAL, Error, TEXT("%s"), Msg );
 		}		
 	}
 }
@@ -82,7 +82,7 @@ void FOutputDeviceAnsiError::HandleError()
 	{
 		// print to log and flush it
 		UE_LOG( LogHAL, Log, TEXT( "=== Critical error: ===" LINE_TERMINATOR_ANSI LINE_TERMINATOR_ANSI "%s" LINE_TERMINATOR_ANSI), GErrorExceptionDescription );
-		UE_LOGF(LogHAL, Log, "%ls", GErrorHist);
+		UE_LOG(LogHAL, Log, TEXT("%s"), GErrorHist);
 
 		GLog->Panic();
 	}

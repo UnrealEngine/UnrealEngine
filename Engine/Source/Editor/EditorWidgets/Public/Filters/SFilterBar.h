@@ -136,7 +136,7 @@ public:
 		}
 		else
 		{
-			UE_LOGF(LogSlate, Error, "SFilterBar Requires that you specify either OnConvertItemToAssetData or OnCompareItemWithClassName");
+			UE_LOG(LogSlate, Error, TEXT("SFilterBar Requires that you specify either OnConvertItemToAssetData or OnCompareItemWithClassName"));
 		}
 
 		this->ActiveFilters->Add(AssetFilter);

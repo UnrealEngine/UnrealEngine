@@ -52,7 +52,6 @@ class FShaderCompilerDefinitions;
 class FShaderCompileUtilities;
 class FShaderKeyGenerator;
 class FShaderPreprocessorUtilities;
-class FSHA1;
 class ITargetPlatform;
 
 using FShaderStatVariant = TVariant<bool, float, int32, uint32, FString>;
@@ -256,6 +255,8 @@ enum class EShaderParameterType : uint8
 	BindlessSRV,
 	BindlessUAV,
 
+	DescriptorRange,
+
 	Num
 };
 
@@ -269,6 +270,7 @@ enum class EShaderParameterTypeMask : uint16
 	BindlessSamplerMask = 1 << uint16(EShaderParameterType::BindlessSampler),
 	BindlessSRVMask = 1 << uint16(EShaderParameterType::BindlessSRV),
 	BindlessUAVMask = 1 << uint16(EShaderParameterType::BindlessUAV),
+	DescriptorRangeMask = 1 << uint16(EShaderParameterType::DescriptorRange),
 };
 ENUM_CLASS_FLAGS(EShaderParameterTypeMask);
 
@@ -345,7 +347,19 @@ public:
 	RENDERCORE_API void VerifyBindingsAreComplete(const TCHAR* ShaderTypeName, FShaderTarget Target, const class FVertexFactoryType* InVertexFactoryType) const;
 
 	/** Updates the hash state with the contents of this parameter map. */
-	void UpdateHash(FSHA1& HashState) const;
+	template <typename THashBuilder>
+	void UpdateHash(THashBuilder& HashState) const
+	{
+		for(TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
+		{
+			const FString& ParamName = ParameterIt.Key();
+			const FParameterAllocation& ParamValue = ParameterIt.Value();
+			HashState.Update((const uint8*)*ParamName, ParamName.Len() * sizeof(TCHAR));
+			HashState.Update(&ParamValue.BufferIndex, sizeof(ParamValue.BufferIndex));
+			HashState.Update(&ParamValue.BaseIndex, sizeof(ParamValue.BaseIndex));
+			HashState.Update(&ParamValue.Size, sizeof(ParamValue.Size));
+		}
+	}
 
 	friend FArchive& operator<<(FArchive& Ar,FShaderParameterMap& InParameterMap)
 	{
@@ -559,6 +573,9 @@ struct FShaderCompilerEnvironment
 	// Serialized version of the shader binding layout which can be used during platform specific shader code generation and serialization
 	FRHIShaderBindingLayout RHIShaderBindingLayout;
 
+	// Array of possible values for each specialization constants
+	TArray<TArray<int32>> SpecializationConstantValues;
+
 	const ITargetPlatform* TargetPlatform = nullptr;
 
 	// Used for mobile platforms to allow per shader/material precision modes
@@ -567,7 +584,7 @@ struct FShaderCompilerEnvironment
 	/** Default constructor. */
 	RENDERCORE_API FShaderCompilerEnvironment();
 
-	/** Constructor used when enviroment is constructed temporarily purely for the purpose of hashing for inclusion in DDC keys. */
+	/** Constructor used when environment is constructed temporarily purely for the purpose of hashing for inclusion in DDC keys. */
 	RENDERCORE_API FShaderCompilerEnvironment(FMemoryHasherBlake3& Hasher);
 
 	/**
@@ -753,6 +770,7 @@ enum class EShaderOptionalDataKey : uint8
 	ShaderBindingLayout  = uint8('s'),
 	EntryPoint           = uint8('e'),
 	GlobalUniformBufferConfiguration = uint8('G'),
+	SpecializationConstant = uint8('k'),
 };
 
 enum class EShaderResourceUsageFlags : uint8
@@ -902,6 +920,24 @@ struct FShaderCodeVendorExtension
 		return !(A == B);
 	}
 
+};
+
+
+struct FSpecializationConstantData
+{
+	// for FindOptionalData() and AddOptionalData()
+	static constexpr EShaderOptionalDataKey Key = EShaderOptionalDataKey::SpecializationConstant;
+	static constexpr uint16 StaticVersion = 0;
+
+	TMap<uint32, TArray<uint32>> SpecializationConstantExclusions;
+	uint16 Version = StaticVersion;
+
+	friend FArchive& operator<<(FArchive& Ar, FSpecializationConstantData& Extension)
+	{
+		Ar << Extension.Version;
+		Ar << Extension.SpecializationConstantExclusions;
+		return Ar;
+	}
 };
 
 
@@ -1407,74 +1443,7 @@ public:
 	}
 
 	// Populates FShaderCodeResource's header buffer and returns the fully populated resource struct
-	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FSHAHash OutputHash) const
-	{
-		// shader code must be finalized prior to calling this function
-		// the finalize process will have created the code FSharedBuffer on the resource already
-		check(OptionalDataSize == -1);
-
-		// If the header is already populated, resource has already been finalized, early out
-		if (ShaderCodeResource.Header)
-		{
-			// sanity check
-			check(ShaderCodeResource.GetFrequency() == Frequency);
-			return ShaderCodeResource;
-		}
-
-		// Validate that compression settings used for this ShaderCode by the compilation process match what is expected
-		FName ShaderCompressionFormat = GetShaderCompressionFormat();
-		if (ShaderCompressionFormat != NAME_None)
-		{
-			// we trust that SCWs also obeyed by the same CVar, so we expect a compressed shader code at this point
-			// However, if we see an uncompressed shader, it perhaps means that SCW tried to compress it, but the result was worse than uncompressed. 
-			// Because of that we special-case NAME_None here
-			if (ShaderCompressionFormat != GetCompressionFormat())
-			{
-				if (GetCompressionFormat() != NAME_None)
-				{
-					UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with %ls, but it is compressed with %ls instead.",
-						*OutputHash.ToString(),
-						*ShaderCompressionFormat.ToString(),
-						*GetCompressionFormat().ToString()
-					);
-					// unreachable
-					return ShaderCodeResource;
-				}
-
-				// assume uncompressed due to worse ratio than the compression
-				UE_LOGF(LogShaders, Verbose, "Shader %ls is expected to be compressed with %ls, but it arrived uncompressed (size=%d). Assuming compressing made it longer and storing uncompressed.",
-					*OutputHash.ToString(),
-					*ShaderCompressionFormat.ToString(),
-					ShaderCodeWithOptionalData.Num()
-				);
-			}
-			else if (ShaderCompressionFormat == NAME_Oodle)
-			{
-				// check if Oodle-specific settings match
-				FOodleDataCompression::ECompressor OodleCompressorSetting;
-				FOodleDataCompression::ECompressionLevel OodleLevelSetting;
-				GetShaderCompressionOodleSettings(OodleCompressorSetting, OodleLevelSetting);
-
-				if (GetOodleCompressor() != OodleCompressorSetting || GetOodleLevel() != OodleLevelSetting)
-				{
-					UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with Oodle compressor %d level %d, but it is compressed with compressor %d level %d instead.",
-						*OutputHash.ToString(),
-						static_cast<int32>(OodleCompressorSetting),
-						static_cast<int32>(OodleLevelSetting),
-						static_cast<int32>(GetOodleCompressor()),
-						static_cast<int32>(GetOodleLevel())
-					);
-					// unreachable
-					return ShaderCodeResource;
-				}
-			}
-		}
-
-		// Shader library/shader map usage expects uncompressed size to be set to the full code buffer size if uncompressed; so we need to apply that
-		// transformation here (and reverse it when populating from a FShaderCodeResource, see mirroring code in SetFromResource below)
-		ShaderCodeResource.PopulateHeader(UncompressedSize == 0 ? static_cast<int32>(ShaderCodeResource.Code.GetSize()) : UncompressedSize, GetShaderCodeSize(), Frequency);
-		return ShaderCodeResource;
-	}
+	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
 
 	void SetFromResource(FShaderCodeResource&& Resource)
 	{
@@ -1546,6 +1515,15 @@ extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualF
  * Calculates a Hash for the list of filenames if it does not already exist in the Hash cache.
  */
 extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
+
+/**
+ * Primes the shader file hash cache for a batch of virtual file paths, acquiring each lock only
+ * once for the entire batch rather than once per file. Prefer this over repeated TryGetShaderFileHash
+ * calls when pre-warming the cache for a known set of files.
+ * @param VirtualFilePaths - List of virtual shader file paths to prime.
+ * @param ShaderPlatform   - Shader platform the hashes are for.
+ */
+extern RENDERCORE_API void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShaderPlatform ShaderPlatform);
 
 /**
  * Flushes the shader file and CRC cache, and regenerates the binary shader files if necessary.

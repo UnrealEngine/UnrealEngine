@@ -17,7 +17,7 @@ FHttpTest::FHttpTest(const FString& InVerb, const FString& InPayload, const FStr
 
 void FHttpTest::Run(void)
 {
-	UE_LOGF(LogHttp, Log, "Starting test [%ls] Url=[%ls]", 
+	UE_LOG(LogHttp, Log, TEXT("Starting test [%s] Url=[%s]"), 
 		*Verb, *Url);
 
 	for (int Idx=0; Idx < TestsToRun; Idx++)
@@ -38,11 +38,11 @@ void FHttpTest::RequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr Ht
 {
 	if (!HttpResponse.IsValid())
 	{
-		UE_LOGF(LogHttp, Log, "Test failed. NULL response");
+		UE_LOG(LogHttp, Log, TEXT("Test failed. NULL response"));
 	}
 	else
 	{
-		UE_LOGF(LogHttp, Log, "Completed test [%ls] Url=[%ls] Response=[%d] [%ls]", 
+		UE_LOG(LogHttp, Log, TEXT("Completed test [%s] Url=[%s] Response=[%d] [%s]"), 
 			*HttpRequest->GetVerb(), 
 			*HttpRequest->GetURL(), 
 			HttpResponse->GetResponseCode(), 

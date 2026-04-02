@@ -257,12 +257,12 @@ namespace UE { namespace ConcurrentQueuesTests
 				explicit FNonDefaultConstructable(int InValue)
 					: Value(InValue)
 				{
-					UE_LOGF(LogTemp, Display, "ctor");
+					UE_LOG(LogTemp, Display, TEXT("ctor"));
 				}
 
 				~FNonDefaultConstructable()
 				{
-					UE_LOGF(LogTemp, Display, "dctor");
+					UE_LOG(LogTemp, Display, TEXT("dctor"));
 				}
 
 				FNonDefaultConstructable(const FNonDefaultConstructable&) = delete;
@@ -271,13 +271,13 @@ namespace UE { namespace ConcurrentQueuesTests
 				FNonDefaultConstructable(FNonDefaultConstructable&& Other)
 					: Value(Other.Value)
 				{
-					UE_LOGF(LogTemp, Display, "move-ctor");
+					UE_LOG(LogTemp, Display, TEXT("move-ctor"));
 				}
 
 				FNonDefaultConstructable& operator=(FNonDefaultConstructable&& Other)
 				{
 					Value = Other.Value;
-					UE_LOGF(LogTemp, Display, "move=");
+					UE_LOG(LogTemp, Display, TEXT("move="));
 					return *this;
 				}
 			};
@@ -722,7 +722,7 @@ namespace ClosableMpscQueueTests
 		}
 
 		check(NumProduced == NumConsumed);
-		UE_LOGF(LogTemp, Display, "items queued %d", NumProduced);
+		UE_LOG(LogTemp, Display, TEXT("items queued %d"), NumProduced);
 	}
 
 	TEST_CASE_NAMED(FClosableMpscQueueTest, "System::Core::Async::ClosableMpscQueueTest", "[.][ApplicationContextMask][EngineFilter][Perf]")

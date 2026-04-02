@@ -204,7 +204,7 @@ void FColorList::LogColors()
 		int32 ColorIndex = 0;
 		ColorsLookup.Find( ColorPtr, ColorIndex );
 
-		UE_LOGF(LogColorList, Log,  "%3i - %32ls -> %ls", ColorIndex, *ColorName, *ColorPtr->ToString() );
+		UE_LOG(LogColorList, Log,  TEXT( "%3i - %32s -> %s" ), ColorIndex, *ColorName, *ColorPtr->ToString() );
 	}
 }
 

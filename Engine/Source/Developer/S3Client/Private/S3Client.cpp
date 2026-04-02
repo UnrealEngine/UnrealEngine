@@ -55,13 +55,13 @@ int DebugCallback(CURL* Handle, curl_infotype Type, char* Data, size_t Size, voi
 	switch (Type)
 	{
 		case CURLINFO_TEXT:
-			UE_LOGF(LogS3Client, Display, "Info: %ls", *Message);
+			UE_LOG(LogS3Client, Display, TEXT("Info: %s"), *Message);
 			break;
 		case CURLINFO_HEADER_OUT:
-			UE_LOGF(LogS3Client, Display, "Send Header: %ls", *Message);
+			UE_LOG(LogS3Client, Display, TEXT("Send Header: %s"), *Message);
 			break;
 		case CURLINFO_HEADER_IN:
-			UE_LOGF(LogS3Client, Display, "Recv Header: %ls", *Message);
+			UE_LOG(LogS3Client, Display, TEXT("Recv Header: %s"), *Message);
 			break;
 		default:
 			break;
@@ -769,7 +769,7 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	
 	if (CurlResult != CURLE_OK)
 	{
-		UE_LOGF(LogS3Client, Error, "%s", ErrorBuffer);
+		UE_LOG(LogS3Client, Error, TEXT("%hs"), ErrorBuffer);
 	}
 
 	const char* ErrorMsg = curl_easy_strerror(CurlResult);

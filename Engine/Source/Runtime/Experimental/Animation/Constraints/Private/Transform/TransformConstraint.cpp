@@ -357,7 +357,7 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 				{
 					if (FDependencyBuilder::LogDependencies())
 					{
-						UE_LOGF(LogTemp, Warning, "EnsurePrimaryDependency: '%ls' must tick before '%ls'",
+						UE_LOG(LogTemp, Warning, TEXT("EnsurePrimaryDependency: '%s' must tick before '%s'"),
 							*PotentialFunction->DiagnosticMessage(),
 							*ConstraintTick.DiagnosticMessage() );
 					}

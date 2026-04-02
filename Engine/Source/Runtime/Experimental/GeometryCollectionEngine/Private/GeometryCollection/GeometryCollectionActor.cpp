@@ -33,7 +33,7 @@ DEFINE_LOG_CATEGORY_STATIC(AGeometryCollectionActorLogging, Log, All);
 AGeometryCollectionActor::AGeometryCollectionActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	UE_LOGF(AGeometryCollectionActorLogging, Verbose, "AGeometryCollectionActor::AGeometryCollectionActor()");
+	UE_LOG(AGeometryCollectionActorLogging, Verbose, TEXT("AGeometryCollectionActor::AGeometryCollectionActor()"));
 
 	GeometryCollectionComponent = CreateDefaultSubobject<UGeometryCollectionComponent>(TEXT("GeometryCollectionComponent0"));
 	RootComponent = GeometryCollectionComponent;

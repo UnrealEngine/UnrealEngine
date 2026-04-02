@@ -225,7 +225,7 @@ void FWindowsWindow::Initialize( FWindowsApplication* const Application, const T
 	if ( RegisterTouchWindow( HWnd, 0 ) == false )
 	{
 		uint32 Error = GetLastError();
-		UE_LOGF(LogWindows, Warning, "Register touch input failed!");
+		UE_LOG(LogWindows, Warning, TEXT("Register touch input failed!"));
 	}
 
 	bool bDisableTouchFeedback;

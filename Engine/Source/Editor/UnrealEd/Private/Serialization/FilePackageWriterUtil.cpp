@@ -219,13 +219,13 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
 {
 	if (bProvidePerPackageResult && !AllPackageHashes)
 	{
-		UE_LOGF(LogSavePackage, Error, "FFilePackageWriterUtil::AsyncSaveOutputFiles : if bProvidePerPackageResult is true then AllPackageHashes can't be null.");
+		UE_LOG(LogSavePackage, Error, TEXT("FFilePackageWriterUtil::AsyncSaveOutputFiles : if bProvidePerPackageResult is true then AllPackageHashes can't be null."));
 		return;
 	}
 
 	if (AllPackageHashes && !PackageHashesLock)
 	{
-		UE_LOGF(LogSavePackage, Error, "FFilePackageWriterUtil::AsyncSaveOutputFiles : if AllPackageHashes is provided, then PackageHashesLock can't be null.");
+		UE_LOG(LogSavePackage, Error, TEXT("FFilePackageWriterUtil::AsyncSaveOutputFiles : if AllPackageHashes is provided, then PackageHashesLock can't be null."));
 		return;
 	}
 
@@ -259,8 +259,8 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
 			TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes->FindOrAdd(Context.Info.PackageName);
 			if (ExistingPackageHashes.IsValid())
 			{
-				UE_LOGF(LogSavePackage, Error,
-					"FCookedFilePackageWriter encountered the same package twice in a cook! (%ls)",
+				UE_LOG(LogSavePackage, Error,
+					TEXT("FCookedFilePackageWriter encountered the same package twice in a cook! (%s)"),
 					*Context.Info.PackageName.ToString());
 			}
 			ExistingPackageHashes = ThisPackageHashes;

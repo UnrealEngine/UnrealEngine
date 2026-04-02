@@ -41,25 +41,7 @@ static void FMemory_AstcThunk_Free(void *Ptr)
 * 
 * TextureFormatASTC runs the ARM astcenc
 * 
-* or redirects to Intel ISPC texcomp* 
-* 
 *****/
-
-// when GASTCCompressor == 0 ,use TextureFormatIntelISPCTexComp instead of this
-// @todo Oodle : GASTCCompressor global breaks DDC2.  Need to pass through so TBW can see.
-int32 GASTCCompressor = 1;
-static FAutoConsoleVariableRef CVarASTCCompressor(
-	TEXT("cook.ASTCTextureCompressor"),
-	GASTCCompressor,
-	TEXT("0: IntelISPC, 1: Arm"),
-	ECVF_Default | ECVF_ReadOnly
-);
-
-#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
-	#define SUPPORTS_ISPC_ASTC	1
-#else
-	#define SUPPORTS_ISPC_ASTC	0
-#endif
 
 // increment this if you change anything that will affect compression in this file
 // Avoid changing this! Rebuilding textures is usually because something changed in encoding
@@ -342,7 +324,7 @@ static EPixelFormat GetQualityFormat(const FTextureBuildSettings& BuildSettings)
 			case 2:	Format = PF_ASTC_8x8_HDR; break;
 			case 3:	Format = PF_ASTC_6x6_HDR; break;
 			case 4:	Format = PF_ASTC_4x4_HDR; break;
-			default: UE_LOGF(LogTextureFormatASTC, Fatal, "Max quality higher than expected");
+			default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Max quality higher than expected"));
 		}
 	}
 	else
@@ -354,7 +336,7 @@ static EPixelFormat GetQualityFormat(const FTextureBuildSettings& BuildSettings)
 			case 2:	Format = PF_ASTC_8x8; break;
 			case 3:	Format = PF_ASTC_6x6; break;
 			case 4:	Format = PF_ASTC_4x4; break;
-			default: UE_LOGF(LogTextureFormatASTC, Fatal, "Max quality higher than expected");
+			default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Max quality higher than expected"));
 		}
 	}
 	return Format;
@@ -444,7 +426,7 @@ static bool ASTCEnc_Compress(
 		case 1:	CreateParams.Quality = EAstcEncThunk_Quality::FAST; break;
 		case 2:	CreateParams.Quality = EAstcEncThunk_Quality::MEDIUM; break;
 		case 3:	CreateParams.Quality = EAstcEncThunk_Quality::THOROUGH; break;
-		default: UE_LOGF(LogTextureFormatASTC, Fatal, "ASTC speed quality higher than expected");
+		default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTC speed quality higher than expected"));
 	}
 
 	CreateParams.BlockSize = GPixelFormats[CompressedPixelFormat].BlockSizeX;
@@ -592,7 +574,7 @@ static bool ASTCEnc_Compress(
 	char const* ThunkError = Thunk->Create(CreateParams, &Context);
 	if (ThunkError)
 	{
-		UE_LOGF(LogTextureFormatASTC, Error, "Failed to create astcenc thunk: %ls", ANSI_TO_TCHAR(ThunkError));
+		UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to create astcenc thunk: %s"), ANSI_TO_TCHAR(ThunkError));
 		Thunk->Destroy(Context);
 		return false;
 	}
@@ -630,7 +612,7 @@ static bool ASTCEnc_Compress(
 	{
 		if (Results[TaskIndex])
 		{
-			UE_LOGF(LogTextureFormatASTC, Error, "Astcenc Thunk DoWork has failed: %ls", ANSI_TO_TCHAR(Results[TaskIndex]));
+			UE_LOG(LogTextureFormatASTC, Error, TEXT("Astcenc Thunk DoWork has failed: %s"), ANSI_TO_TCHAR(Results[TaskIndex]));
 			bSucceeded = false;
 			break;
 		}
@@ -662,24 +644,11 @@ public:
 		// LoadModule has to be done on Main thread
 		// can't be done on-demand in the Compress call
 		
-#if SUPPORTS_ISPC_ASTC
-		const bool bAllowTogglingISPCAfterStartup = false; // option
-
-		if(GASTCCompressor == 0 || bAllowTogglingISPCAfterStartup)
-		{
-			ITextureFormatModule * IntelISPCTexCompModule = FModuleManager::LoadModulePtr<ITextureFormatModule>(TEXT("TextureFormatIntelISPCTexComp"));
-			if ( IntelISPCTexCompModule )
-			{
-				IntelISPCTexCompFormat = IntelISPCTexCompModule->GetTextureFormat();
-			}
-		}
-#endif
-
 		// Make sure latest can be found up front.
 		const FAstcEncThunk* DecodeThunk = LoadAstcVersion(SupportedAstcEncVersions[SupportedAstcEncVersionCount-1]);
 		if (!DecodeThunk)
 		{
-			UE_LOGF(LogTextureFormatASTC, Fatal, "Couldn't find latest ASTC enc version lib: %ls", AstcEncVersionStrings[SupportedAstcEncVersionCount-1]);
+			UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Couldn't find latest ASTC enc version lib: %s"), AstcEncVersionStrings[SupportedAstcEncVersionCount-1]);
 		}
 	}
 
@@ -732,7 +701,7 @@ public:
 
 					if (bRDOEnabled)
 					{
-						UE_LOGF(LogTextureFormatASTC, Display, "ArmASTC RDO: %ls from section %ls on platform %ls", 
+						UE_LOG(LogTextureFormatASTC, Display, TEXT("ArmASTC RDO: %s from section %s on platform %s"), 
 							bRDOEnabled ? TEXT("enabled") : TEXT("disabled"), 
 							*SectionName, *WriteToString<40>(TargetPlatform->IniPlatformName()));
 					}
@@ -754,34 +723,16 @@ public:
 
 	virtual bool AllowParallelBuild() const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if(GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			return IntelISPCTexCompFormat->AllowParallelBuild();
-		}
-#endif
 		return true;
 	}
 	virtual FName GetEncoderName(FName Format) const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if (GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			return IntelISPCTexCompFormat->GetEncoderName(Format);
-		}
-#endif
 		static const FName ASTCName("ArmASTC");
 		return ASTCName;
 	}
 
 	virtual FCbObject ExportGlobalFormatConfig(const FTextureBuildSettings& BuildSettings) const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if(GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			return IntelISPCTexCompFormat->ExportGlobalFormatConfig(BuildSettings);
-		}
-#endif
 		FCbWriter Writer;
 		Writer.BeginObject("TextureFormatASTCSettings");
 		Writer.AddInteger("DefaultASTCQualityBySize", GetDefaultCompressionBySizeValue(FCbObjectView()));
@@ -791,33 +742,17 @@ public:
 		return Writer.Save().AsObject();
 	}
 
-	// Version for all ASTC textures, whether it's handled by the ARM encoder or the ISPC encoder.
+	// Version for all ASTC textures
 	virtual uint16 GetVersion(
 		FName Format,
 		const FTextureBuildSettings* BuildSettings = nullptr
 	) const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if(GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			// set high bit so version numbers of ISPC and ASTC don't overlap :
-			check( BASE_ASTC_FORMAT_VERSION < 0x80 );
-			return 0x80 | IntelISPCTexCompFormat->GetVersion(Format,BuildSettings);
-		}
-#endif
-
 		return BASE_ASTC_FORMAT_VERSION;
 	}
 
 	virtual FString GetDerivedDataKeyString(const FTextureBuildSettings& InBuildSettings, int32 InMipCount, const FIntVector3& InMip0Dimensions) const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if(GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			return IntelISPCTexCompFormat->GetDerivedDataKeyString(InBuildSettings, InMipCount, InMip0Dimensions);
-		}
-#endif
-
 		// ASTC block size chosen is in PixelFormat
 		EPixelFormat PixelFormat = GetQualityFormat(InBuildSettings);
 		int Speed = GetDefaultCompressionBySpeedValue(InBuildSettings.FormatConfigOverride);
@@ -972,7 +907,7 @@ public:
 
 		if (Error)
 		{
-			UE_LOGF(LogTextureFormatASTC, Error, "Failed to decode astc image: %ls - texture %.*ls", ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
+			UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to decode astc image: %s - texture %.*s"), ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
 			return false;
 		}
 
@@ -992,23 +927,10 @@ public:
 			FCompressedImage2D& OutCompressedImage
 		) const override
 	{
-#if SUPPORTS_ISPC_ASTC
-		if(GASTCCompressor == 0 && IntelISPCTexCompFormat)
-		{
-			UE_CALL_ONCE( [&](){
-				UE_LOGF(LogTextureFormatASTC, Display, "TextureFormatASTC using ISPC")
-			} );
-
-			// Route ASTC compression work to the ISPC module instead.
-			// note: ISPC can't do HDR, will throw an error
-			return IntelISPCTexCompFormat->CompressImage(InImage, BuildSettings, InMip0Dimensions, InMip0NumSlicesNoDepth, InMipIndex, InMipCount, DebugTexturePathName, bImageHasAlphaChannel, OutCompressedImage);
-		}
-#endif
-
 		TRACE_CPUPROFILER_EVENT_SCOPE(ASTC.CompressImage);
 
 		UE_CALL_ONCE( [&](){
-			UE_LOGF(LogTextureFormatASTC, Display, "TextureFormatASTC using astcenc")
+			UE_LOG(LogTextureFormatASTC, Display, TEXT("TextureFormatASTC using astcenc"))
 		} );
 
 		const FAstcEncThunk* Thunk = LoadAstcVersion(BuildSettings.AstcEncVersion);
@@ -1054,11 +976,11 @@ private:
 				{
 					if (i != SupportedAstcEncVersionCount-1)
 					{
-						UE_LOGF(LogTextureFormatASTC, Warning, "ASTCEnc version %ls requested but not found.", AstcEncVersionStrings[i]);
+						UE_LOG(LogTextureFormatASTC, Warning, TEXT("ASTCEnc version %s requested but not found."), AstcEncVersionStrings[i]);
 					}
 					else
 					{
-						UE_LOGF(LogTextureFormatASTC, Fatal, "Latest ASTCEnc version %ls required but not found.", AstcEncVersionStrings[i]);
+						UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Latest ASTCEnc version %s required but not found."), AstcEncVersionStrings[i]);
 					}
 					return nullptr;
 				}
@@ -1076,11 +998,11 @@ private:
 					!ThunkVersion->DoWork ||
 					!SetAllocators)
 				{
-					UE_LOGF(LogTextureFormatASTC, Fatal, "ASTCEnc version %ls library loaded but has missing exports", AstcEncVersionStrings[i]);
+					UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTCEnc version %s library loaded but has missing exports"), AstcEncVersionStrings[i]);
 					return nullptr;
 				}
 
-				UE_LOGF(LogTextureFormatASTC, Display, "ASTCEnc version %ls library loaded", AstcEncVersionStrings[i]);
+				UE_LOG(LogTextureFormatASTC, Display, TEXT("ASTCEnc version %s library loaded"), AstcEncVersionStrings[i]);
 
 				SetAllocators(FMemory_AstcThunk_Malloc, FMemory_AstcThunk_Free);
 				return ThunkVersion;
@@ -1104,7 +1026,6 @@ private:
 
 	FAstcEncThunk AstcVersions[SupportedAstcEncVersionCount];
 
-	const ITextureFormat * IntelISPCTexCompFormat = nullptr;
 	mutable TMap<FString, bool> RDOEnabledByPlatform;
 };
 

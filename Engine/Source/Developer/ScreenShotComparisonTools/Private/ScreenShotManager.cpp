@@ -180,7 +180,7 @@ TArray<FString> FScreenShotManager::FindApprovedFiles(const FAutomationScreensho
 	{
 		FString CurrentPlatformRHI = GetPathComponentForPlatformAndRHI(IncomingMetaData);
 
-		UE_LOGF(LogScreenShotManager, Log, "No ideal-image found at %ls. Checking fallback images", *FirstApprovedPath);
+		UE_LOG(LogScreenShotManager, Log, TEXT("No ideal-image found at %s. Checking fallback images"), *FirstApprovedPath);
 
 		while (ApprovedImages.Num() == 0)
 		{
@@ -219,22 +219,22 @@ TArray<FString> FScreenShotManager::FindApprovedFiles(const FAutomationScreensho
 
 				if (ApprovedImages.Num())
 				{
-					UE_LOGF(LogScreenShotManager, Log, "Using fallback images from %ls", *ApprovedPath);
+					UE_LOG(LogScreenShotManager, Log, TEXT("Using fallback images from %s"), *ApprovedPath);
 				}
 			}
 			else
 			{
-				UE_LOGF(LogScreenShotManager, Error, "Invalid fallback Platform/RHI string %ls", *CurrentPlatformRHI);
+				UE_LOG(LogScreenShotManager, Error, TEXT("Invalid fallback Platform/RHI string %s"), *CurrentPlatformRHI);
 			}	
 		}
 	}
 
 	if (ApprovedImages.IsEmpty())
 	{
-		UE_LOGF(LogScreenShotManager, Log, "Couldn't Find any fallback images, tried the following paths:");
+		UE_LOG(LogScreenShotManager, Log, TEXT("Couldn't Find any fallback images, tried the following paths:"));
 		for (const FString& TriedPath : TriedPaths)
 		{
-			UE_LOGF(LogScreenShotManager, Log, "    %ls", *TriedPath);
+			UE_LOG(LogScreenShotManager, Log, TEXT("    %s"), *TriedPath);
 		}
 	}
 
@@ -377,7 +377,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		ComparisonResult.IncomingFilePath = InUnapprovedIncomingFilePath;
 		ComparisonResult.CreationTime = FDateTime::UtcNow();
 
-		UE_LOGF(LogScreenShotManager, Log, "No ideal-image found. Assuming %ls is a new test image", *InUnapprovedIncomingFilePath);
+		UE_LOG(LogScreenShotManager, Log, TEXT("No ideal-image found. Assuming %s is a new test image"), *InUnapprovedIncomingFilePath);
 	}
 
 	ComparisonResult.SourcePlatform = IncomingMetaData.Platform;
@@ -456,7 +456,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		}
 		else
 		{
-			UE_LOGF(LogScreenShotManager, Error, "Failed to copy incoming image to %ls", *ComparisonResult.ReportApprovedFilePath);
+			UE_LOG(LogScreenShotManager, Error, TEXT("Failed to copy incoming image to %s"), *ComparisonResult.ReportApprovedFilePath);
 		}
 	}
 /*	else
@@ -470,7 +470,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		}
 		else
 		{
-			UE_LOGF(LogScreenShotManager, Error, "Failed to copy incoming image to %ls", *ComparisonResult.ReportApprovedFilePath);
+			UE_LOG(LogScreenShotManager, Error, TEXT("Failed to copy incoming image to %s"), *ComparisonResult.ReportApprovedFilePath);
 		}
 	}*/
 
@@ -492,7 +492,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		}
 		else
 		{
-			UE_LOGF(LogScreenShotManager, Error, "Failed to move delta image to %ls", *ComparisonResult.ReportComparisonFilePath);
+			UE_LOG(LogScreenShotManager, Error, TEXT("Failed to move delta image to %s"), *ComparisonResult.ReportComparisonFilePath);
 		}
 	}
 
@@ -510,7 +510,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		}
 		else
 		{
-			UE_LOGF(LogScreenShotManager, Error, "Failed to copy approved image to %ls", *ComparisonResult.ReportApprovedFilePath);
+			UE_LOG(LogScreenShotManager, Error, TEXT("Failed to copy approved image to %s"), *ComparisonResult.ReportApprovedFilePath);
 		}
 	}
 		
@@ -527,7 +527,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		FString ComparisonReportFile = FPaths::Combine(ReportPathOnDisk, TEXT("Report.json"));
 		FFileHelper::SaveStringToFile(Json, *ComparisonReportFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 
-		UE_LOGF(LogScreenShotManager, Log, "Saved report to %ls", *ComparisonReportFile);
+		UE_LOG(LogScreenShotManager, Log, TEXT("Saved report to %s"), *ComparisonReportFile);
 	}
 
 	return ComparisonResult;
@@ -648,7 +648,7 @@ TFuture<TSharedPtr<TArray<FComparisonReport>>> FScreenShotManager::OpenCompariso
 					}
 					else
 					{
-						UE_LOGF(LogScreenShotManager, Error, "Report %ls has invalid version '%d' (Current Version=%d)", *ReportPath, ComparisonResult.Version, int32(ComparisonResult.CurrentVersion));
+						UE_LOG(LogScreenShotManager, Error, TEXT("Report %s has invalid version '%d' (Current Version=%d)"), *ReportPath, ComparisonResult.Version, int32(ComparisonResult.CurrentVersion));
 					}
 				}
 			}
@@ -745,7 +745,7 @@ TSharedPtr<FImageComparisonResult> FScreenShotManager::CompareImageSequence(cons
 				FString ComparisonReportFile = FPaths::Combine(ReportPathOnDisk, TEXT("Report.json"));
 				FFileHelper::SaveStringToFile(Json, *ComparisonReportFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 
-				UE_LOGF(LogScreenShotManager, Log, "Saved report to %ls", *ComparisonReportFile);
+				UE_LOG(LogScreenShotManager, Log, TEXT("Saved report to %s"), *ComparisonReportFile);
 			}
 			if (FJsonObjectConverter::UStructToJsonObjectString(Metadata, Json))
 			{
@@ -825,14 +825,14 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 
 			if (Parent.StartsWith(TEXT("/")))
 			{
-				UE_LOGF(LogScreenShotManager, Warning, "Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Parent);
+				UE_LOG(LogScreenShotManager, Warning, TEXT("Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%s'"), *Parent);
 				Parent = Parent.RightChop(1);
 			}
 
 			// These are used as folders so ensure they match the expected layout
 			if (Child.StartsWith(TEXT("/")))
 			{
-				UE_LOGF(LogScreenShotManager, Warning, "Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Child);
+				UE_LOG(LogScreenShotManager, Warning, TEXT("Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%s'"), *Child);
 				Child = Child.RightChop(1);
 			}
 
@@ -849,7 +849,7 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 			const FConfigSection* FallbackSection = GConfig->GetSection(TEXT("AutomationTestFallbackHierarchy"), false, ConfigFilename);
 			if (FallbackSection)
 			{
-				UE_LOGF(LogScreenShotManager, Warning, "Please move FallbackPlatform entries in [AutomationTestFallbackHierarchy] to +ScreenshotFallbackPlatforms= under[/Script/ScreenShotComparisonTools.ScreenShotComparisonSettings] in DefaultEngine.ini");
+				UE_LOG(LogScreenShotManager, Warning, TEXT("Please move FallbackPlatform entries in [AutomationTestFallbackHierarchy] to +ScreenshotFallbackPlatforms= under[/Script/ScreenShotComparisonTools.ScreenShotComparisonSettings] in DefaultEngine.ini"));
 
 				// Parse all fallback definitions of the format "FallbackPlatform=(Child=/Platform/RHI, Parent=/Platform/RHI)"
 				for (FConfigSection::TConstIterator Section(*FallbackSection); Section; ++Section)
@@ -864,14 +864,14 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 						{
 							if (Parent.StartsWith(TEXT("/")))
 							{
-								UE_LOGF(LogScreenShotManager, Warning, "Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Parent);
+								UE_LOG(LogScreenShotManager, Warning, TEXT("Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%s'"), *Parent);
 								Parent = Parent.RightChop(1);
 							}
 
 							// These are used as folders so ensure they match the expected layout
 							if (Child.StartsWith(TEXT("/")))
 							{
-								UE_LOGF(LogScreenShotManager, Warning, "Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Child);
+								UE_LOG(LogScreenShotManager, Warning, TEXT("Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%s'"), *Child);
 								Child = Child.RightChop(1);
 							}				
 				
@@ -883,7 +883,7 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 						
 						if (!bSuccess)
 						{
-							UE_LOGF(LogScreenShotManager, Error, "Invalid fallback platform definition: '%ls'", *FallbackValue);
+							UE_LOG(LogScreenShotManager, Error, TEXT("Invalid fallback platform definition: '%s'"), *FallbackValue);
 						}
 					}
 				}

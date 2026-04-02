@@ -99,6 +99,6 @@ FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetPSOStableNameOption
 void UE::ShaderUtils::FShaderStableKeyDebugInfoReader::DumpPSOToLogIfConfigured(const FGraphicsPipelineStateInitializer& Initializer)
 {
 #if UE_WITH_SHK_READER
-	UE_LOGF(LogInit, Log, "%ls", *GetPSOStableNameOptions(Initializer));
+	UE_LOG(LogInit, Log, TEXT("%s"), *GetPSOStableNameOptions(Initializer));
 #endif // UE_WITH_SHK_READER
 }

@@ -26,7 +26,7 @@ FReplayPlaylistTracker::FReplayPlaylistTracker(const FReplayPlaylistParams& Para
 		if (Replay.RemoveFromStart(QuoteString) || Replay.RemoveFromEnd(QuoteString))
 		{
 			// Log the untouched replay.
-			UE_LOGF(LogDemo, Log, "FReplayPlaylistTracker: Removed mismatched quotes from %ls", *Params.Playlist[i]);
+			UE_LOG(LogDemo, Log, TEXT("FReplayPlaylistTracker: Removed mismatched quotes from %s"), *Params.Playlist[i]);
 		}
 
 		// Now that we've maybe removed quotes, try trimming one last time.
@@ -34,14 +34,14 @@ FReplayPlaylistTracker::FReplayPlaylistTracker(const FReplayPlaylistParams& Para
 
 		if (Replay.Len() == 0)
 		{
-			UE_LOGF(LogDemo, Log, "FReplayPlaylistTracker: Removed invalid replay %ls", *Params.Playlist[i]);
+			UE_LOG(LogDemo, Log, TEXT("FReplayPlaylistTracker: Removed invalid replay %s"), *Params.Playlist[i]);
 			Playlist.RemoveAt(i, EAllowShrinking::No);
 		}
 	}
 
 	if (Playlist.Num() == 0)
 	{
-		UE_LOGF(LogDemo, Warning, "FReplayPlaylistTracker: No valid replays in playlist.")
+		UE_LOG(LogDemo, Warning, TEXT("FReplayPlaylistTracker: No valid replays in playlist."))
 	}
 }
 
@@ -100,17 +100,17 @@ bool FReplayPlaylistTracker::Start()
 
 				LocalDemoNetDriver->SetPlayingPlaylist(This);
 
-				UE_LOGF(LogDemo, Log, "FReplayPlaylistTracker::Start: Successfully started Replay=%ls, CurrentReplayIdx=%d", *Playlist[CurrentReplay], CurrentReplay);
+				UE_LOG(LogDemo, Log, TEXT("FReplayPlaylistTracker::Start: Successfully started Replay=%s, CurrentReplayIdx=%d"), *Playlist[CurrentReplay], CurrentReplay);
 				return true;
 			}
 			else
 			{
-				UE_LOGF(LogDemo, Error, "FReplayPlaylistTracker::Start: Unable to retrieve DemoNetDriver, replay may be started, but playlist won't continue");
+				UE_LOG(LogDemo, Error, TEXT("FReplayPlaylistTracker::Start: Unable to retrieve DemoNetDriver, replay may be started, but playlist won't continue"));
 			}
 		}
 		else
 		{
-			UE_LOGF(LogDemo, Warning, "FReplayPlaylistTracker::Start: Failed to play replay.");
+			UE_LOG(LogDemo, Warning, TEXT("FReplayPlaylistTracker::Start: Failed to play replay."));
 		}
 	}
 
@@ -177,7 +177,7 @@ void FReplayPlaylistTracker::PlayNextReplay()
 
 				if (NewOptions.NewWorldOverride.IsSet())
 				{
-					UE_LOGF(LogDemo, Log, "FReplayPlaylistTracker::PlayNextReplay: Updated World Override, NewWorldOverride=%ls, OldWorldOverride=%ls",
+					UE_LOG(LogDemo, Log, TEXT("FReplayPlaylistTracker::PlayNextReplay: Updated World Override, NewWorldOverride=%s, OldWorldOverride=%s"),
 						*GetPathNameSafe(NewOptions.NewWorldOverride.GetValue()),
 						*GetPathNameSafe(WorldOverride.Get()));
 
@@ -185,7 +185,7 @@ void FReplayPlaylistTracker::PlayNextReplay()
 				}
 				if (NewOptions.NewAdditionalOptions.IsSet())
 				{
-					UE_LOGF(LogDemo, Log, "FReplayPlaylistTracker::PlayNextReplay: Updated AdditionalOptions, NewOptions=[%ls], OldOptions=[%ls]",
+					UE_LOG(LogDemo, Log, TEXT("FReplayPlaylistTracker::PlayNextReplay: Updated AdditionalOptions, NewOptions=[%s], OldOptions=[%s]"),
 						*FString::Join(NewOptions.NewAdditionalOptions.GetValue(), TEXT(",")),
 						*FString::Join(AdditionalOptions, TEXT(",")));
 

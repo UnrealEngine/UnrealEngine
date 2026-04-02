@@ -460,13 +460,13 @@ namespace Chaos
 			, MDeltaTime(DeltaTime)
 			, MSubStepInfo(SubStepInfo)
 		{
-			UE_LOGF(LogPBDRigidsSolver, Verbose, "AdvanceOneTimeStepTask::AdvanceOneTimeStepTask()");
+			UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("AdvanceOneTimeStepTask::AdvanceOneTimeStepTask()"));
 		}
 
 		void DoWork()
 		{
 			LLM_SCOPE(ELLMTag::ChaosUpdate);
-			UE_LOGF(LogPBDRigidsSolver, Verbose, "AdvanceOneTimeStepTask::DoWork()");
+			UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("AdvanceOneTimeStepTask::DoWork()"));
 
 			MSolver->ResetStatCounters();
 
@@ -582,11 +582,11 @@ namespace Chaos
 				{
 					if (StepsRemaining == 0)
 					{
-						UE_LOGF(LogPBDRigidsSolver, Warning, "AdvanceOneTimeStepTask::DoWork() - Energy lost over %fs due to too many substeps over large timestep", TimeRemaining);
+						UE_LOG(LogPBDRigidsSolver, Warning, TEXT("AdvanceOneTimeStepTask::DoWork() - Energy lost over %fs due to too many substeps over large timestep"), TimeRemaining);
 					}
 					else
 					{
-						UE_LOGF(LogPBDRigidsSolver, Warning, "AdvanceOneTimeStepTask::DoWork() - Energy lost over %fs due to small timestep remainder", TimeRemaining);
+						UE_LOG(LogPBDRigidsSolver, Warning, TEXT("AdvanceOneTimeStepTask::DoWork() - Energy lost over %fs due to small timestep remainder"), TimeRemaining);
 					}
 				}
 #endif
@@ -688,7 +688,7 @@ namespace Chaos
 		, PerSolverField(nullptr)
 		, Serializer(this)
 	{
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "PBDRigidsSolver::PBDRigidsSolver()");
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("PBDRigidsSolver::PBDRigidsSolver()"));
 		Reset();
 
 		MEvolution->SetInternalParticleInitilizationFunction(
@@ -799,7 +799,7 @@ namespace Chaos
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(GetExternalDataLock_External());
 		LLM_SCOPE(ELLMTag::ChaosBody);
 
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::RegisterObject()");
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::RegisterObject()"));
 		auto& RigidBody_External = Proxy->GetGameThreadAPI();
 
 		if (BroadPhaseConfig.BroadphaseType < FBroadPhaseConfig::TreeAndGrid)
@@ -823,7 +823,7 @@ namespace Chaos
 		// Evolution should be valid at this point, adding this check to avoid a server crash
 		if (!ensure(GetEvolution()))
 		{
-			UE_LOGF(LogPBDRigidsSolver, Warning, "FPBDRigidsSolver::RegisterObject: Regiester a proxy while Evolution is still null.");
+			UE_LOG(LogPBDRigidsSolver, Warning, TEXT("FPBDRigidsSolver::RegisterObject: Regiester a proxy while Evolution is still null."));
 			return;
 		}
 
@@ -892,7 +892,7 @@ namespace Chaos
 	void FPBDRigidsSolver::UnregisterObject(FSingleParticlePhysicsProxy* Proxy)
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(GetExternalDataLock_External());
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::UnregisterObject()");
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::UnregisterObject()"));
 
 		PullResultsManager->RemoveProxy_External(Proxy);
 
@@ -924,29 +924,38 @@ namespace Chaos
 		}
 
 		// Enqueue a command to remove the particle and delete the proxy
-		EnqueueCommandImmediate([Proxy, UniqueIdx, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, UniqueIdx, this]()
 		{
-			UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::UnregisterObject() ~ Dequeue");
+			UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::UnregisterObject() ~ Dequeue"));
 
 			// Remove stale events for particles that no longer exist
 			// See comments in ClearCollisionEventsForProxy for potential race condition
 			ClearCollisionEventsForProxy(Proxy);
 
 			FGeometryParticleHandle* Handle = Proxy->GetHandle_LowLevel();
-			if (MRewindData)
-			{
-				MRewindData->RemoveObject(Handle);
-			}
-			
-			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-			PendingDestroyPhysicsProxy.Add(FPendingDestroyInfo{Proxy, GetCurrentFrame() + OffsetForRewind, Handle, UniqueIdx});
-			
+
 			//If particle was created and destroyed before commands were enqueued just skip. I suspect we can skip entire lambda, but too much code to verify right now
 			if(Handle)
 			{
 				//Disable until particle is finally destroyed
 				GetEvolution()->DisableParticle(Handle);
 			}
+
+			int32 DelayDestroyFrames = 0;
+			if (MRewindData)
+			{
+				if (!MRewindData->IsResim())
+				{
+					MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
+				}
+
+				if (bResimDelayDestroyObject)
+				{
+					DelayDestroyFrames = MRewindData->Capacity();
+				}
+			}
+
+			PendingDestroyPhysicsProxy.AddUnique(FPendingDestroyInfo{Proxy, GetCurrentFrame() + DelayDestroyFrames, Handle, UniqueIdx});
 
 			// Remove the proxy for this particle
 			if (SingleParticlePhysicsProxies_PT.IsValidIndex(UniqueIdx.Idx))
@@ -959,7 +968,7 @@ namespace Chaos
 	void FPBDRigidsSolver::RegisterObject(FGeometryCollectionPhysicsProxy* InProxy)
 	{
 		LLM_SCOPE(ELLMTag::ChaosBody);
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::RegisterObject(FGeometryCollectionPhysicsProxy*)");
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::RegisterObject(FGeometryCollectionPhysicsProxy*)"));
 		InProxy->SetSolver(this);
 		InProxy->Initialize(GetEvolution());
 		InProxy->NewData(); // Buffers data on the proxy.
@@ -992,8 +1001,7 @@ namespace Chaos
 
 		// Particles are removed from acceleration structure in FPhysScene_Chaos::RemoveObject.
 
-
-		EnqueueCommandImmediate([InProxy, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [InProxy, this]()
 		{
 			// Remove stale events for particles that no longer exist
 			// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1002,8 +1010,21 @@ namespace Chaos
 			GeometryCollectionPhysicsProxies_Internal.RemoveSingle(InProxy);
 			InProxy->SyncBeforeDestroy();
 
-			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-			PendingDestroyGeometryCollectionPhysicsProxy.Add(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + OffsetForRewind });
+			int32 DelayDestroyFrames = 0;
+			if (MRewindData)
+			{
+				if (!MRewindData->IsResim())
+				{
+					MRewindData->DisableInHistoryFromFrame(InProxy, INDEX_NONE);
+				}
+
+				if (bResimDelayDestroyObject)
+				{
+					DelayDestroyFrames = MRewindData->Capacity();
+				}
+			}
+
+			PendingDestroyGeometryCollectionPhysicsProxy.AddUnique(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + DelayDestroyFrames });
 		});
 	}
 
@@ -1049,8 +1070,7 @@ namespace Chaos
 			GTParticle->SetProxy(nullptr);
 		}
 
-		EnqueueCommandImmediate(
-			[Proxy, this]()
+		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, this]()
 			{
 				// Remove stale events for particles that no longer exist
 				// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1063,8 +1083,20 @@ namespace Chaos
 				ClusterUnionPhysicsProxies_Internal.RemoveSingle(Proxy);
 				Proxy->SyncBeforeDestroy();
 
-				const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
-				PendingDestroyClusterUnionProxy.Add(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + OffsetForRewind });
+				int32 DelayDestroyFrames = 0;
+				if (MRewindData)
+				{
+					if (!MRewindData->IsResim())
+					{
+						MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
+					}
+
+					if (bResimDelayDestroyObject)
+					{
+						DelayDestroyFrames = MRewindData->Capacity();
+					}
+				}
+				PendingDestroyClusterUnionProxy.AddUnique(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + DelayDestroyFrames });
 			}
 		);
 	}
@@ -1226,18 +1258,17 @@ namespace Chaos
 
 		UpdateIsDeterministic();
 
-		UE_LOGF(LogChaos, Log, "PBDRigidsSolver::EnableRewindCapture - Starting physics data history caching for rewind / resimulation. History Size: %d. Supported Latency: %f. TickRate: %d. ", NumFramesSet, FPBDRigidsSolver::GetPhysicsHistoryTimeLength(), FMath::RoundToInt32(1.0f / GetAsyncDeltaTime()));
+		UE_LOG(LogChaos, Log, TEXT("PBDRigidsSolver::EnableRewindCapture - Starting physics data history caching for rewind / resimulation. History Size: %d. Supported Latency: %f. TickRate: %d. "), NumFramesSet, FPBDRigidsSolver::GetPhysicsHistoryTimeLength(), FMath::RoundToInt32(1.0f / GetAsyncDeltaTime()));
 	}
 
 	void FPBDRigidsSolver::EnableRewindCapture()
 	{
-		int32 NumFrames = FMath::Max<int32>(1, FMath::CeilToInt32((0.001f * FPBDRigidsSolver::GetPhysicsHistoryTimeLength()) / GetAsyncDeltaTime()));
-		EnableRewindCapture(NumFrames);
+		EnableRewindCapture(0);
 	}
 
 	void FPBDRigidsSolver::Reset()
 	{
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "PBDRigidsSolver::Reset()");
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("PBDRigidsSolver::Reset()"));
 
 		MTime = 0;
 		MLastDt = 0.0f;
@@ -1252,10 +1283,12 @@ namespace Chaos
 		//todo: do we need this?
 		//MarshallingManager.Reset();
 
-		if (GetRewindData())
+		MRewindData = nullptr;
+		if (MRewindCallback)
 		{
-			EnableRewindCapture(GetRewindData()->Capacity(), GetUseCollisionResimCache());
+			MRewindCallback->RewindData = nullptr;
 		}
+		MarshallingManager.SetHistoryLength_Internal(0);
 
 		FEventDefaults::RegisterSystemEvents(*GetEventManager());
 	}
@@ -1411,7 +1444,7 @@ namespace Chaos
 		// Handle runtime cvar changes for debugging
 		ApplyCVars();
 
-		UE_LOGF(LogPBDRigidsSolver, Verbose, "PBDRigidsSolver::Tick(%3.5f)", DeltaTime);
+		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("PBDRigidsSolver::Tick(%3.5f)"), DeltaTime);
 		MLastDt = DeltaTime;
 		EventPreSolve.Broadcast(DeltaTime);
 
@@ -1434,7 +1467,7 @@ namespace Chaos
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if(IsNetworkPhysicsPredictionEnabled() && CanDebugNetworkPhysicsPrediction())
 		{
-			UE_LOGF(LogChaos, Log, "-> Simulating Frame = %d", CurrentFrame);
+			UE_LOG(LogChaos, Log, TEXT("-> Simulating Frame = %d"), CurrentFrame);
 		}
 #endif
 
@@ -1578,7 +1611,7 @@ namespace Chaos
 			int32 NumSuspension = 0;
 			int32 NumCharacterGroundConstraints = 0;
 			int32 NumParticles = 0;
-			UE_LOGF(LogChaos, Warning, "LogDirtyParticles:");
+			UE_LOG(LogChaos, Warning, TEXT("LogDirtyParticles:"));
 			DirtyProxiesData->ForEachProxy([&NumJoints, &NumSuspension, &NumCharacterGroundConstraints, &NumParticles](int32 DataIdx, FDirtyProxy& Dirty)
 			{
 				switch (Dirty.Proxy->GetType())
@@ -1587,7 +1620,7 @@ namespace Chaos
 					{
 						auto Proxy = static_cast<FSingleParticlePhysicsProxy*>(Dirty.Proxy);
 #if CHAOS_DEBUG_NAME
-						UE_LOGF(LogChaos, Warning, "\t%ls", **Proxy->GetParticle_LowLevel()->DebugName());
+						UE_LOG(LogChaos, Warning, TEXT("\t%s"), **Proxy->GetParticle_LowLevel()->DebugName());
 #endif
 						++NumParticles;
 						break;
@@ -1613,14 +1646,23 @@ namespace Chaos
 				}
 			});
 
-			UE_LOGF(LogChaos, Warning, "Num Particles:%d Num Shapes:%d Num Joints:%d Num Suspensions:%d Num CharGround:%d", NumParticles, DirtyProxiesData->NumDirtyShapes(), NumJoints, NumSuspension, NumCharacterGroundConstraints);
+			UE_LOG(LogChaos, Warning, TEXT("Num Particles:%d Num Shapes:%d Num Joints:%d Num Suspensions:%d Num CharGround:%d"), NumParticles, DirtyProxiesData->NumDirtyShapes(), NumJoints, NumSuspension, NumCharacterGroundConstraints);
 		}
 
 		GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().PushProducerStorageData_External(MarshallingManager.GetExternalTimestamp_External());
 
-		if (MRewindCallback && !IsShuttingDown())
+		if (!IsShuttingDown())
 		{
-			MRewindCallback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			for (ISimCallbackObject* Callback : InjectInputsWatchers_External)
+			{
+				FScopedTraceSolverCallback TraceCallback(Callback);
+				Callback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			}
+
+			if (MRewindCallback)
+			{
+				MRewindCallback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			}
 		}
 
 		MarshallingManager.Step_External(DeltaTime, NumSteps, GetSolverSubstep_External());
@@ -1940,6 +1982,11 @@ namespace Chaos
 					}
 				}
 
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
+				{
+					ProcessInputsWatchers.Add(SimCallbackObject);
+				}
+
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
 					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
@@ -2034,6 +2081,14 @@ namespace Chaos
 				}
 			}
 
+			for (int32 Idx = ProcessInputsWatchers.Num() - 1; Idx >= 0; --Idx)
+			{
+				if (ProcessInputsWatchers[Idx]->bPendingDelete)
+				{
+					ProcessInputsWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+				}
+			}
+
 			for (int32 Idx = PhysicsObjectUnregistrationWatchers.Num() - 1; Idx >= 0; --Idx)
 			{
 				if (PhysicsObjectUnregistrationWatchers[Idx]->bPendingDelete)
@@ -2113,7 +2168,7 @@ namespace Chaos
 		{
 			const int32 LastStep = MRewindData->CurrentFrame() - 1;
 			const int32 ResimStep = MRewindCallback->TriggerRewindIfNeeded_Internal(LastStep);
-			const int32 NumResimSteps = LastStep - ResimStep + 1;
+			const int32 NumResimSteps = MRewindData->CurrentFrame() - ResimStep;
 
 			if (ResimStep < 0)
 			{
@@ -2123,187 +2178,181 @@ namespace Chaos
 				return;
 			}
 
-			const bool bEnableNetworkPredictionDebug = IsNetworkPhysicsPredictionEnabled() && CanDebugNetworkPhysicsPrediction();
-			
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			const bool bEnableNetworkPredictionDebug = IsNetworkPhysicsPredictionEnabled() && CanDebugNetworkPhysicsPrediction();
 			if (bEnableNetworkPredictionDebug)
 			{
-				UE_LOGF(LogChaos, Log, "	-> Trying to Rewind Frame = %d | At Time = %f | Num Steps = %d | Resim Step = %d | Last Step = %d | Manager Size = %d", CurrentFrame,  MTime, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
+				UE_LOG(LogChaos, Log, TEXT("	-> Trying to Rewind Frame = %d | At Time = %f | Num Steps = %d | Resim Step = %d | Last Step = %d | Manager Size = %d"), CurrentFrame,  MTime, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
 				for(auto& Handle : GetParticles().GetNonDisabledDynamicView())
 				{
 					if(!Handle.IsSleeping())
 					{
-						UE_LOGF(LogChaos, Log, "Particle Dynamic At Position = %ls | Velocity = %ls | Quaternion = %ls | Omega = %ls",
+						UE_LOG(LogChaos, Log, TEXT("Particle Dynamic At Position = %s | Velocity = %s | Quaternion = %s | Omega = %s"),
 							*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString());
 					}
 					else
 					{
-						UE_LOGF(LogChaos, Log, "Particle Sleeping At Position = %ls | Velocity = %ls | Quaternion = %ls | Omega = %ls", 
+						UE_LOG(LogChaos, Log, TEXT("Particle Sleeping At Position = %s | Velocity = %s | Quaternion = %s | Omega = %s"), 
 							*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString());
 					}
 				}
 			}
 #endif
 
-			if ((ResimStep <= LastStep) && NumResimSteps <= MarshallingManager.GetNumHistory_Internal())
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim);
+
 				if (MRewindData->CanRewindToFrame(ResimStep))
 				{
-					MRewindData->RewindToFrame(ResimStep);
-					
-#if DEBUG_REWIND_DATA
-					UE_LOGF(LogChaos, Warning, "CLIENT | PT | ConditionalApplyRewind_Internal | PERFORMING RESIMULATION | Resim From Frame = %d | Num Steps = %d | To Current Frame: %d", ResimStep, NumResimSteps, CurrentFrame);
-#endif
-
-					SetIsResimming(true);
-					CurrentFrame = ResimStep;
-
-					FPushPhysicsData* ConsumerData = MarshallingManager.GetConsumerData_Internal();
-					TArray<FPushPhysicsData*> RecordedPushData = MarshallingManager.StealHistory_Internal(NumResimSteps);
-					bool bFirst = true;
-
-					FResimDebugInfo DebugInfo;
-					FDurationTimer ResimTimer(DebugInfo.ResimTime);
+					if (MRewindData->AllowRewindToFrame(ResimStep))
 					{
-						QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
+						MRewindData->RewindToFrame(ResimStep);
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-						bool bIsTracingResimDetails = (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled());
-						if (bIsTracingResimDetails)
-						{
-							// This frame is redundant with the one in AdvanceSolver, but if we don't do this, subsequent particle traces and steps will appear as the last steps of the current frame we rewind from
-							// and CVD will not correctly advance the server timeline to the frame we are landing on, making it harder to compare the target set locally with server state at the same frame
-							CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
-							CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind To Frame"));
-							MRewindData->TraceParticlesModifiedDuringRewind();
-						}
+#if DEBUG_REWIND_DATA
+						UE_LOG(LogChaos, Warning, TEXT("CLIENT | PT | ConditionalApplyRewind_Internal | PERFORMING RESIMULATION | Resim From Frame = %d | Num Steps = %d | To Current Frame: %d"), ResimStep, NumResimSteps, CurrentFrame);
 #endif
 
-						// Do rollback as necessary
-						for (int32 Step = ResimStep; Step <= LastStep; ++Step)
+						SetIsResimming(true);
+						CurrentFrame = ResimStep;
+
+						FPushPhysicsData* ConsumerData = MarshallingManager.GetConsumerData_Internal();
+						TArray<FPushPhysicsData*> RecordedPushData = MarshallingManager.StealHistory_Internal(NumResimSteps);
+						bool bFirst = true;
+
+						FResimDebugInfo DebugInfo;
+						FDurationTimer ResimTimer(DebugInfo.ResimTime);
 						{
+							QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
+
 #if WITH_CHAOS_VISUAL_DEBUGGER
-							if (!bFirst && bIsTracingResimDetails)
+							bool bIsTracingResimDetails = (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled());
+							if (bIsTracingResimDetails)
 							{
+								// This frame is redundant with the one in AdvanceSolver, but if we don't do this, subsequent particle traces and steps will appear as the last steps of the current frame we rewind from
+								// and CVD will not correctly advance the server timeline to the frame we are landing on, making it harder to compare the target set locally with server state at the same frame
 								CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
-								CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
-								CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
+								CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind To Frame"));
+								MRewindData->TraceParticlesModifiedDuringRewind();
 							}
 #endif
 
-							if ((LastStep - Step) < RecordedPushData.Num())
+							// Do rollback as necessary
+							for (int32 Step = ResimStep; Step <= LastStep; ++Step)
 							{
-								if (!bFirst && !bUseCollisionResimCache)
-								{
-									MRewindData->StepNonResimParticles(Step);
-								}
-
-								if (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst)
-								{
-									// Update all the particles having received a target from the server
-									MRewindData->ApplyTargets(Step, bFirst);
-								}
-
-								FPushPhysicsData* PushData = RecordedPushData[LastStep - Step];	//push data is sorted as latest first
-								if (bFirst)
-								{
-									SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
-									MTime = PushData->StartTime;	//not sure if sub-steps have proper StartTime so just do this once and let solver evolve remaining time
-
-									GetEvolution()->ResetCollisions();
-								}
-
-								GetEvolution()->SetReset(bFirst);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-								if (bEnableNetworkPredictionDebug)
-								{
-									UE_LOGF(LogChaos, Log, "		-> Re-simulating Frame = %d ", Step);
-									for (auto& Handle : GetParticles().GetNonDisabledDynamicView())
-									{
-										if (GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle()))
-										{
-											if (!Handle.IsSleeping())
-											{
-												UE_LOGF(LogChaos, Log, "Particle Dynamic At Position = %ls | Velocity = %ls | Quaternion = %ls | Omega = %ls | Resim Frame = %d | Sync State = %d | Needs Resim = %d | Unique Idx = %d",
-													*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString(),
-													GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->GetResimFrame(), (uint8)Handle.SyncState(),
-													GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->NeedsResim(), Handle.UniqueIdx().Idx);
-											}
-											else
-											{
-												UE_LOGF(LogChaos, Log, "Particle Sleeping At Position = %ls | Velocity = %ls | Quaternion = %ls | Omega = %ls | Resim Frame = %d | Sync State = %d | Needs Resim = %d | Unique Idx = %d",
-													*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString(),
-													GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->GetResimFrame(), (uint8)Handle.SyncState(),
-													GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->NeedsResim(), Handle.UniqueIdx().Idx);
-											}
-										}
-									}
-								}
-#endif
 #if WITH_CHAOS_VISUAL_DEBUGGER
-								if (bFirst && bIsTracingResimDetails)
+								if (!bFirst && bIsTracingResimDetails)
 								{
-									CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
 									CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
 									CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
 									CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
 								}
 #endif
 
+								if ((LastStep - Step) < RecordedPushData.Num())
 								{
-									QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PreResimStep_Internal);
-									MRewindCallback->PreResimStep_Internal(Step, bFirst);
-								}
+									if (!bFirst && !bUseCollisionResimCache)
+									{
+										MRewindData->StepNonResimParticles(Step);
+									}
+
+									if (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst)
+									{
+										// Update all the particles having received a target from the server
+										MRewindData->ApplyTargets(Step, bFirst);
+									}
+
+									FPushPhysicsData* PushData = RecordedPushData[LastStep - Step];	//push data is sorted as latest first
+									if (bFirst)
+									{
+										SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
+										MTime = PushData->StartTime;	//not sure if sub-steps have proper StartTime so just do this once and let solver evolve remaining time
+
+										GetEvolution()->ResetCollisions();
+									}
+
+									GetEvolution()->SetReset(bFirst);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+									if (bEnableNetworkPredictionDebug)
+									{
+										UE_LOG(LogChaos, Log, TEXT("		-> Re-simulating Frame = %d "), Step);
+										for (auto& Handle : GetParticles().GetNonDisabledDynamicView())
+										{
+											if (GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle()))
+											{
+												if (!Handle.IsSleeping())
+												{
+													UE_LOG(LogChaos, Log, TEXT("Particle Dynamic At Position = %s | Velocity = %s | Quaternion = %s | Omega = %s | Resim Frame = %d | Sync State = %d | Needs Resim = %d | Unique Idx = %d"),
+														*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString(),
+														GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->GetResimFrame(), (uint8)Handle.SyncState(),
+														GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->NeedsResim(), Handle.UniqueIdx().Idx);
+												}
+												else
+												{
+													UE_LOG(LogChaos, Log, TEXT("Particle Sleeping At Position = %s | Velocity = %s | Quaternion = %s | Omega = %s | Resim Frame = %d | Sync State = %d | Needs Resim = %d | Unique Idx = %d"),
+														*Handle.GetX().ToString(), *Handle.GetV().ToString(), *Handle.GetR().ToString(), *Handle.GetW().ToString(),
+														GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->GetResimFrame(), (uint8)Handle.SyncState(),
+														GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle())->NeedsResim(), Handle.UniqueIdx().Idx);
+												}
+											}
+										}
+									}
+#endif
+#if WITH_CHAOS_VISUAL_DEBUGGER
+									if (bFirst && bIsTracingResimDetails)
+									{
+										CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
+										CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+										CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
+										CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
+									}
+#endif
+
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PreResimStep_Internal);
+										MRewindCallback->PreResimStep_Internal(Step, bFirst);
+									}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-								if (bIsTracingResimDetails)
-								{
-									CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
-								}
+									if (bIsTracingResimDetails)
+									{
+										CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
+									}
 #endif
-								// Run the advance but omit the game thread callbacks as we're executing during the physics tick
-								FSolverTasksPTOnly ImmediateTask(*this, PushData);
-								//ensure(bSolverHasFrozenGameThreadCallbacks == false);	//We don't support this for resim as it's very expensive and difficult to schedule
-								ImmediateTask.AdvanceSolver();
-								{
-									QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PostResimStep_Internal);
-									MRewindCallback->PostResimStep_Internal(Step);
-								}
+									// Run the advance but omit the game thread callbacks as we're executing during the physics tick
+									FSolverTasksPTOnly ImmediateTask(*this, PushData);
+									//ensure(bSolverHasFrozenGameThreadCallbacks == false);	//We don't support this for resim as it's very expensive and difficult to schedule
+									ImmediateTask.AdvanceSolver();
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PostResimStep_Internal);
+										MRewindCallback->PostResimStep_Internal(Step);
+									}
 
-								bFirst = false;
+									bFirst = false;
+								}
 							}
 						}
+
+						// Clean up after resim. This is where particles are unfrozen if they were frozen due to bubble resim.
+						MRewindData->EndResim();
+
+						MarshallingManager.SetConsumerData_Internal(ConsumerData);
+						GetEvolution()->GetIslandManager().ResetParticleResimFrame();
+
+						SetIsResimming(false);
+						GetEvolution()->SetReset(false);
+
+						ResimTimer.Stop();
+						MRewindCallback->SetResimDebugInfo_Internal(DebugInfo);
 					}
-
-					// Clean up after resim. This is where particles are unfrozen if they were frozen due to bubble resim.
-					MRewindData->EndResim();
-
-					MarshallingManager.SetConsumerData_Internal(ConsumerData);
-					GetEvolution()->GetIslandManager().ResetParticleResimFrame();
-
-					SetIsResimming(false);
-					GetEvolution()->SetReset(false);
-
-					ResimTimer.Stop();
-					MRewindCallback->SetResimDebugInfo_Internal(DebugInfo);
 				}
 #if DEBUG_REWIND_DATA
-				else
+				else // !CanRewindToFrame
 				{
-					UE_LOGF(LogChaos, Log, "CLIENT | PT | ConditionalApplyRewind_Internal | Resimulation failed, FRewindData::CanRewindToFrame returned false | Current Frame = %d | Num Steps = %d | Resim Frame = %d | Last Frame = %d | Rewind History Size = %d", CurrentFrame, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
+					UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | ConditionalApplyRewind_Internal | Resimulation failed, FRewindData::CanRewindToFrame returned false | Current Frame = %d | Num Steps = %d | Resim Frame = %d | Last Frame = %d | Rewind History Size = %d"), CurrentFrame, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
 				}
 #endif
 			}
-#if DEBUG_REWIND_DATA
-			else
-			{
-				UE_LOGF(LogChaos, Log, "CLIENT | PT | ConditionalApplyRewind_Internal | Resimulation failed, invalid rewind frame data | Current Frame = %d | Num Steps = %d | Resim Frame = %d | Last Frame = %d | Rewind History Size = %d", CurrentFrame, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
-			}
-#endif
-			// Clear the ResimFrame no matter if resimulation succeeded or failed (if it failed it's not going to succeed next frame either based on the same ResimFrame)
-			MRewindData->SetResimFrame(INDEX_NONE);
 		}
 	}
 
@@ -2687,7 +2736,8 @@ namespace Chaos
 	{
 		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
 
-		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
+		const bool bRunMultithreading = ShouldExecuteTasks(GetParticles().GetDirtyParticlesView().Num()) && !CVars::bSingleThreadPullData;
+		if (bRunMultithreading)
 		{
 			using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
 			using THandle = typename TSOA::THandleType;
@@ -2762,6 +2812,7 @@ namespace Chaos
 				{
 					PullData->DirtyGeometryCollections.AddDefaulted();
 					ActiveGC[Idx]->BufferPhysicsResults_Internal(this, PullData->DirtyGeometryCollections.Last());
+					ActiveGC[Idx]->FlushDirtyParticles(*this);
 				}
 			}
 			{
@@ -2804,9 +2855,13 @@ namespace Chaos
 			RewindData->BufferPhysicsResults(PullData->DirtyRigidErrors);
 		}
 
-		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
+		if (bRunMultithreading)
 		{
 			TaskDispatcher->WaitTaskEndBufferResults();
+			for (int32 Idx = 0; Idx < TaskDispatcher->GetActiveGC().Num(); ++Idx)
+			{
+				TaskDispatcher->GetActiveGC()[Idx]->FlushDirtyParticles(*this);
+			}
 		}
 
 		// Now that results have been buffered we have completed a solve step so we can broadcast that event

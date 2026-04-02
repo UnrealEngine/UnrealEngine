@@ -276,7 +276,7 @@ void PurgeLegacyBlueprints(UObject* InObject, UPackage* Package)
 			FName NewName = MakeUniqueObjectName(TransientPackage, UBlueprint::StaticClass(), *FString::Printf(TEXT("DEAD_SPAWNABLE_BLUEPRINT_%s"), *BP->GetName()));
 			BP->Rename(*NewName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DoNotDirty);
 
-			UE_LOGF(LogLevelSequence, Log, "Discarding blueprint '%ls' from package '%ls'.", *OldName, *Package->GetName());
+			UE_LOG(LogLevelSequence, Log, TEXT("Discarding blueprint '%s' from package '%s'."), *OldName, *Package->GetName());
 		}
 
 		if (BP->GeneratedClass)
@@ -305,11 +305,11 @@ void PurgeLegacyBlueprints(UObject* InObject, UPackage* Package)
 				UObjectRedirector* Redirector = NewObject<UObjectRedirector>(OldOuter, OldName);
 				Redirector->DestinationObject = SuperClass;
 
-				UE_LOGF(LogLevelSequence, Log, "Discarding generated class '%ls' from package '%ls'. Replacing with redirector to '%ls'", *OldName.ToString(), *Package->GetName(), *SuperClass->GetName());
+				UE_LOG(LogLevelSequence, Log, TEXT("Discarding generated class '%s' from package '%s'. Replacing with redirector to '%s'"), *OldName.ToString(), *Package->GetName(), *SuperClass->GetName());
 			}
 			else
 			{
-				UE_LOGF(LogLevelSequence, Log, "Discarding generated class '%ls' from package '%ls'. Unable to create redirector due to no super class.", *OldName.ToString(), *Package->GetName());
+				UE_LOG(LogLevelSequence, Log, TEXT("Discarding generated class '%s' from package '%s'. Unable to create redirector due to no super class."), *OldName.ToString(), *Package->GetName());
 			}
 		}
 	}
@@ -420,7 +420,7 @@ void ULevelSequence::PostLoad()
 			if (!Spawnable.GetObjectTemplate())
 			{
 				InvalidSpawnables.Add(Spawnable.GetGuid());
-				UE_LOGF(LogLevelSequence, Warning, "Spawnable '%ls' with ID '%ls' does not have a valid object template", *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
+				UE_LOG(LogLevelSequence, Warning, TEXT("Spawnable '%s' with ID '%s' does not have a valid object template"), *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
 			}
 		}
 	}
@@ -536,7 +536,7 @@ bool ULevelSequence::ConvertOldSpawnables()
 
 		if (!CustomBindingType)
 		{
-			UE_LOGF(LogLevelSequence, Warning, "Could not upgrade Spawnable '%ls' with ID '%ls'", *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
+			UE_LOG(LogLevelSequence, Warning, TEXT("Could not upgrade Spawnable '%s' with ID '%s'"), *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
 			break;
 		}
 
@@ -544,7 +544,7 @@ bool ULevelSequence::ConvertOldSpawnables()
 
 		if (!NewCustomBinding)
 		{
-			UE_LOGF(LogLevelSequence, Warning, "Could not upgrade Spawnable '%ls' with ID '%ls'", *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
+			UE_LOG(LogLevelSequence, Warning, TEXT("Could not upgrade Spawnable '%s' with ID '%s'"), *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
 			break;
 		}
 
@@ -889,7 +889,7 @@ FGuid ULevelSequence::FindOrAddBinding(UObject* InObject)
 
 	if (ParentObject && !ParentGuid.IsValid())
 	{
-		UE_LOGF(LogLevelSequence, Error, "Unable to possess object '%ls' because it's parent could not be bound.", *InObject->GetName());
+		UE_LOG(LogLevelSequence, Error, TEXT("Unable to possess object '%s' because it's parent could not be bound."), *InObject->GetName());
 		return FGuid();
 	}
 

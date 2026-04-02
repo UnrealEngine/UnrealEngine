@@ -197,7 +197,7 @@ private:
 						ReadOffset += PayloadNumUints + 2;
 					}
 
-					UE_LOGF(LogGPUMessaging, Log, "%ls", *LogMessage);
+					UE_LOG(LogGPUMessaging, Log, TEXT("%s"), *LogMessage);
 				}
 
 				int32 ReadOffset;

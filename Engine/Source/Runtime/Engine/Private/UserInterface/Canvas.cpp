@@ -1308,7 +1308,7 @@ void UCanvas::WrapString( FCanvasWordWrapper& Wrapper, FTextSizingParameters& Pa
 	}
 	else
 	{
-		UE_LOGF(LogCanvas, Warning, "UCanvas::WrapString() called with a NULL Font!");
+		UE_LOG(LogCanvas, Warning, TEXT("UCanvas::WrapString() called with a NULL Font!"));
 	}
 }
 
@@ -1713,7 +1713,7 @@ int32 UCanvas::WrappedPrint(bool Draw, float X, float Y, int32& out_XL, int32& o
 	}
 	if (Font == NULL)
 	{
-		UE_LOGF(LogCanvas, Warning, "UCanvas::WrappedPrint() called with a NULL Font!");
+		UE_LOG(LogCanvas, Warning, TEXT("UCanvas::WrappedPrint() called with a NULL Font!"));
 		return 0;
 	}
 
@@ -1804,7 +1804,7 @@ void UCanvas::StrLen(const UFont* InFont, FStringView InText, float& XL, float& 
 {
 	if (InFont == NULL)
 	{
-		UE_LOGF(LogScript, Warning, "No Font");
+		UE_LOG(LogScript, Warning, TEXT("No Font"));
 	}
 	else
 	{
@@ -1855,7 +1855,7 @@ void UCanvas::TextSize(const UFont* InFont, FStringView InText, float& XL, float
 
 	if (!InFont)
 	{
-		UE_LOGF(LogCanvas, Log,  "TextSize: No font" ); 
+		UE_LOG(LogCanvas, Log,  TEXT("TextSize: No font") ); 
 		return;
 	}
 

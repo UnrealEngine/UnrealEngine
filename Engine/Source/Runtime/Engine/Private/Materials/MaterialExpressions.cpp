@@ -7322,7 +7322,7 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 	
 	if (!bIsLayerGraphBuilt && bReportErrors)
 	{
-		UE_LOGF(LogMaterial, Warning, "Failed to build layer graph for %ls.", Material ? *(Material->GetName()) : TEXT("Unknown"));
+		UE_LOG(LogMaterial, Warning, TEXT("Failed to build layer graph for %s."), Material ? *(Material->GetName()) : TEXT("Unknown"));
 	}
 }
 
@@ -7351,7 +7351,7 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 	}
 	else
 	{
-		UE_LOGF(LogMaterial, Warning, "%ls", ErrorMsg);
+		UE_LOG(LogMaterial, Warning, TEXT("%s"), ErrorMsg);
 	}
 }
 
@@ -10120,7 +10120,7 @@ void UMaterialExpressionParticlePositionWS::GetCaption(TArray<FString>& OutCapti
 
 		default:
 		{
-			UE_LOGF(LogMaterial, Fatal, "Unknown position origin type");
+			UE_LOG(LogMaterial, Fatal, TEXT("Unknown position origin type"));
 			break;
 		}
 	}
@@ -11798,7 +11798,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 	
 	if (Material && Material->GetExpressionCollection().Expressions.Remove(nullptr))
 	{
-		UE_LOGF(LogMaterial, Warning, "Null expressions detected in material expressions list after execution of UMaterialExpressionPinBase::PostEditChangeProperty.");
+		UE_LOG(LogMaterial, Warning, TEXT("Null expressions detected in material expressions list after execution of UMaterialExpressionPinBase::PostEditChangeProperty."));
 	}
 }
 
@@ -11981,13 +11981,13 @@ int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, 
 	// if we can't throw the error below, attempt to thwart the error by using the default font
 	if( !Font )
 	{
-		UE_LOGF(LogMaterial, Log, "Using default font instead of real font!");
+		UE_LOG(LogMaterial, Log, TEXT("Using default font instead of real font!"));
 		Font = GEngine->GetMediumFont();
 		FontTexturePage = 0;
 	}
 	else if( !Font->Textures.IsValidIndex(FontTexturePage) )
 	{
-		UE_LOGF(LogMaterial, Log, "Invalid font page %d. Max allowed is %d",FontTexturePage,Font->Textures.Num());
+		UE_LOG(LogMaterial, Log, TEXT("Invalid font page %d. Max allowed is %d"),FontTexturePage,Font->Textures.Num());
 		FontTexturePage = 0;
 	}
 #endif
@@ -12026,7 +12026,7 @@ TTuple<bool, UTexture*, EMaterialSamplerType, FString> UMaterialExpressionFontSa
 	UTexture* Texture = Font->Textures[FontTexturePage];
 	if (!Texture)
 	{
-		UE_LOGF(LogMaterial, Log, "Invalid font texture. Using default texture");
+		UE_LOG(LogMaterial, Log, TEXT("Invalid font texture. Using default texture"));
 		Texture = GEngine->DefaultTexture;
 	}
 	check(Texture);
@@ -12298,7 +12298,7 @@ void UMaterialExpressionWorldPosition::GetCaption(TArray<FString>& OutCaptions) 
 
 	default:
 		{
-			UE_LOGF(LogMaterial, Fatal, "Unknown world position shader offset type");
+			UE_LOG(LogMaterial, Fatal, TEXT("Unknown world position shader offset type"));
 			break;
 		}
 	}
@@ -12333,7 +12333,7 @@ void UMaterialExpressionObjectPositionWS::GetCaption(TArray<FString>& OutCaption
 
 		default:
 		{
-			UE_LOGF(LogMaterial, Fatal, "Unknown position origin type");
+			UE_LOG(LogMaterial, Fatal, TEXT("Unknown position origin type"));
 			break;
 		}
 	}
@@ -12678,7 +12678,7 @@ void UMaterialExpressionActorPositionWS::GetCaption(TArray<FString>& OutCaptions
 
 		default:
 		{
-			UE_LOGF(LogMaterial, Fatal, "Unknown position origin type");
+			UE_LOG(LogMaterial, Fatal, TEXT("Unknown position origin type"));
 			break;
 		}
 	}
@@ -13149,7 +13149,7 @@ void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
 	{
 		Desc += TEXT("\n*** Original source before expression upgrade ***\n");
 		Desc += PreFixUp;
-		UE_LOGF(LogMaterial, Log, "Uniform references updated for custom material expression %ls.", *Description);
+		UE_LOG(LogMaterial, Log, TEXT("Uniform references updated for custom material expression %s."), *Description);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
@@ -13690,8 +13690,9 @@ void UMaterialFunctionEditorOnlyData::PreSave(FObjectPreSaveContext ObjectSaveCo
 	// If the collection of expressions got some null expressions remove them now, but warn the user about it.
 	if (ExpressionCollection.Expressions.Remove(nullptr))
 	{
-		UE_LOGF(LogMaterial, Warning, "Material Function %ls editor only data contained null expression and some expressions may be missing. "
-			"Please close and reopen this Material Function and verify it is still valid.",
+		UE_LOG(LogMaterial, Warning, TEXT(
+			"Material Function %s editor only data contained null expression and some expressions may be missing. "
+			"Please close and reopen this Material Function and verify it is still valid."),
 			*GetFullName());
 	}
 #endif
@@ -13829,8 +13830,9 @@ void UMaterialFunction::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	#if WITH_EDITORONLY_DATA
 	if (DependentFunctionExpressionCandidates.Remove(nullptr))
 	{
-		UE_LOGF(LogMaterial, Warning, "Material Function %ls contained some null dependent function expression calls. "
-			"Please close and reopen this Material Function and verify it is still valid.",
+		UE_LOG(LogMaterial, Warning, TEXT(
+			"Material Function %s contained some null dependent function expression calls. "
+			"Please close and reopen this Material Function and verify it is still valid."),
 			   *GetFullName());
 	}
 	#endif
@@ -13969,10 +13971,12 @@ void UMaterialFunction::PostLoad()
 			StateId.C ^= NotAllExpressionsLoadedCorrectlyToken.C;
 			StateId.D ^= NotAllExpressionsLoadedCorrectlyToken.D;
 
-			UE_LOGF(LogMaterial, Log, "Some expression in Material Function %ls failed to load correctly. "
+			UE_LOG(LogMaterial, Log, TEXT(
+				"Some expression in Material Function %s failed to load correctly. "
 				"This will cause any material using this MF to fail translation. "
 				"Please check open affected Material Function, make sure its expression graph is valid and resave it. "
-				"Material Function's GUID was changed to %ls.", *GetFullName(), *StateId.ToString());
+				"Material Function's GUID was changed to %s."
+			), *GetFullName(), *StateId.ToString());
 		}
 	}
 
@@ -14567,7 +14571,7 @@ void UMaterialFunctionMaterialLayerBlend::PostLoad()
 
 		if (!TopAssigned || !BottomAssigned)
 		{
-			UE_LOGF(LogMaterial, Warning, "Legacy Material Layer Blend Function \"%ls\" has renamed Top and Bottom input nodes. Please manually set BlendInputRelevance on these nodes to their relative type.", *GetFullName());
+			UE_LOG(LogMaterial, Warning, TEXT("Legacy Material Layer Blend Function \"%s\" has renamed Top and Bottom input nodes. Please manually set BlendInputRelevance on these nodes to their relative type."), *GetFullName());
 		}
 	}
 #endif
@@ -14808,7 +14812,7 @@ void UMaterialFunctionInstance::Serialize(FArchive& Ar)
 	{
 		if (!StateId.IsValid())
 		{
-			UE_LOGF(LogMaterial, Warning, "%ls was saved without a valid StateId (old asset?). This will cause all materials using it to recompile their shaders on each load - please resave to fix.", *GetName());
+			UE_LOG(LogMaterial, Warning, TEXT("%s was saved without a valid StateId (old asset?). This will cause all materials using it to recompile their shaders on each load - please resave to fix."), *GetName());
 			StateId = OldStateId;
 		}
 	}
@@ -18697,7 +18701,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 			// Unbound inputs is supported, albeit a waste
 			if (!Attribute.Input.GetTracedInput().Expression)
 			{
-				UE_LOGF(LogMaterial, Warning, "Material Cache expression with unbound inputs in '%ls', consider a minimal tag.", Material ? *(Material->GetName()) : TEXT("Unknown"));
+				UE_LOG(LogMaterial, Warning, TEXT("Material Cache expression with unbound inputs in '%s', consider a minimal tag."), Material ? *(Material->GetName()) : TEXT("Unknown"));
 				continue;
 			}
 			

@@ -117,11 +117,11 @@ void ExpandWildcards(TArray<FString>& Parts)
 				IFileManager::Get().FindFilesRecursive(ExpandedFiles, *CleanPath, *CleanFilename, true, false, false);
 			}
 			
-			UE_CLOGF(!ExpandedFiles.Num(), LogShaderPipelineCacheTools, Log, "Expanding %ls....did not match anything.", *OldPart);
-			UE_CLOGF(ExpandedFiles.Num(), LogShaderPipelineCacheTools, Log, "Expanding matched %4d files: %ls", ExpandedFiles.Num(), *OldPart);
+			UE_CLOG(!ExpandedFiles.Num(), LogShaderPipelineCacheTools, Log, TEXT("Expanding %s....did not match anything."), *OldPart);
+			UE_CLOG(ExpandedFiles.Num(), LogShaderPipelineCacheTools, Log, TEXT("Expanding matched %4d files: %s"), ExpandedFiles.Num(), *OldPart);
 			for (const FString& Item : ExpandedFiles)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Log, "                             : %ls", *Item);
+				UE_LOG(LogShaderPipelineCacheTools, Log, TEXT("                             : %s"), *Item);
 				NewParts.Add(Item);
 			}
 		}
@@ -135,16 +135,16 @@ void ExpandWildcards(TArray<FString>& Parts)
 
 static void LoadStableShaderKeys(TArray<FStableShaderKeyAndValue>& StableArray, const FStringView& FileName)
 {
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loading %.*ls...", FileName.Len(), FileName.GetData());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %.*s..."), FileName.Len(), FileName.GetData());
 
 	const int32 StableArrayOffset = StableArray.Num();
 
 	if (!UE::PipelineCacheUtilities::LoadStableKeysFile(FileName, StableArray))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Could not load stable shader keys from %.*ls.", FileName.Len(), FileName.GetData());
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Could not load stable shader keys from %.*s."), FileName.Len(), FileName.GetData());
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d shader info lines from %.*ls.", (StableArray.Num() - StableArrayOffset), FileName.Len(), FileName.GetData());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d shader info lines from %.*s."), (StableArray.Num() - StableArrayOffset), FileName.Len(), FileName.GetData());
 }
 
 static void LoadStableShaderKeysMultiple(FStableShaderSet& StableMap, TArrayView<const FStringView> FileNames)
@@ -205,7 +205,7 @@ static bool LoadAndDecompressStableCSV(const FString& Filename, TArray<FString>&
 					bResult = FCompression::UncompressMemory(NAME_Zlib, UncompressedData.GetData(), UncompressedSize, CompressedData.GetData(), CompressedSize);
 					if (!bResult)
 					{
-						UE_LOGF(LogShaderPipelineCacheTools, Display, "Failed to decompress file %ls", *Filename);
+						UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Failed to decompress file %s"), *Filename);
 					}
 
 					FMemoryReader MemArchive(UncompressedData);
@@ -219,19 +219,19 @@ static bool LoadAndDecompressStableCSV(const FString& Filename, TArray<FString>&
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Warning, "File %ls is too old (version %d, we need at least %d), rejecting.", *Filename, CompressedVersion, STABLE_COMPRESSED_VER);			
+				UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("File %s is too old (version %d, we need at least %d), rejecting."), *Filename, CompressedVersion, STABLE_COMPRESSED_VER);			
 			}
 		}
 		else
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Corrupted file %ls", *Filename);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Corrupted file %s"), *Filename);
 		}
 
 		delete Ar;
 	}
 	else
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Failed to open file %ls", *Filename);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Failed to open file %s"), *Filename);
 	}
 
 	return bResult;
@@ -257,7 +257,7 @@ static bool LoadStableCSV(const FString& Filename, TArray<FString>& OutputLines)
 	}
 	else
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "Uncompressed CSV files are no longer supported, rejecting %ls.", *Filename);
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Uncompressed CSV files are no longer supported, rejecting %s."), *Filename);
 	}
 
 	return bResult;
@@ -267,7 +267,7 @@ static int64 SaveStableCSV(const FString& Filename, const FSCDataChunk* DataChun
 {
 	if (Filename.EndsWith(STABLE_CSV_COMPRESSED_EXT))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Compressing output, %d chunks", NumChunks);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Compressing output, %d chunks"), NumChunks);
 
 		struct FSCCompressedChunk
 		{
@@ -288,17 +288,17 @@ static int64 SaveStableCSV(const FString& Filename, const FSCDataChunk* DataChun
 			const FSCDataChunk& Chunk = DataChunks[Index];
 			CompressedChunks.Add(FSCCompressedChunk(Chunk.UncomressedOutputLines.Num()));
 
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Compressing chunk %d, size = %.1fKB", Index, Chunk.UncomressedOutputLines.Num() / 1024.f);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Compressing chunk %d, size = %.1fKB"), Index, Chunk.UncomressedOutputLines.Num() / 1024.f);
 			if (FCompression::CompressMemory(NAME_Zlib, CompressedChunks[Index].CompressedData.GetData(), CompressedChunks[Index].CompressedSize, Chunk.UncomressedOutputLines.GetData(), Chunk.UncomressedOutputLines.Num()) == false)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Failed to compress chunk %d (%.1f KB)", Index, Chunk.UncomressedOutputLines.Num() / 1024.f);
+				UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Failed to compress chunk %d (%.1f KB)"), Index, Chunk.UncomressedOutputLines.Num() / 1024.f);
 			}
 		}
 
 		FArchive* Ar = IFileManager::Get().CreateFileWriter(*Filename);
 		if (!Ar)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Failed to open %ls", *Filename);
+			UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Failed to open %s"), *Filename);
 			return -1;
 		}
 
@@ -320,13 +320,13 @@ static int64 SaveStableCSV(const FString& Filename, const FSCDataChunk* DataChun
 	}
 	else
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "SaveStableCSV does not support saving uncompressed files.");
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("SaveStableCSV does not support saving uncompressed files."));
 	}
 
 	int64 Size = IFileManager::Get().FileSize(*Filename);
 	if (Size < 1)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Failed to write %ls", *Filename);
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Failed to write %s"), *Filename);
 	}
 
 	return Size;
@@ -336,19 +336,19 @@ static void PrintShaders(const TMap<FShaderHash, TArray<FString>>& InverseMap, c
 {
 	if (Shader == FShaderHash())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    null");
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    null"));
 		return;
 	}
 	const TArray<FString>* Out = InverseMap.Find(Shader);
 	if (!Out)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    No shaders found with hash %ls", *Shader.ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    No shaders found with hash %s"), *Shader.ToString());
 		return;
 	}
 
 	for (const FString& Item : *Out)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *Item);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Item);
 	}
 }
 
@@ -392,7 +392,7 @@ bool CheckPSOStringInveribility(const FPipelineCacheFileFormatPSO& Item)
 		return false;
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Verbose, "CheckPSOStringInveribility: %ls", *StringRep);
+	UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("CheckPSOStringInveribility: %s"), *StringRep);
 
 	return (DupItem == TempItem) && (GetTypeHash(DupItem) == GetTypeHash(TempItem));
 }
@@ -420,52 +420,52 @@ int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 
 	TSet<FPipelineCacheFileFormatPSO> PSOs;
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loading %ls....", *Token);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %s...."), *Token);
 	if (!FPipelineFileCacheManager::LoadPipelineFileCacheInto(Token, PSOs))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Could not load %ls or it was empty.", *Token);
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Could not load %s or it was empty."), *Token);
 		return 1;
 	}
 
 	int32 Count = 0;
 	for (FPipelineCacheFileFormatPSO& Item : PSOs)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "--- Entry %d --------------------------------", Count);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("--- Entry %d --------------------------------"), Count);
 		FString ReadablePSODesc = Item.ToStringReadable();
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "%ls", *ReadablePSODesc);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *ReadablePSODesc);
 
 		if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 		{
 			check(!(Item.ComputeDesc.ComputeShader == FShaderHash()));
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "%ls", *Item.ComputeDesc.ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *Item.ComputeDesc.ToString());
 		}
 		else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 		{
 			check(Item.GraphicsDesc.VertexShader != FShaderHash() || Item.GraphicsDesc.MeshShader != FShaderHash());
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "%ls", *Item.GraphicsDesc.ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *Item.GraphicsDesc.ToString());
 
 			if (InverseMap.Num())
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "VertexShader");
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("VertexShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.VertexShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "FragmentShader");
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("FragmentShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.FragmentShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "GeometryShader");
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("GeometryShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.GeometryShader);
 			}
 		}
 		else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "%ls", *Item.RayTracingDesc.ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *Item.RayTracingDesc.ToString());
 		}
 		else
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.Type));
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.Type));
 		}
 		++Count;
 	}
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "%ls", *FPipelineCacheFileFormatPSO::GraphicsDescriptor::HeaderLine());
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Total PSOs logged: %d", PSOs.Num());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *FPipelineCacheFileFormatPSO::GraphicsDescriptor::HeaderLine());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Total PSOs logged: %d"), PSOs.Num());
 
 	for (const FPipelineCacheFileFormatPSO& Item : PSOs)
 	{
@@ -477,22 +477,22 @@ int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 
 static void PrintShaders(const TMap<FShaderHash, TArray<int32>>& InverseMap, TArray<FStableShaderKeyAndValue>& StableArray, const FShaderHash& Shader, const TCHAR *Label)
 {
-	UE_LOGF(LogShaderPipelineCacheTools, Display, " -- %ls", Label);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT(" -- %s"), Label);
 
 	if (Shader == FShaderHash())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    null");
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    null"));
 		return;
 	}
 	const TArray<int32>* Out = InverseMap.Find(Shader);
 	if (!Out)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    No shaders found with hash %ls", *Shader.ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    No shaders found with hash %s"), *Shader.ToString());
 		return;
 	}
 	for (const int32& Item : *Out)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *StableArray[Item].ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *StableArray[Item].ToString());
 	}
 }
 
@@ -505,8 +505,8 @@ static bool GetStableShaders(const TMap<FShaderHash, TArray<int32>>& InverseMap,
 	const TArray<int32>* Out = InverseMap.Find(Shader);
 	if (!Out)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "No shaders found with hash %ls", *Shader.ToString());
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "If you can find the old %ls file for this build, adding it will allow these PSOs to be usable.", ShaderStableKeysFileExt);
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("No shaders found with hash %s"), *Shader.ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("If you can find the old %s file for this build, adding it will allow these PSOs to be usable."), ShaderStableKeysFileExt);
 		bOutAnyActiveButMissing = true;
 		return false;
 	}
@@ -515,8 +515,8 @@ static bool GetStableShaders(const TMap<FShaderHash, TArray<int32>>& InverseMap,
 	{
 		if (StableShaders.Contains(Item))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Duplicate stable shader. This is bad because it means our stable key is not exhaustive.");
-			UE_LOGF(LogShaderPipelineCacheTools, Error, " %ls", *StableArray[Item].ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Duplicate stable shader. This is bad because it means our stable key is not exhaustive."));
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT(" %s"), *StableArray[Item].ToString());
 			continue;
 		}
 		StableShaders.Add(Item);
@@ -673,7 +673,7 @@ int32 DumpStableKeysFile(const FString& Token, const TMap<FString, FString>& Par
 
 	FStableShaderSet StableMap;
 	LoadStableShaderKeysMultiple(StableMap, MakeArrayView(&File, 1));
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *FStableShaderKeyAndValue::HeaderLine());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *FStableShaderKeyAndValue::HeaderLine());
 	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
 		if (!OutputHashesToSearch.IsEmpty() && !OutputHashesToSearch.Contains(ShaderKeyPtr->OutputHash.ToString().ToLower()))
@@ -690,7 +690,7 @@ int32 DumpStableKeysFile(const FString& Token, const TMap<FString, FString>& Par
 			}
 		}
 
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *ShaderKeyPtr->ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *ShaderKeyPtr->ToString());
 	}
 	return 0;
 }
@@ -700,7 +700,7 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*UshaderbytecodeName));
 	if (!FileReader)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Cannot open ushaderbytecode file at %ls", *UshaderbytecodeName);
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Cannot open ushaderbytecode file at %s"), *UshaderbytecodeName);
 		return 1;
 	}
 
@@ -709,7 +709,7 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 	FileReader->Serialize(Data.GetData(), Data.Num());
 	if (FileReader->IsError())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Error reading ushaderbytecode file at %ls", *UshaderbytecodeName);
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Error reading ushaderbytecode file at %s"), *UshaderbytecodeName);
 		return 1;
 	}
 
@@ -717,24 +717,24 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 	uint32 Version;
 	LibraryAr << Version;
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Reading ushaderbytecode file of version %d", Version);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Reading ushaderbytecode file of version %d"), Version);
 
 	FSerializedShaderArchive SerializedShaders;
 	LibraryAr << SerializedShaders;
 	int64 OffsetToShaderCode = LibraryAr.Tell();
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Number of shaders %d", SerializedShaders.GetNumShaders());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Number of shaders %d"), SerializedShaders.GetNumShaders());
 
 	FShaderHash HashToLookFor;
 	HashToLookFor.FromString(ShaderHash);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Looking for shader hash %ls", *HashToLookFor.ToString());	// print so we know the conversion was successful
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Looking for shader hash %s"), *HashToLookFor.ToString());	// print so we know the conversion was successful
 
 	bool bHaveAtLeastOneMatch = false;
 	for (int IdxShader = 0, NumShaders = SerializedShaders.GetNumShaders(); IdxShader < NumShaders; ++IdxShader)
 	{
 		if (SerializedShaders.ShaderHashes[IdxShader] == HashToLookFor)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Shader %d matches hash %ls", IdxShader, *SerializedShaders.ShaderHashes[IdxShader].ToString());	// print so we know the conversion was successful
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Shader %d matches hash %s"), IdxShader, *SerializedShaders.ShaderHashes[IdxShader].ToString());	// print so we know the conversion was successful
 			bHaveAtLeastOneMatch = true;
 			const FShaderCodeEntry& Entry = SerializedShaders.ShaderEntries[IdxShader];
 
@@ -742,7 +742,7 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 			FString SavePath = FPaths::ProjectSavedDir() / TEXT("ExtractedShaders") / FPaths::GetBaseFilename(UshaderbytecodeName);
 			FString ShaderName = FString::Printf(TEXT("%s_Shader_%d.bin"), *SerializedShaders.ShaderHashes[IdxShader].ToString(), IdxShader);
 			FString FinalSavePath = SavePath / ShaderName;
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Extracting to %ls", *FinalSavePath);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Extracting to %s"), *FinalSavePath);
 			TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*FinalSavePath));
 
 			if (FileWriter)
@@ -770,7 +770,7 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 
 	if (!bHaveAtLeastOneMatch)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "Could find a shader with hash %ls among all %d shaders", *HashToLookFor.ToString(), SerializedShaders.GetNumShaders());	// print so we know the conversion was successful
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Could find a shader with hash %s among all %d shaders"), *HashToLookFor.ToString(), SerializedShaders.GetNumShaders());	// print so we know the conversion was successful
 	}
 	return 0;
 }
@@ -779,11 +779,11 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 {
 	if (Tokens.Num() < 2)
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "At least two shk files need to be given to check hash aliases between them.");
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("At least two shk files need to be given to check hash aliases between them."));
 		return 1;
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loading %d stable shader key files...", Tokens.Num());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %d stable shader key files..."), Tokens.Num());
 
 	TArray<FStableShaderSet> StableMaps;
 	StableMaps.AddDefaulted(Tokens.Num());
@@ -811,14 +811,14 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 		InverseMap.MultiFind(Hash, Values, false);
 		checkf(!Values.IsEmpty(), TEXT("This function should only be called with a hash known to exist in the inverse map"));
 
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "In file %ls, it maps to %d shader(s):", *FileName, Values.Num());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("In file %s, it maps to %d shader(s):"), *FileName, Values.Num());
 		int32 ValuesToLog = 10;
 		for (const FStableShaderKeyAndValue* Value : Values)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *Value->ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Value->ToString());
 			if (ValuesToLog-- <= 0)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "    etc (%d total)", Values.Num());
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    etc (%d total)"), Values.Num());
 				break;
 			}
 		}
@@ -837,7 +837,7 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 			{
 				if (InverseStableMaps[IdxOtherFile].Contains(Pair.Key) && !ReportedHashes.Contains(Pair.Key))
 				{
-					UE_LOGF(LogShaderPipelineCacheTools, Warning, "Shaderhash %ls is contained in both %ls and %ls files", *Pair.Key.ToString(), *Tokens[IdxFile], *Tokens[IdxOtherFile]);
+					UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Shaderhash %s is contained in both %s and %s files"), *Pair.Key.ToString(), *Tokens[IdxFile], *Tokens[IdxOtherFile]);
 
 					// log it for the current file only if seeing for the first time
 					if (!AliasedHashesInThisFile.Contains(Pair.Key))
@@ -858,7 +858,7 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 
 	if (ReportedHashes.IsEmpty())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "No hash aliases between the files!");
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("No hash aliases between the files!"));
 	}
 
 	return ReportedHashes.IsEmpty() ? 0 : 1;
@@ -940,24 +940,24 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 		{
 			if (Item.PSO->Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, " Compute");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT(" Compute"));
 			}
 			else if (Item.PSO->Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, " %ls", *Item.PSO->GraphicsDesc.StateToString());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT(" %s"), *Item.PSO->GraphicsDesc.StateToString());
 			}
 			else if (Item.PSO->Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, " RayTracing");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT(" RayTracing"));
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.PSO->Type));
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.PSO->Type));
 			}
 			int32 PermIndex = 0;
 			for (const UE::PipelineCacheUtilities::FPermutation& Perm : Item.Permutations)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "  ----- perm %d", PermIndex);
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("  ----- perm %d"), PermIndex);
 				for (int32 SlotIndex = 0; SlotIndex < SF_NumFrequencies; SlotIndex++)
 				{
 					if (!Item.ActivePerSlot[SlotIndex])
@@ -966,12 +966,12 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 					}
 					FStableShaderKeyAndValue ShaderKeyAndValue = StableShaderKeyIndexTable[Perm.Slots[SlotIndex]];
 					ShaderKeyAndValue.OutputHash = FShaderHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
-					UE_LOGF(LogShaderPipelineCacheTools, Verbose, "   %ls", *ShaderKeyAndValue.ToString());
+					UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("   %s"), *ShaderKeyAndValue.ToString());
 				}
 				PermIndex++;
 			}
 
-			UE_LOGF(LogShaderPipelineCacheTools, Verbose, "-----");
+			UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("-----"));
 		}
 		for (const UE::PipelineCacheUtilities::FPermutation& Perm : Item.Permutations)
 		{
@@ -1045,7 +1045,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.PSO->Type));
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.PSO->Type));
 			}
 
 			const uint32 PSOLineHash = FCrc::MemCrc32(PSOLine.GetCharArray().GetData(), sizeof(TCHAR) * PSOLine.Len());
@@ -1083,7 +1083,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 		IFileManager::Get().Delete(*UncompressedFilename, false, true);
 		if (IFileManager::Get().FileExists(*UncompressedFilename))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Could not delete %ls", *UncompressedFilename);
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Could not delete %s"), *UncompressedFilename);
 			return false;
 		}
 	}
@@ -1092,7 +1092,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 		IFileManager::Get().Delete(*CompressedFilename, false, true);
 		if (IFileManager::Get().FileExists(*CompressedFilename))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Could not delete %ls", *CompressedFilename);
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Could not delete %s"), *CompressedFilename);
 			return false;
 		}
 	}
@@ -1103,7 +1103,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 		return false;
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Wrote stable PSOs in a deprecated text format, %d lines (%.1f KB) to %ls", NumLines, FileSize / 1024.f, *OutputFilename);
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Wrote stable PSOs in a deprecated text format, %d lines (%.1f KB) to %s"), NumLines, FileSize / 1024.f, *OutputFilename);
 	return true;
 }
 
@@ -1111,7 +1111,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 {
 	if (!Tokens.Last().EndsWith(ShaderStablePipelineFileExt) && !Tokens.Last().EndsWith(STABLE_CSV_EXT) && !Tokens.Last().EndsWith(STABLE_CSV_COMPRESSED_EXT))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "Pipeline cache filename '%ls' must end with '%ls' (or deprecated '%ls'/'%ls').",
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Pipeline cache filename '%s' must end with '%s' (or deprecated '%s'/'%s')."),
 			*Tokens.Last(), ShaderStablePipelineFileExt, STABLE_CSV_EXT, STABLE_CSV_COMPRESSED_EXT);
 		return 0;
 	}
@@ -1132,21 +1132,21 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 	LoadStableShaderKeysMultiple(StableMap, StableShaderKeyIndexTable, StableCSVs);
 	if (!StableMap.Num())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "No %ls found or they were all empty. Nothing to do.", ShaderStableKeysFileExt);
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("No %s found or they were all empty. Nothing to do."), ShaderStableKeysFileExt);
 		return 0;
 	}
 	if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Verbose, "    %ls", *FStableShaderKeyAndValue::HeaderLine());
+		UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *FStableShaderKeyAndValue::HeaderLine());
 		for (const auto& Pair : StableMap)
 		{
 			FStableShaderKeyAndValue Temp(StableShaderKeyIndexTable[Pair.Key]);
 			Temp.OutputHash = Pair.Value;
-			UE_LOGF(LogShaderPipelineCacheTools, Verbose, "    %ls", *Temp.ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *Temp.ToString());
 		}
 		StableShadersSerializationSelfTest(StableMap, StableShaderKeyIndexTable);
 	}
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d unique shader info lines total.", StableMap.Num());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d unique shader info lines total."), StableMap.Num());
 
 	TSet<FPipelineCacheFileFormatPSO> PSOs;
 	
@@ -1156,14 +1156,14 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 	{
 		if (Tokens[Index].EndsWith(TEXT(".upipelinecache")))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Loading %ls....", *Tokens[Index]);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %s...."), *Tokens[Index]);
 			TSet<FPipelineCacheFileFormatPSO> TempPSOs;
 			if (!FPipelineFileCacheManager::LoadPipelineFileCacheInto(Tokens[Index], TempPSOs))
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Could not load %ls or it was empty.", *Tokens[Index]);
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Could not load %s or it was empty."), *Tokens[Index]);
 				continue;
 			}
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d PSOs", TempPSOs.Num());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d PSOs"), TempPSOs.Num());
 
 			// We need to merge otherwise we'll lose usage masks on exact same PSO but in different files
 			for(auto& TempPSO : TempPSOs)
@@ -1195,7 +1195,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 					else
 					{
 						// Log Found Bad PSO, this is in the context of the logged current file above so we can see where this has come from
-						UE_LOGF(LogShaderPipelineCacheTools, Warning, "Bad PSO found discarding [Invertibility=%ls Verify=%ls in: %ls]", bInvertibilityResult ? TEXT("PASS") :  TEXT("FAIL") , bVerifyResult ? TEXT("PASS") :  TEXT("FAIL"), *Tokens[Index]);
+						UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Bad PSO found discarding [Invertibility=%s Verify=%s in: %s]"), bInvertibilityResult ? TEXT("PASS") :  TEXT("FAIL") , bVerifyResult ? TEXT("PASS") :  TEXT("FAIL"), *Tokens[Index]);
 					}
 				}
 			}
@@ -1207,10 +1207,10 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 	}
 	if (!PSOs.Num())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "No .upipelinecache files found or they were all empty. Nothing to do.");
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("No .upipelinecache files found or they were all empty. Nothing to do."));
 		return 0;
 	}
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d PSOs total [Usage Mask Merged = %d].", PSOs.Num(), MergeCount);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d PSOs total [Usage Mask Merged = %d]."), PSOs.Num(), MergeCount);
 
 	if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 	{
@@ -1228,27 +1228,27 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 			switch (Item.Type)
 			{
 			case FPipelineCacheFileFormatPSO::DescriptorType::Compute:
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "ComputeShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("ComputeShader"));
 				PrintShaders(InverseMap, Item.ComputeDesc.ComputeShader);
 				break;
 			case FPipelineCacheFileFormatPSO::DescriptorType::Graphics:
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "VertexShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("VertexShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.VertexShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "MeshShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("MeshShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.MeshShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "AmplificationShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("AmplificationShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.AmplificationShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "FragmentShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("FragmentShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.FragmentShader);
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "GeometryShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("GeometryShader"));
 				PrintShaders(InverseMap, Item.GraphicsDesc.GeometryShader);
 				break;
 			case FPipelineCacheFileFormatPSO::DescriptorType::RayTracing:
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "RayTracingShader");
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("RayTracingShader"));
 				PrintShaders(InverseMap, Item.RayTracingDesc.ShaderHash);
 				break;
 			default:
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.Type));
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.Type));
 				break;
 			}
 		}
@@ -1311,20 +1311,20 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 		else
 		{
 			FScopeLock Lock(&ConsoleOutputGuard);
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.Type));
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.Type));
 		}
 
 		if (OutAnyActiveButMissing)
 		{
 			FScopeLock Lock(&ConsoleOutputGuard);
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "PSO had an active shader slot that did not match any current shaders, ignored.");
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("PSO had an active shader slot that did not match any current shaders, ignored."));
 			if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 			{
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.ComputeDesc.ComputeShader, TEXT("ComputeShader"));
 			}
 			else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "   %ls", *Item.GraphicsDesc.StateToString());
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("   %s"), *Item.GraphicsDesc.StateToString());
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.GraphicsDesc.VertexShader, TEXT("VertexShader"));
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.GraphicsDesc.MeshShader, TEXT("MeshShader"));
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.GraphicsDesc.AmplificationShader, TEXT("AmplificationShader"));
@@ -1337,7 +1337,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.Type));
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.Type));
 			}
 			return;
 		}
@@ -1394,15 +1394,15 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 			{
 				FScopeLock Lock(&ConsoleOutputGuard);
 				NumSkipped++;
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "PSO did not create any stable PSOs! (no active shader slots)");
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "   %ls", *Item.GraphicsDesc.StateToString());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("PSO did not create any stable PSOs! (no active shader slots)"));
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("   %s"), *Item.GraphicsDesc.StateToString());
 				return;
 			}
 			if (bRemovedAll)
 			{
 				FScopeLock Lock(&ConsoleOutputGuard);
-				UE_LOGF(LogShaderPipelineCacheTools, Warning, "PSO did not create any stable PSOs! (no cross shader slot compatibility)");
-				UE_LOGF(LogShaderPipelineCacheTools, Warning, "   %ls", *Item.GraphicsDesc.StateToString());
+				UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("PSO did not create any stable PSOs! (no cross shader slot compatibility)"));
+				UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("   %s"), *Item.GraphicsDesc.StateToString());
 
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.GraphicsDesc.VertexShader, TEXT("VertexShader"));
 				PrintShaders(InverseMap, StableShaderKeyIndexTable, Item.GraphicsDesc.MeshShader, TEXT("MeshShader"));
@@ -1429,9 +1429,9 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 		if (!Permutations.Num())
 		{
 			FScopeLock Lock(&ConsoleOutputGuard);
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "PSO did not create any stable PSOs! (somehow)");
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("PSO did not create any stable PSOs! (somehow)"));
 			// this is fatal because now we have a bogus thing in the list
-			UE_LOGF(LogShaderPipelineCacheTools, Fatal, "   %ls", *Item.GraphicsDesc.StateToString());
+			UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("   %s"), *Item.GraphicsDesc.StateToString());
 			return;
 		}
 
@@ -1441,17 +1441,17 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 		}
 
 		FScopeLock Lock(&ConsoleOutputGuard);
-		UE_LOGF(LogShaderPipelineCacheTools, Verbose, "----- PSO created %d stable permutations --------------", Permutations.Num());
+		UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("----- PSO created %d stable permutations --------------"), Permutations.Num());
 		TotalStablePSOs += Permutations.Num();
 	},
 	EParallelForFlags::Unbalanced
 	);
 
-	UE_CLOGF(NumSkipped > 0, LogShaderPipelineCacheTools, Warning, "%d/%d PSO did not create any stable PSOs! (no active shader slots)", NumSkipped, NumExamined);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Generated %d stable PSOs total", TotalStablePSOs);
+	UE_CLOG(NumSkipped > 0, LogShaderPipelineCacheTools, Warning, TEXT("%d/%d PSO did not create any stable PSOs! (no active shader slots)"), NumSkipped, NumExamined);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Generated %d stable PSOs total"), TotalStablePSOs);
 	if (!TotalStablePSOs || !StableResults.Num())
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Error, "No stable PSOs created.");
+		UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("No stable PSOs created."));
 		return 1;
 	}
 
@@ -1459,7 +1459,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 
 	if (OutputFilename.EndsWith(STABLE_CSV_COMPRESSED_EXT) || OutputFilename.EndsWith(STABLE_CSV_EXT))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Warning, "Using a deprecated stablepc format %ls, please replace with %ls", *OutputFilename, ShaderStablePipelineFileExtWildcard);
+		UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Using a deprecated stablepc format %s, please replace with %s"), *OutputFilename, ShaderStablePipelineFileExtWildcard);
 
 		return SaveStablePipelineCacheDeprecated(OutputFilename, StableResults, StableShaderKeyIndexTable) ? 0 : 1;
 	}
@@ -1519,7 +1519,7 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 		if (!bValidGraphicsDesc)
 		{
 			// Failed to parse graphics descriptor, most likely format was changed, skip whole file.
-			UE_LOGF(LogShaderPipelineCacheTools, Warning, "File %ls is not in the correct format (GraphicsDesc) ignoring the rest of its contents.", *FileName);
+			UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("File %s is not in the correct format (GraphicsDesc) ignoring the rest of its contents."), *FileName);
 			bParsed = false;
 			return;
 		}
@@ -1594,7 +1594,7 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Warning, "File %ls is not in the correct format (GraphicsDesc) ignoring the rest of its contents.", *FileName);
+				UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("File %s is not in the correct format (GraphicsDesc) ignoring the rest of its contents."), *FileName);
 				bParsed = false;
 				return;
 			}
@@ -1610,7 +1610,7 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "Stable PSO not found, rejecting %ls", *Shader.ToString());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("Stable PSO not found, rejecting %s"), *Shader.ToString());
 				++PSOsRejected;
 				return;
 			}
@@ -1644,7 +1644,7 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 				PSO.RayTracingDesc.Frequency = EShaderFrequency(AdjustedSlotIndex);
 				break;
 			default:
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected shader frequency");
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected shader frequency"));
 			}
 		}
 
@@ -1667,12 +1667,12 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 		}
 		else
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(PSO.Type));
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(PSO.Type));
 		}
 
 		if (!PSO.Verify())
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Warning, "Bad PSO found. Verify failed. PSO discarded [Line %d in: %ls]", LineIndex, *FileName);
+			UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Bad PSO found. Verify failed. PSO discarded [Line %d in: %s]"), LineIndex, *FileName);
 			++PSOsRejected;
 			return;
 		}
@@ -1954,7 +1954,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 		return true;
 	};
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Running sanity check (consistency of vertex format).");
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Running sanity check (consistency of vertex format)."));
 
 	// inverse map is needed for VS checking
 	TMap<FShaderHash, TArray<FStableShaderKeyAndValue>> InverseMap;
@@ -2001,21 +2001,21 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 		}
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "%d vertex shaders are used with an inconsistent vertex format", SuspiciousVertexShaders.Num());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%d vertex shaders are used with an inconsistent vertex format"), SuspiciousVertexShaders.Num());
 
 	// remove all PSOs that have of those vertex shaders
 	if (SuspiciousVertexShaders.Num() > 0)
 	{
 		// print what was not compatible
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "The following inconsistencies were noticed:");
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("The following inconsistencies were noticed:"));
 		for (const TTuple< TTuple<EVertexElementType, EVertexElementType>, int32>& Stat : MismatchStats)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "%d times one PSO used the vertex shader with %ls (%d), another %ls (%d) (we don't know VS signature so assume it needs the larger type)", Stat.Value, VertexElementToString(Stat.Key.Key), Stat.Key.Key, VertexElementToString(Stat.Key.Value), Stat.Key.Value);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%d times one PSO used the vertex shader with %s (%d), another %s (%d) (we don't know VS signature so assume it needs the larger type)"), Stat.Value, VertexElementToString(Stat.Key.Key), Stat.Key.Key, VertexElementToString(Stat.Key.Value), Stat.Key.Value);
 		}
 
 		// print the shaders themselves
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "These vertex shaders are used with an inconsistent vertex format:");
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("These vertex shaders are used with an inconsistent vertex format:"));
 			int32 SuspectVSIdx = 0;
 			const int32 kMaxSuspectToPrint = 50;
 			for (const FShaderHash& SuspectVS : SuspiciousVertexShaders)
@@ -2025,36 +2025,36 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 				{
 					if (Out->Num() > 1)
 					{
-						UE_LOGF(LogShaderPipelineCacheTools, Display, "%d: %d shaders matching hash %ls", SuspectVSIdx, Out->Num(), *SuspectVS.ToString());
+						UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%d: %d shaders matching hash %s"), SuspectVSIdx, Out->Num(), *SuspectVS.ToString());
 
 						if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 						{
 							int32 SubIdx = 0;
 							for (const FStableShaderKeyAndValue& Item : *Out)
 							{
-								UE_LOGF(LogShaderPipelineCacheTools, Verbose, "    %d: %ls", SubIdx, *Item.ToString());
+								UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %d: %s"), SubIdx, *Item.ToString());
 								++SubIdx;
 							}
 						}
 						else
 						{
-							UE_LOGF(LogShaderPipelineCacheTools, Display, "    Example: %ls", *((*Out)[0].ToString()));
+							UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    Example: %s"), *((*Out)[0].ToString()));
 						}
 					}
 					else
 					{
-						UE_LOGF(LogShaderPipelineCacheTools, Display, "%d: %ls", SuspectVSIdx, *((*Out)[0].ToString()));
+						UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%d: %s"), SuspectVSIdx, *((*Out)[0].ToString()));
 					}
 				}
 				else
 				{
-					UE_LOGF(LogShaderPipelineCacheTools, Warning, "Unknown shader with a hash %ls", *SuspectVS.ToString());
+					UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Unknown shader with a hash %s"), *SuspectVS.ToString());
 				}
 				++SuspectVSIdx;
 
 				if (SuspectVSIdx > kMaxSuspectToPrint)
 				{
-					UE_LOGF(LogShaderPipelineCacheTools, Display, "... and %d more VS hashes", SuspiciousVertexShaders.Num() - SuspectVSIdx - 1);
+					UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("... and %d more VS hashes"), SuspiciousVertexShaders.Num() - SuspectVSIdx - 1);
 					break;
 				}
 			}
@@ -2075,7 +2075,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 				{
 					if (ShadersUsingPossibleUnsupportedRHIFeatures.Contains(Shader.ShaderType))
 					{
-						UE_LOGF(LogShaderPipelineCacheTools, Display, "Filtering out PSO using shader with possible unsupported RHI feature:\n %ls", *Shader.ToString());
+						UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Filtering out PSO using shader with possible unsupported RHI feature:\n %s"), *Shader.ToString());
 						return true;
 					}
 				}
@@ -2122,7 +2122,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 				const TArray<FStableShaderKeyAndValue>* OriginalShaders = InverseMap.Find(CurPSO.GraphicsDesc.VertexShader);
 				if (OriginalShaders == nullptr)
 				{
-					UE_LOGF(LogShaderPipelineCacheTools, Warning, "PSO with an empty vertex declaration and unknown VS %ls encountered, filtering out", *CurPSO.GraphicsDesc.VertexShader.ToString());
+					UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("PSO with an empty vertex declaration and unknown VS %s encountered, filtering out"), *CurPSO.GraphicsDesc.VertexShader.ToString());
 					++NumPSOsFilteredDueToEmptyDecls;
 					continue;
 				}
@@ -2176,24 +2176,24 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 	{
 		if (PossiblyIncorrectUsageWithEmptyDeclaration.Num())
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "");
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Also, PSOs with the following vertex shaders were filtered out because VS were not known to be used with an empty declaration. ");
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "Check compatibility in the code and possibly add to the allowed list if a known safe usage:");
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT(""));
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Also, PSOs with the following vertex shaders were filtered out because VS were not known to be used with an empty declaration. "));
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Check compatibility in the code and possibly add to the allowed list if a known safe usage:"));
 
 			for (const FStableShaderKeyAndValue& Shader : PossiblyIncorrectUsageWithEmptyDeclaration)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Display, "  %ls", *Shader.ToString());
+				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("  %s"), *Shader.ToString());
 			}
 		}
 	}
 
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "=== Sanitizing results ===");
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Before sanitization: .................................................................... %6d PSOs", NumPSOsOriginal);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Filtered out due to inconsistent vertex declaration for the same vertex shader:.......... %6d PSOs", NumPSOsFilteredDueToInconsistentDecls);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Filtered out due to VS being possibly incompatible with an empty vertex declaration:..... %6d PSOs", NumPSOsFilteredDueToEmptyDecls);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Filtered out due to using possible unsupported RHI features:............................. %6d PSOs", NumPSOsFilteredDueToUsingPossibleUnsupportedRHIFeatures);
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "-----");
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Number of PSOs after sanity checks:...................................................... %6d PSOs", InOutPSOs.Num());
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("=== Sanitizing results ==="));
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Before sanitization: .................................................................... %6d PSOs"), NumPSOsOriginal);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Filtered out due to inconsistent vertex declaration for the same vertex shader:.......... %6d PSOs"), NumPSOsFilteredDueToInconsistentDecls);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Filtered out due to VS being possibly incompatible with an empty vertex declaration:..... %6d PSOs"), NumPSOsFilteredDueToEmptyDecls);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Filtered out due to using possible unsupported RHI features:............................. %6d PSOs"), NumPSOsFilteredDueToUsingPossibleUnsupportedRHIFeatures);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("-----"));
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Number of PSOs after sanity checks:...................................................... %6d PSOs"), InOutPSOs.Num());
 }
 
 /** Adds compute PSOs directly from the stable shader map of this build */
@@ -2254,17 +2254,17 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 		}
 		if (IFileManager::Get().FileExists(*OutputFilename))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Could not delete %ls", *OutputFilename);
+			UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Could not delete %s"), *OutputFilename);
 		}
 		if (!FPipelineFileCacheManager::SavePipelineFileCacheFrom(FShaderPipelineCache::GetGameVersionForPSOFileCache(), ShaderPlatform, OutputFilename, PSOs))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Error, "Failed to save %ls", *OutputFilename);
+			UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Failed to save %s"), *OutputFilename);
 			return 1;
 		}
 		int64 Size = IFileManager::Get().FileSize(*OutputFilename);
 		if (Size < 1)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Failed to write %ls", *OutputFilename);
+			UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Failed to write %s"), *OutputFilename);
 		}
 
 		// count PSOs
@@ -2272,7 +2272,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 		const int32 NumComputePSOs = Algo::Accumulate(PSOs, 0, [](int32 Acc, const FPipelineCacheFileFormatPSO& PSO) { return (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute) ? Acc + 1 : Acc; });
 		const int32 NumRTPSOs = PSOs.Num() - NumGraphicsPSOs - NumComputePSOs;
 
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Wrote %d binary PSOs (graphics: %d compute: %d RT: %d), (%lldKB) to %ls",
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Wrote %d binary PSOs (graphics: %d compute: %d RT: %d), (%lldKB) to %s"),
 			PSOs.Num(), NumGraphicsPSOs, NumComputePSOs, NumRTPSOs,
 			(Size + 1023) / 1024, *OutputFilename);
 		return 0;
@@ -2330,7 +2330,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 				if (!UE::PipelineCacheUtilities::LoadChunkInfo(ChunkInfoFilenames[Index], ShaderFormat, ChunkId, OutputFilename, Packages))
 				{
 					FScopeLock Locker(&ChunkIdsAndResultAccessLock);
-					UE_LOGF(LogShaderPipelineCacheTools, Error, "Error loading chunk info file %ls",
+					UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Error loading chunk info file %s"),
 						*ChunkInfoFilenames[Index]);
 
 					// refuse to process such file
@@ -2345,7 +2345,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 					{
 						if (ChunkIds[Idx] == ChunkId)
 						{
-							UE_LOGF(LogShaderPipelineCacheTools, Error, "Error processing chunk info files: chunk info file %ls (%d-th) and %ls (%d-th) reference the same chunk Id %d",
+							UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Error processing chunk info files: chunk info file %s (%d-th) and %s (%d-th) reference the same chunk Id %d"),
 								*ChunkInfoFilenames[Index], Index, *ChunkInfoFilenames[Idx], Idx, ChunkId);
 
 							// refuse to process such file
@@ -2368,7 +2368,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 						ShadersInChunk.Add(Pair.Value);
 					}
 				}
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "Shaders in chunk %d: %d, not in chunk: %d (not counting deduplicated)", ChunkId, ShadersInChunk.Num(), StableNameMap.Num() - ShadersInChunk.Num());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("Shaders in chunk %d: %d, not in chunk: %d (not counting deduplicated)"), ChunkId, ShadersInChunk.Num(), StableNameMap.Num() - ShadersInChunk.Num());
 
 				// now go through all PSOs
 				TSet<FPipelineCacheFileFormatPSO> PSOsInChunk;
@@ -2401,7 +2401,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 						}
 					}
 				}
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "PSOs in chunk %d: %d, not in chunk: %d", ChunkId, PSOsInChunk.Num(), PSOs.Num() - PSOsInChunk.Num());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("PSOs in chunk %d: %d, not in chunk: %d"), ChunkId, PSOsInChunk.Num(), PSOs.Num() - PSOsInChunk.Num());
 
 
 				if (PSOsInChunk.Num())
@@ -2411,7 +2411,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 					if (Result != 0)
 					{
 						FScopeLock Locker(&ChunkIdsAndResultAccessLock);
-						UE_LOGF(LogShaderPipelineCacheTools, Error, "Couldn't write chunked cache for chunk %d (info %ls)",
+						UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Couldn't write chunked cache for chunk %d (info %s)"),
 							ChunkId, *ChunkInfoFilenames[Index]);
 						OverallResult = 1;
 						return;
@@ -2426,7 +2426,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 		{
 			if (ChunkIds[Idx] == kInvalidChunkId)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Chunk info %ls somehow didn't yield a valid chunk id",
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Chunk info %s somehow didn't yield a valid chunk id"),
 					*ChunkInfoFilenames[Idx]);
 				OverallResult = 1;
 			}
@@ -2474,12 +2474,12 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 		else if (Tokens[Index].EndsWith(STABLE_CSV_EXT) || Tokens[Index].EndsWith(STABLE_CSV_COMPRESSED_EXT))
 		{
 			bHaveDeprecatedCSVFormat = true;
-			UE_LOGF(LogShaderPipelineCacheTools, Warning, "Using stable pipeline cache in a deprecated text format: %ls", *Tokens[Index]);
+			UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Using stable pipeline cache in a deprecated text format: %s"), *Tokens[Index]);
 		}
 	}
 
 	// Get the stable PC files in date order - least to most important(!?)
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Sorting input stable cache files into chronological order for merge processing...");
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Sorting input stable cache files into chronological order for merge processing..."));
 	FilenameFilterFN ExtensionFilterFn = [](const FString& Filename)
 	{
 		return Filename.EndsWith(ShaderStablePipelineFileExt) || Filename.EndsWith(STABLE_CSV_EXT) || Filename.EndsWith(STABLE_CSV_COMPRESSED_EXT);
@@ -2493,14 +2493,14 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 		LoadStableShaderKeysMultiple(StableMap, StableShaderFiles);
 		if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Verbose, "    %ls", *FStableShaderKeyAndValue::HeaderLine());
+			UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *FStableShaderKeyAndValue::HeaderLine());
 			for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Verbose, "    %ls", *ShaderKeyPtr->ToString());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *ShaderKeyPtr->ToString());
 			}
 			StableShadersSerializationSelfTest(StableMap);
 		}
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d unique shader info lines total.", StableMap.Num());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d unique shader info lines total."), StableMap.Num());
 	}, TStatId());
 
 	// Read the stable PSO sets in parallel with the stable shaders.
@@ -2530,7 +2530,7 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 					{
 						if (!LoadStableCSV(FileName, StableCSV))
 						{
-							UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Could not load %ls", *FileName);
+							UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Could not load %s"), *FileName);
 						}
 					}, TStatId());
 			}
@@ -2552,7 +2552,7 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 						int32 PSOsRejected = 0, PSOsMerged = 0;
 						PSOs = ParseStableCSV(FileName, StableCSV, StableMap, TargetShaderFormat, PSOsRejected, PSOsMerged);
 						StableCSV.Empty();
-						UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d PSO lines from %ls. %d lines rejected, %d lines merged", PSOs.Num(), *FileName, PSOsRejected, PSOsMerged);
+						UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d PSO lines from %s. %d lines rejected, %d lines merged"), PSOs.Num(), *FileName, PSOsRejected, PSOsMerged);
 					}, TStatId(), & PreReqs);
 			}
 		}
@@ -2574,7 +2574,7 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 						int32 PSOsRejected = 0, PSOsMerged = 0;
 						if (UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(FileName, StableMap, PSOs, TargetShaderFormat, PSOsRejected, PSOsMerged))
 						{
-							UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d stable PSOs from %ls. %d PSOs rejected, %d PSOs merged", PSOs.Num(), *FileName, PSOsRejected, PSOsMerged);
+							UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d stable PSOs from %s. %d PSOs rejected, %d PSOs merged"), PSOs.Num(), *FileName, PSOsRejected, PSOsMerged);
 						}
 					}, TStatId(), &PreReqs);
 			}
@@ -2671,7 +2671,7 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 		}
 		PSOs.Append(MoveTemp(CurrentFilePSOs));
 	}
-	UE_LOGF(LogShaderPipelineCacheTools, Display, "Re-deduplicated into %d binary PSOs [Usage Mask Merged = %d].", PSOs.Num(), MergeCount);
+	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Re-deduplicated into %d binary PSOs [Usage Mask Merged = %d]."), PSOs.Num(), MergeCount);
 
 	// need to make sure that the stable map task is done at this point (if there are no graphics PSOs it may not yet be)
 	FTaskGraphInterface::Get().WaitUntilTaskCompletes(StableMapTask);
@@ -2685,11 +2685,11 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 		// issue a warning if cook-time addition resulted in no PSOs, and continue to issue in the case we had recorded files.
 		if (StablePipelineCacheFiles.Num() > 0)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Warning, "No PSOs were created!");
+			UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("No PSOs were created!"));
 		}
 		else
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "No PSOs were created.");
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("No PSOs were created."));
 		}
 		return 0;
 	}
@@ -2718,9 +2718,9 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.Type));
+				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Unexpected pipeline cache descriptor type %d"), int32(Item.Type));
 			}
-			UE_LOGF(LogShaderPipelineCacheTools, Verbose, "%ls", *StringRep);
+			UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("%s"), *StringRep);
 		}
 	}
 
@@ -2735,7 +2735,7 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 
 	if (IsOpenGLPlatform(Platform))
 	{
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "OpenGL detected, reducing PSOs to be BSS only as OpenGL doesn't care about the state at all when compiling shaders.");
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("OpenGL detected, reducing PSOs to be BSS only as OpenGL doesn't care about the state at all when compiling shaders."));
 
 		TSet<FPipelineCacheFileFormatPSO> KeptPSOs;
 
@@ -2769,11 +2769,11 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 			}
 		}
 		Exchange(PSOs, KeptPSOs);
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "BSS only reduction produced %d binary PSOs.", PSOs.Num());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("BSS only reduction produced %d binary PSOs."), PSOs.Num());
 
 		if (PSOs.Num() < 1)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Warning, "No PSOs were created!");
+			UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("No PSOs were created!"));
 			return 0;
 		}
 
@@ -2796,15 +2796,15 @@ int32 DiffStable(const TArray<FString>& Tokens)
 			continue;
 		}
 			   
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Loading %ls....", *Filename);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %s...."), *Filename);
 		TArray<FString> SourceFileContents;
 		if (LoadStableCSV(Filename, SourceFileContents) || SourceFileContents.Num() < 2)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Fatal, "Could not load %ls", *Filename);
+			UE_LOG(LogShaderPipelineCacheTools, Fatal, TEXT("Could not load %s"), *Filename);
 			return 1;
 		}
 
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "Loaded %d stable PSO lines.", SourceFileContents.Num() - 1);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d stable PSO lines."), SourceFileContents.Num() - 1);
 
 		Sets.AddDefaulted();
 
@@ -2830,10 +2830,10 @@ int32 DiffStable(const TArray<FString>& Tokens)
 	{
 		TSet<FString> InterSet = Sets[TokenIndex].Difference(Inter);
 
-		UE_LOGF(LogShaderPipelineCacheTools, Display, "********************* Loaded %d not in others %ls", InterSet.Num(), *Tokens[TokenIndex]);
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("********************* Loaded %d not in others %s"), InterSet.Num(), *Tokens[TokenIndex]);
 		for (const FString& Item : InterSet)
 		{
-			UE_LOGF(LogShaderPipelineCacheTools, Display, "    %ls", *Item);
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Item);
 		}
 	}
 	return 0;
@@ -2955,19 +2955,19 @@ int32 UShaderPipelineCacheToolsCommandlet::StaticMain(const FString& Params)
 			}
 			else
 			{
-				UE_LOGF(LogShaderPipelineCacheTools, Warning, "Extract command expects a ushaderbytecode parameters as its first argument.\n");
+				UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Extract command expects a ushaderbytecode parameters as its first argument.\n"));
 			}
 		}
 	}
 	
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Extract Foo.ushaderbytecode 123ABC (shader hash) - extracts all shaders that match the hash from this ushaderbytecode (and decompresses them).\n");
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Dump SCLInfo.%ls [...] [-outputhash=LIST] [-objname=LIST] - dumps stable keys file, optionally only dumping entries that match the specified output hashes and/or object names (hash and name lists are comma-separated).\n", ShaderStableKeysFileExt);
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Dump PSOCache.upipelinecache [SCLInfo.%ls] - dumps recorded PSOs. If optional stable keys file, converts shader hashes to readable stable shader descriptions.\n", ShaderStableKeysFileExt);
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Dump StablePSOCache.csv[.compressed] - dumps content of a stable PSO.\n");
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Diff ShaderCache1.stablepc.csv ShaderCache1.stablepc.csv [...]]\n");
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Expand Input1.upipelinecache Dir2/*.upipelinecache InputSCLInfo1.%ls Dir2/*.%ls InputSCLInfo3.%ls [...] Output.stablepc.csv\n", ShaderStableKeysFileExt, ShaderStableKeysFileExt, ShaderStableKeysFileExt);
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Build Input.stablepc.csv InputDir2/*.stablepc.csv InputSCLInfo1.%ls Dir2/*.%ls InputSCLInfo3.%ls [...] Output.upipelinecache\n", ShaderStableKeysFileExt, ShaderStableKeysFileExt, ShaderStableKeysFileExt);
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: Decompress Input1.stablepc.csv.compressed Input2.stablepc.csv.compressed [...]\n");
-	UE_LOGF(LogShaderPipelineCacheTools, Warning, "Usage: All commands accept stablepc.csv.compressed instead of stablepc.csv for compressing output\n");
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Extract Foo.ushaderbytecode 123ABC (shader hash) - extracts all shaders that match the hash from this ushaderbytecode (and decompresses them).\n"));
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Dump SCLInfo.%s [...] [-outputhash=LIST] [-objname=LIST] - dumps stable keys file, optionally only dumping entries that match the specified output hashes and/or object names (hash and name lists are comma-separated).\n"), ShaderStableKeysFileExt);
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Dump PSOCache.upipelinecache [SCLInfo.%s] - dumps recorded PSOs. If optional stable keys file, converts shader hashes to readable stable shader descriptions.\n"), ShaderStableKeysFileExt);
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Dump StablePSOCache.csv[.compressed] - dumps content of a stable PSO.\n"));
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Diff ShaderCache1.stablepc.csv ShaderCache1.stablepc.csv [...]]\n"));
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Expand Input1.upipelinecache Dir2/*.upipelinecache InputSCLInfo1.%s Dir2/*.%s InputSCLInfo3.%s [...] Output.stablepc.csv\n"), ShaderStableKeysFileExt, ShaderStableKeysFileExt, ShaderStableKeysFileExt);
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Build Input.stablepc.csv InputDir2/*.stablepc.csv InputSCLInfo1.%s Dir2/*.%s InputSCLInfo3.%s [...] Output.upipelinecache\n"), ShaderStableKeysFileExt, ShaderStableKeysFileExt, ShaderStableKeysFileExt);
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: Decompress Input1.stablepc.csv.compressed Input2.stablepc.csv.compressed [...]\n"));
+	UE_LOG(LogShaderPipelineCacheTools, Warning, TEXT("Usage: All commands accept stablepc.csv.compressed instead of stablepc.csv for compressing output\n"));
 	return 0;
 }

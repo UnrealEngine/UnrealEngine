@@ -527,10 +527,10 @@ namespace UE::Zen {
 
 			if (bSuccess)
 			{
-				UE_LOGF(
+				UE_LOG(
 					LogZenHttp,
 					Verbose,
-					"Finished %ls zen data (response %ld) from %ls. %ls",
+					TEXT("Finished %s zen data (response %ld) from %s. %s"),
 					VerbStr,
 					ResponseCode,
 					Uri,
@@ -543,10 +543,10 @@ namespace UE::Zen {
 				FString Response = GetAnsiBufferAsString(ResponseBuffer.Num() > 0 ? ResponseBuffer : ResponseHeader);
 				Response.ReplaceCharInline(TEXT('\n'), TEXT(' '));
 				Response.ReplaceCharInline(TEXT('\r'), TEXT(' '));
-				UE_LOGF(
+				UE_LOG(
 					LogZenHttp,
 					Error,
-					"Failed %ls zen data (response %ld) from %ls. Response: %ls",
+					TEXT("Failed %s zen data (response %ld) from %s. Response: %s"),
 					VerbStr,
 					ResponseCode,
 					Uri,
@@ -556,10 +556,10 @@ namespace UE::Zen {
 		}
 		else if (bLogErrors)
 		{
-			UE_LOGF(
+			UE_LOG(
 				LogZenHttp,
 				Error,
-				"Error while connecting to %ls: %ls",
+				TEXT("Error while connecting to %s: %s"),
 				*Domain,
 				ANSI_TO_TCHAR(curl_easy_strerror(Result))
 			);
@@ -630,34 +630,34 @@ namespace UE::Zen {
 					FString DebugText = FString::ConstructFromPtrSize(ConvertedString.Get(), ConvertedString.Length());
 					DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 					DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-					UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: '%ls'", Request, *DebugText);
+					UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: '%s'"), Request, *DebugText);
 				}
 				break;
 
 			case CURLINFO_HEADER_IN:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received header (%zd bytes)", Request, DebugInfoSize);
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER <<< %*s", DebugInfoSize, DebugInfo);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received header (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL HEADER <<< %*S"), DebugInfoSize, DebugInfo);
 				break;
 
 			case CURLINFO_HEADER_OUT:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Send header (%zd bytes)", Request, DebugInfoSize);
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER >>> %*s", DebugInfoSize, DebugInfo);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Send header (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL HEADER >>> %*S"), DebugInfoSize, DebugInfo);
 				break;
 
 			case CURLINFO_DATA_IN:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received data (%zd bytes)", Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received data (%zd bytes)"), Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_DATA_OUT:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Sent data (%zd bytes)", Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Sent data (%zd bytes)"), Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_SSL_DATA_IN:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received SSL data (%zd bytes)", Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received SSL data (%zd bytes)"), Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_SSL_DATA_OUT:
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Sent SSL data (%zd bytes)", Request, DebugInfoSize);
+				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Sent SSL data (%zd bytes)"), Request, DebugInfoSize);
 				break;
 		}
 

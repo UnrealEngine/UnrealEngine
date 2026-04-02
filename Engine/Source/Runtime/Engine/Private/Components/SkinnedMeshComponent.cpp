@@ -57,10 +57,22 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "SkinnedMeshComponentHelper.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedMeshComponent)
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 #define LOCTEXT_NAMESPACE "SkinnedMeshComponent"
+
+namespace UE::Anim
+{
+	bool bUseSafeMeshPoseIndices = false;
+	FAutoConsoleVariableRef CVarUseSafeMeshPoseIndices(TEXT("a.UseSafeMeshPoseIndices"), bUseSafeMeshPoseIndices
+		, TEXT("Whether to compute and use valid mesh pose indices on skeletal mesh components. This allows us to safely reset missing bones in leader/follower setups. This has a small additional cost.")
+		, ECVF_Default);
+}
 
 #if !UE_BUILD_SHIPPING
 int32 GSkeletalMeshForceLOD = -1;
@@ -483,6 +495,7 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	CurrentEditableComponentTransforms = 0;
 	CurrentReadComponentTransforms = 1;
 	bNeedToFlipSpaceBaseBuffers = false;
+	bValidMeshPoseTransformsUpToDate = false;
 	bBoneVisibilityDirty = false;
 
 	bCanEverAffectNavigation = false;
@@ -596,7 +609,7 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOGF(LogSkinnedMeshComp, Verbose, "Skipping CreateSceneProxy for USkinnedMeshComponent %ls (USkinnedMeshComponent PSOs are still compiling)", *GetFullName());
+		UE_LOG(LogSkinnedMeshComp, Verbose, TEXT("Skipping CreateSceneProxy for USkinnedMeshComponent %s (USkinnedMeshComponent PSOs are still compiling)"), *GetFullName());
 		return nullptr;
 	}
 
@@ -606,21 +619,14 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MinLODIndex = ComputeMinLOD();
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (MeshObject->IsNaniteMesh())
 		{
-			if (MeshObject->IsNaniteMesh())
-			{
-				check(MeshObject->GetNaniteMaterials());
-				Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
-			}
-			else
-			{
-				Result = ::new FSkeletalMeshSceneProxy(this, SkelMeshRenderData);
-			}
+			check(MeshObject->GetNaniteMaterials());
+			Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
+		}
+		else
+		{
+			Result = ::new FSkeletalMeshSceneProxy(this, SkelMeshRenderData);
 		}
 	}
 
@@ -635,7 +641,9 @@ void USkinnedMeshComponent::AllowDuplicateTransformUpdates(bool bAllow)
 {
 	if (SceneProxy)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SceneProxy->SetCanSkipRedundantTransformUpdates(!bAllow);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -656,6 +664,18 @@ void USkinnedMeshComponent::Serialize(FArchive& Ar)
 	}
 
 	NotifyIfSkinnedAssetChanged();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		// TODO: Optimize by re-initializing anims (AllocateTransformData + InitAnim in SkeletalMeshComponent::PostMigrate) instead of serializing.
+		// Blocked by UE-363679 (server hang in PostMigrate).
+		Ar << ComponentSpaceTransformsArray[0];
+		Ar << ComponentSpaceTransformsArray[1];
+	}
+
+#endif
+
 }
 
 void USkinnedMeshComponent::PostLoad()
@@ -701,10 +721,41 @@ void USkinnedMeshComponent::PostInitProperties()
 	Super::PostInitProperties();
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void USkinnedMeshComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		// When migrating-out, remove us from the local non-serialized cache
+		if (AnimUpdateRateParams)
+		{
+			FAnimUpdateRateManager::CleanupUpdateRateParametersRef(this);
+			AnimUpdateRateParams = nullptr;
+		}
+	}
+	else if (ensure(MigrationContext.MigrationSide == EObjectMigrationSide::Receive))
+	{
+		// When migrating-in, reconstruct this and add it to the local non-serialized cache
+		AnimUpdateRateParams = FAnimUpdateRateManager::GetUpdateRateParameters(this);
+	}
+}
+#endif
+
 void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	if (GetSkinnedAsset() == nullptr ||
 		GetSkinnedAsset()->GetResourceForRendering() == nullptr)
+	{
+		return;
+	}
+
+	FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
+
+	// Ensure LOD render data has been serialized/streamed in by now. If data is not ready, it is possible
+	// the data is being loaded in from a different thread causing potential data races. 
+	if (!RenderData->IsLODDataReady())
 	{
 		return;
 	}
@@ -717,7 +768,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 
 	FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFsPerMaterials;
 	GetSkinnedAsset()->GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, this, MinLODIndex, bCPUSkin, FeatureLevel);
-	bool bAnySectionCastsShadows = GetSkinnedAsset()->GetResourceForRendering()->AnyRenderSectionCastsShadows(MinLODIndex);
+	bool bAnySectionCastsShadows = RenderData->AnyRenderSectionCastsShadows(MinLODIndex);
 
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
 	PrecachePSOParams.bCastShadow = PrecachePSOParams.bCastShadow && bAnySectionCastsShadows;
@@ -1187,7 +1238,7 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 					const FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
 					if (!PositionVertexBufferPtr || (PositionVertexBufferPtr->GetNumVertices() <= 0))
 					{
-						UE_LOGF(LogSkinnedMeshComp, Warning, "Invalid Lod %i for Rendering Asset: %ls", LODIndex, *GetSkinnedAsset()->GetFullName());
+						UE_LOG(LogSkinnedMeshComp, Warning, TEXT("Invalid Lod %i for Rendering Asset: %s"), LODIndex, *GetSkinnedAsset()->GetFullName());
 					}
 				}
 			#endif
@@ -1213,7 +1264,6 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 				if (!MeshObject)
 				{
-					// Also check if skeletal mesh has too many bones/chunk for GPU skinning.
 					if (bRenderStatic)
 					{
 						// GPU skin vertex buffer + LocalVertexFactory
@@ -1223,20 +1273,9 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 					{
 						MeshObject = ::new FSkeletalMeshObjectCPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
 					}
-					// don't silently enable CPU skinning for unsupported meshes, just do not render them, so their absence can be noticed and fixed
-					else if (!SkelMeshRenderData->RequiresCPUSkinning(SceneFeatureLevel, MinLODIndex))
-					{
-						MeshObject = ::new FSkeletalMeshObjectGPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
-					}
 					else
 					{
-						int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-						int32 MaxSupportedGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-						int32 NumBoneInfluences = SkelMeshRenderData->GetNumBoneInfluences(MinLODIndex);
-						FString FeatureLevelName; GetFeatureLevelName(SceneFeatureLevel, FeatureLevelName);
-
-						UE_LOGF(LogSkinnedMeshComp, Warning, "SkeletalMesh %ls, is not supported for current feature level (%ls) and will not be rendered. MinLOD %d, NumBones %d (supported %d), NumBoneInfluences: %d",
-							*GetNameSafe(GetSkinnedAsset()), *FeatureLevelName, MinLODIndex, MaxBonesPerChunk, MaxSupportedGPUSkinBones, NumBoneInfluences);
+						MeshObject = ::new FSkeletalMeshObjectGPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
 					}
 				}
 
@@ -1393,6 +1432,38 @@ FString USkinnedMeshComponent::GetDetailedInfoInternal() const
 	return Result;  
 }
 
+void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_USkinnedMeshComponent_UpdateSkinWeightProfileReadbackIfNeeded);
+
+	using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
+	if (bSkinWeightProfilePending && IsSkinnedMeshSkinWeightProfilesOnRenderThread())
+	{
+		FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
+		if (!SkelMeshRenderData)
+		{
+			return;
+		}
+
+		FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+		if (!LODRenderData.IsDataReady())
+		{
+			// Data is actively being serialized in a different thread, 
+			// skip this time. 
+			return;
+		}
+
+		FSkinWeightProfilesData& SkinWeightProfilesData = LODRenderData.SkinWeightProfilesData;
+		const FSkinWeightProfileStack ProfileStack{ CurrentSkinWeightProfileLayers };
+
+		if(SkinWeightProfilesData.DoReadbackIfNeeded(ProfileStack))
+		{
+			bSkinWeightProfilePending = false;
+			bSkinWeightProfileBufferOverridePending = true;
+		}
+	}
+}
+
 void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SkelCompUpdateTransform);
@@ -1424,6 +1495,8 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 		{
 			UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
 		}
+
+		UpdateSkinWeightProfileReadbackIfNeeded(UseLOD);
 
 		// Only update the state if PredictedLODLevel is valid
 		FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
@@ -1804,6 +1877,16 @@ void USkinnedMeshComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 			}
 		}
 #endif // WITH_EDITOR
+		
+		if (IsSkinnedMeshSkinWeightProfilesOnRenderThread() && bSkinWeightProfileBufferOverridePending)
+		{
+			// Update the skin weight override buffer once GPU Readback of weight data is done. 
+			// As it cannot be updated during send dynamic render data, we override the buffer
+			// here. 
+			UpdateSkinWeightOverrideBuffer();
+			bSkinWeightProfileBufferOverridePending = false;
+			bSkinWeightProfileSet = true;
+		}
 	}
 }
 
@@ -1926,7 +2009,7 @@ void USkinnedMeshComponent::SetCPUSkinningEnabled(bool bEnable, bool bRecreateRe
 
 	if (bEnable && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
 	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "It is expensive to enable CPU skinning with LOD streaming on.");
+		UE_LOG(LogSkinnedMeshComp, Warning, TEXT("It is expensive to enable CPU skinning with LOD streaming on."));
 
 		IRenderAssetStreamingManager& Manager = IStreamingManager::Get().GetRenderAssetStreamingManager();
 		Manager.BlockTillAllRequestsFinished();
@@ -2026,7 +2109,7 @@ void USkinnedMeshComponent::RebuildVisibilityArray()
 		TArray<uint8>& EditableBoneVisibilityStates = GetEditableBoneVisibilityStates();
 		if (EditableBoneVisibilityStates.Num() != GetSkinnedAsset()->GetRefSkeleton().GetNum())
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "RebuildVisibilityArray() failed because EditableBoneVisibilityStates size: %d not equal to RefSkeleton bone count: %d.", EditableBoneVisibilityStates.Num(), GetSkinnedAsset()->GetRefSkeleton().GetNum());
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("RebuildVisibilityArray() failed because EditableBoneVisibilityStates size: %d not equal to RefSkeleton bone count: %d."), EditableBoneVisibilityStates.Num(), GetSkinnedAsset()->GetRefSkeleton().GetNum());
 			return;
 		}
 
@@ -2230,9 +2313,9 @@ FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 	const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 	if(LeaderPoseComponentInst)
 	{
-		if(BoneIdx < LeaderBoneMap.Num())
+		if(BoneIdx < GetLeaderBoneMap().Num())
 		{
-			int32 ParentBoneIndex = LeaderBoneMap[BoneIdx];
+			int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIdx];
 
 			// If ParentBoneIndex is valid, grab matrix from LeaderPoseComponent.
 			if(	ParentBoneIndex != INDEX_NONE && 
@@ -2242,13 +2325,13 @@ FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 			}
 			else
 			{
-				UE_LOGF(LogSkinnedMeshComp, Verbose, "GetBoneMatrix : ParentBoneIndex(%d:%ls) out of range of LeaderPoseComponent->SpaceBases for %ls(%ls)", BoneIdx, *GetNameSafe(LeaderPoseComponentInst->GetSkinnedAsset()), *GetNameSafe(GetSkinnedAsset()), *GetPathName());
+				UE_LOG(LogSkinnedMeshComp, Verbose, TEXT("GetBoneMatrix : ParentBoneIndex(%d:%s) out of range of LeaderPoseComponent->SpaceBases for %s(%s)"), BoneIdx, *GetNameSafe(LeaderPoseComponentInst->GetSkinnedAsset()), *GetNameSafe(GetSkinnedAsset()), *GetPathName());
 				return FMatrix::Identity;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetBoneMatrix : BoneIndex(%d) out of range of LeaderBoneMap for %ls (%ls)", BoneIdx, *this->GetFName().ToString(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFName().ToString() : TEXT("NULL") );
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetBoneMatrix : BoneIndex(%d) out of range of LeaderBoneMap for %s (%s)"), BoneIdx, *this->GetFName().ToString(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFName().ToString() : TEXT("NULL") );
 			return FMatrix::Identity;
 		}
 	}
@@ -2261,7 +2344,7 @@ FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetBoneMatrix : BoneIndex(%d) out of range of SpaceBases for %ls (%ls)", BoneIdx, *GetPathName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetBoneMatrix : BoneIndex(%d) out of range of SpaceBases for %s (%s)"), BoneIdx, *GetPathName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
 			return FMatrix::Identity;
 		}
 	}
@@ -2291,9 +2374,9 @@ FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx, const FTransfo
 			// isn't valid so for now return identity
 			return FTransform::Identity;
 		}
-		if(BoneIdx >= 0 && BoneIdx < LeaderBoneMap.Num())
+		if(BoneIdx >= 0 && BoneIdx < GetLeaderBoneMap().Num())
 		{
-			const int32 LeaderBoneIndex = LeaderBoneMap[BoneIdx];
+			const int32 LeaderBoneIndex = GetLeaderBoneMap()[BoneIdx];
 			const int32 NumLeaderTransforms = LeaderPoseComponentInst->GetNumComponentSpaceTransforms();
 
 			// If LeaderBoneIndex is valid, grab matrix from LeaderPoseComponent.
@@ -2324,13 +2407,13 @@ FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx, const FTransfo
 					}
 				}
 
-				UE_LOGF(LogSkinnedMeshComp, Verbose, "GetBoneTransform : ParentBoneIndex(%d) out of range of LeaderPoseComponent->SpaceBases for %ls", BoneIdx, *this->GetFName().ToString() );
+				UE_LOG(LogSkinnedMeshComp, Verbose, TEXT("GetBoneTransform : ParentBoneIndex(%d) out of range of LeaderPoseComponent->SpaceBases for %s"), BoneIdx, *this->GetFName().ToString() );
 				return FTransform::Identity;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetBoneTransform : BoneIndex(%d) out of range of LeaderBoneMap for %ls", BoneIdx, *this->GetFName().ToString() );
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetBoneTransform : BoneIndex(%d) out of range of LeaderBoneMap for %s"), BoneIdx, *this->GetFName().ToString() );
 			return FTransform::Identity;
 		}
 	}
@@ -2343,7 +2426,7 @@ FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx, const FTransfo
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Verbose, "GetBoneTransform : BoneIndex(%d) out of range of SpaceBases for %ls (%ls)", BoneIdx, *GetPathName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
+			UE_LOG(LogSkinnedMeshComp, Verbose, TEXT("GetBoneTransform : BoneIndex(%d) out of range of SpaceBases for %s (%s)"), BoneIdx, *GetPathName(), GetSkinnedAsset() ? *GetSkinnedAsset()->GetFullName() : TEXT("NULL") );
 			return FTransform::Identity;
 		}
 	}
@@ -2563,14 +2646,14 @@ bool USkinnedMeshComponent::BoneIsChildOf(FName BoneName, FName ParentBoneName) 
 		const int32 BoneIndex = GetSkinnedAsset()->GetRefSkeleton().FindBoneIndex(BoneName);
 		if(BoneIndex == INDEX_NONE)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Log, "execBoneIsChildOf: BoneName '%ls' not found in SkeletalMesh '%ls'", *BoneName.ToString(), *GetSkinnedAsset()->GetName());
+			UE_LOG(LogSkinnedMeshComp, Log, TEXT("execBoneIsChildOf: BoneName '%s' not found in SkeletalMesh '%s'"), *BoneName.ToString(), *GetSkinnedAsset()->GetName());
 			return bResult;
 		}
 
 		const int32 ParentBoneIndex = GetSkinnedAsset()->GetRefSkeleton().FindBoneIndex(ParentBoneName);
 		if(ParentBoneIndex == INDEX_NONE)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Log, "execBoneIsChildOf: ParentBoneName '%ls' not found in SkeletalMesh '%ls'", *ParentBoneName.ToString(), *GetSkinnedAsset()->GetName());
+			UE_LOG(LogSkinnedMeshComp, Log, TEXT("execBoneIsChildOf: ParentBoneName '%s' not found in SkeletalMesh '%s'"), *ParentBoneName.ToString(), *GetSkinnedAsset()->GetName());
 			return bResult;
 		}
 
@@ -2756,7 +2839,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 			bool bMeshUsesUBI = false;
 			for (const FSkeletalMeshLODRenderData& LODRenderData : RenderData->LODRenderData)
 			{
-				if (LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence)
+				if (LODRenderData.IsDataReady() && 
+					LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence)
 				{
 					bMeshUsesUBI = true;
 					break;
@@ -2781,7 +2865,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 				ActiveDeformer = MeshDeformerProvider->GetDefaultMeshDeformer(Setup);
 				if (!ActiveDeformer)
 				{
-					UE_LOGF(LogSkinnedMeshComp, Error, "Failed to fetch default mesh deformer for a mesh that requires it: %ls. " "Ensure DefaultDeformer is set to a valid Deformer Graph asset in the project settings", *GetSkinnedAsset()->GetPathName());
+					UE_LOG(LogSkinnedMeshComp, Error, TEXT("Failed to fetch default mesh deformer for a mesh that requires it: %s. ")
+						TEXT("Ensure DefaultDeformer is set to a valid Deformer Graph asset in the project settings"), *GetSkinnedAsset()->GetPathName());
 				}
 			}
 		}
@@ -3076,8 +3161,8 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 		if (ValidNewLeaderPose)
 		{
 			// Output if Leader is not same as input, which means it has changed. 
-			UE_CLOGF(ValidNewLeaderPose == NewLeaderBoneComponent, LogSkinnedMeshComp, Verbose,
-				"LeaderPoseComponent chain is detected (%ls). We re-route to top-most LeaderPoseComponent (%ls)",
+			UE_CLOG(ValidNewLeaderPose == NewLeaderBoneComponent, LogSkinnedMeshComp, Verbose,
+				TEXT("LeaderPoseComponent chain is detected (%s). We re-route to top-most LeaderPoseComponent (%s)"),
 				*GetNameSafe(ValidNewLeaderPose), *GetNameSafe(NewLeaderBoneComponent));
 		}
 	}
@@ -3137,8 +3222,8 @@ void USkinnedMeshComponent::SetLeaderPoseComponent(class USkinnedMeshComponent* 
 		// we have to reroute the followers to new leader
 		if (FollowerPoseComponents.Num() > 0)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Verbose,
-				"LeaderPoseComponent chain is detected (%ls). We re-route all children to new LeaderPoseComponent (%ls)",
+			UE_LOG(LogSkinnedMeshComp, Verbose,
+				TEXT("LeaderPoseComponent chain is detected (%s). We re-route all children to new LeaderPoseComponent (%s)"),
 				*GetNameSafe(this), *GetNameSafe(ValidNewLeaderPose));
 
 			// Walk through array in reverse, as changing the Followers' LeaderPoseComponent will remove them from our FollowerPoseComponents array.
@@ -3314,7 +3399,7 @@ bool USkinnedMeshComponent::GetMissingLeaderBoneRelativeTransform(int32 InBoneIn
 		CommonAncestorBoneIndex = FollowerRefSkeleton.GetParentIndex(CommonAncestorBoneIndex);
 		if(CommonAncestorBoneIndex != INDEX_NONE)
 		{
-			OutInfo.CommonAncestorBoneIndex = LeaderBoneMap[CommonAncestorBoneIndex];
+			OutInfo.CommonAncestorBoneIndex = GetLeaderBoneMap()[CommonAncestorBoneIndex];
 			if(OutInfo.CommonAncestorBoneIndex != INDEX_NONE)
 			{
 				OutInfo.RelativeTransform = RelativeTransform;
@@ -3330,7 +3415,7 @@ bool USkinnedMeshComponent::GetMissingLeaderBoneRelativeTransform(int32 InBoneIn
 
 void USkinnedMeshComponent::UpdateLeaderBoneMap()
 {
-	LeaderBoneMap.Reset();
+	GetMutableLeaderBoneMap().Reset();
 	MissingLeaderBoneMap.Reset();
 
 	if (GetSkinnedAsset())
@@ -3465,12 +3550,12 @@ class USkeletalMeshSocket const* USkinnedMeshComponent::GetSocketInfoByName(FNam
 	{
 		if (OverrideSocket)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetSocketInfoByName(%ls -> override To %ls): No SkeletalMesh for Component(%ls) Actor(%ls)",
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetSocketInfoByName(%s -> override To %s): No SkeletalMesh for Component(%s) Actor(%s)"),
 				*InSocketName.ToString(), *OverrideSocketName.ToString(), *GetName(), *GetFullNameSafe(GetOuter()));
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetSocketInfoByName(%ls): No SkeletalMesh for Component(%ls) Actor(%ls)",
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetSocketInfoByName(%s): No SkeletalMesh for Component(%s) Actor(%s)"),
 				*OverrideSocketName.ToString(), *GetName(), *GetFullNameSafe(GetOuter()));
 		}
 	}
@@ -3493,12 +3578,12 @@ class USkeletalMeshSocket const* USkinnedMeshComponent::GetSocketByName(FName In
 	{
 		if (OverrideSocket)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetSocketByName(%ls -> override To %ls): No SkeletalMesh for Component(%ls) Actor(%ls)",
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetSocketByName(%s -> override To %s): No SkeletalMesh for Component(%s) Actor(%s)"),
 				*InSocketName.ToString(), *OverrideSocketName.ToString(), *GetName(), *GetFullNameSafe(GetOuter()));
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "GetSocketByName(%ls): No SkeletalMesh for Component(%ls) Actor(%ls)",
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("GetSocketByName(%s): No SkeletalMesh for Component(%s) Actor(%s)"),
 				*OverrideSocketName.ToString(), *GetName(), *GetFullNameSafe(GetOuter()));
 		}
 	}
@@ -3514,7 +3599,7 @@ void USkinnedMeshComponent::AddSocketOverride(FName SourceSocketName, FName Over
 		{
 			if (bWarnHasOverrided)
 			{
-				UE_LOGF(LogSkinnedMeshComp, Warning, "AddSocketOverride(%ls, %ls): Component(%ls) Actor(%ls) has already defined an override for socket(%ls), replacing %ls as override",
+				UE_LOG(LogSkinnedMeshComp, Warning, TEXT("AddSocketOverride(%s, %s): Component(%s) Actor(%s) has already defined an override for socket(%s), replacing %s as override"),
 					*SourceSocketName.ToString(), *OverrideSocketName.ToString(), *GetName(), *GetNameSafe(GetOuter()), *SourceSocketName.ToString(), *(FoundName->ToString()));
 			}
 			*FoundName = OverrideSocketName;
@@ -3606,7 +3691,7 @@ FQuat USkinnedMeshComponent::GetBoneQuaternion(FName BoneName, EBoneSpaces::Type
 
 	if( BoneIndex == INDEX_NONE )
 	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "USkinnedMeshComponent::execGetBoneQuaternion : Could not find bone: %ls", *BoneName.ToString());
+		UE_LOG(LogSkinnedMeshComp, Warning, TEXT("USkinnedMeshComponent::execGetBoneQuaternion : Could not find bone: %s"), *BoneName.ToString());
 		return FQuat::Identity;
 	}
 
@@ -3616,9 +3701,9 @@ FQuat USkinnedMeshComponent::GetBoneQuaternion(FName BoneName, EBoneSpaces::Type
 		const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 		if(LeaderPoseComponentInst)
 		{
-			if(BoneIndex < LeaderBoneMap.Num())
+			if(BoneIndex < GetLeaderBoneMap().Num())
 			{
-				int32 ParentBoneIndex = LeaderBoneMap[BoneIndex];
+				int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIndex];
 				// If ParentBoneIndex is valid, grab matrix from LeaderPoseComponent.
 				if(	ParentBoneIndex != INDEX_NONE && 
 					ParentBoneIndex < LeaderPoseComponentInst->GetNumComponentSpaceTransforms())
@@ -3655,7 +3740,7 @@ FVector USkinnedMeshComponent::GetBoneLocation(FName BoneName, EBoneSpaces::Type
 	int32 BoneIndex = GetBoneIndex(BoneName);
 	if( BoneIndex == INDEX_NONE )
 	{
-		UE_LOGF(LogAnimation, Log, "USkinnedMeshComponent::GetBoneLocation (%ls %ls): Could not find bone: %ls", *GetFullName(), *GetDetailedInfo(), *BoneName.ToString() );
+		UE_LOG(LogAnimation, Log, TEXT("USkinnedMeshComponent::GetBoneLocation (%s %s): Could not find bone: %s"), *GetFullName(), *GetDetailedInfo(), *BoneName.ToString() );
 		return FVector::ZeroVector;
 	}
 
@@ -3666,9 +3751,9 @@ FVector USkinnedMeshComponent::GetBoneLocation(FName BoneName, EBoneSpaces::Type
 		const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 		if(LeaderPoseComponentInst)
 		{
-			if(BoneIndex < LeaderBoneMap.Num())
+			if(BoneIndex < GetLeaderBoneMap().Num())
 			{
-				int32 ParentBoneIndex = LeaderBoneMap[BoneIndex];
+				int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIndex];
 				// If ParentBoneIndex is valid, grab transform from LeaderPoseComponent.
 				if(	ParentBoneIndex != INDEX_NONE && 
 					ParentBoneIndex < LeaderPoseComponentInst->GetNumComponentSpaceTransforms())
@@ -3702,12 +3787,12 @@ FVector USkinnedMeshComponent::GetBoneAxis( FName BoneName, EAxis::Type Axis ) c
 	int32 BoneIndex = GetBoneIndex(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "USkinnedMeshComponent::execGetBoneAxis : Could not find bone: %ls", *BoneName.ToString());
+		UE_LOG(LogSkinnedMeshComp, Warning, TEXT("USkinnedMeshComponent::execGetBoneAxis : Could not find bone: %s"), *BoneName.ToString());
 		return FVector::ZeroVector;
 	}
 	else if (Axis == EAxis::None)
 	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "USkinnedMeshComponent::execGetBoneAxis: Invalid axis specified");
+		UE_LOG(LogSkinnedMeshComp, Warning, TEXT("USkinnedMeshComponent::execGetBoneAxis: Invalid axis specified"));
 		return FVector::ZeroVector;
 	}
 	else
@@ -4059,7 +4144,7 @@ void USkinnedMeshComponent::SetRefPoseOverride(const TArray<FTransform>& NewRefP
 {
 	if (!GetSkinnedAsset())
 	{
-		UE_LOGF(LogSkeletalMesh, Warning, "SetRefPoseOverride (%ls) : Not valid without SkeletalMesh assigned.", *GetName());
+		UE_LOG(LogSkeletalMesh, Warning, TEXT("SetRefPoseOverride (%s) : Not valid without SkeletalMesh assigned."), *GetName());
 		return;
 	}
 
@@ -4067,7 +4152,7 @@ void USkinnedMeshComponent::SetRefPoseOverride(const TArray<FTransform>& NewRefP
 
 	if (NumRealBones != NewRefPoseTransforms.Num())
 	{
-		UE_LOGF(LogSkeletalMesh, Warning, "SetRefPoseOverride (%ls) : Expected %d transforms, got %d.", *GetSkinnedAsset()->GetName(), NumRealBones, NewRefPoseTransforms.Num());
+		UE_LOG(LogSkeletalMesh, Warning, TEXT("SetRefPoseOverride (%s) : Expected %d transforms, got %d."), *GetSkinnedAsset()->GetName(), NumRealBones, NewRefPoseTransforms.Num());
 		return;
 	}
 
@@ -4121,7 +4206,7 @@ void USkinnedMeshComponent::SetRefPoseOverride(const TArray<FTransform>& NewRefP
 			ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
 		{
 			// this is not allowed, warn them 
-			UE_LOGF(LogSkeletalMesh, Warning, "Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose. ", *GetSkinnedAsset()->GetPathName(), *GetSkinnedAsset()->GetRefSkeleton().GetBoneName(BoneIndex).ToString());
+			UE_LOG(LogSkeletalMesh, Warning, TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose. "), *GetSkinnedAsset()->GetPathName(), *GetSkinnedAsset()->GetRefSkeleton().GetBoneName(BoneIndex).ToString());
 		}
 
 		// Precompute inverse so we can use from-refpose-skin vertices.
@@ -4927,11 +5012,7 @@ void USkinnedMeshComponent::BeginDestroy()
 //////////////////////////////////////////////////////////////////////////
 
 FSkelMeshComponentLODInfo::FSkelMeshComponentLODInfo()
-: OverrideVertexColors(nullptr)
-, OverrideSkinWeights(nullptr)
-, OverrideProfileSkinWeights(nullptr)
 {
-
 }
 
 FSkelMeshComponentLODInfo::~FSkelMeshComponentLODInfo()
@@ -4939,6 +5020,18 @@ FSkelMeshComponentLODInfo::~FSkelMeshComponentLODInfo()
 	CleanUpOverrideVertexColors();
 	CleanUpOverrideSkinWeights();
 }
+
+void FSkelMeshComponentLODInfo::SetActiveSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack)
+{
+	ProfileStackRequest = InProfileStack;
+}
+
+bool FSkelMeshComponentLODInfo::GetActiveSkinWeightProfileStack(FSkinWeightProfileStack& OutProfileStack) const
+{
+	OutProfileStack = ProfileStackRequest;
+	return !ProfileStackRequest.IsEmpty();
+}
+
 
 void FSkelMeshComponentLODInfo::ReleaseOverrideVertexColorsAndBlock()
 {
@@ -5192,7 +5285,7 @@ void CreateSectionSkinWeightsArray(
 
 	if (bWeightUnderrun)
 	{
-		UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: Too few weights specified.");
+		UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SetSkinWeightOverride: Too few weights specified."));
 	}
 }
 
@@ -5223,12 +5316,12 @@ void CreateSkinWeightsArray(
 		// Log info for invalid bones
 		if (InvalidBones.Num() > 0)
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: Invalid bones index specified for section %d:", SectionIdx);
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SetSkinWeightOverride: Invalid bones index specified for section %d:"), SectionIdx);
 
 			for (int32 BoneIndex : InvalidBones)
 			{
 				FName BoneName = RefSkel.GetBoneName(BoneIndex);
-				UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: %d %ls", BoneIndex, *BoneName.ToString());
+				UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SetSkinWeightOverride: %d %s"), BoneIndex, *BoneName.ToString());
 			}
 		}
 
@@ -5264,7 +5357,7 @@ void USkinnedMeshComponent::SetSkinWeightOverride(int32 LODIndex, const TArray<F
 		{
 			if (SkinWeights.Num() > ExpectedNumVerts)
 			{
-				UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: Too many weights - expected %d, got %d - truncating", ExpectedNumVerts, SkinWeights.Num());
+				UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SetSkinWeightOverride: Too many weights - expected %d, got %d - truncating"), ExpectedNumVerts, SkinWeights.Num());
 			}
 
 			uint32 NumBoneInfluences = LODData.GetVertexBufferMaxBoneInfluences();
@@ -5292,7 +5385,7 @@ void USkinnedMeshComponent::SetSkinWeightOverride(int32 LODIndex, const TArray<F
 		}
 		else
 		{
-			UE_LOGF(LogSkinnedMeshComp, Warning, "SetSkinWeightOverride: Not enough weights - expected %d, got %d - aborting.", ExpectedNumVerts, SkinWeights.Num());
+			UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SetSkinWeightOverride: Not enough weights - expected %d, got %d - aborting."), ExpectedNumVerts, SkinWeights.Num());
 		}
 	}
 }
@@ -5454,6 +5547,11 @@ TArray<FName> USkinnedMeshComponent::GetCurrentSkinWeightProfileLayerNames() con
 	return ProfileNames;
 }
 
+bool USkinnedMeshComponent::IsSkinWeightProfileManagementOnRenderThread() const
+{
+	return bSkinWeightProfileOnRenderThread || IsSkinnedMeshSkinWeightProfilesOnRenderThread();
+}
+
 void USkinnedMeshComponent::UpdateSkinWeightOverrideBuffer()
 {
 	// Force a mesh update to ensure bone buffers are up to date
@@ -5469,150 +5567,182 @@ void USkinnedMeshComponent::UpdateSkinWeightOverrideBuffer()
 
 bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack)
 {
+	// Normalize the profile stack to remove duplicates.
+	FSkinWeightProfileStack NormalizedProfileStack(InProfileStack.Normalized());
+	
 	// If we're not actually changing anything, then just return and say we did, as if the operation succeeded.
-	if (InProfileStack.Normalized() == FSkinWeightProfileStack{CurrentSkinWeightProfileLayers}.Normalized())
+	if (NormalizedProfileStack == FSkinWeightProfileStack{CurrentSkinWeightProfileLayers}.Normalized())
 	{
 		return true;
 	}
-
+	
 	bool bChanged = false;
 	
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData())
 	{
-		if (InProfileStack.IsEmpty())
+		if (IsSkinWeightProfileManagementOnRenderThread())
 		{
-			if (bSkinWeightProfileSet)
+			InitLODInfos();
+			// Clear skin weight buffer set for all of the LODs
+			const int32 LODStartIndex = FMath::Max(0, GSkinWeightProfilesAllowedFromLOD + 1);
+			for (int32 LODIndex = LODStartIndex; LODIndex < LODInfo.Num(); ++LODIndex)
 			{
-				bool bCleared = false;
-				
-				InitLODInfos();
-				// Clear skin weight buffer set for all of the LODs
-				for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
+				FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+				FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+						
+				FSkinWeightProfileStack ActiveProfileStack;
+				Info.GetActiveSkinWeightProfileStack(ActiveProfileStack);
+				if (ActiveProfileStack != NormalizedProfileStack)
 				{
-					FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-					bCleared |= (Info.OverrideProfileSkinWeights != nullptr);
-					Info.OverrideProfileSkinWeights = nullptr;
-				}
-
-				if (bCleared)
-				{
-					UpdateSkinWeightOverrideBuffer();
+					Info.SetActiveSkinWeightProfileStack(NormalizedProfileStack);
+					bChanged = true;
 				}
 			}
-
-			// If there was a change request in flight, cancel it now so that we don't get updated with a stale request.
-			if (bSkinWeightProfilePending)
+			
+			if (NormalizedProfileStack.IsEmpty() && bChanged)
 			{
-				if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
-				{
-					Manager->CancelSkinWeightProfileRequest(this);
-				}
+				// If skin weight profile is being "reset" i.e set to empty,
+				// update the override buffer immediately. 
+				UpdateSkinWeightOverrideBuffer();
 			}
-
-			bChanged = true;
+			else if (bChanged)
+			{
+				bSkinWeightProfilePending = true; 
+			}
 		}
 		else
 		{
-			// Ensure the LOD infos array is initialized
-			bool bHaveExistingBuffer = false;
-			
-			InitLODInfos();
-			for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
-	        {
-				// Check whether setting a profile is allowed for this LOD index
-				if (LODIndex > GSkinWeightProfilesAllowedFromLOD)
+			if (NormalizedProfileStack.IsEmpty())
+			{
+				if (bSkinWeightProfileSet)
 				{
-					FSkeletalMeshLODRenderData& RenderData = SkelMeshRenderData->LODRenderData[LODIndex];
-
-					UE::TConditionalScopeLock Lock(RenderData.RenderDataMutex, RenderData.RequiresLockSkeletalMeshRenderDataOnAccess());
-
-					for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
+					bool bCleared = false;
+					
+					InitLODInfos();
+					// Clear skin weight buffer set for all of the LODs
+					for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
 					{
-						bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(InProfileStack[LayerIndex]);
+						FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+						bCleared |= (Info.OverrideProfileSkinWeights != nullptr);
+						Info.OverrideProfileSkinWeights = nullptr;
 					}
 
-					// Retrieve this profile's skin weight buffer
-					FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(InProfileStack);
-	        
-					FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-					Info.OverrideProfileSkinWeights = Buffer;
-	                
-					bHaveExistingBuffer = (Buffer != nullptr);
-				}
-	        }
-
-			if (bChanged)
-			{
-				if (bHaveExistingBuffer)
-				{
-					UpdateSkinWeightOverrideBuffer();
-					bSkinWeightProfileSet = true;
-				}
-				else 
-				{
-					TWeakObjectPtr<USkinnedMeshComponent> WeakComponent = this;
-					
-					FRequestFinished Callback = [WeakComponent](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)
+					if (bCleared)
 					{
-						// Ensure that the request objects are still valid
-						if (WeakMesh.IsValid() && WeakComponent.IsValid())
-						{
-							USkinnedMeshComponent* Component = WeakComponent.Get();
-							Component->InitLODInfos();
+						UpdateSkinWeightOverrideBuffer();
+					}
+				}
 
-							Component->bSkinWeightProfilePending = false;
-							Component->bSkinWeightProfileSet = true;
-
-							if (FSkeletalMeshRenderData * RenderData = WeakMesh->GetResourceForRendering())
-							{
-								const int32 NumLODs = RenderData->LODRenderData.Num();
-								for (int32 Index = 0; Index < NumLODs; ++Index)
-								{
-									FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
-									
-									UE::TConditionalScopeLock Lock(LODRenderData.RenderDataMutex, LODRenderData.RequiresLockSkeletalMeshRenderDataOnAccess());
-									
-									FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
-
-									// Check whether or not setting a profile is allow for this LOD index
-									if (Index > GSkinWeightProfilesAllowedFromLOD)
-									{
-										// Retrieve this profile's skin weight buffer
-										FSkinWeightVertexBuffer* Buffer = SkinweightData.GetOverrideBuffer(ProfileStack);
-										FSkelMeshComponentLODInfo& Info = Component->LODInfo[Index];
-										Info.OverrideProfileSkinWeights = Buffer;
-									}
-								}
-
-								Component->UpdateSkinWeightOverrideBuffer();
-							}
-						}
-					};
-
-					// Put in a skin weight profile request
+				// If there was a change request in flight, cancel it now so that we don't get updated with a stale request.
+				if (bSkinWeightProfilePending)
+				{
 					if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
 					{
-						if (bSkinWeightProfilePending)
+						Manager->CancelSkinWeightProfileRequest(this);
+					}
+				}
+
+				bChanged = true;
+			}
+			else
+			{
+				// Ensure the LOD infos array is initialized
+				bool bHaveExistingBuffer = false;
+				
+				InitLODInfos();
+				for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
+				{
+					// Check whether setting a profile is allowed for this LOD index
+					if (LODIndex > GSkinWeightProfilesAllowedFromLOD)
+					{
+						FSkeletalMeshLODRenderData& RenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+
+						for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
 						{
-							Manager->CancelSkinWeightProfileRequest(this);	
+							bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(NormalizedProfileStack[LayerIndex]);
 						}
 
-						Manager->RequestSkinWeightProfileStack(InProfileStack, GetSkinnedAsset(), this, Callback);
-						bSkinWeightProfilePending = true;
+						// Retrieve this profile's skin weight buffer
+						FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(NormalizedProfileStack);
+		        
+						FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+						Info.OverrideProfileSkinWeights = Buffer;
+		                
+						bHaveExistingBuffer = (Buffer != nullptr);
+					}
+				}
+
+				if (bChanged)
+				{
+					if (bHaveExistingBuffer)
+					{
+						UpdateSkinWeightOverrideBuffer();
+						bSkinWeightProfileSet = true;
+					}
+					else 
+					{
+						TWeakObjectPtr<USkinnedMeshComponent> WeakComponent = this;
+						
+						FRequestFinished Callback = [WeakComponent](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)
+							{
+								// Ensure that the request objects are still valid
+								if (WeakMesh.IsValid() && WeakComponent.IsValid())
+								{
+									USkinnedMeshComponent* Component = WeakComponent.Get();
+									Component->InitLODInfos();
+
+									Component->bSkinWeightProfilePending = false;
+									Component->bSkinWeightProfileSet = true;
+
+									if (FSkeletalMeshRenderData * RenderData = WeakMesh->GetResourceForRendering())
+									{
+										const int32 NumLODs = RenderData->LODRenderData.Num();
+										for (int32 Index = 0; Index < NumLODs; ++Index)
+										{
+											FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
+											FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
+
+											// Check whether or not setting a profile is allow for this LOD index
+											if (Index > GSkinWeightProfilesAllowedFromLOD)
+											{
+												// Retrieve this profile's skin weight buffer
+												FSkinWeightVertexBuffer* Buffer = SkinweightData.GetOverrideBuffer(ProfileStack);
+												FSkelMeshComponentLODInfo& Info = Component->LODInfo[Index];
+												Info.OverrideProfileSkinWeights = Buffer;
+											}
+										}
+
+										Component->UpdateSkinWeightOverrideBuffer();
+									}
+								}
+							};
+
+						// Put in a skin weight profile request
+						if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
+						{
+							if (bSkinWeightProfilePending)
+							{
+								Manager->CancelSkinWeightProfileRequest(this);	
+							}
+
+							Manager->RequestSkinWeightProfileStack(NormalizedProfileStack, GetSkinnedAsset(), this, Callback);
+							bSkinWeightProfilePending = true;
+						}
 					}
 				}
 			}
 		}
 	}
 
-	if (InProfileStack.IsEmpty())
+	if (NormalizedProfileStack.IsEmpty())
 	{
+		bSkinWeightProfileBufferOverridePending = false;
 		bSkinWeightProfilePending = false;
 		bSkinWeightProfileSet = false;
 	}
 
 	// Store the current layers.
-	InProfileStack.CopyIntoArray(CurrentSkinWeightProfileLayers);
+	NormalizedProfileStack.CopyIntoArray(CurrentSkinWeightProfileLayers);
 
 	return bChanged;
 }

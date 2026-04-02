@@ -370,7 +370,7 @@ void FCameraCutGameHandler::SetCameraCut(
 		const float PlayRateFactor = Wrapper.CameraCutCapability ? Wrapper.CameraCutCapability->GetCameraBlendPlayRate() : 1.f;
 		const float BlendTime = CameraCutParams.BlendTime * (1 / FMath::Max(UE_SMALL_NUMBER, abs(PlayRateFactor)));
 
-		UE_LOGF(LogMovieScene, Verbose, "Blending into new camera cut: '%ls' -> '%ls' (blend time: %f)",
+		UE_LOG(LogMovieScene, Verbose, TEXT("Blending into new camera cut: '%s' -> '%s' (blend time: %f)"),
 			(ViewTarget ? *ViewTarget->GetName() : TEXT("None")),
 			(CameraActor ? *CameraActor->GetName() : TEXT("None")),
 			BlendTime);
@@ -390,13 +390,13 @@ void FCameraCutGameHandler::SetCameraCut(
 		const AActor* PendingViewTarget = CameraManager->PendingViewTarget.Target;
 		if (CameraActor != nullptr && PendingViewTarget == CameraActor)
 		{
-			UE_LOGF(LogMovieScene, Verbose, "Camera transition aborted, we are already blending towards the intended camera");
+			UE_LOG(LogMovieScene, Verbose, TEXT("Camera transition aborted, we are already blending towards the intended camera"));
 			bDoSetViewTarget = false;
 		}
 	}
 	else
 	{
-		UE_LOGF(LogMovieScene, Verbose, "Starting new camera cut: '%ls'",
+		UE_LOG(LogMovieScene, Verbose, TEXT("Starting new camera cut: '%s'"),
 			(CameraActor ? *CameraActor->GetName() : TEXT("None")));
 	}
 	if (bDoSetViewTarget)

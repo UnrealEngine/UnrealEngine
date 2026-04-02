@@ -273,8 +273,8 @@ IAsyncReadRequest* FChunkReadFileHandle::ReadRequest(
 		((Offset + BytesToRead) > static_cast<int64>(ChunkRange.GetOffset() + AvailableChunkSize));
 
 
-	UE_CLOGF(bIsOutsideBulkDataRange, LogSerialization, Warning,
-		"Reading outside of bulk data range, RequestRange='%lld, %lld', BulkDataRange='%llu, %llu', ChunkId='%ls'",
+	UE_CLOG(bIsOutsideBulkDataRange, LogSerialization, Warning,
+		TEXT("Reading outside of bulk data range, RequestRange='%lld, %lld', BulkDataRange='%llu, %llu', ChunkId='%s'"),
 		Offset, BytesToRead, ChunkRange.GetOffset(), ChunkRange.GetLength(), *LexToString(ChunkId));
 #endif //UE_ENABLE_BULKDATA_RANGE_TEST
 

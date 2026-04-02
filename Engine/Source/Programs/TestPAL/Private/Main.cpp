@@ -17,6 +17,7 @@
 #include "HAL/ThreadSafeCounter64.h"
 
 #include "Misc/Fork.h"
+#include "Async/MappedFileHandle.h"
 
 DEFINE_LOG_CATEGORY(LogTestPAL);
 
@@ -50,6 +51,7 @@ IMPLEMENT_APPLICATION(TestPAL, "TestPAL");
 //    file-replace-open - the instance that will attempt to replace
 #define ARG_CMDLINE_FILE_KEEP_OPEN			"file-keep-open"
 #define ARG_CMDLINE_FILE_REPLACE_OPEN		"file-replace-open"
+#define ARG_CMDLINE_FILE_DELETE_MAPPED		"file-delete-mapped"	// self-contained test, opens a mapped file and tries to delete it
 
 namespace TestPAL
 {
@@ -70,7 +72,7 @@ int32 ProcRunAsChild(const TCHAR* CommandLine)
 	srand(FPlatformProcess::GetCurrentProcessId());
 	double RandomWorkTime = FMath::FRandRange(0.0f, 6.0f);
 
-	UE_LOGF(LogTestPAL, Display, "Running proc test as child (pid %d), will be doing work for %f seconds.", FPlatformProcess::GetCurrentProcessId(), RandomWorkTime);
+	UE_LOG(LogTestPAL, Display, TEXT("Running proc test as child (pid %d), will be doing work for %f seconds."), FPlatformProcess::GetCurrentProcessId(), RandomWorkTime);
 
 	double StartTime = FPlatformTime::Seconds();
 
@@ -84,7 +86,7 @@ int32 ProcRunAsChild(const TCHAR* CommandLine)
 		}
 	}
 
-	UE_LOGF(LogTestPAL, Display, "Child (pid %d) finished work.", FPlatformProcess::GetCurrentProcessId());
+	UE_LOG(LogTestPAL, Display, TEXT("Child (pid %d) finished work."), FPlatformProcess::GetCurrentProcessId());
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -100,7 +102,7 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running proc test as parent.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running proc test as parent."));
 
 	// Run child instance continuously
 	int NumChildrenToSpawn = 255, MaxAtOnce = 5;
@@ -108,7 +110,7 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
 
 	Parent.Run();
 
-	UE_LOGF(LogTestPAL, Display, "Parent quit.");
+	UE_LOG(LogTestPAL, Display, TEXT("Parent quit."));
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -146,7 +148,7 @@ int32 CaseTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running case sensitivity test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running case sensitivity test."));
 	
 	TestCaseInsensitiveFile(TEXT("Test.Test"), TEXT("teSt.teSt"));
 	
@@ -170,13 +172,13 @@ int32 MessageBoxTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running message box test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running message box test."));
 	
 	FString Display(TEXT("I am a big big string in a big big game, it's not a big big thing if you print me. But I do do feel that I do do will be displayed wrong, displayed wrong...  or not."));
 	FString Caption(TEXT("I am a big big caption in a big big game, it's not a big big thing if you print me. But I do do feel that I do do will be displayed wrong, displayed wrong... or not."));
 	EAppReturnType::Type Result = FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *Display, *Caption);
 
-	UE_LOGF(LogTestPAL, Display, "MessageBoxExt result: %d.", static_cast<int32>(Result));
+	UE_LOG(LogTestPAL, Display, TEXT("MessageBoxExt result: %d."), static_cast<int32>(Result));
 	
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -194,19 +196,19 @@ struct FPerThreadTestSingleton : public TThreadSingleton<FPerThreadTestSingleton
 {
 	FPerThreadTestSingleton()
 	{
-		UE_LOGF(LogTestPAL, Log, "FPerThreadTestSingleton (this=%p) created for thread %d",
+		UE_LOG(LogTestPAL, Log, TEXT("FPerThreadTestSingleton (this=%p) created for thread %d"),
 			this,
 			FPlatformTLS::GetCurrentThreadId());
 	}
 
 	void DoSomething()
 	{
-		UE_LOGF(LogTestPAL, Log, "Thread %d is about to quit", FPlatformTLS::GetCurrentThreadId());
+		UE_LOG(LogTestPAL, Log, TEXT("Thread %d is about to quit"), FPlatformTLS::GetCurrentThreadId());
 	}
 
 	virtual ~FPerThreadTestSingleton()
 	{
-		UE_LOGF(LogTestPAL, Log, "FPerThreadTestSingleton (%p) destroyed for thread %d",
+		UE_LOG(LogTestPAL, Log, TEXT("FPerThreadTestSingleton (%p) destroyed for thread %d"),
 			this,
 			FPlatformTLS::GetCurrentThreadId());
 	}
@@ -239,7 +241,7 @@ int32 ThreadSingletonTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running thread singleton test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running thread singleton test."));
 
 	const int kNumTestThreads = 10;
 
@@ -290,47 +292,47 @@ int32 SysInfoTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running system info test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running system info test."));
 
 	bool bIsRunningOnBattery = FPlatformMisc::IsRunningOnBattery();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformMisc::IsRunningOnBattery() = %ls", bIsRunningOnBattery ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformMisc::IsRunningOnBattery() = %s"), bIsRunningOnBattery ? TEXT("true") : TEXT("false"));
 
 	GenericApplication * PlatformApplication = FPlatformApplicationMisc::CreateApplication();
 	checkf(PlatformApplication, TEXT("Could not create platform application!"));
 	bool bIsMouseAttached = PlatformApplication->IsMouseAttached();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformMisc::IsMouseAttached() = %ls", bIsMouseAttached ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformMisc::IsMouseAttached() = %s"), bIsMouseAttached ? TEXT("true") : TEXT("false"));
 
 	FString OSInstanceGuid = FPlatformMisc::GetOperatingSystemId();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformMisc::GetOperatingSystemId() = '%ls'", *OSInstanceGuid);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformMisc::GetOperatingSystemId() = '%s'"), *OSInstanceGuid);
 
 	FString UserDir = FPlatformProcess::UserDir();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformProcess::UserDir() = '%ls'", *UserDir);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformProcess::UserDir() = '%s'"), *UserDir);
 
 	FString UserHomeDir = FPlatformProcess::UserHomeDir();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformProcess::UserHomeDir() = '%ls'", *UserHomeDir);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformProcess::UserHomeDir() = '%s'"), *UserHomeDir);
 
 	FString UserTempDir = FPlatformProcess::UserTempDir();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformProcess::UserTempDir() = '%ls'", *UserTempDir);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformProcess::UserTempDir() = '%s'"), *UserTempDir);
 
 	FString ApplicationSettingsDir = FPlatformProcess::ApplicationSettingsDir();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformProcess::ApplicationSettingsDir() = '%ls'", *ApplicationSettingsDir);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformProcess::ApplicationSettingsDir() = '%s'"), *ApplicationSettingsDir);
 
 	FString ApplicationCurrentWorkingDir = FPlatformProcess::GetCurrentWorkingDirectory();
-	UE_LOGF(LogTestPAL, Display, "  FPlatformProcess::GetCurrentWorkingDirectory() = '%ls'", *ApplicationCurrentWorkingDir);
+	UE_LOG(LogTestPAL, Display, TEXT("  FPlatformProcess::GetCurrentWorkingDirectory() = '%s'"), *ApplicationCurrentWorkingDir);
 
 	FPlatformMemory::DumpStats(*GLog);
 
 #if PLATFORM_LINUX
 	FExtendedPlatformMemoryStats StatsEx = FUnixPlatformMemory::GetExtendedStats();
 
-	UE_LOGF(LogTestPAL, Display, "Shared_Clean:%.2f MB, Shared_Dirty:%.2f MB",
+	UE_LOG(LogTestPAL, Display, TEXT("Shared_Clean:%.2f MB, Shared_Dirty:%.2f MB"),
 		ToMB(StatsEx.Shared_Clean), ToMB(StatsEx.Shared_Dirty));
-	UE_LOGF(LogTestPAL, Display, "Private_Clean:%.2fMB Private_Dirty:%.2fMB",
+	UE_LOG(LogTestPAL, Display, TEXT("Private_Clean:%.2fMB Private_Dirty:%.2fMB"),
 		ToMB(StatsEx.Private_Clean), ToMB(StatsEx.Private_Dirty));
 
 	if (StatsEx.bIs_KSM_Enabled)
 	{
-		UE_LOGF(LogTestPAL, Display, "KSM_Process_Profit:%.2fMB",
+		UE_LOG(LogTestPAL, Display, TEXT("KSM_Process_Profit:%.2fMB"),
 			ToMB(StatsEx.KSM_Process_Profit));
 	}
 #endif // PLATFORM_LINUX
@@ -349,13 +351,13 @@ int32 CrashTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running crash test (this should not exit).");
+	UE_LOG(LogTestPAL, Display, TEXT("Running crash test (this should not exit)."));
 
 	UE_LOG_CONTEXT("FunctionName", "CrashTest");
 
 	if (FParse::Param(CommandLine, TEXT("logfatal")))
 	{
-		UE_LOGF(LogTestPAL, Fatal, "  LogFatal!");
+		UE_LOG(LogTestPAL, Fatal, TEXT("  LogFatal!"));
 	}
 	else if (FParse::Param(CommandLine, TEXT("check")))
 	{
@@ -373,7 +375,7 @@ int32 CrashTest(const TCHAR* CommandLine)
 		*QuatBadPtr = FQuat::Identity;
 
 		// This never going to be called, but kept here so entire block is not optimized out
-		UE_LOGF(LogTestPAL, Warning, "Quat.X = %f", Quat[0].X);
+		UE_LOG(LogTestPAL, Warning, TEXT("Quat.X = %f"), Quat[0].X);
 	}
 	else
 	{
@@ -394,105 +396,105 @@ int32 EnsureTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running ensure test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running ensure test."));
 
 	// try ensures first (each ensure fires just once)
 	{
-		UE_LOGF(LogTestPAL, Display, "Trying 5 ensureAlways 5 times.");
-		UE_LOGF(LogTestPAL, Display, "-------------------------------------------------------------------------");
+		UE_LOG(LogTestPAL, Display, TEXT("Trying 5 ensureAlways 5 times."));
+		UE_LOG(LogTestPAL, Display, TEXT("-------------------------------------------------------------------------"));
 		for (int IdxEnsure = 0; IdxEnsure < 5; ++IdxEnsure)
 		{
 			{
-				UE_LOGF(LogTestPAL, Display, "*************** FIRST ensureAlways #%d time ***************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("*************** FIRST ensureAlways #%d time ***************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FIRST ensureAlways() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensureAlways(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "*************** SECOND ensureAlways #%d time ***************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("*************** SECOND ensureAlways #%d time ***************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled SECOND ensureAlways() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensureAlways(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "*************** THIRD ensureAlways #%d time ***************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("*************** THIRD ensureAlways #%d time ***************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled THIRD ensureAlways() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensureAlways(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "*************** FOURTH ensureAlways #%d time ***************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("*************** FOURTH ensureAlways #%d time ***************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FOURTH ensureAlways() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensureAlways(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "*************** FIFTH ensureAlways #%d time ***************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("*************** FIFTH ensureAlways #%d time ***************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FIFTH ensureAlways() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensureAlways(false);
 			}
 		}
 
-		UE_LOGF(LogTestPAL, Display, "Trying 10 ensures 5 times.");
-		UE_LOGF(LogTestPAL, Display, "-------------------------------------------------------------------------");
+		UE_LOG(LogTestPAL, Display, TEXT("Trying 10 ensures 5 times."));
+		UE_LOG(LogTestPAL, Display, TEXT("-------------------------------------------------------------------------"));
 		for (int IdxEnsure = 0; IdxEnsure < 5; ++IdxEnsure)
 		{
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** FIRST ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** FIRST ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FIRST ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** SECOND ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** SECOND ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled SECOND ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** THIRD ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** THIRD ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled THIRD ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** FOURTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** FOURTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FOURTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** FIFTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** FIFTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled FIFTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** SIXTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** SIXTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled SIXTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** SEVENTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** SEVENTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled SEVENTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** EIGTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** EIGTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled EIGHTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** NINETH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** NINETH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled NINETH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
 
 			{
-				UE_LOGF(LogTestPAL, Display, "****************** TENTH ensure #%d time ******************", IdxEnsure);
+				UE_LOG(LogTestPAL, Display, TEXT("****************** TENTH ensure #%d time ******************"), IdxEnsure);
 				FScopeLogTime EnsureLogTime(*FString::Printf(TEXT("Handled TENTH ensure() #%d time"), IdxEnsure), nullptr, FScopeLogTime::ScopeLog_Seconds);
 				ensure(false);
 			}
@@ -515,19 +517,19 @@ int32 StringPrecisionTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running string precision test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running string precision test."));
 
 	const FString TestString(TEXT("TestString"));
 	int32 Indent = 15;
-	UE_LOGF(LogTestPAL, Display, "%*ls", Indent, *TestString);
-	UE_LOGF(LogTestPAL, Display, "Begining of the line %*ls", Indent, *TestString);
-	UE_LOGF(LogTestPAL, Display, "%*ls end of the line", Indent, *TestString);
+	UE_LOG(LogTestPAL, Display, TEXT("%*s"), Indent, *TestString);
+	UE_LOG(LogTestPAL, Display, TEXT("Begining of the line %*s"), Indent, *TestString);
+	UE_LOG(LogTestPAL, Display, TEXT("%*s end of the line"), Indent, *TestString);
 
 	int Width = 2;
 	for (uint32 Idx = 0; Idx < 10; ++Idx)
 	{
-		UE_LOGF(LogTestPAL, Display, "DynSize: %d SignedDynFormat%0*d", Width, Width, Idx);
-		UE_LOGF(LogTestPAL, Display, "DynSize: %d Size_tDynFormat%0*zd", Width, Width, static_cast<size_t>(Idx));
+		UE_LOG(LogTestPAL, Display, TEXT("DynSize: %d SignedDynFormat%0*d"), Width, Width, Idx);
+		UE_LOG(LogTestPAL, Display, TEXT("DynSize: %d Size_tDynFormat%0*zd"), Width, Width, static_cast<size_t>(Idx));
 		++Width;
 	}
 
@@ -545,7 +547,7 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Attempting to load Steam library");
+	UE_LOG(LogTestPAL, Display, TEXT("Attempting to load Steam library"));
 
 	FString RootSteamPath;
 	FString LibraryName;
@@ -568,7 +570,7 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 		}
 		else
 		{
-			UE_LOGF(LogTestPAL, Fatal, "Could not find any steam versions.");
+			UE_LOG(LogTestPAL, Fatal, TEXT("Could not find any steam versions."));
 		}
 
 		RootSteamPath += TEXT("/x86_64-unknown-linux-gnu/");
@@ -576,7 +578,7 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 	}
 	else
 	{
-		UE_LOGF(LogTestPAL, Fatal, "This test is not implemented for this platform.");
+		UE_LOG(LogTestPAL, Fatal, TEXT("This test is not implemented for this platform."));
 	}
 
 	FPlatformProcess::PushDllDirectory(*RootSteamPath);
@@ -586,18 +588,18 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
 	if (SteamDLLHandle == nullptr)
 	{
 		// try bundled one
-		UE_LOGF(LogTestPAL, Error, "Could not load via Push/PopDll, loading directly.");
+		UE_LOG(LogTestPAL, Error, TEXT("Could not load via Push/PopDll, loading directly."));
 		SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + LibraryName));
 
 		if (SteamDLLHandle == nullptr)
 		{
-			UE_LOGF(LogTestPAL, Fatal, "Could not load Steam library!");
+			UE_LOG(LogTestPAL, Fatal, TEXT("Could not load Steam library!"));
 		}
 	}
 
 	if (SteamDLLHandle)
 	{
-		UE_LOGF(LogTestPAL, Log, "Loaded Steam library at %p", SteamDLLHandle);
+		UE_LOG(LogTestPAL, Log, TEXT("Loaded Steam library at %p"), SteamDLLHandle);
 		FPlatformProcess::FreeDllHandle(SteamDLLHandle);
 		SteamDLLHandle = nullptr;
 	}
@@ -618,7 +620,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running GMalloc->GetAllocationSize() test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running GMalloc->GetAllocationSize() test."));
 
 	struct Allocation
 	{
@@ -648,7 +650,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 			New.Memory = UE::Private::GMalloc->Malloc(New.RequestedSize, New.Alignment);
 			if (!UE::Private::GMalloc->GetAllocationSize(New.Memory, New.ActualSize))
 			{
-				UE_LOGF(LogTestPAL, Fatal, "Could not get allocation size for %p", New.Memory);
+				UE_LOG(LogTestPAL, Fatal, TEXT("Could not get allocation size for %p"), New.Memory);
 			}
 			FMemory::Memzero(New.Memory, New.RequestedSize);
 
@@ -659,7 +661,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 		}
 	}
 
-	UE_LOGF(LogTestPAL, Log, "Allocated %llu memory (%llu requested) in %d chunks", TotalMemoryAllocated, TotalMemoryRequested, Allocs.Num());
+	UE_LOG(LogTestPAL, Log, TEXT("Allocated %llu memory (%llu requested) in %d chunks"), TotalMemoryAllocated, TotalMemoryRequested, Allocs.Num());
 
 	if (FParse::Param(CommandLine, TEXT("realloc")))
 	{
@@ -691,14 +693,14 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 		{
 			if (((const uint8 *)Alloc.Memory)[Idx] != 0)
 			{
-				UE_LOGF(LogTestPAL, Fatal, "Allocation at %p (offset %llu) got stomped with 0x%x",
+				UE_LOG(LogTestPAL, Fatal, TEXT("Allocation at %p (offset %llu) got stomped with 0x%x"),
 					Alloc.Memory, Idx, ((const uint8 *)Alloc.Memory)[Idx]
 					);
 			}
 		}
 	}
 
-	UE_LOGF(LogTestPAL, Log, "No memory stomping detected");
+	UE_LOG(LogTestPAL, Log, TEXT("No memory stomping detected"));
 
 	for (Allocation & Alloc : Allocs)
 	{
@@ -722,14 +724,14 @@ int32 StringsAllocationTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running StringsAllocationTest test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running StringsAllocationTest test."));
 
 	const int32 NumOfStrings = 1000000;
 	const TCHAR* SampleText = TEXT("Lorem ipsum dolor sit amet");
 
 	FString** Strings = new FString*[NumOfStrings];
 
-	UE_LOGF(LogTestPAL, Display, "Allocating %u strings '%ls'", NumOfStrings, SampleText);
+	UE_LOG(LogTestPAL, Display, TEXT("Allocating %u strings '%s'"), NumOfStrings, SampleText);
 
 	for(int32 i = 0; i < NumOfStrings; ++i)
 	{
@@ -798,15 +800,15 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOGF(LogTestPAL, Display, "Running CreateGuid test.");
+	UE_LOG(LogTestPAL, Display, TEXT("Running CreateGuid test."));
 
 	TArray<FRunnable*> RunnableArray;
 	TArray<FRunnableThread*> ThreadArray;
 
-	UE_LOGF(LogTestPAL, Display, "Accepted options:");
-	UE_LOGF(LogTestPAL, Display, "    -numthreads=N");
-	UE_LOGF(LogTestPAL, Display, "    -numcalls=N (how many times each thread will call CreateGuid)");
-	UE_LOGF(LogTestPAL, Display, "    -norandomguids (disable SYS_getrandom syscall)");
+	UE_LOG(LogTestPAL, Display, TEXT("Accepted options:"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -numthreads=N"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -numcalls=N (how many times each thread will call CreateGuid)"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -norandomguids (disable SYS_getrandom syscall)"));
 
 	int32 NumTestThreads = 4, NumCalls = 1000000;
 	if (FParse::Value(CommandLine, TEXT("numthreads="), NumTestThreads))
@@ -851,9 +853,9 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 
 		WallTimeDuration = FPlatformTime::Seconds() - WallTimeDuration;
 
-		UE_LOGF(LogTestPAL, Display, "--- Results for %ls ---",
+		UE_LOG(LogTestPAL, Display, TEXT("--- Results for %s ---"),
 			bUseGenericMisc ? TEXT("FGenericPlatformMisc::CreateGuid") : TEXT("FPlatformMisc::CreateGuid"));
-		UE_LOGF(LogTestPAL, Display, "Total wall time: %f seconds, Threads: %d, Calls: %d",
+		UE_LOG(LogTestPAL, Display, TEXT("Total wall time: %f seconds, Threads: %d, Calls: %d"),
 				WallTimeDuration, NumTestThreads, NumCalls);
 
 		ThreadArray.Empty();
@@ -861,7 +863,7 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 	}
 
 	// Spew out a small sample of GUIDs to visually check we haven't horribly broken something
-	UE_LOGF(LogTestPAL, Display, "--- CreateGuid Samples ---");
+	UE_LOG(LogTestPAL, Display, TEXT("--- CreateGuid Samples ---"));
 
 	for (int Idx = 0; Idx < 20; ++Idx)
 	{
@@ -871,7 +873,7 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 		FPlatformMisc::CreateGuid(GuidPlatform);
 		FGenericPlatformMisc::CreateGuid(GuidGeneric);
 
-		UE_LOGF(LogTestPAL, Display, "%3d GuidGeneric:%ls GuidPlatform:%ls", Idx,
+		UE_LOG(LogTestPAL, Display, TEXT("%3d GuidGeneric:%s GuidPlatform:%s"), Idx,
 			*GuidGeneric.ToString(EGuidFormats::DigitsWithHyphensInBraces),
 			*GuidPlatform.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 	}
@@ -946,7 +948,7 @@ struct FMemoryAllocatingThread : public FRunnable
 				}
 			}
 
-			//UE_LOGF(LogTestPAL, Display, "NumAllocs = %d, MemAllocatedThisRun=%llu", NumAllocs, MemAllocatedThisRun);
+			//UE_LOG(LogTestPAL, Display, TEXT("NumAllocs = %d, MemAllocatedThisRun=%llu"), NumAllocs, MemAllocatedThisRun);
 			GTotalAllocsDone.Add(NumAllocs);
 			GTotalMemoryAllocated.Add(MemAllocatedThisRun);
 
@@ -994,12 +996,12 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 	TArray<FRunnable*> RunnableArray;
 	TArray<FRunnableThread*> ThreadArray;
 
-	UE_LOGF(LogTestPAL, Display, "Accepted options:");
-	UE_LOGF(LogTestPAL, Display, "    -systemmalloc to use system malloc");
-	UE_LOGF(LogTestPAL, Display, "    -numthreads=N");
-	UE_LOGF(LogTestPAL, Display, "    -memperthread=N (how much memory each thread will allocate in KB)");
-	UE_LOGF(LogTestPAL, Display, "    -numruns=N (how many times the thread will allocate and free that memory)");
-	UE_LOGF(LogTestPAL, Display, "    -touchmem (touch the memory to make sure it's backed by physical RAM - this can dominate the execution time)");
+	UE_LOG(LogTestPAL, Display, TEXT("Accepted options:"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -systemmalloc to use system malloc"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -numthreads=N"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -memperthread=N (how much memory each thread will allocate in KB)"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -numruns=N (how many times the thread will allocate and free that memory)"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -touchmem (touch the memory to make sure it's backed by physical RAM - this can dominate the execution time)"));
 
 	bool bUseSystemMalloc = FParse::Param(CommandLine, TEXT("systemmalloc"));
 	int32 NumTestThreads = 4, InNumTestThreads = 0, InNumRuns = 0, InMemPerThreadKB = 0;
@@ -1020,7 +1022,7 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 		GMallocTestTouchTMemory = true;
 	}
 
-	UE_LOGF(LogTestPAL, Display, "Running malloc threading test using %ls malloc and %d threads, each allocating %lsup to %d KB (%d MB) memory %d times.",
+	UE_LOG(LogTestPAL, Display, TEXT("Running malloc threading test using %s malloc and %d threads, each allocating %sup to %d KB (%d MB) memory %d times."),
 		bUseSystemMalloc ? TEXT("libc") : UE::Private::GMalloc->GetDescriptiveName(),
 		NumTestThreads,
 		GMallocTestTouchTMemory ? TEXT("and touching ") : TEXT(""),
@@ -1052,23 +1054,23 @@ int32 MallocThreadingTest(const TCHAR* CommandLine)
 			RunnableArray[Idx] = nullptr;
 		}
 	}
-	UE_LOGF(LogTestPAL, Display, "--- Results for %ls malloc ---", bUseSystemMalloc ? TEXT("libc") : UE::Private::GMalloc->GetDescriptiveName());
-	UE_LOGF(LogTestPAL, Display, "Total wall time:        %f seconds", WallTimeDuration);
-	UE_LOGF(LogTestPAL, Display, "Total allocations done: %llu", GTotalAllocsDone.GetValue());
-	UE_LOGF(LogTestPAL, Display, "Total memory allocated: %llu bytes (%llu KB, %llu MB)", GTotalMemoryAllocated.GetValue(),
+	UE_LOG(LogTestPAL, Display, TEXT("--- Results for %s malloc ---"), bUseSystemMalloc ? TEXT("libc") : UE::Private::GMalloc->GetDescriptiveName());
+	UE_LOG(LogTestPAL, Display, TEXT("Total wall time:        %f seconds"), WallTimeDuration);
+	UE_LOG(LogTestPAL, Display, TEXT("Total allocations done: %llu"), GTotalAllocsDone.GetValue());
+	UE_LOG(LogTestPAL, Display, TEXT("Total memory allocated: %llu bytes (%llu KB, %llu MB)"), GTotalMemoryAllocated.GetValue(),
 		GTotalMemoryAllocated.GetValue() / 1024, GTotalMemoryAllocated.GetValue() / (1024 * 1024));
 
 	double AllocsPerSecond = (WallTimeDuration > 0.0) ? GTotalAllocsDone.GetValue() / WallTimeDuration : 0.0;
 	double BytesPerSecond = (WallTimeDuration > 0.0) ? GTotalMemoryAllocated.GetValue() / WallTimeDuration : 0.0;
 
-	UE_LOGF(LogTestPAL, Display, "Speed in allocs:        %.1f Kallocs/sec (%.1f allocs/sec)%ls", AllocsPerSecond / 1000.0, AllocsPerSecond,
+	UE_LOG(LogTestPAL, Display, TEXT("Speed in allocs:        %.1f Kallocs/sec (%.1f allocs/sec)%s"), AllocsPerSecond / 1000.0, AllocsPerSecond,
 		GMallocTestTouchTMemory ? TEXT("- less relevant since memory was touched") : TEXT(""));
-	UE_LOGF(LogTestPAL, Display, "Speed in bytes:         %.1f MB/sec (%.1f KB/sec, %.1f bytes/sec)%ls", BytesPerSecond / (1024.0 * 1024.0), BytesPerSecond / 1024.0, BytesPerSecond,
+	UE_LOG(LogTestPAL, Display, TEXT("Speed in bytes:         %.1f MB/sec (%.1f KB/sec, %.1f bytes/sec)%s"), BytesPerSecond / (1024.0 * 1024.0), BytesPerSecond / 1024.0, BytesPerSecond,
 		GMallocTestTouchTMemory ? TEXT("- less relevant since memory is touched") : TEXT(""));
 
 	FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-	UE_LOGF(LogTestPAL, Display, "Peak used resident RAM: %llu MB (%llu KB, %llu bytes)", Stats.PeakUsedPhysical / (1024 * 1024), Stats.PeakUsedPhysical / 1024, Stats.PeakUsedPhysical);
-	UE_LOGF(LogTestPAL, Display, "Peak used virtual RAM:  %llu MB (%llu KB, %llu bytes)", Stats.PeakUsedVirtual / (1024 * 1024), Stats.PeakUsedVirtual / 1024, Stats.PeakUsedVirtual);
+	UE_LOG(LogTestPAL, Display, TEXT("Peak used resident RAM: %llu MB (%llu KB, %llu bytes)"), Stats.PeakUsedPhysical / (1024 * 1024), Stats.PeakUsedPhysical / 1024, Stats.PeakUsedPhysical);
+	UE_LOG(LogTestPAL, Display, TEXT("Peak used virtual RAM:  %llu MB (%llu KB, %llu bytes)"), Stats.PeakUsedVirtual / (1024 * 1024), Stats.PeakUsedVirtual / 1024, Stats.PeakUsedVirtual);
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -1120,7 +1122,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 		if (fscanf(ReplayFile, "%s %llu %llu %llu %u\t# %llu\n", OpBuffer, &PtrOut, &PtrIn, &Size, &Alignment, &Ordinal) != 6)
 #endif // PLATFORM_WINDOWS
 		{
-			UE_LOGF(LogTestPAL, Display, "Hit end of the replay file on %llu-th operation.", OperationNumber);
+			UE_LOG(LogTestPAL, Display, TEXT("Hit end of the replay file on %llu-th operation."), OperationNumber);
 			break;
 		}
 
@@ -1133,7 +1135,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 			}
 			else if (!bSuppressErrors)
 			{
-				UE_LOGF(LogTestPAL, Error, "Replay file contains operation # %llu that returned pointer %llu, which was already allocated at that moment. Skipping.", Ordinal, PtrOut);
+				UE_LOG(LogTestPAL, Error, TEXT("Replay file contains operation # %llu that returned pointer %llu, which was already allocated at that moment. Skipping."), Ordinal, PtrOut);
 			}
 		}
 		else if (!FCStringAnsi::Strcmp(OpBuffer, "Realloc"))
@@ -1148,7 +1150,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 				}
 				else if (!bSuppressErrors)
 				{
-					UE_LOGF(LogTestPAL, Error, "Replay file contains operation # %llu to reallocate pointer %llu, which was not allocated at that moment. Substituting with nullptr.", Ordinal, PtrIn);
+					UE_LOG(LogTestPAL, Error, TEXT("Replay file contains operation # %llu to reallocate pointer %llu, which was not allocated at that moment. Substituting with nullptr."), Ordinal, PtrIn);
 				}
 			}
 
@@ -1168,7 +1170,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 				}
 				else if (!bSuppressErrors)
 				{
-					UE_LOGF(LogTestPAL, Error, "Replay file contains operation # %llu to free pointer %llu, which was not allocated at that moment. Substituting with nullptr.", Ordinal, PtrIn);
+					UE_LOG(LogTestPAL, Error, TEXT("Replay file contains operation # %llu to free pointer %llu, which was not allocated at that moment. Substituting with nullptr."), Ordinal, PtrIn);
 				}
 			}
 
@@ -1177,18 +1179,18 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 		}
 		else if (!bSuppressErrors)
 		{
-			UE_LOGF(LogTestPAL, Error, "Replay file contains unknown operation '%ls', skipping.", ANSI_TO_TCHAR(OpBuffer));
+			UE_LOG(LogTestPAL, Error, TEXT("Replay file contains unknown operation '%s', skipping."), ANSI_TO_TCHAR(OpBuffer));
 		}
 
 		++OperationNumber;
 		if (OperationNumber >= OperationToStopAfter)
 		{
-			UE_LOGF(LogTestPAL, Display, "Stopping after %llu-th operation.", OperationNumber);
+			UE_LOG(LogTestPAL, Display, TEXT("Stopping after %llu-th operation."), OperationNumber);
 			break;
 		}
 	}
 
-	UE_LOGF(LogTestPAL, Display, "Replayed %llu operations in %f seconds, waiting for Ctrl-C to proceed further. You can now examine heap/process state.", OperationNumber, WallTimeDuration);
+	UE_LOG(LogTestPAL, Display, TEXT("Replayed %llu operations in %f seconds, waiting for Ctrl-C to proceed further. You can now examine heap/process state."), OperationNumber, WallTimeDuration);
 
 	while(!IsEngineExitRequested())
 	{
@@ -1212,7 +1214,7 @@ int32 MallocReplayTest(const TCHAR* CommandLine)
 		uint64 OperationToStopAfter = (uint64)(-1);
 		if (!FParse::Value(CommandLine, TEXT("stopafter="), OperationToStopAfter))
 		{
-			UE_LOGF(LogTestPAL, Display, "You can pass -stopafter=N to stop after Nth operation.");
+			UE_LOG(LogTestPAL, Display, TEXT("You can pass -stopafter=N to stop after Nth operation."));
 		}
 		
 		bool bSuppressErrors = FParse::Param(CommandLine, TEXT("suppresserrors"));
@@ -1221,7 +1223,7 @@ int32 MallocReplayTest(const TCHAR* CommandLine)
 	}
 	else
 	{
-		UE_LOGF(LogTestPAL, Error, "No file to replay. Pass -replayfile=PathToFile.txt");
+		UE_LOG(LogTestPAL, Error, TEXT("No file to replay. Pass -replayfile=PathToFile.txt"));
 	}
 
 	FEngineLoop::AppPreExit();
@@ -1314,9 +1316,9 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 
 	GEngineLoop.PreInit(CommandLine);
 
-	UE_LOGF(LogTestPAL, Display, "Accepted options:");
-	UE_LOGF(LogTestPAL, Display, "    -secondstorun=N (for how long to run)");
-	UE_LOGF(LogTestPAL, Display, "    -numthreadgroups=N (how many groups of threads to run - so we can saturate the CPU)");
+	UE_LOG(LogTestPAL, Display, TEXT("Accepted options:"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -secondstorun=N (for how long to run)"));
+	UE_LOG(LogTestPAL, Display, TEXT("    -numthreadgroups=N (how many groups of threads to run - so we can saturate the CPU)"));
 
 	float SecondsToRun = 16.0f, InSecondsToRun = 0.0f;
 	int32 NumThreadGroups = 8, InNumThreadGroups = 0;
@@ -1329,7 +1331,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 		NumThreadGroups = FMath::Max(1, InNumThreadGroups);
 	}
 
-	UE_LOGF(LogTestPAL, Display, "Running thread priority test (%d thread groups) for %.1f seconds.",
+	UE_LOG(LogTestPAL, Display, TEXT("Running thread priority test (%d thread groups) for %.1f seconds."),
 		NumThreadGroups,
 		SecondsToRun
 		);
@@ -1356,7 +1358,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 		RunnableArray.Add(new FThreadPrioTester(TPri_TimeCritical, SecondsToRun));
 	}
 
-	UE_LOGF(LogTestPAL, Display, "Creating %d threads", RunnableArray.Num());
+	UE_LOG(LogTestPAL, Display, TEXT("Creating %d threads"), RunnableArray.Num());
 	for (int32 Idx = 0, NumThreads = RunnableArray.Num(); Idx < NumThreads; ++Idx)
 	{
 		ThreadArray.Add( FRunnableThread::Create(RunnableArray[Idx],
@@ -1375,7 +1377,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 	GLog->FlushThreadedLogs();
 	GLog->Flush();
 
-	UE_LOGF(LogTestPAL, Display, "--- Results ---");
+	UE_LOG(LogTestPAL, Display, TEXT("--- Results ---"));
 
 	// tally up all threads (note that as of now there are seven prios)
 	uint64 AllThreadsCounters[7] = {0};
@@ -1388,7 +1390,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 		uint32 PrioIndex = static_cast<uint32>(RunnableArray[Idx]->Prio);
 		if (PrioIndex >= UE_ARRAY_COUNT(AllThreadsCounters))
 		{
-			UE_LOGF(LogTestPAL, Fatal, "EThreadPriority enum changed and has values larger than 7 now. Revisit this code.");
+			UE_LOG(LogTestPAL, Fatal, TEXT("EThreadPriority enum changed and has values larger than 7 now. Revisit this code."));
 		}
 		else
 		{
@@ -1419,7 +1421,7 @@ int32 ThreadPriorityTest(const TCHAR* CommandLine)
 	{
 		uint32 Prio = OrderToPrint[IdxPrio];
 		checkf(Prio < UE_ARRAY_COUNT(AllThreadsCounters), TEXT("Number of thread priority enums changed, revisit this code."));
-		UE_LOGF(LogTestPAL, Display, "Threads with prio %24ls incremented counters %14llu times (%.1f x speed of TPri_Normal) during %1.f sec total",
+		UE_LOG(LogTestPAL, Display, TEXT("Threads with prio %24s incremented counters %14llu times (%.1f x speed of TPri_Normal) during %1.f sec total"),
 			ThreadPrioToString(static_cast<EThreadPriority>(Prio)), AllThreadsCounters[Prio],
 			static_cast<double>(AllThreadsCounters[Prio]) / BaseCountDbl,
 			AllThreadsTimes[Prio]);
@@ -1520,19 +1522,19 @@ int32 InlineCallstacksTest(const TCHAR* CommandLine)
 	 *  the callstack
 	 */
 
-	UE_LOGF(LogTestPAL, Warning, "\n*** Lexical Block ***");
+	UE_LOG(LogTestPAL, Warning, TEXT("\n*** Lexical Block ***"));
 	LexicalBlock();
-	UE_LOGF(LogTestPAL, Warning, "\n*** Label Switch ***");
+	UE_LOG(LogTestPAL, Warning, TEXT("\n*** Label Switch ***"));
 	LabelSwitch();
 
-	UE_LOGF(LogTestPAL, Warning, "\n*** Label Goto ***");
+	UE_LOG(LogTestPAL, Warning, TEXT("\n*** Label Goto ***"));
 	LabelGoto();
 
-	UE_LOGF(LogTestPAL, Warning, "\n*** Multiple Inlined ***");
+	UE_LOG(LogTestPAL, Warning, TEXT("\n*** Multiple Inlined ***"));
 	MultipleInlineDeep();
 
 	// Should always be the last case, as this crashes
-	UE_LOGF(LogTestPAL, Warning, "\n*** Array delegate to crash***");
+	UE_LOG(LogTestPAL, Warning, TEXT("\n*** Array delegate to crash***"));
 	TArray<TFunction<void()>> a;
 	a.Push([] { no_inline_to_inline_crash(); });
 	a[0]();
@@ -1562,26 +1564,26 @@ struct FThreadStackTest : public FRunnable
 		ANSICHAR StackTrace[StackTraceSize] = {0};
 		FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, ThreadId);
 
-		UE_LOGF(LogTestPAL, Warning, "***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%ls", ThreadId, ANSI_TO_TCHAR(StackTrace));
+		UE_LOG(LogTestPAL, Warning, TEXT("***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s"), ThreadId, ANSI_TO_TCHAR(StackTrace));
 
 		const SIZE_T BackTraceSize = 100;
 		uint64 BackTrace[BackTraceSize];
 		int32 BackTraceCount = FPlatformStackWalk::CaptureThreadStackBackTrace(ThreadId, BackTrace, BackTraceSize);
 
-		UE_LOGF(LogTestPAL, Warning, "***** CaptureThreadStackBackTrace for ThreadId(%lu) ******", ThreadId);
+		UE_LOG(LogTestPAL, Warning, TEXT("***** CaptureThreadStackBackTrace for ThreadId(%lu) ******"), ThreadId);
 		for (int i = 0; i < BackTraceCount; i++)
 		{
-			UE_LOGF(LogTestPAL, Warning, "0x%llx", BackTrace[i]);
+			UE_LOG(LogTestPAL, Warning, TEXT("0x%llx"), BackTrace[i]);
 		}
-		UE_LOGF(LogTestPAL, Warning, "\n\n");
+		UE_LOG(LogTestPAL, Warning, TEXT("\n\n"));
 
-		UE_LOGF(LogTestPAL, Warning, "***** ProgramCounterToHumanReadableString for BackTrace for ThreadId(%lu) ******", ThreadId);
+		UE_LOG(LogTestPAL, Warning, TEXT("***** ProgramCounterToHumanReadableString for BackTrace for ThreadId(%lu) ******"), ThreadId);
 		for (int i = 0; i < BackTraceCount; i++)
 		{
 			ANSICHAR TempString[1024] = {0};
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(i, BackTrace[i], TempString, UE_ARRAY_COUNT(TempString));
 
-			UE_LOGF(LogTestPAL, Warning, "%ls", ANSI_TO_TCHAR(TempString));
+			UE_LOG(LogTestPAL, Warning, TEXT("%s"), ANSI_TO_TCHAR(TempString));
 		}
 
 		return 0;
@@ -1632,22 +1634,22 @@ int32 ForkTest(const TCHAR* CommandLine)
 
 		if (FPlatformProcess::SupportsMultithreading())
 		{
-			UE_LOGF(LogTestPAL, Error, "WaitAndFork is only supported with '-nothreading' command line");
+			UE_LOG(LogTestPAL, Error, TEXT("WaitAndFork is only supported with '-nothreading' command line"));
 		}
 		else
 		{
-			UE_LOGF(LogTestPAL, Warning, "About to fork. Press Ctrl+C to close parent process");
+			UE_LOG(LogTestPAL, Warning, TEXT("About to fork. Press Ctrl+C to close parent process"));
 
 			FPlatformProcess::EWaitAndForkResult Result = FPlatformProcess::WaitAndFork();
 
 			if (Result == FPlatformProcess::EWaitAndForkResult::Child)
 			{
-				UE_LOGF(LogTestPAL, Display, "Child process: %d IsChildProcess: %d", FPlatformProcess::GetCurrentProcessId(), FForkProcessHelper::IsForkedChildProcess());
+				UE_LOG(LogTestPAL, Display, TEXT("Child process: %d IsChildProcess: %d"), FPlatformProcess::GetCurrentProcessId(), FForkProcessHelper::IsForkedChildProcess());
 			}
 			else
 			{
 				// parent, WaitAndFork holds the parent process to spawn more children until the we are closing
-				UE_LOGF(LogTestPAL, Display, "Parent process: %d IsChildProcess: %d", FPlatformProcess::GetCurrentProcessId(), FForkProcessHelper::IsForkedChildProcess());
+				UE_LOG(LogTestPAL, Display, TEXT("Parent process: %d IsChildProcess: %d"), FPlatformProcess::GetCurrentProcessId(), FForkProcessHelper::IsForkedChildProcess());
 			}
 		}
 
@@ -1685,17 +1687,17 @@ int32 ExecProcessTest(const TCHAR *CommandLine)
 		Params = TEXT("");
 	}
 
-	UE_LOGF(LogTestPAL, Display, "  Exe:'%ls' Parameters:'%ls'", *Exe, *Params);
+	UE_LOG(LogTestPAL, Display, TEXT("  Exe:'%s' Parameters:'%s'"), *Exe, *Params);
 
 	int32 ReturnCode;
 	FString OutStdOut;
 	FString OutStdErr;
 	bool Ret = FPlatformProcess::ExecProcess(*Exe, *Params, &ReturnCode, &OutStdOut, &OutStdErr);
 
-	UE_LOGF(LogTestPAL, Display, "ExecProcess returns %d", Ret);
-	UE_LOGF(LogTestPAL, Display, "  ReturnCode:%d", ReturnCode);
-	UE_LOGF(LogTestPAL, Display, "  StdOut:%ls", *OutStdOut);
-	UE_LOGF(LogTestPAL, Display, "  StdErr:%ls", *OutStdErr);
+	UE_LOG(LogTestPAL, Display, TEXT("ExecProcess returns %d"), Ret);
+	UE_LOG(LogTestPAL, Display, TEXT("  ReturnCode:%d"), ReturnCode);
+	UE_LOG(LogTestPAL, Display, TEXT("  StdOut:%s"), *OutStdOut);
+	UE_LOG(LogTestPAL, Display, TEXT("  StdErr:%s"), *OutStdErr);
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -1717,30 +1719,30 @@ int32 FileKeepOpenTest(const TCHAR* CommandLine)
 	FString FileName;
 	if (!FParse::Value(CommandLine, TEXT("-file="), FileName))
 	{
-		UE_LOGF(LogTestPAL, Error, "Use mandatory -file argument to point to the existing file");
+		UE_LOG(LogTestPAL, Error, TEXT("Use mandatory -file argument to point to the existing file"));
 		return 1;
 	}
 
-	UE_LOGF(LogTestPAL, Display, "  File to keep open:'%ls'", *FileName);
+	UE_LOG(LogTestPAL, Display, TEXT("  File to keep open:'%s'"), *FileName);
 
 	{
 		TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FileName, true));
 		if (!File)
 		{
-			UE_LOGF(LogTestPAL, Error, "Could not open file '%ls'", *FileName);
+			UE_LOG(LogTestPAL, Error, TEXT("Could not open file '%s'"), *FileName);
 			return 1;
 		}
 
-		UE_LOGF(LogTestPAL, Display, "Opened the file, will keep it open until told to quit. Now use FileReplaceTest to replace it", *FileName);
+		UE_LOG(LogTestPAL, Display, TEXT("Opened the file, will keep it open until told to quit. Now use FileReplaceTest to replace it"));
 
-		UE_LOGF(LogTestPAL, Display, "IsEngineExitRequested = %d", IsEngineExitRequested());
+		UE_LOG(LogTestPAL, Display, TEXT("IsEngineExitRequested = %d"), IsEngineExitRequested());
 
 		while(!IsEngineExitRequested())
 		{
 			FPlatformProcess::Sleep(1.0f);
 		}
 
-		UE_LOGF(LogTestPAL, Display, "IsEngineExitRequested = %d", IsEngineExitRequested());
+		UE_LOG(LogTestPAL, Display, TEXT("IsEngineExitRequested = %d"), IsEngineExitRequested());
 	}
 
 	FEngineLoop::AppPreExit();
@@ -1763,19 +1765,19 @@ int32 FileReplaceOpenTest(const TCHAR* CommandLine)
 	FString FileSourceName;
 	if (!FParse::Value(CommandLine, TEXT("-filesource="), FileSourceName))
 	{
-		UE_LOGF(LogTestPAL, Error, "Use mandatory -filesource argument to point to the existing file");
+		UE_LOG(LogTestPAL, Error, TEXT("Use mandatory -filesource argument to point to the existing file"));
 		return 1;
 	}
 
 	FString FileTargetName;
 	if (!FParse::Value(CommandLine, TEXT("-filetarget="), FileTargetName))
 	{
-		UE_LOGF(LogTestPAL, Error, "Use mandatory -filetarget argument to point to the existing file");
+		UE_LOG(LogTestPAL, Error, TEXT("Use mandatory -filetarget argument to point to the existing file"));
 		return 1;
 	}
 
-	UE_LOGF(LogTestPAL, Display, "  File that will be replaced:'%ls'", *FileTargetName);
-	UE_LOGF(LogTestPAL, Display, "  File that it will be replaced with (i.e. source):'%ls'", *FileSourceName);
+	UE_LOG(LogTestPAL, Display, TEXT("  File that will be replaced:'%s'"), *FileTargetName);
+	UE_LOG(LogTestPAL, Display, TEXT("  File that it will be replaced with (i.e. source):'%s'"), *FileSourceName);
 
 	{
 		FString ToFileDir = FPaths::GetPath(FileTargetName);
@@ -1785,11 +1787,88 @@ int32 FileReplaceOpenTest(const TCHAR* CommandLine)
 		if (!FPlatformFileManager::Get().GetPlatformFile().MoveFile(*TempDestFile, *FileTargetName) || !FPlatformFileManager::Get().GetPlatformFile().CopyFile(*FileTargetName, *FileSourceName) || 
 			!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*TempDestFile))
 		{
-			UE_LOGF(LogTestPAL, Error, "Could not replace file '%ls'!", *FileTargetName);
+			UE_LOG(LogTestPAL, Error, TEXT("Could not replace file '%s'!"), *FileTargetName);
 			return 1;
 		}
 
-		UE_LOGF(LogTestPAL, Display, "Successfully replaced file '%ls'!", *FileTargetName);
+		UE_LOG(LogTestPAL, Display, TEXT("Successfully replaced file '%s'!"), *FileTargetName);
+	}
+
+	FEngineLoop::AppPreExit();
+	FEngineLoop::AppExit();
+
+	return 0;
+}
+
+
+/**
+ * Creates a temporary file (right where the binary is located), maps it open, then attempts to delete it while keeping the handle open.
+ *
+ */
+int32 FileDeleteMappedTest(const TCHAR* CommandLine)
+{
+	FPlatformMisc::SetCrashHandler(NULL);
+	FPlatformMisc::SetGracefulTerminationHandler();
+
+	GEngineLoop.PreInit(CommandLine);
+
+	FString MmappedFile = FPaths::CreateTempFilename(TEXT("."));
+
+	UE_LOG(LogTestPAL, Display, TEXT("  File that will be kept memory-mapped:'%s'"), *MmappedFile);
+	{
+		FRandomStream Rand(static_cast<int32>(FPlatformTime::Cycles()));
+
+		auto GetRandomString = [Rand]() -> FString
+			{
+				int32 Size = static_cast<int32>(128 + 1024.0 * Rand.GetFraction()) * 1024;
+				FString Temp;
+
+				Temp.Reserve(Size);
+				for (int32 Idx = 0; Idx < Size; ++Idx)
+				{
+					Temp += static_cast<TCHAR>(static_cast<uint32>(TEXT('0')) + static_cast<uint32>(36.0 * Rand.GetFraction()) * sizeof(TCHAR));
+				}
+
+				return MoveTemp(Temp);
+			};
+
+		auto SaveRandomFile = [Rand, GetRandomString](const FString& Filename) -> bool
+			{
+				FString Temp = GetRandomString();
+				return FFileHelper::SaveStringToFile(Temp, *Filename, FFileHelper::EEncodingOptions::ForceUTF8);
+			};
+
+		if (!SaveRandomFile(MmappedFile))
+		{
+			UE_LOG(LogTestPAL, Error, TEXT("Could not create file '%s'!"), *MmappedFile);
+			return 1;
+		}
+	}
+
+	{
+		TUniquePtr<IMappedFileHandle> Handle;
+		{
+			FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*MmappedFile, IPlatformFile::EOpenReadFlags::AllowDelete);
+			if (Result.HasError())
+			{
+				UE_LOG(LogTestPAL, Error, TEXT("Could not memory map file '%s'!"), *MmappedFile);
+				return 1;
+			}
+
+			Handle = Result.StealValue();
+		}
+
+		// delete, or infinitely loop
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+		UE_LOG(LogTestPAL, Display, TEXT("Attempting to delete file '%s', will loop forever until it suceeds to help analyze problems."), *MmappedFile);
+		int64 NumTry = 1;
+		// intersperse exists and delete to have a better chance for CPU profiling to find a boundary for the DeleteFile
+		while (PlatformFile.FileExists(*MmappedFile) && !PlatformFile.DeleteFile(*MmappedFile))
+		{
+			++NumTry;
+		}
+		UE_LOG(LogTestPAL, Display, TEXT("Successfully deleted file '%s' on a %lld try!"), *MmappedFile, NumTry);
 	}
 
 	FEngineLoop::AppPreExit();
@@ -1833,14 +1912,14 @@ int32 CmdlineParseTest(const TCHAR *CommandLine)
 		NotOk = Result.Compare(*tests[i].Value);
 		if(NotOk)
 		{
-			UE_LOGF(LogTestPAL, Display, "CmdLine test failed: '%ls' != '%ls'\n", *Result, *tests[i].Value);
+			UE_LOG(LogTestPAL, Display, TEXT("CmdLine test failed: '%s' != '%s'\n"), *Result, *tests[i].Value);
 			break;
 		}
 	}
 	
 	FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 
-	UE_LOGF(LogTestPAL, Display, "Parse command line test %ls", (NotOk)?TEXT("failed!"):TEXT("succeeded!"));
+	UE_LOG(LogTestPAL, Display, TEXT("Parse command line test %s"), (NotOk)?TEXT("failed!"):TEXT("succeeded!"));
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -1953,6 +2032,10 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 		{
 			return FileReplaceOpenTest(*TestPAL::CommandLine);
 		}
+		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_CMDLINE_FILE_DELETE_MAPPED))
+		{
+			return FileDeleteMappedTest(*TestPAL::CommandLine);
+		}
 #if PLATFORM_LINUX
 		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_CMDLINE_PARSE_TEST))
 		{
@@ -1965,43 +2048,43 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
 	GEngineLoop.PreInit(*TestPAL::CommandLine);
-	UE_LOGF(LogTestPAL, Warning, "Unable to find any known test name, no test started.");
+	UE_LOG(LogTestPAL, Warning, TEXT("Unable to find any known test name, no test started."));
 
-	UE_LOGF(LogTestPAL, Warning, "");
-	UE_LOGF(LogTestPAL, Warning, "Available test cases:");
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test process handling API", ANSI_TO_TCHAR( ARG_PROC_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test case-insensitive file operations", ANSI_TO_TCHAR( ARG_CASE_SENSITIVITY_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test message box bug (too long strings)", ANSI_TO_TCHAR( ARG_MESSAGEBOX_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test directory watcher", ANSI_TO_TCHAR( ARG_DIRECTORY_WATCHER_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test per-thread singletons", ANSI_TO_TCHAR( ARG_THREAD_SINGLETON_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test (some) system information", ANSI_TO_TCHAR( ARG_SYSINFO_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test crash handling (pass '-logfatal' for testing Fatal logs)", ANSI_TO_TCHAR( ARG_CRASH_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ensure handling (including ensureAlways and repeated ensures)", ANSI_TO_TCHAR( ARG_ENSURE_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test passing %%*s in a format string", ANSI_TO_TCHAR( ARG_STRINGPRECISION_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test APIs for dealing with dynamic libraries", ANSI_TO_TCHAR( ARG_DSO_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test GMalloc->GetAllocationSize()", UTF8_TO_TCHAR(ARG_GET_ALLOCATION_SIZE_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test malloc for thread-safety and performance.", UTF8_TO_TCHAR(ARG_MALLOC_THREADING_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test by replaying a saved malloc history saved by -mallocsavereplay. Possible options: -replayfile=File, -stopafter=N (operation), -suppresserrors", UTF8_TO_TCHAR(ARG_MALLOC_REPLAY));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test thread priorities.", UTF8_TO_TCHAR(ARG_THREAD_PRIO_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test inline callstacks through ensures and a final crash.", UTF8_TO_TCHAR(ARG_INLINE_CALLSTACK_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test string allocations.", UTF8_TO_TCHAR(ARG_STRINGS_ALLOCATION_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test CreateGuid.", UTF8_TO_TCHAR(ARG_CREATEGUID_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ThreadWalkStackAndDump and CaptureThreadBackTrace.", UTF8_TO_TCHAR(ARG_THREADSTACK_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ExecProcess. Possible options: [-exe=executable] [-params=parameters]", UTF8_TO_TCHAR(ARG_EXEC_PROCESS_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test replacing open files. Start the instance with %ls and pass -file argument so it runs and keeps it open. This file is intended to be the target for '%ls' test.", 
+	UE_LOG(LogTestPAL, Warning, TEXT(""));
+	UE_LOG(LogTestPAL, Warning, TEXT("Available test cases:"));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test process handling API"), ANSI_TO_TCHAR( ARG_PROC_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test case-insensitive file operations"), ANSI_TO_TCHAR( ARG_CASE_SENSITIVITY_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test message box bug (too long strings)"), ANSI_TO_TCHAR( ARG_MESSAGEBOX_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test directory watcher"), ANSI_TO_TCHAR( ARG_DIRECTORY_WATCHER_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test per-thread singletons"), ANSI_TO_TCHAR( ARG_THREAD_SINGLETON_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test (some) system information"), ANSI_TO_TCHAR( ARG_SYSINFO_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test crash handling (pass '-logfatal' for testing Fatal logs)"), ANSI_TO_TCHAR( ARG_CRASH_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test ensure handling (including ensureAlways and repeated ensures)"), ANSI_TO_TCHAR( ARG_ENSURE_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test passing %%*s in a format string"), ANSI_TO_TCHAR( ARG_STRINGPRECISION_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test APIs for dealing with dynamic libraries"), ANSI_TO_TCHAR( ARG_DSO_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test GMalloc->GetAllocationSize()"), UTF8_TO_TCHAR(ARG_GET_ALLOCATION_SIZE_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test malloc for thread-safety and performance."), UTF8_TO_TCHAR(ARG_MALLOC_THREADING_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test by replaying a saved malloc history saved by -mallocsavereplay. Possible options: -replayfile=File, -stopafter=N (operation), -suppresserrors"), UTF8_TO_TCHAR(ARG_MALLOC_REPLAY));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test thread priorities."), UTF8_TO_TCHAR(ARG_THREAD_PRIO_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test inline callstacks through ensures and a final crash."), UTF8_TO_TCHAR(ARG_INLINE_CALLSTACK_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test string allocations."), UTF8_TO_TCHAR(ARG_STRINGS_ALLOCATION_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test CreateGuid."), UTF8_TO_TCHAR(ARG_CREATEGUID_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test ThreadWalkStackAndDump and CaptureThreadBackTrace."), UTF8_TO_TCHAR(ARG_THREADSTACK_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test ExecProcess. Possible options: [-exe=executable] [-params=parameters]"), UTF8_TO_TCHAR(ARG_EXEC_PROCESS_TEST));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test replacing open files. Start the instance with %s and pass -file argument so it runs and keeps it open. This file is intended to be the target for '%s' test."), 
 		UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test replacing open files. Run instance with %ls giving it a -filesource and -filetarget arguments. Target file (expected to be kept open by '%ls' test) will be replaced with the source.",
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test replacing open files. Run instance with %s giving it a -filesource and -filetarget arguments. Target file (expected to be kept open by '%s' test) will be replaced with the source."),
 		UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN));
-
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test replacing memory-mapped files within the same process. Creates a temp file, maps it into the memory, then attempts to replace with a new one."), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_DELETE_MAPPED));
 
 	if (PLATFORM_LINUX)
 	{
-		UE_LOGF(LogTestPAL, Warning, "  %ls: test WaitAndFork", UTF8_TO_TCHAR(ARG_FORK_TEST));
-		UE_LOGF(LogTestPAL, Warning, "  %ls: test CmdlineParse", UTF8_TO_TCHAR(ARG_CMDLINE_PARSE_TEST));
+		UE_LOG(LogTestPAL, Warning, TEXT("  %s: test WaitAndFork"), UTF8_TO_TCHAR(ARG_FORK_TEST));
+		UE_LOG(LogTestPAL, Warning, TEXT("  %s: test CmdlineParse"), UTF8_TO_TCHAR(ARG_CMDLINE_PARSE_TEST));
 	}
 
-	UE_LOGF(LogTestPAL, Warning, "");
-	UE_LOGF(LogTestPAL, Warning, "Pass one of those to run an appropriate test.");
+	UE_LOG(LogTestPAL, Warning, TEXT(""));
+	UE_LOG(LogTestPAL, Warning, TEXT("Pass one of those to run an appropriate test."));
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();

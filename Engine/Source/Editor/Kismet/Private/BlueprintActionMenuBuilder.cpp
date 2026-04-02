@@ -171,7 +171,7 @@ TSharedPtr<FBlueprintDragDropMenuItem> FBlueprintActionMenuItemFactory::MakeDrag
 	}
 	else
 	{
-		UE_LOGF(LogBlueprintActionMenuItemFactory, Warning, "Unhandled (or invalid) spawner: '%ls'", *SampleAction->GetName());
+		UE_LOG(LogBlueprintActionMenuItemFactory, Warning, TEXT("Unhandled (or invalid) spawner: '%s'"), *SampleAction->GetName());
 	}
 
 	Category = FText::FromString(RootCategory.ToString() + TEXT('|') + Category.ToString());
@@ -599,10 +599,10 @@ void FBlueprintActionMenuBuilder::RebuildActionList()
 #if ENABLE_BLUEPRINT_ACTION_FILTER_PROFILING
 	if (FBlueprintActionFilter::IsFilterTestStatsLoggingEnabled())
 	{
-		UE_LOGF(LogBlueprintActionMenuItemFactory, Log, "=== UNFILTERED ACTIONS: %d", TotalActionCount);
+		UE_LOG(LogBlueprintActionMenuItemFactory, Log, TEXT("=== UNFILTERED ACTIONS: %d"), TotalActionCount);
 		if (MenuItemListAddHelper->GetNumPendingActions() > 0)
 		{
-			UE_LOGF(LogBlueprintActionMenuItemFactory, Log, "==  PENDING ACTION LIST MEMSIZE: %0.02f MB", MenuItemListAddHelper->GetAllocatedSize() / 1024.0f / 1024.0f);
+			UE_LOG(LogBlueprintActionMenuItemFactory, Log, TEXT("==  PENDING ACTION LIST MEMSIZE: %0.02f MB"), MenuItemListAddHelper->GetAllocatedSize() / 1024.0f / 1024.0f);
 		}
 
 		// Dump detailed stats information about each filter test that was involved with building each menu section.
@@ -616,11 +616,11 @@ void FBlueprintActionMenuBuilder::RebuildActionList()
 				DisplayName.Appendf(TEXT(" (%s)"), *SectionHeading.ToString());
 			}
 
-			UE_LOGF(LogBlueprintActionMenuItemFactory, Log, "=== FILTER TEST PROFILE: %ls ===", *DisplayName);
+			UE_LOG(LogBlueprintActionMenuItemFactory, Log, TEXT("=== FILTER TEST PROFILE: %s ==="), *DisplayName);
 
 			for (const FString& ProfileEntry : MenuSection->Filter.GetFilterTestProfile())
 			{
-				UE_LOGF(LogBlueprintActionMenuItemFactory, Log, "%ls", *ProfileEntry);
+				UE_LOG(LogBlueprintActionMenuItemFactory, Log, TEXT("%s"), *ProfileEntry);
 			}
 		}
 	}
@@ -706,7 +706,7 @@ void FBlueprintActionMenuBuilder::BuildCompleted()
 
 		DumpFile.SetSuppressEventTag(true);
 
-		UE_LOGF(LogBlueprintActionMenuItemFactory, Log, "Dumping menu builder action list to \"%ls\"...", *DumpFilePath);
+		UE_LOG(LogBlueprintActionMenuItemFactory, Log, TEXT("Dumping menu builder action list to \"%s\"..."), *DumpFilePath);
 		
 		const int32 NumActions = GetNumActions();
 

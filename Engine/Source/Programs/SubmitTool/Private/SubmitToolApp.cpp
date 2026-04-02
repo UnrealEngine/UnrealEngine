@@ -210,11 +210,11 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		GLog->EnableBacklog(true);
 	}
 
-	UE_LOGF(LogSubmitToolDebug, Log, "%ls", CommandLine);
+	UE_LOG(LogSubmitToolDebug, Log, TEXT("%s"), CommandLine);
 
 	if(!CmdLineParameters.ValidateParameters())
 	{
-		UE_LOGF(LogSubmitTool, Error, "Command line is not valid");
+		UE_LOG(LogSubmitTool, Error, TEXT("Command line is not valid"));
 		CmdLineParameters.LogParameters();
 		FModelInterface::SetErrorState();
 	}
@@ -230,7 +230,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 	// App Scope
 	{
-		UE_LOGF(LogSubmitTool, Log, "Version %ls", *FAppVersion::GetVersion());
+		UE_LOG(LogSubmitTool, Log, TEXT("Version %s"), *FAppVersion::GetVersion());
 		
 		// Sync up the config as early as possible
 		UE::Tasks::TTask<TUniquePtr<FModelInterface>> InitializeTask = SyncConfigAndInitializeModelInterface();
@@ -238,7 +238,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 		// allow running multiple parallel instances of UAT
 		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
-		UE_LOGF(LogSubmitToolDebug, Log, "Set environment variable uebp_UATMutexNoWait=1 to allow running multiple parallel instances of UAT.");
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Set environment variable uebp_UATMutexNoWait=1 to allow running multiple parallel instances of UAT."));
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeUI);

@@ -547,7 +547,7 @@ FLinkerLoad* FField::GetLinker() const
 
 void FField::AddCppProperty(FProperty* Property)
 {
-	UE_LOGF(LogClass, Fatal, "FField::AddCppProperty");
+	UE_LOG(LogClass, Fatal, TEXT("FField::AddCppProperty"));
 }
 
 FString FField::GetPathName(const UObject* StopOuter /*= nullptr*/) const

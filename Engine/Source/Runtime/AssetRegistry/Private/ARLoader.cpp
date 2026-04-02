@@ -170,21 +170,21 @@ ELoadResult FPreloader::TryLoad()
 	TUniquePtr<FArchive> FileArchive = UE::AssetRegistry::Impl::OpenReadStateFileArchive(ARPath);
 	if (!FileArchive)
 	{
-		UE_LOGF(LogAssetRegistry, Warning, "Premade AssetRegistry path %ls existed but was unreadable.", *ARPath);
+		UE_LOG(LogAssetRegistry, Warning, TEXT("Premade AssetRegistry path %s existed but was unreadable."), *ARPath);
 		LoadResult = ELoadResult::FailedToLoad;
 		return LoadResult;
 	}
 	FAssetRegistryLoadResults LoadResults;
 	if (!Payload.ARState.Load(*FileArchive, Options, LoadResults))
 	{
-		UE_LOGF(LogAssetRegistry, Warning, "Premade AssetRegistry path %ls existed but failed to load.", *ARPath);
+		UE_LOG(LogAssetRegistry, Warning, TEXT("Premade AssetRegistry path %s existed but failed to load."), *ARPath);
 		LoadResult = ELoadResult::FailedToLoad;
 		return LoadResult;
 	}
 	Payload.StateFilePath = ARPath;
 	Payload.StoreUsedByState = MoveTemp(LoadResults.Store);
 
-	UE_LOGF(LogAssetRegistry, Log, "Premade AssetRegistry loaded from '%ls'.", *ARPath);
+	UE_LOG(LogAssetRegistry, Log, TEXT("Premade AssetRegistry loaded from '%s'."), *ARPath);
 	LoadResult = ELoadResult::Succeeded;
 	return LoadResult;
 }

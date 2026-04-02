@@ -95,11 +95,11 @@ bool LoadFromCompactBinary(FCbFieldView Field, FIncrementalValidatePackageWriter
 	uint8 StatusInteger = (uint8)FIncrementalValidatePackageWriter::EPackageStatus::Count;
 	if (!LoadFromCompactBinary(Field, StatusInteger))
 	{
-		UE_LOGF(LogIncrementalValidate, Error, "Failed to deserialize package status.");
+		UE_LOG(LogIncrementalValidate, Error, TEXT("Failed to deserialize package status."));
 	}
 	else if (StatusInteger >= (uint8)FIncrementalValidatePackageWriter::EPackageStatus::Count)
 	{
-		UE_LOGF(LogIncrementalValidate, Error, "Unexpected package status deserialized: %d", StatusInteger);
+		UE_LOG(LogIncrementalValidate, Error, TEXT("Unexpected package status deserialized: %d"), StatusInteger);
 	}
 	else
 	{
@@ -177,7 +177,7 @@ void FIncrementalValidateMPCollector::ClientTickPackage(UE::Cook::FMPCollectorCl
 	const FName PackageName = Context.GetPackageName();
 	if (PackageName.IsNone())
 	{
-		UE_LOGF(LogCook, Error, "Context does not contain a valid package name.")
+		UE_LOG(LogCook, Error, TEXT("Context does not contain a valid package name."))
 		// It's safe to continue because TryWritePackageStatus will return false if the name is none. 
 		// The error is logged here to make the call site clear
 	}
@@ -200,7 +200,7 @@ void FIncrementalValidateMPCollector::ServerTickPackage(UE::Cook::FMPCollectorSe
 	const FName PackageName = Context.GetPackageName();
 	if (PackageName.IsNone())
 	{
-		UE_LOGF(LogCook, Error, "Context does not contain a valid package name.")
+		UE_LOG(LogCook, Error, TEXT("Context does not contain a valid package name."))
 		// It's safe to continue because TryWritePackageStatus will return false if the name is none. 
 		// The error is logged here to make the call site clear
 	}
@@ -235,13 +235,13 @@ void FIncrementalValidateMPCollector::ClientReceiveMessage(UE::Cook::FMPCollecto
 				}
 				else
 				{
-					UE_LOGF(LogCook, Error, "Cannot process ServerToClient_ReplUpdatePackageModificationStatus without a valid package name in the current context.");
+					UE_LOG(LogCook, Error, TEXT("Cannot process ServerToClient_ReplUpdatePackageModificationStatus without a valid package name in the current context."));
 				}
 				break;
 			}
 			default:
 			{
-				UE_LOGF(LogCook, Error, "Unexpected message type: %d", MessageSubtypeAsInteger);
+				UE_LOG(LogCook, Error, TEXT("Unexpected message type: %d"), MessageSubtypeAsInteger);
 				break;
 			}
 		};
@@ -256,7 +256,7 @@ void FIncrementalValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollecto
 		FName PackageName = Context.GetPackageName();
 		if (PackageName.IsNone())
 		{
-			UE_LOGF(LogCook, Error, "Cannot process messages on server without a valid package name in the current context.");
+			UE_LOG(LogCook, Error, TEXT("Cannot process messages on server without a valid package name in the current context."));
 		}
 		else if (MessageSubtypeAsInteger == (uint8)EMessageSubtype::ClientToServer_ReplIsAnotherSaveNeeded)
 		{
@@ -265,12 +265,12 @@ void FIncrementalValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollecto
 		}
 		else
 		{
-			UE_LOGF(LogCook, Error, "Unexpected message received. MessageSubtype == %d", MessageSubtypeAsInteger);
+			UE_LOG(LogCook, Error, TEXT("Unexpected message received. MessageSubtype == %d"), MessageSubtypeAsInteger);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogCook, Error, "Invalid message received. No MessageSubtype field available.");
+		UE_LOG(LogCook, Error, TEXT("Invalid message received. No MessageSubtype field available."));
 	}
 }
 
@@ -312,7 +312,7 @@ void FIncrementalValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Mes
 	
 	if (!bOk)
 	{
-		UE_LOGF(LogCook, Error, "Invalid message received in ReadAndSyncPackageStatus. Failed to load Info from Message[\"Status\"] for package \"%ls\"",
+		UE_LOG(LogCook, Error, TEXT("Invalid message received in ReadAndSyncPackageStatus. Failed to load Info from Message[\"Status\"] for package \"%s\""),
 			*PackageName.ToString());
 	}
 }
@@ -604,26 +604,26 @@ void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 	case EPhase::AllInOnePhase:
 		if (CookInfo.bFullBuild)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved as in a normal cook.");
+				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved as in a normal cook."));
 			check(!bReadOnly); // We should have set this due to incrementalvalidateallowwrite, or aborted the cook earlier
 		}
 		break;
 	case EPhase::Phase1:
 		if (CookInfo.bFullBuild)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved during the final IncrementalValidate phase.");
+				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved during the final IncrementalValidate phase."));
 		}
 		break;
 	case EPhase::Phase2:
 		if (CookInfo.bFullBuild)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker, 
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker, 
 				LogIncrementalValidate, Display,
-				"The cook is running non-incrementally. Packages that were incrementally skipped and found valid will be resaved anyway.");
+				TEXT("The cook is running non-incrementally. Packages that were incrementally skipped and found valid will be resaved anyway."));
 		}
 		break;
 	default:
@@ -732,46 +732,46 @@ void FIncrementalValidatePackageWriter::BeginCook(const FCookInfo& Info)
 	case EPhase::AllInOnePhase:
 		if (bReadOnly)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"-IncrementalValidateAllowWrite not present, read-only mode. Running -diffonly on all packages that were found to be incrementally unmodified.");
+				TEXT("-IncrementalValidateAllowWrite not present, read-only mode. Running -diffonly on all packages that were found to be incrementally unmodified."));
 		}
 		else
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"-IncrementalValidateAllowWrite is present, writable mode. Resaving packages as in a normal cook, but also running -diffonly on all packages that were found to be incrementally unmodified.");
+				TEXT("-IncrementalValidateAllowWrite is present, writable mode. Resaving packages as in a normal cook, but also running -diffonly on all packages that were found to be incrementally unmodified."));
 		}
 		if (Info.bFullBuild)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Error,
-				"IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified.");
+				TEXT("IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified."));
 		}
 		break;
 	case EPhase::Phase1:
-		UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
-			"Phase1: running -diffonly and a resave on all packages discovered to be incrementally unmodified.");
+			TEXT("Phase1: running -diffonly and a resave on all packages discovered to be incrementally unmodified."));
 		if (Info.bFullBuild)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Error,
-				"IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified.");
+				TEXT("IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified."));
 		}
 		break;
 	case EPhase::Phase2:
 		{
 			Load();
 			FStatusCounts StatusCounts = CountPackagesByStatus();
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"Phase2: %d packages were found during Phase1 to be incrementally unmodified but had differences. "
-					"Running -diffonly on them again to check whether the differences are due to indeterminism or to FalsePositiveIncrementalSkips.", 
+				TEXT("Phase2: %d packages were found during Phase1 to be incrementally unmodified but had differences. "
+					"Running -diffonly on them again to check whether the differences are due to indeterminism or to FalsePositiveIncrementalSkips."), 
 					StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive]);
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
-				"%d packages were found during Phase1 to be modified or new and will be resaved.",
+				TEXT("%d packages were found during Phase1 to be modified or new and will be resaved."),
 				StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked]);
 			break;
 		}
@@ -794,9 +794,9 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 		int32 DetectedUnmodified = StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
-		UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
-			"Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositive: %d.",
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositive: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
@@ -841,21 +841,21 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 			{
 				MessageWithDiagnostics << TEXT("\n\t...");
 			}
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Error, "%ls", *MessageWithDiagnostics);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Error, TEXT("%s"), *MessageWithDiagnostics);
 		}
 		else if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList] > 0)
 		{
 			Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive (Ignored): %d."),
 				DetectedUnmodified,
 				StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList]);
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Warning, "%ls", *Message);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Warning, TEXT("%s"), *Message);
 		}
 		else
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Display, "%ls", *Message);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Display, TEXT("%s"), *Message);
 		}
 		break;
 	}
@@ -864,9 +864,9 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 		int32 DetectedUnmodified = StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
-		UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
-			"Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositiveOrIndeterminism: %d.",
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositiveOrIndeterminism: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
@@ -882,9 +882,9 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_Indeterminism]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
-		UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
+		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
-			"Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. Indeterminism: %d. IncrementalSkipFalsePositive: %d.",
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. Indeterminism: %d. IncrementalSkipFalsePositive: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
@@ -897,21 +897,21 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
 		if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive] > 0)
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Error, "%ls", *Message);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Error, TEXT("%s"), *Message);
 		}
 		else if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList] > 0)
 		{
 			Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive (Ignored): %d."),
 				DetectedUnmodified,
 				StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Warning, "%ls", *Message);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Warning, TEXT("%s"), *Message);
 		}
 		else
 		{
-			UE_CLOGF(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIncrementalValidate, Display, "%ls", *Message);
+			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
+				LogIncrementalValidate, Display, TEXT("%s"), *Message);
 		}
 		break;
 	}
@@ -1150,7 +1150,7 @@ void FIncrementalValidatePackageWriter::LogIncrementalDifferences()
 	bool bHasDeterminismIssue = bIsDifferent;
 	if (bHasDeterminismIssue)
 	{
-		UE_LOGF(LogIncrementalValidate, Display, "Could not validate %ls because it has a non-deterministic save.",
+		UE_LOG(LogIncrementalValidate, Display, TEXT("Could not validate %s because it has a non-deterministic save."),
 			*BeginInfo.PackageName.ToString());
 		SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_FoundModified_Indeterminism);
 		return;
@@ -1175,8 +1175,8 @@ void FIncrementalValidatePackageWriter::Save()
 
 	if (!DiskArchive)
 	{
-		UE_LOGF(LogIncrementalValidate, Error,
-			"Could not write to file %ls. This file is needed to store results for the -IncrementalValidate cook.",
+		UE_LOG(LogIncrementalValidate, Error,
+			TEXT("Could not write to file %s. This file is needed to store results for the -IncrementalValidate cook."),
 			*IncrementalValidatePath);
 		return;
 	}
@@ -1190,8 +1190,8 @@ void FIncrementalValidatePackageWriter::Load()
 	TUniquePtr<FArchive> DiskArchive(IFileManager::Get().CreateFileReader(*IncrementalValidatePath));
 	if (!DiskArchive)
 	{
-		UE_LOGF(LogIncrementalValidate, Fatal,
-			"Could not load file %ls. This file is required and should have been written by the -IncrementalValidatePhase1 cook.",
+		UE_LOG(LogIncrementalValidate, Fatal,
+			TEXT("Could not load file %s. This file is required and should have been written by the -IncrementalValidatePhase1 cook."),
 			*IncrementalValidatePath);
 		return;
 	}
@@ -1199,7 +1199,7 @@ void FIncrementalValidatePackageWriter::Load()
 	Serialize(Ar);
 	if (Ar.IsError())
 	{
-		UE_LOGF(LogIncrementalValidate, Fatal, "Corrupt file %ls", *IncrementalValidatePath);
+		UE_LOG(LogIncrementalValidate, Fatal, TEXT("Corrupt file %s"), *IncrementalValidatePath);
 	}
 }
 
