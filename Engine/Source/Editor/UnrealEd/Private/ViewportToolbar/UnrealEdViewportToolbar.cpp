@@ -1741,7 +1741,7 @@ FToolMenuEntry GetMeshEdgesMenuEntry(const TSharedPtr<SEditorViewport>& EditorVi
 	const FSlateIcon& Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.MeshEdges");
 
 	FToolMenuEntry MeshMenuEntry = FToolMenuEntry::InitSubMenu(
-		MeshCommand->GetBindingContext(),
+		"MeshEdgesSubMenu",
 		LOCTEXT("ViewMenuMeshEdges", "Mesh edges"),
 		MeshCommand->GetDescription(),
 		OpacityMenu,
