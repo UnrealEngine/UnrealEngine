@@ -33,7 +33,7 @@ struct FTransformFragment : public FMassFragment
 	}
 
 protected:
-	UPROPERTY(Transient)
+	UPROPERTY()
 	FTransform Transform;
 };
 

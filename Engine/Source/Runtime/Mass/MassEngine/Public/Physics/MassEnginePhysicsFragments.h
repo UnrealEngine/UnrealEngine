@@ -22,10 +22,10 @@ struct FMassColliderFragment : public FMassConstSharedFragment
 	FMassColliderFragment() = default;
 	UE_API explicit FMassColliderFragment(TNotNull<const UStaticMesh*> Mesh);
 
-	UPROPERTY(Transient, VisibleAnywhere, Category=Debug)
+	UPROPERTY(VisibleAnywhere, Category=Debug)
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::NoCollision;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category=Debug)
+	UPROPERTY(VisibleAnywhere, Category=Debug)
 	FCollisionResponseContainer CollisionResponse;
 };
 
