@@ -146,8 +146,7 @@ namespace uba
 
 		ProcessEntry CreateProcessEntry(const EnqueueProcessInfo& info);
 		ProcessQueue& GetReadyToRunQueue(ProcessEntry& entry);
-		void AddToQueueBackNoLock(ProcessQueue& queue, u32 entryIndex);
-		void AddToQueueFrontNoLock(ProcessQueue& queue, u32 entryIndex);
+		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 PopFromQueue(ProcessQueue& queue);
 		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
 		u32 GetQueueCount(ProcessQueue& queue);
@@ -189,6 +188,7 @@ namespace uba
 			u32 dependencyCount;
 			CacheStatus cacheStatus;
 			RunStatus runStatus;
+			bool shouldSkip;
 			bool canDetour;
 			bool canExecuteRemotely;
 			bool canCrossArchitecture;
