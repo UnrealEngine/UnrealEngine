@@ -6,8 +6,6 @@ public class MetaHumanPlatform : ModuleRules
 {
 	public MetaHumanPlatform(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bRequiresPlatformSDK = true;
-
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 		});
@@ -32,14 +30,6 @@ public class MetaHumanPlatform : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"VulkanRHI",
-			});
-		}
-
-		if (Target.Platform == UnrealTargetPlatform.Mac)
-		{
-			PrivateDependencyModuleNames.AddRange(new string[]
-			{
-				"MetalRHI",
 			});
 		}
 	}
