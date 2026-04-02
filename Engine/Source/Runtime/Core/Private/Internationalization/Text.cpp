@@ -834,6 +834,47 @@ FText FText::AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard)
 	return FText::AsMemory(NumBytes, nullptr, nullptr, UnitStandard);
 }
 
+FText FText::AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormattingOptions* const Options, const FCulturePtr& TargetCulture)
+{
+	if (Unit == EMemoryUnit::Auto)
+	{
+		return FText::AsMemory(NumBytes, Options, TargetCulture);
+	}
+
+	checkf(FInternationalization::Get().IsInitialized() == true, TEXT("FInternationalization is not initialized. An FText formatting method was likely used in static object initialization - this is not supported."));
+
+	if (Unit == EMemoryUnit::Unit_Bytes)
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Number"), FText::AsNumber(NumBytes, Options, TargetCulture));
+		Args.Add(TEXT("Unit"), FText::FromString(TEXT("B")));
+		return FText::Format(NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args);
+	}
+
+	static const TCHAR* IECPrefixes = TEXT("KMGTPE");
+	static const TCHAR* SIPrefixes  = TEXT("kMGTPE");
+
+	const bool bIEC = (Unit <= EMemoryUnit::Unit_EiB);
+	const int32 PrefixIndex = bIEC
+		? (int32)Unit - (int32)EMemoryUnit::Unit_KiB
+		: (int32)Unit - (int32)EMemoryUnit::Unit_KB;
+	const uint64 UnitDivisor = bIEC ? 1024ull : 1000ull;
+	const TCHAR* Prefixes = bIEC ? IECPrefixes : SIPrefixes;
+	const TCHAR* Suffix = bIEC ? TEXT("iB") : TEXT("B");
+
+	uint64 Divisor = 1;
+	for (int32 i = 0; i <= PrefixIndex; ++i)
+	{
+		Divisor *= UnitDivisor;
+	}
+
+	const double Value = (double)NumBytes / (double)Divisor;
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("Number"), FText::AsNumber(Value, Options, TargetCulture));
+	Args.Add(TEXT("Unit"), FText::FromString(FString::ConstructFromPtrSize(&Prefixes[PrefixIndex], 1) + Suffix));
+	return FText::Format(NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args);
+}
+
 FString FText::GetInvariantTimeZone()
 {
 	return TEXT("Etc/Unknown");

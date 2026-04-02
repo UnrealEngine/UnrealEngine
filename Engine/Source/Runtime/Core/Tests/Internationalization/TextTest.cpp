@@ -377,6 +377,49 @@ public:
 			}
 #undef TEST
 
+#define TEST_UNIT(NumBytes, Unit, ExpectedString) \
+		if (!FText::FromString(TEXT(ExpectedString)).EqualTo(FText::AsMemory(NumBytes, Unit, &NumberFormattingOptions, nullptr))) \
+		{ \
+			FAIL_CHECK(FString::Printf(TEXT("FText::AsMemory(EMemoryUnit) expected %s bytes in %s to be %s - got %s"), TEXT(#NumBytes), TEXT(#Unit), TEXT(ExpectedString), *FText::AsMemory(NumBytes, Unit, &NumberFormattingOptions, nullptr).ToString())); \
+		} \
+
+			{
+				FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
+					.SetRoundingMode(ERoundingMode::HalfFromZero)
+					.SetMinimumFractionalDigits(0)
+					.SetMaximumFractionalDigits(3);
+
+				// Auto delegates to existing IEC behavior
+				TEST_UNIT(0, EMemoryUnit::Auto, "0 B");
+				TEST_UNIT(500, EMemoryUnit::Auto, "500 B");
+				TEST_UNIT(1048576, EMemoryUnit::Auto, "1 MiB");
+
+				// Explicit Bytes
+				TEST_UNIT(0, EMemoryUnit::Unit_Bytes, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Unit_Bytes, "1 B");
+				TEST_UNIT(999, EMemoryUnit::Unit_Bytes, "999 B");
+
+				// IEC units - exact powers of 1024
+				TEST_UNIT(1024, EMemoryUnit::Unit_KiB, "1 KiB");
+				TEST_UNIT(1048576, EMemoryUnit::Unit_MiB, "1 MiB");
+				TEST_UNIT(1073741824, EMemoryUnit::Unit_GiB, "1 GiB");
+				TEST_UNIT(1099511627776, EMemoryUnit::Unit_TiB, "1 TiB");
+				TEST_UNIT(1125899906842624, EMemoryUnit::Unit_PiB, "1 PiB");
+				TEST_UNIT(1152921504606846976, EMemoryUnit::Unit_EiB, "1 EiB");
+
+				// SI units - exact powers of 1000
+				TEST_UNIT(1000, EMemoryUnit::Unit_KB, "1 kB");
+				TEST_UNIT(1000000, EMemoryUnit::Unit_MB, "1 MB");
+				TEST_UNIT(1000000000, EMemoryUnit::Unit_GB, "1 GB");
+				TEST_UNIT(1000000000000, EMemoryUnit::Unit_TB, "1 TB");
+				TEST_UNIT(1000000000000000, EMemoryUnit::Unit_PB, "1 PB");
+				TEST_UNIT(1000000000000000000, EMemoryUnit::Unit_EB,  "1 EB");
+
+				// max uint64: float-based division yields 16 EiB (vs 15.999 from the integer-division path in the old overload)
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EiB, "16 EiB");
+			}
+#undef TEST_UNIT
+
 #define TEST( A, B, ComparisonLevel ) if( !(FText::FromString(A)).EqualTo(FText::FromString(B), (ComparisonLevel)) ) FAIL_CHECK(FString::Printf(TEXT("Testing comparison of equivalent characters with comparison level (%s). - A=%s B=%s"),TEXT(#ComparisonLevel),(A),(B)))
 
 			// Basic sanity checks

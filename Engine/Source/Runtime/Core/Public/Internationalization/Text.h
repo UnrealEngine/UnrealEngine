@@ -196,6 +196,18 @@ enum EMemoryUnitStandard : int
 	SI
 };
 
+/** Specific memory unit to use when formatting memory sizes. IEC units are 1024-based (KiB, MiB, ...), SI units are 1000-based (KB, MB, ...). */
+enum class EMemoryUnit : int
+{
+	// Auto-select based on magnitude (default behavior)
+	Auto,
+	Unit_Bytes,
+	// IEC (1024-based)
+	Unit_KiB, Unit_MiB, Unit_GiB, Unit_TiB, Unit_PiB, Unit_EiB,
+	// SI (1000-based)
+	Unit_KB, Unit_MB, Unit_GB, Unit_TB, Unit_PB, Unit_EB
+};
+
 struct FNumberFormattingOptions
 {
 	CORE_API FNumberFormattingOptions();
@@ -475,6 +487,12 @@ public:
 	 * Generate an FText that represents the passed number as a memory size in the current culture
 	 */
 	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard);
+
+	/**
+	 * Generate an FText that represents the passed number as a memory size in the current culture, expressed in a specific unit.
+	 * Use EMemoryUnit::Auto to preserve the default magnitude-based selection behavior.
+	 */
+	[[nodiscard]] static CORE_API FText AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormattingOptions* const Options = nullptr, const FCulturePtr& TargetCulture = nullptr);
 
 	/**
 	 * Attempts to create an FText instance from a string table ID and key (this is the same as the LOCTABLE macro, except this can also work with non-literal string values).
