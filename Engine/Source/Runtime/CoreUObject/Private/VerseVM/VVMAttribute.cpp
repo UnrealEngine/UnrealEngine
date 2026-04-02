@@ -158,7 +158,10 @@ void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue Attri
 	// and this branch removed, before using VerseVM in the editor.
 	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(UeProperty))
 	{
-		UeProperty = VerseProperty->GetOrCreateLegacyProperty(Context);
+		if (!VerseProperty->bNativeRepresentation)
+		{
+			UeProperty = VerseProperty->GetOrCreateLegacyProperty(Context);
+		}
 	}
 
 	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
