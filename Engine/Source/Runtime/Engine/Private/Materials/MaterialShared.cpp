@@ -6107,7 +6107,7 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 	// Consider whether opacity mask is actually used when calculating WritesEveryPixel().
 	// Treat the case where a custom HLSL expression is discarding pixels as equivalent to the use of opacity mask here.
 	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
-	const bool bUsesOpacityMaskOrDiscard = InCompilationOutput.bUsesOpacityMask || InCompilationOutput.bUsesCustomHLSLPixelDiscard;
+	const bool bUsesOpacityMaskOrDiscard = InCompilationOutput.bUsesOpacityMask || InCompilationOutput.bUsesCustomHLSLPixelDiscard || (bShouldCastDynamicShadows && InCompilationOutput.bUsesOpacity);
 	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
 }

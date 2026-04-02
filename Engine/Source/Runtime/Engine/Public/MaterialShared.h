@@ -910,7 +910,9 @@ public:
 		bUsesDisplacement(false),
 		bUsedWithNeuralNetworks(false),
 		bUsesCustomizedUVs(false),
-		bUsesOpacityMask(false)
+		bUsesOpacityMask(false),
+		bUsesCustomHLSLPixelDiscard(false),
+		bUsesOpacity(false)
 	{
 #if WITH_EDITOR
 		FMemory::Memzero(EstimatedLWCFuncUsagesVS);
@@ -1085,9 +1087,11 @@ public:
 	/** True if the opacity mask isn't constant 1.0 (after constant folding). */
 	LAYOUT_BITFIELD(uint8, bUsesOpacityMask, 1);
 
-	/** True if any UMaterialExpressionCustom compiled into this material uses clip() or discard
-	    to conditionally discard pixels, making it behave like an opacity mask. */
+	/** True if any UMaterialExpressionCustom compiled into this material uses clip() or discard to conditionally discard pixels, making it behave like an opacity mask. */
 	LAYOUT_BITFIELD(uint8, bUsesCustomHLSLPixelDiscard, 1);
+
+	/** True if the opacity isn't constant 1.0 (after constant folding). */
+	LAYOUT_BITFIELD(uint8, bUsesOpacity, 1);
 };
 
 struct FDebugShaderPipelineInfo
