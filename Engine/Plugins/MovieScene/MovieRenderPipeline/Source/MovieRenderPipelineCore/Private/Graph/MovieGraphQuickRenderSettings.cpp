@@ -27,8 +27,15 @@ UMovieGraphQuickRenderModeSettings* UMovieGraphQuickRenderSettings::GetSavedQuic
 	};
 	
 	UMovieGraphQuickRenderSettings* QuickRenderSettings = nullptr;
-	
-	if (const UPackage* QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None))
+
+	// Use FindPackage first to avoid triggering the async loading path on packages that are already in memory.
+	const UPackage* QuickRenderSettingsPackage = FindPackage(nullptr, *QuickRenderSettingsPackagePath);
+	if (!QuickRenderSettingsPackage)
+	{
+		QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None);
+	}
+
+	if (QuickRenderSettingsPackage)
 	{
 		QuickRenderSettings = Cast<UMovieGraphQuickRenderSettings>(FindObjectWithOuter(QuickRenderSettingsPackage, StaticClass()));
 	}

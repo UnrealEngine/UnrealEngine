@@ -289,7 +289,8 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 			if (const TSharedPtr<IDetailsView> DetailsPanel = WeakDetailsPanel.Pin())
 			{
 				InitQuickRenderModeSettingsFromMode(NewRenderMode);
-				
+				UpdateVariableAssignmentsForCurrentGraph();
+
 				DetailsPanel->SetObject(QuickRenderModeSettings.Get());
 			}
 		})
@@ -579,7 +580,6 @@ FSlateIcon FMoviePipelineQuickRenderMenu::GetIconForQuickRenderMode(const EMovie
 void FMoviePipelineQuickRenderMenu::InitQuickRenderModeSettingsFromMode(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	QuickRenderModeSettings = TStrongObjectPtr(UMovieGraphQuickRenderSettings::GetSavedQuickRenderModeSettings(QuickRenderMode));
-	UpdateVariableAssignmentsForCurrentGraph();
 }
 
 void FMoviePipelineQuickRenderMenu::UpdateVariableAssignmentsForCurrentGraph()

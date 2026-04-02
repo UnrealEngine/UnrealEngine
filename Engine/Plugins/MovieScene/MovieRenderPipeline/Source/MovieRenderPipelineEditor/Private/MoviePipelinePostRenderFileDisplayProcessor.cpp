@@ -774,7 +774,14 @@ UMoviePipelineOutputDataContainer* FMoviePipelinePostRenderFileDisplayProcessor:
 {
 	UMoviePipelineOutputDataContainer* OutputData = nullptr;
 
-	if (const UPackage* OutputDataPackage = LoadPackage(nullptr, *PersistedOutputDataPackagePath, LOAD_None))
+	// Use FindPackage first to avoid triggering the async loading path on packages that are already in memory.
+	const UPackage* OutputDataPackage = FindPackage(nullptr, *PersistedOutputDataPackagePath);
+	if (!OutputDataPackage)
+	{
+		OutputDataPackage = LoadPackage(nullptr, *PersistedOutputDataPackagePath, LOAD_None);
+	}
+
+	if (OutputDataPackage)
 	{
 		OutputData = Cast<UMoviePipelineOutputDataContainer>(FindObjectWithOuter(OutputDataPackage, UMoviePipelineOutputDataContainer::StaticClass()));
 	}
