@@ -6454,6 +6454,14 @@ FText SAssetView::GetQuickJumpTerm() const
 
 EVisibility SAssetView::IsQuickJumpVisible() const
 {
+	if (const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>())
+	{
+		if (!ContentBrowserSettings->bDisplayQuickJumpText)
+		{
+			return EVisibility::Collapsed;
+		}
+	}
+
 	return (QuickJumpData.JumpTerm.IsEmpty()) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
 }
 

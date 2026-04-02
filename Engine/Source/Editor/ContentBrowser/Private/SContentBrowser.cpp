@@ -4246,6 +4246,12 @@ bool SContentBrowser::HandleDeleteCommandCanExecute() const
 		return LegacyContentSourceWidgets->PathContextMenu->CanExecuteDelete();
 	}
 
+	// To avoid processing a delete operation for viewport/outliner when content browser is focus but nothing selected
+	if (LegacyContentSourceWidgets->PathViewPtr->HasFocusedDescendants() || LegacyContentSourceWidgets->AssetViewPtr->HasFocusedDescendants())
+	{
+		return true;
+	}
+
 	return false;
 }
 
