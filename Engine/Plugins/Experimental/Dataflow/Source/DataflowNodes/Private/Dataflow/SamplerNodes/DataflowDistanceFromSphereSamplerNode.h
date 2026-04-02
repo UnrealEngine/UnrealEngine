@@ -19,7 +19,7 @@ struct FDataflowDistanceFromSphereFloatSampler : public FDataflowFloatSamplerBas
 public:
 	/** Sphere to compute the distance from */
 	UPROPERTY(meta = (DataflowInput))
-	FSphere Sphere;
+	FSphere Sphere = FSphere(0.0);
 };
 
 /**
