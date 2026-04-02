@@ -368,6 +368,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
+		},
+		{
+			"Name": "AllToolsets",
+			"Enabled": true
+		},
+		{
 			"Name": "PlayerInputDebugger",
 			"Enabled": true,
 			"TargetAllowList": [
