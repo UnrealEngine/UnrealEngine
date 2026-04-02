@@ -108,6 +108,11 @@ FRigVMFunction_MathFloatAbs_Execute()
 	Result = FMath::Abs(Value);
 }
 
+FRigVMFunction_MathFloatOneMinus_Execute()
+{
+	Result = 1.0f - Value;
+}
+
 FRigVMFunction_MathFloatFloor_Execute()
 {
 	Result = FMath::FloorToFloat(Value);

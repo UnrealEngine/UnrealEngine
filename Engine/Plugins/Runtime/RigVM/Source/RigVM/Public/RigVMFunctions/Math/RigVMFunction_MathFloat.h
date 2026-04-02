@@ -355,6 +355,19 @@ struct FRigVMFunction_MathFloatAbs : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
+ * Returns one minus the input value (1 - x).
+ * Commonly used for inverting normalized values such as blend weights.
+ */
+USTRUCT(meta=(DisplayName="One Minus", TemplateName="OneMinus", Keywords="Invert,Inverse,Subtract,One,Minus,Negate,Flip"))
+struct FRigVMFunction_MathFloatOneMinus : public FRigVMFunction_MathFloatUnaryOp
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+};
+
+/**
  * Returns the closest lower full number (integer) of the value
  */
 USTRUCT(meta=(DisplayName="Floor", TemplateName="Floor", Keywords="Round"))

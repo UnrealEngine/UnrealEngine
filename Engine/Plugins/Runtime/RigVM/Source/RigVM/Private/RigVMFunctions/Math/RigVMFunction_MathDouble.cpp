@@ -108,6 +108,11 @@ FRigVMFunction_MathDoubleAbs_Execute()
 	Result = FMath::Abs(Value);
 }
 
+FRigVMFunction_MathDoubleOneMinus_Execute()
+{
+	Result = 1.0 - Value;
+}
+
 FRigVMFunction_MathDoubleFloor_Execute()
 {
 	Result = FMath::FloorToDouble(Value);
