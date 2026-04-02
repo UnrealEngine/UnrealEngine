@@ -2037,7 +2037,6 @@ namespace AutomationTool
 						{
 							annotationDef.Value = value;
 						}
-
 					}
 				}
 			}
