@@ -1093,7 +1093,9 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	else
 	{
 		const bool bParseActor = (Settings->Mode != EPCGGetDataFromActorMode::GetSinglePoint);
-		FPCGDataCollection ActorDataCollection = GetActorDataCollection(FoundActor, Settings->GetDataFilter(), bParseActor);
+		EPCGDataType TargetType = (Settings->Mode == EPCGGetDataFromActorMode::GetPointData ? EPCGDataType::Point : Settings->GetDataFilter());
+
+		FPCGDataCollection ActorDataCollection = GetActorDataCollection(FoundActor, TargetType, bParseActor);
 		Outputs += ActorDataCollection.TaggedData;
 	}
 

@@ -933,4 +933,18 @@ enum class EPCGTextureFilter : uint8
 	Bilinear UMETA(Tooltip="Bilinearly interpolates the values of the four nearest texels to the sample location.")
 };
 
+namespace PCGLevelToAssetConstants
+{
+	/** Attribute names shared between the LevelToAsset workflow and the GetDataFunctionRegistry actor parsing. */
+	const FLazyName MaterialAttributeName = TEXT("Material");
+	const FLazyName MeshAttributeName = TEXT("Mesh");
+	const FLazyName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
+	const FLazyName ActorIndexAttributeName = TEXT("ActorIndex");
+	const FLazyName ParentIndexAttributeName = TEXT("ParentIndex");
+	const FLazyName RelativeTransformAttributeName = TEXT("RelativeTransform");
+	const FLazyName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
+	const FLazyName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
+	const FLazyName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
+}
+
 #undef UE_API

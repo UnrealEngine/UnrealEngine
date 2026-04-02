@@ -22,7 +22,8 @@ enum class EPCGGetDataFromActorMode : uint8
 	GetDataFromPCGComponent UMETA(Tooltip = "Copy generated output from other PCG components on the found actor(s)."),
 	GetDataFromPCGComponentOrParseComponents UMETA(Tooltip = "Attempts to copy generated output from other PCG components on the found actor(s), otherwise, falls back to parsing actor components."),
 	GetActorReference UMETA(Tooltip = "Produces one entry per actor with only the actor reference."),
-	GetComponentsReference UMETA(Tooltip = "Produces one entry per component within the actor selection.")
+	GetComponentsReference UMETA(Tooltip = "Produces one entry per component within the actor selection."),
+	GetPointData UMETA(Tooltip = "Produces a point data containing a point per component, except for ISMs that will have a point per instance. Similar behavior to the PCG Data Asset format.")
 };
 
 /** Builds a collection of PCG-compatible data from the selected actors. */
@@ -92,7 +93,7 @@ public:
 	EPCGGetDataFromActorMode Mode = EPCGGetDataFromActorMode::ParseActorComponents;
 
 	/** Ignores any component that was spawned by PCG. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", meta = (EditCondition = "Mode == EPCGGetDataFromActorMode::ParseActorComponents || Mode == EPCGGetDataFromActorMode::GetComponentsReference || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", meta = (EditCondition = "Mode == EPCGGetDataFromActorMode::ParseActorComponents || Mode == EPCGGetDataFromActorMode::GetPointData || Mode == EPCGGetDataFromActorMode::GetComponentsReference || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents", EditConditionHides))
 	bool bIgnorePCGGeneratedComponents = true;
 
 	/** Also produces a single point data at the actor location. */

@@ -21,6 +21,7 @@
 #include "Data/PCGUnionData.h"
 #include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
+#include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGBlueprintHelpers.h"
@@ -129,6 +130,44 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 
 		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
 		TaggedData.Data = Data;
+		TaggedData.Tags = ActorTags;
+	}
+	else if (InDataFilter == EPCGDataType::Point)
+	{
+		// Implementation note: when we're asking explicitly for point data, this behaves like the 'level to asset' workflow
+		// but operates on all primitive components (not just SMCs).
+		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);
+		UPCGMetadata* PointMetadata = PointData->MutableMetadata();
+		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed);
+
+		FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* ActorReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* ComponentReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ComponentReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+
+		TMap<FName, FPCGMetadataAttributeBase*> TagToAttributeMap;
+		TSet<FName> SanitizedAttributeNames;
+
+		FPCGActorMeshParsingContext Context;
+		Context.PointData = PointData;
+		Context.PointMetadata = PointMetadata;
+		Context.MeshAttribute = MeshAttribute;
+		Context.MaterialAttribute = MaterialAttribute;
+		Context.ActorReferenceAttribute = ActorReferenceAttribute;
+		Context.ComponentReferenceAttribute = ComponentReferenceAttribute;
+		Context.TagToAttributeMap = &TagToAttributeMap;
+		Context.SanitizedAttributeNames = &SanitizedAttributeNames;
+		Context.bOnlyStaticMeshComponents = false;
+		Context.bIgnorePCGCreatedComponents = InParams.bIgnorePCGGeneratedComponents;
+
+		if (Context.ParseActorComponents(Actor) == 0)
+		{
+			// Fallback on standard single point per actor path
+			PointData->AddSinglePointFromActor(Actor, &Output.bSanitizedTagAttributeNames);
+		}
+
+		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
+		TaggedData.Data = PointData;
 		TaggedData.Tags = ActorTags;
 	}
 	else if (PartitionActor)

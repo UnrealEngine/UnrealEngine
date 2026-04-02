@@ -9,19 +9,6 @@
 
 class UPCGDataAsset;
 
-namespace PCGLevelToAssetConstants
-{
-	const FName MaterialAttributeName = TEXT("Material");
-	const FName MeshAttributeName = TEXT("Mesh");
-	const FName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
-	const FName ActorIndexAttributeName = TEXT("ActorIndex");
-	const FName ParentIndexAttributeName = TEXT("ParentIndex");
-	const FName RelativeTransformAttributeName = TEXT("RelativeTransform");
-	const FName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
-	const FName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
-	const FName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
-}
-
 USTRUCT(BlueprintInternalUseOnly)
 struct FPCGDataAssetCachedPins
 {
