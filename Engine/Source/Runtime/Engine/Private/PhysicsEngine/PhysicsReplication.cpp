@@ -2596,11 +2596,6 @@ bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidPa
 /** Compare states and trigger resimulation if needed */
 bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds)
 {
-	if(!IsTargetValidForResim(Target) || !Handle)
-	{
-		return true;
-	}
-
 	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 	if (!RigidsSolver)
 	{
@@ -2615,6 +2610,11 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 			RigidsSolver->EnableRewindCapture();
 			RewindData = RigidsSolver->GetRewindData();
 		}
+	}
+
+	if (!IsTargetValidForResim(Target) || !Handle)
+	{
+		return true;
 	}
 
 	bool bClearTarget = true;
