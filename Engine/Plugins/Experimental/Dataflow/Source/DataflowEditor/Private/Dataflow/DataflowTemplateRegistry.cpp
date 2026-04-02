@@ -15,6 +15,17 @@ FDataflowTemplateRegistry& FDataflowTemplateRegistry::Get()
 	return Instance;
 }
 
+void FDataflowTemplateRegistry::RegisterTemplateAsset(
+	const UClass* AssetClass, FDataflowTemplateAssetRegistration Registration)
+{
+	if (!ensureMsgf(AssetClass, TEXT("FDataflowTemplateRegistry::RegisterTemplateAsset: null AssetClass")) ||
+	    !ensureMsgf(Registration.AssetPath.IsValid(), TEXT("FDataflowTemplateRegistry::RegisterTemplateAsset: invalid AssetPath")))
+	{
+		return;
+	}
+	AssetRegistrations.FindOrAdd(AssetClass->GetClassPathName()).Add(MoveTemp(Registration));
+}
+
 void FDataflowTemplateRegistry::RegisterTemplateFolder(
 	const UClass* AssetClass, FDataflowTemplateFolderRegistration Registration)
 {
@@ -39,6 +50,55 @@ TArray<FDataflowTemplateOption> FDataflowTemplateRegistry::GetTemplateOptions(
 		Blank.Tooltip     = LOCTEXT("Blank_Tip",     "Start from an empty Dataflow graph");
 		Blank.Icon = DataflowDefaultIcon.GetIcon();
 		Blank.TemplateId  = NAME_None;   // NAME_None > caller creates a blank UDataflow
+	}
+
+	// Collect individually registered assets (most-derived first), deduplicating by object path.
+	TSet<FName> AddedTemplateIds;  // tracks ids already emitted; also used below for folder dedup
+	for (const UClass* Class = AssetClass; Class; Class = Class->GetSuperClass())
+	{
+		const TArray<FDataflowTemplateAssetRegistration>* AssetRegs =
+			AssetRegistrations.Find(Class->GetClassPathName());
+		if (!AssetRegs)
+		{
+			continue;
+		}
+		for (const FDataflowTemplateAssetRegistration& Reg : *AssetRegs)
+		{
+			const FName TemplateId = FName(Reg.AssetPath.ToString());
+			if (AddedTemplateIds.Contains(TemplateId))
+			{
+				continue;
+			}
+			AddedTemplateIds.Add(TemplateId);
+
+			// DisplayName: explicit or derived from asset name.
+			FText DisplayName = Reg.DisplayName;
+			if (DisplayName.IsEmpty())
+			{
+				FString Derived = Reg.AssetPath.GetAssetName();
+				Derived.RemoveFromStart(TEXT("DF_"));
+				Derived = Derived.Replace(TEXT("_"), TEXT(" "));
+				DisplayName = FText::FromString(Derived);
+			}
+
+			// Tooltip: explicit or asset object path.
+			FText Tooltip = Reg.Tooltip;
+			if (Tooltip.IsEmpty())
+			{
+				Tooltip = FText::FromString(Reg.AssetPath.ToString());
+			}
+
+			// Icon: explicit registration or fallback.
+			const FSlateBrush* Icon = (Reg.Icon.IsSet())
+				? Reg.Icon.GetIcon()
+				: DataflowDefaultIcon.GetIcon();
+
+			FDataflowTemplateOption& Option = Result.AddDefaulted_GetRef();
+			Option.DisplayName = DisplayName;
+			Option.Tooltip     = Tooltip;
+			Option.Icon        = Icon;
+			Option.TemplateId  = TemplateId;
+		}
 	}
 
 	// Walk the class hierarchy (most-derived first) to collect registered folders,
@@ -105,6 +165,14 @@ TArray<FDataflowTemplateOption> FDataflowTemplateRegistry::GetTemplateOptions(
 
 	for (const FAssetData& AssetData : FoundAssets)
 	{
+		// Skip assets already emitted as individually registered templates.
+		const FName TemplateId = FName(AssetData.GetObjectPathString());
+		if (AddedTemplateIds.Contains(TemplateId))
+		{
+			continue;
+		}
+		AddedTemplateIds.Add(TemplateId);
+
 		// Resolve icon from the folder this asset lives under.
 		const FString AssetPackagePath = AssetData.PackagePath.ToString();
 		const FSlateIcon* FoundIcon = nullptr;
@@ -131,7 +199,7 @@ TArray<FDataflowTemplateOption> FDataflowTemplateRegistry::GetTemplateOptions(
 		Option.Tooltip     = FText::FromString(AssetData.GetObjectPathString());
 		Option.Icon        = Icon;
 		// Full object path stored in TemplateId so callers can LoadObject<UDataflow> directly.
-		Option.TemplateId  = FName(AssetData.GetObjectPathString());
+		Option.TemplateId  = TemplateId;
 	}
 
 	return Result;
