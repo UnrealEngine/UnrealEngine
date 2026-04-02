@@ -991,7 +991,7 @@ void LightScatteringCS(
 
 		float3 BrickTextureUVs = 0;
 
-#if ALLOW_STATIC_LIGHTING
+#if ALLOW_STATIC_LIGHTING && !SHADING_PATH_MOBILE // Mobile does not support VLM
 		if (View.SkyLightVolumetricScatteringIntensity > 0 || StaticLightingScatteringIntensity > 0)
 		{
 			BrickTextureUVs = ComputeVolumetricLightmapBrickTextureUVs(WorldPosition);
@@ -1039,7 +1039,7 @@ void LightScatteringCS(
 		}
 		#endif
 
-#if ALLOW_STATIC_LIGHTING
+#if ALLOW_STATIC_LIGHTING && !SHADING_PATH_MOBILE // Mobile does not support VLM
 		// Indirect lighting of Stationary lights and Direct + Indirect lighting of Static lights
 		if (StaticLightingScatteringIntensity > 0)
 		{

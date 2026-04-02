@@ -254,6 +254,12 @@ static FIntPoint GetVolumetricFogTextureResourceRes(const FViewInfo& View)
 	return BufferSize;
 }
 
+static bool PlatformSupportsVolumetricFogUbershader(FStaticShaderPlatform Platform)
+{
+	// GL does not have enough samplers for Ubershader permutations
+	return !IsOpenGLPlatform(Platform);
+}
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVolumetricFogGlobalData, "VolumetricFog");
 
 DECLARE_GPU_STAT(VolumetricFog);
@@ -1262,7 +1268,8 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 				PermutationVector.Get<FTemporalReprojection>() &&
 				PermutationVector.Get<FSampleLightFunctionAtlas>() &&
 				PermutationVector.Get<FLightSoftFading>() &&
-				PermutationVector.Get<FSuperSampling>();
+				PermutationVector.Get<FSuperSampling>()	&& 
+				PlatformSupportsVolumetricFogUbershader(Parameters.Platform);
 		}
 		
 		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
@@ -1959,7 +1966,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			auto ComputeShader = View.ShaderMap->GetShader< FVolumetricFogLightScatteringCS >(PermutationVector);
 
 			// Ubershader default parameters and feature dynamic branching
-			if (!PrecachePSO(FComputePipelineStateInitializer(ComputeShader.GetComputeShader())))
+			if (!PrecachePSO(FComputePipelineStateInitializer(ComputeShader.GetComputeShader())) &&
+				PlatformSupportsVolumetricFogUbershader(View.GetShaderPlatform()))
 			{
 				PermutationVector.Set< FVolumetricFogLightScatteringCS::FUbershader >(true);
 				PermutationVector = FVolumetricFogLightScatteringCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
