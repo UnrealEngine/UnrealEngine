@@ -38,7 +38,11 @@ FString UToolsetLibrary::ListStructProperties(UStruct* Struct, bool bUserVisible
 
 FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
 {
-	check(Object);
+	if (!Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Null object provided"));
+		return FString();
+	}
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
 	TArray<FString> InaccessibleProperties;
 	for (const auto& PropertyName : PropertyNames)
@@ -124,7 +128,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 
 TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 {
-	check(BaseClass);
+	TArray<UClass*> DerivedClasses;
+	if (!BaseClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base class provided"));
+		return DerivedClasses;
+	}
 
 	FAssetRegistryModule& AssetRegistryModule =
 		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -133,7 +142,6 @@ TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 	TSet<FTopLevelAssetPath> DerivedNames;
 	AssetRegistry.GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedNames);
 
-	TArray<UClass*> DerivedClasses;
 	for (const FTopLevelAssetPath& DerivedName : DerivedNames)
 	{
 		// We ignore skeleton classes (contained in BPs) but consider all other subclasses.
@@ -157,9 +165,13 @@ TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 
 TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStruct)
 {
-	check(BaseStruct);
-
 	TArray<UScriptStruct*> DerivedStructs;
+	if (!BaseStruct)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base struct provided"));
+		return DerivedStructs;
+	}
+	
 	for (TObjectIterator<UScriptStruct> It; It; ++It)
 	{
 		UScriptStruct* Struct = *It;

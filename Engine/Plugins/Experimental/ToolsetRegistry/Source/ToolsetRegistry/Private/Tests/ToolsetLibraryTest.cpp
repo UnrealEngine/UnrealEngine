@@ -9,6 +9,7 @@
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -19,6 +20,7 @@ END_DEFINE_SPEC(FToolsetLibrarySpec)
 
 void FToolsetLibrarySpec::Define()
 {
+	using namespace UE::ToolsetRegistry;
 	using namespace UE::ToolsetRegistry::Internal;
 
 	It("Generates schema from properties.", [this]()
@@ -61,6 +63,19 @@ void FToolsetLibrarySpec::Define()
 		FString PropertiesJson = JsonToString(JsonObject.ToSharedRef());
 		TestTrue("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, PropertiesJson));
 		TestTrue("SetProp", TestObject->VisibleProperty);
+	});
+
+	It(TEXT("GetObjectProperties raises error with null object."), [this]()
+	{
+		FToolCallExceptionHandler ExceptionHandler;
+		ExceptionHandler.CaptureErrorsIn(
+			[this]()
+			{
+				FString PropertiesJson = UToolsetLibrary::GetObjectProperties(
+					nullptr, TArray<FName>());
+				TestTrue(TEXT("No properties"), PropertiesJson.IsEmpty());
+			});
+		TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 	});
 
 	It("GetObjectProperties omits missing properties from result.", [this]()
@@ -138,11 +153,36 @@ void FToolsetLibrarySpec::Define()
 		TestTrue("Subclass", Subclasses.Contains(UFakeToolset::StaticClass()));
 	});
 
+	It(TEXT("GetDerivedClasses raises error with null object."), [this]()
+	{
+		FToolCallExceptionHandler ExceptionHandler;
+		ExceptionHandler.CaptureErrorsIn(
+			[this]()
+			{
+				TArray<UClass*> DerivedClasses = UToolsetLibrary::GetDerivedClasses(nullptr);
+				TestTrue(TEXT("No classes"), DerivedClasses.IsEmpty());
+			});
+		TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+	});
+
 	It("Gets substructs of a struct.", [this]()
 	{
 		TArray<UScriptStruct*> Substructs = UToolsetLibrary::GetDerivedStructs(
 			FAnimNode_Base::StaticStruct());
 		TestTrue("Subclass", Substructs.Contains(FAnimNode_Root::StaticStruct()));
+	});
+
+	It(TEXT("GetDerivedStructs raises error with null object."), [this]()
+	{
+		FToolCallExceptionHandler ExceptionHandler;
+		ExceptionHandler.CaptureErrorsIn(
+			[this]()
+			{
+				TArray<UScriptStruct*> DerivedStructs =
+					UToolsetLibrary::GetDerivedStructs(nullptr);
+				TestTrue(TEXT("No structs"), DerivedStructs.IsEmpty());
+			});
+		TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 	});
 }
 
