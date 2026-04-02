@@ -27,9 +27,6 @@
 bool bCanEditGeometryCollection = true;
 FAutoConsoleVariableRef CVarGeometryCollectionIsEditable(TEXT("p.Chaos.GC.IsEditable"), bCanEditGeometryCollection, TEXT("Whether to allow edits of the geometry collection"));
 
-bool bGeometryCollectionOpenEditorAskForDataflow = true;
-FAutoConsoleVariableRef CVarGeometryCollectionOpenEditorAskForDataflow(TEXT("p.Chaos.GC.OpenEditorAskForDataflow"), bGeometryCollectionOpenEditorAskForDataflow, TEXT("Whether to ask to create add a Dataflow graph when opening a Geometry Collection asset editor"));
-
 namespace UE::GeometryCollection
 {
 	struct FColorScheme
@@ -87,17 +84,6 @@ EAssetCommandResult UAssetDefinition_GeometryCollection::OpenAssets(const FAsset
 		// Validate the asset
 		if (UGeometryCollection* const GeometryCollection = Cast<UGeometryCollection>(GeometryCollectionObjects[0]))
 		{
-			if (bGeometryCollectionOpenEditorAskForDataflow)
-			{
-				if (!FDataflowEditorToolkit::HasDataflowAsset(GeometryCollection))
-				{
-					if (UDataflow* const NewDataflowAsset = Cast<UDataflow>(UE::DataflowAssetDefinitionHelpers::NewOrOpenDataflowAsset(GeometryCollection)))
-					{
-						GeometryCollection->DataflowInstance.SetDataflowAsset(NewDataflowAsset);
-					}
-				}
-			}
-
 			if (FDataflowEditorToolkit::HasDataflowAsset(GeometryCollection))
 			{
 				UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();

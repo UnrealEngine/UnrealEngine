@@ -2,6 +2,7 @@
 
 #include "GeometryCollection/GeometryCollectionFactory.h"
 
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "GeometryCollection/GeometryCollectionConversion.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
@@ -188,14 +189,16 @@ UObject* UGeometryCollectionFactory::FactoryCreateNew(UClass* Class, UObject* In
 		}
 	}
 
+	UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(NewGeometryCollection);
+
 	// Assign a default dataflow template if available 
-	if (const UDataflow* DataflowTemplateObject = LoadObject<UDataflow>(nullptr, TEXT("/GeometryCollectionPlugin/DF_GC_Template_StaticMesh.DF_GC_Template_StaticMesh")))
+	/*if (const UDataflow* DataflowTemplateObject = LoadObject<UDataflow>(nullptr, TEXT("/GeometryCollectionPlugin/DF_GC_Template_StaticMesh.DF_GC_Template_StaticMesh")))
 	{
 		if (UDataflow* DataflowEmbeddedAsset = DuplicateObject<UDataflow>(DataflowTemplateObject, NewGeometryCollection, TEXT("EmbeddedDataflow")))
 		{
 			NewGeometryCollection->GetDataflowInstance().SetDataflowAsset(DataflowEmbeddedAsset);
 		}
-	}
+	}*/
 
 	NewGeometryCollection->Modify();
 	return NewGeometryCollection;
