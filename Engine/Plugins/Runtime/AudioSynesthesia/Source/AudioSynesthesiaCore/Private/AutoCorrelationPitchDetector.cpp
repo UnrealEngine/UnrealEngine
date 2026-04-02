@@ -154,6 +154,10 @@ namespace Audio
 				float Energy = FMath::Max(SMALL_NUMBER, AutoCorrBuffer[0]);
 
 				MaxBin = FMath::Min(AutoCorrBuffer.Num() - MinAutoCorrBin - 1, MaxAutoCorrBin - MinAutoCorrBin);
+				if (MaxBin < 1)
+				{
+					continue;
+				}
 
 				TArrayView<float> AutoCorrView(&AutoCorrBuffer.GetData()[MinAutoCorrBin], MaxBin + 1);
 				PeakPicker->PickPeaks(AutoCorrView, PeakIndices);
