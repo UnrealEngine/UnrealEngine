@@ -451,7 +451,7 @@ void FDomainDatabase::BuildDomainFromPlugin(TSharedRef<IPlugin> Plugin)
 	{
 		if (Dependencies.bEnabled)
 		{
-			TSharedPtr<IPlugin> PluginWeDependOn = IPluginManager::Get().FindPlugin(Dependencies.Name);
+			TSharedPtr<IPlugin> PluginWeDependOn = IPluginManager::Get().FindEnabledPlugin(Dependencies.Name);
 			if (PluginWeDependOn.IsValid() && (PluginWeDependOn->CanContainContent() || PluginWeDependOn->CanContainVerse()))
 			{
 				Domain->DomainsVisibleFromHere.Add(FindOrAddDomainByName(Dependencies.Name));
