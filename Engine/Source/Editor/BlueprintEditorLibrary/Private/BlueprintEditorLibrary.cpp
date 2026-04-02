@@ -1245,6 +1245,105 @@ void UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(UBlueprint* B
 	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(Blueprint, VariableName, !bInstanceEditable);
 }
 
+EBlueprintVariableReplication UBlueprintEditorLibrary::GetBlueprintVariableReplication(
+	UBlueprint* Blueprint, const FName& VariableName)
+{
+	if (!Blueprint)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		return EBlueprintVariableReplication::None;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		return EBlueprintVariableReplication::None;
+	}
+
+	const uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
+	if (!PropFlagPtr)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Variable '%s' not found in Blueprint."), *VariableName.ToString());
+		return EBlueprintVariableReplication::None;
+	}
+
+	if (!(*PropFlagPtr & CPF_Net))
+	{
+		return EBlueprintVariableReplication::None;
+	}
+
+	const FName RepNotifyFunc = FBlueprintEditorUtils::GetBlueprintVariableRepNotifyFunc(Blueprint, VariableName);
+	return (RepNotifyFunc != NAME_None)
+		? EBlueprintVariableReplication::RepNotify
+		: EBlueprintVariableReplication::Replicated;
+}
+
+void UBlueprintEditorLibrary::SetBlueprintVariableReplication(UBlueprint* Blueprint, const FName& VariableName,
+	EBlueprintVariableReplication Replication)
+{
+	if (!Blueprint)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		return;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		return;
+	}
+
+	uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
+	if (!PropFlagPtr)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Variable '%s' not found in Blueprint."), *VariableName.ToString());
+		return;
+	}
+
+	switch (Replication)
+	{
+	case EBlueprintVariableReplication::None:
+		*PropFlagPtr &= ~CPF_Net;
+		*PropFlagPtr &= ~CPF_RepNotify;
+		FBlueprintEditorUtils::SetBlueprintVariableRepNotifyFunc(Blueprint, VariableName, NAME_None);
+		{
+			const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VariableName);
+			if (VarIndex != INDEX_NONE)
+			{
+				Blueprint->NewVariables[VarIndex].ReplicationCondition = COND_None;
+			}
+		}
+		break;
+
+	case EBlueprintVariableReplication::Replicated:
+		*PropFlagPtr |= CPF_Net;
+		*PropFlagPtr &= ~CPF_RepNotify;
+		FBlueprintEditorUtils::SetBlueprintVariableRepNotifyFunc(Blueprint, VariableName, NAME_None);
+		break;
+
+	case EBlueprintVariableReplication::RepNotify:
+		{
+			*PropFlagPtr |= CPF_Net;
+			const FString NewFuncName = FString::Printf(TEXT("OnRep_%s"), *VariableName.ToString());
+			UEdGraph* FuncGraph = FindObject<UEdGraph>(Blueprint, *NewFuncName);
+			if (!FuncGraph)
+			{
+				FuncGraph = FBlueprintEditorUtils::CreateNewGraph(
+					Blueprint, FName(*NewFuncName), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+				FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, FuncGraph, false, nullptr);
+			}
+			if (FuncGraph)
+			{
+				FBlueprintEditorUtils::SetBlueprintVariableRepNotifyFunc(Blueprint, VariableName, FName(*NewFuncName));
+				*PropFlagPtr |= CPF_RepNotify;
+			}
+		}
+		break;
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+}
+
 bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const uint8* DefaultValuePtr, const FProperty* DefaultValueProp)
 {
 	if(!Blueprint)

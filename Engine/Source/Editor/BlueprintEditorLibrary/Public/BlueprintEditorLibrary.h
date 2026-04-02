@@ -30,6 +30,21 @@ struct FFrame;
 DECLARE_LOG_CATEGORY_EXTERN(LogBlueprintEditorLib, Warning, All);
 
 /**
+ * Network replication mode for a Blueprint variable.
+ * Blueprint-exposed proxy for EVariableReplication (BlueprintDetailsCustomization.h:74).
+ */
+UENUM(BlueprintType)
+enum class EBlueprintVariableReplication : uint8
+{
+	/** Not replicated. */
+	None       UMETA(DisplayName = "None"),
+	/** Replicated from server to client. */
+	Replicated UMETA(DisplayName = "Replicated"),
+	/** Replicated with a notification function called on clients when a new value arrives. */
+	RepNotify  UMETA(DisplayName = "RepNotify"),
+};
+
+/**
  * The results of comparing an assets save version to another
  */
 UENUM(BlueprintType)
@@ -319,6 +334,29 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
 	static UE_API void SetBlueprintVariableInstanceEditable(UBlueprint* Blueprint, const FName& VariableName, bool bInstanceEditable);
+
+	/**
+	 * Gets the replication mode of a Blueprint variable.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @return				The replication mode: None, Replicated, or RepNotify
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API EBlueprintVariableReplication GetBlueprintVariableReplication(
+		UBlueprint* Blueprint, const FName& VariableName);
+
+	/**
+	 * Sets the replication mode on a Blueprint variable.
+	 * RepNotify will auto-create an OnRep_ function if one does not already exist.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @param Replication	The replication mode: None, Replicated, or RepNotify
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void SetBlueprintVariableReplication(UBlueprint* Blueprint, const FName& VariableName,
+		EBlueprintVariableReplication Replication);
 
 	/**
 	 * Creates a blueprint based on a specific parent, honoring registered custom blueprint types
