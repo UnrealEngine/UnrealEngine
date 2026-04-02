@@ -88,6 +88,11 @@ struct FPCGKernelOverridableParam
 	/** True if this param is actually overidden by a pin. */
 	UPROPERTY()
 	bool bIsPropertyOverriddenByPin = false;
+
+#if WITH_EDITOR
+	/** The underlying metadata type, used for type-aware codegen. */
+	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Integer32;
+#endif
 };
 
 UCLASS(MinimalAPI, Abstract)

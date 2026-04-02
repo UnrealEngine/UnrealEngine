@@ -59,10 +59,10 @@ namespace PCGKernelParamsHelpers
 				switch (AttributeBase->GetTypeId())
 				{
 				case PCG::Private::MetadataTypes<float>::Id:
-					Value = static_cast<const FPCGMetadataAttribute<int32>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+					Value = static_cast<const FPCGMetadataAttribute<float>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
 					break;
 				case PCG::Private::MetadataTypes<double>::Id:
-					Value = static_cast<const FPCGMetadataAttribute<int64>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
+					Value = static_cast<const FPCGMetadataAttribute<double>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey);
 					break;
 				default:
 					LogUnsupportedAttributeTypeError();
@@ -145,9 +145,53 @@ namespace PCGKernelParamsHelpers
 
 			BoolProperty->SetPropertyValue(OverrideValuePtr, Value);
 		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(OverrideProperty))
+		{
+			const UScriptStruct* Struct = StructProperty->Struct;
+
+			if (!ensure(Struct))
+			{
+				return;
+			}
+
+			bool bHandled = false;
+
+#define PCG_OVERRIDE_STRUCT_TYPE(Type) \
+			if (Struct == TBaseStructure<Type>::Get()) \
+			{ \
+				if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<Type>::Id) \
+				{ \
+					*static_cast<Type*>(OverrideValuePtr) = static_cast<const FPCGMetadataAttribute<Type>*>(AttributeBase)->GetValueFromItemKey(PCGFirstEntryKey); \
+					bHandled = true; \
+				} \
+				else \
+				{ \
+					LogUnsupportedAttributeTypeError(); \
+					return; \
+				} \
+			}
+
+			PCG_OVERRIDE_STRUCT_TYPE(FVector2D)
+			else PCG_OVERRIDE_STRUCT_TYPE(FVector)
+			else PCG_OVERRIDE_STRUCT_TYPE(FVector4)
+			else PCG_OVERRIDE_STRUCT_TYPE(FQuat)
+			else PCG_OVERRIDE_STRUCT_TYPE(FRotator)
+			else PCG_OVERRIDE_STRUCT_TYPE(FTransform)
+
+#undef PCG_OVERRIDE_STRUCT_TYPE
+
+			if (!bHandled)
+			{
+				PCG_KERNEL_VALIDATION_ERR(
+					InContext,
+					InSettings,
+					FText::Format(LOCTEXT("UnsupportedStructType", "Tried to override pin '{0}', but struct type '{1}' is not supported."),
+						FText::FromName(InParamName),
+						FText::FromString(Struct->GetName())));
+			}
+		}
 		else
 		{
-			// @todo_pcg: Broaden type support.
 			PCG_KERNEL_VALIDATION_ERR(
 				InContext,
 				InSettings,
@@ -213,6 +257,74 @@ FName FPCGKernelParams::GetValueName(FName InParamName) const
 	}
 
 	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : NAME_None;
+}
+
+float FPCGKernelParams::GetValueFloat(FName InParamName) const
+{
+	const FFloatProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FFloatProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FFloatProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0.0f;
+}
+
+double FPCGKernelParams::GetValueDouble(FName InParamName) const
+{
+	const FDoubleProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FDoubleProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FDoubleProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0.0;
+}
+
+FVector2D FPCGKernelParams::GetValueVector2D(FName InParamName) const
+{
+	return GetStructValue<FVector2D>(InParamName);
+}
+
+FVector FPCGKernelParams::GetValueVector(FName InParamName) const
+{
+	return GetStructValue<FVector>(InParamName);
+}
+
+FVector4 FPCGKernelParams::GetValueVector4(FName InParamName) const
+{
+	return GetStructValue<FVector4>(InParamName);
+}
+
+FQuat FPCGKernelParams::GetValueQuat(FName InParamName) const
+{
+	return GetStructValue<FQuat>(InParamName);
+}
+
+FRotator FPCGKernelParams::GetValueRotator(FName InParamName) const
+{
+	return GetStructValue<FRotator>(InParamName);
+}
+
+FTransform FPCGKernelParams::GetValueTransform(FName InParamName) const
+{
+	return GetStructValue<FTransform>(InParamName);
 }
 
 bool FPCGKernelParamsCache::Initialize(FPCGContext* InContext, UPCGDataBinding* InDataBinding)

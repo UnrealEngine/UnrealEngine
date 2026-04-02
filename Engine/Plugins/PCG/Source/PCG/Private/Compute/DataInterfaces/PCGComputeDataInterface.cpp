@@ -9,6 +9,7 @@
 #include "PCGSettings.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGKernelOverridableParamTypeInfo.h"
 
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
@@ -206,30 +207,40 @@ bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 
 void UPCGKernelParamsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
+#if WITH_EDITOR
 	if (GetProducerKernel())
 	{
 		for (const FPCGKernelOverridableParam& OverridableParam : GetProducerKernel()->GetCachedOverridableParams())
 		{
-			// @todo_pcg: Broaden type support
+			const FPCGKernelOverridableParamTypeInfo& TypeInfo = FPCGKernelOverridableParamTypeInfo::Get(OverridableParam.UnderlyingType);
+
 			OutFunctions.AddDefaulted_GetRef()
 				.SetName(FString::Format(TEXT("Get{0}Internal"), { OverridableParam.Label.ToString(), }))
-				.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+				.AddReturnType(TypeInfo.GetShaderValueType());
 		}
 	}
+#else
+	checkf(false, TEXT("GetSupportedInputs should only be called during compute graph compilation, which is editor-only."));
+#endif
 }
 
 void UPCGKernelParamsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+#if WITH_EDITOR
 	if (GetProducerKernel())
 	{
 		for (const FPCGKernelOverridableParam& OverridableParam : GetProducerKernel()->GetCachedOverridableParams())
 		{
-			// @todo_pcg: Broaden type support.
+			const FPCGKernelOverridableParamTypeInfo& TypeInfo = FPCGKernelOverridableParamTypeInfo::Get(OverridableParam.UnderlyingType);
+
 			OutHLSL += FString::Format(TEXT(
-				"uint {0}_{1};\n"
-				"uint Get{1}Internal_{0}() { return {0}_{1}; }\n"
-			), { InDataInterfaceName, OverridableParam.Label.ToString(), });
+				"{2} {0}_{1};\n"
+				"{2} Get{1}Internal_{0}() {{ return {0}_{1}; }}\n"
+			), { InDataInterfaceName, OverridableParam.Label.ToString(), TypeInfo.HLSLType });
 		}
 	}
+#else
+	checkf(false, TEXT("GetHLSL should only be called during compute graph compilation, which is editor-only."));
+#endif
 }
 

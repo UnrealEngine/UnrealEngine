@@ -70,6 +70,7 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 				KernelOverridableParam.PropertiesNames = OverridableParam.PropertiesNames;
 				KernelOverridableParam.bRequiresGPUReadback = OverridableParam.bRequiresGPUReadback;
 				KernelOverridableParam.bIsPropertyOverriddenByPin = ResolvedSettings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames);
+				KernelOverridableParam.UnderlyingType = OverridableParam.UnderlyingType;
 			}
 		}
 	}

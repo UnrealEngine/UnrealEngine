@@ -8,6 +8,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGComputeKernelSource.h"
+#include "Compute/PCGKernelOverridableParamTypeInfo.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/DataInterfaces/PCGCustomKernelDataInterface.h"
@@ -1629,24 +1630,26 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			{
 				if (OverridableParam.bSupportsGPU)
 				{
-					// @todo_pcg: Broaden type support.
+					const FPCGKernelOverridableParamTypeInfo& TypeInfo = FPCGKernelOverridableParamTypeInfo::Get(OverridableParam.UnderlyingType);
+					const FString ParamLabel = OverridableParam.Label.ToString();
+
 					if (!OverridableParam.bRequiresGPUReadback && Settings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames))
 					{
 						Source += FString::Format(TEXT(
-							"uint {0}_GetOverridableValue()\n"
+							"{1} {0}_GetOverridableValue()\n"
 							"{\n"
-							"	return {0}_GetFirstAttributeAsUint();\n"
+							"	return {0}_GetFirstAttributeAs{2}();\n"
 							"}\n"
-							"\n"), { OverridableParam.Label.ToString() });
+							"\n"), { ParamLabel, TypeInfo.HLSLType, TypeInfo.AccessorSuffix });
 					}
 					else
 					{
 						Source += FString::Format(TEXT(
-							"uint {0}_GetOverridableValue()\n"
+							"{1} {0}_GetOverridableValue()\n"
 							"{\n"
 							"	return Get{0}Internal();\n"
 							"}\n"
-							"\n"), { OverridableParam.Label.ToString() });
+							"\n"), { ParamLabel, TypeInfo.HLSLType });
 					}
 				}
 			}

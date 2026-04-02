@@ -16,7 +16,15 @@ struct FPCGKernelParams
 public:
 	PCG_API bool GetValueBool(FName InParamName) const;
 	PCG_API int GetValueInt(FName InParamName) const;
+	PCG_API float GetValueFloat(FName InParamName) const;
+	PCG_API double GetValueDouble(FName InParamName) const;
 	PCG_API FName GetValueName(FName InParamName) const;
+	PCG_API FVector2D GetValueVector2D(FName InParamName) const;
+	PCG_API FVector GetValueVector(FName InParamName) const;
+	PCG_API FVector4 GetValueVector4(FName InParamName) const;
+	PCG_API FQuat GetValueQuat(FName InParamName) const;
+	PCG_API FRotator GetValueRotator(FName InParamName) const;
+	PCG_API FTransform GetValueTransform(FName InParamName) const;
 
 	template<typename EnumValueType>
 	EnumValueType GetValueEnum(FName InParamName) const
@@ -40,7 +48,33 @@ public:
 		}
 
 		const FNumericProperty* NumericProperty = Property ? Property->GetUnderlyingProperty() : nullptr;
-		return static_cast<EnumValueType>(ensure(NumericProperty && ValuePtr) ? NumericProperty->GetSignedIntPropertyValue(ValuePtr) : 0);
+		return static_cast<EnumValueType>(ensure(NumericProperty && ValuePtr) ? NumericProperty->GetUnsignedIntPropertyValue(ValuePtr) : 0);
+	}
+
+private:
+	template<typename T>
+	T GetStructValue(FName InParamName) const
+	{
+		const FStructProperty* Property = nullptr;
+		const void* ValuePtr = nullptr;
+
+		if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+		{
+			Property = CastField<FStructProperty>(PropertyAndAddress->Key);
+			ValuePtr = PropertyAndAddress->Value;
+		}
+		else if (const UPCGSettings* Settings = WeakSettings.Get())
+		{
+			Property = CastField<FStructProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+			ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+		}
+
+		if (ensure(Property && ValuePtr && Property->Struct == TBaseStructure<T>::Get()))
+		{
+			return *static_cast<const T*>(ValuePtr);
+		}
+
+		return T{};
 	}
 
 private:
