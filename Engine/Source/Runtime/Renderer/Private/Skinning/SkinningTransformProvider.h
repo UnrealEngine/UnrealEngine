@@ -31,10 +31,11 @@ struct FSkeletonBatchKey
 #endif
 	FGuid SkeletonGuid;
 	FGuid TransformProviderId;
+	bool bNanite = false;
 
 	bool operator == (const FSkeletonBatchKey& InOther) const
 	{
-		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId;
+		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId && bNanite == InOther.bNanite;
 	}
 
 	bool operator != (const FSkeletonBatchKey& InOther) const
@@ -44,7 +45,7 @@ struct FSkeletonBatchKey
 
 	friend inline SIZE_T GetTypeHash(const FSkeletonBatchKey& InKey)
 	{
-		return HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId));
+		return HashCombine(HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId)), GetTypeHash(InKey.bNanite));
 	}
 };
 

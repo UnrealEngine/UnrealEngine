@@ -136,12 +136,15 @@ private:
 		uint8  bIsInstanced : 1                  = false;
 		uint8  bIsRefPose : 1                    = false;
 		uint8  bVertexFactoryDirty : 1           = false;
+		uint8  bIsNanite : 1                     = false;
 		uint8  CurrentTransformSlot : 1          = 0;
 
 		bool IsFirstUpdate() const
 		{
 			return UpdateCounter == 0;
 		}
+
+		FSkeletonBatchKey GetSkeletonBatchKey() const;
 
 		FSkinningHeader Pack() const
 		{
@@ -232,7 +235,12 @@ private:
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> InstancedHeaderDataIndices;
-	TMap<FSkeletonBatchKey, FHeaderData> BatchHeaderDatas;
+	struct FBatchHeaderEntry
+	{
+		FHeaderData HeaderData;
+		uint32 RefCount = 0;
+	};
+	TMap<FSkeletonBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
