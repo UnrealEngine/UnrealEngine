@@ -296,7 +296,7 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								UObject* ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
 								if (ExistingObject)
 								{
-									if (!ExistingObject->HasAnyFlags(RF_NeedLoad)
+									if (!ExistingObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)
 										&& SourceSubobject->IsA(ExistingObject->GetClass()))
 									{
 										if (SourceSubobject->GetClass() == ExistingObject->GetClass())
