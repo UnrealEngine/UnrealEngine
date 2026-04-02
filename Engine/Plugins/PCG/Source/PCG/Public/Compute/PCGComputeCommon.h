@@ -19,6 +19,7 @@ class UPCGNode;
 class UPCGSettings;
 enum EPixelFormat : uint8;
 struct FPCGContext;
+struct FPCGDataCollectionDesc;
 struct FPCGGPUCompilationContext;
 struct FPCGPinProperties;
 
@@ -135,6 +136,13 @@ namespace PCGComputeHelpers
 
 	/** Returns true if the given buffer size is dangerously large. Optionally emits error log. */
 	bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
+
+	/** True if all data descriptions share the same type and that type is allowed in a GPU data collection. */
+	PCG_API bool CanPackIntoDataCollection(const FPCGDataCollectionDesc& InDataCollectionDesc);
+
+	/** Computes total GPU memory size in bytes for a data collection descriptor, covering all output types:
+	* data-collection types (Point, Param) via packing helpers, and non-collection types (textures, raw buffers) via element count and format. */
+	PCG_API uint64 ComputeSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc);
 
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex);
 	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId);

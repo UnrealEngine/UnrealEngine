@@ -28,24 +28,27 @@ struct FPCGProfilingListViewItem
 	PCGUtils::FCallTime CallTime;
 	int32 NumberOfTasks = 0;
 
-	bool bHasData = false;
+	bool bHasCPUTimingData = false;
 };
 
 struct FPCGProfilingTotalData
 {
 	bool bShowTotalTime = true;
 	bool bShowTotalWallTime = true;
-	bool bShowTotalDataSize = true;
+	bool bShowTotalCPUDataSize = true;
+	bool bShowTotalGPUDataSize = true;
 	bool bShowTotalTasks = true;
 	
 	int32 TotalNumTasks = 0;
 	double TotalTime = 0.0;
 	double TotalWallTime = 0.0;
-	double TotalDataSizeInMB = 0.0;
+	double TotalCPUDataSizeInMB = 0.0;
+	double TotalGPUDataSizeInMB = 0.0;
 
 	FText GetTotalTimeLabel() const;
 	FText GetTotalWallTimeLabel() const;
-	FText GetTotalDataSizeInMBLabel() const;
+	FText GetTotalCPUDataSizeInMBLabel() const;
+	FText GetTotalGPUDataSizeInMBLabel() const;
 	FText GetTotalNumTasksLabel() const;
 
 	TSharedRef<SWidget> MakeOptionsWidget();

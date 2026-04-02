@@ -66,7 +66,7 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 		}
 		else
 		{
-			ensure(Timer.OutputDataMemorySize == 0);
+			ensure(!Timer.OutputCPUMemorySize.IsSet() && !Timer.OutputGPUMemorySize.IsSet());
 			// Count memory here
 			// FIXME / TODO: This is sensitive to representation of data. If/when we change data representation to separate data from metadata, this might not report memory accurately
 			auto VisitAllData = [](const FPCGDataCollection& InCollection, TSet<const UPCGData*>& OutData)
@@ -87,14 +87,17 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 
 			TSet<const UPCGData*> NewData = OutputData.Difference(InputData);
 
-			Timer.OutputDataMemorySize = 0;
+			uint64 CPUMemorySize = 0;
+			uint64 GPUMemorySize = 0;
 			for (const UPCGData* Data : NewData)
 			{
 				FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
 				const_cast<UPCGData*>(Data)->GetResourceSizeEx(ResSize);
-				const SIZE_T DataSize = ResSize.GetDedicatedSystemMemoryBytes();
-				Timer.OutputDataMemorySize += DataSize;
+				CPUMemorySize += ResSize.GetDedicatedSystemMemoryBytes();
+				GPUMemorySize += ResSize.GetDedicatedVideoMemoryBytes();
 			}
+			Timer.OutputCPUMemorySize = CPUMemorySize;
+			Timer.OutputGPUMemorySize = GPUMemorySize;
 		}
 
 		break;
@@ -121,7 +124,6 @@ namespace PCGUtils
 
 		if (!Info.Children.IsEmpty())
 		{
-			Info.CallTime.OutputDataMemorySize = 0;
 			Info.NumberOfTasks = 0;
 		}
 
@@ -141,7 +143,15 @@ namespace PCGUtils
 			Info.CallTime.MinExecutionFrameTime = FMath::Min(Info.CallTime.MinExecutionFrameTime, Child.CallTime.MinExecutionFrameTime);
 			Info.CallTime.MaxExecutionFrameTime = FMath::Max(Info.CallTime.MaxExecutionFrameTime, Child.CallTime.MaxExecutionFrameTime);
 
-			Info.CallTime.OutputDataMemorySize += Child.CallTime.OutputDataMemorySize;
+			if (Child.CallTime.OutputCPUMemorySize.IsSet())
+			{
+				Info.CallTime.OutputCPUMemorySize = Info.CallTime.OutputCPUMemorySize.Get(0) + Child.CallTime.OutputCPUMemorySize.GetValue();
+			}
+
+			if (Child.CallTime.OutputGPUMemorySize.IsSet())
+			{
+				Info.CallTime.OutputGPUMemorySize = Info.CallTime.OutputGPUMemorySize.Get(0) + Child.CallTime.OutputGPUMemorySize.GetValue();
+			}
 
 			Info.NumberOfTasks += Child.NumberOfTasks;
 		}

@@ -86,6 +86,11 @@ public:
 
 	std::atomic<bool> bGraphValid = false;
 
+#if WITH_EDITOR
+	/** Accumulated output memory size per GPU node, computed from data descriptions before the cache is flushed. */
+	TMap<TObjectKey<const UPCGNode>, uint64> NodeOutputMemorySizes;
+#endif
+
 	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
 	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
 };
@@ -138,6 +143,7 @@ protected:
 	void StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
 
 	void LogCompilationMessages(FPCGComputeGraphContext* InContext) const;
+	void ComputeNodeOutputMemorySize(FPCGComputeGraphContext* InContext) const;
 #endif
 };
 

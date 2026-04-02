@@ -28,6 +28,10 @@ class UPCGTexture2DBaseData : public UPCGSurfaceData
 	GENERATED_BODY()
 
 public:
+	//~ Begin UObject interface
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	//~ End UObject interface
+
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoTexture2DBase)
 	// ~End UPCGData interface

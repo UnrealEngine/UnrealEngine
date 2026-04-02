@@ -16,6 +16,12 @@ void UPCGRawBufferData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	AddUIDToCrc(Ar);
 }
 
+void UPCGRawBufferData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.GetAllocatedSize());
+}
+
 void UPCGRawBufferData::ReleaseTransientResources(const TCHAR* InReason)
 {
 	Super::ReleaseTransientResources(InReason);

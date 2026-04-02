@@ -68,6 +68,7 @@ class UPCGTexture2DSingleBaseData : public UPCGTexture2DBaseData
 public:
 	//~Being UObject interface
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject interface
 
 	//~Begin UPCGData interface

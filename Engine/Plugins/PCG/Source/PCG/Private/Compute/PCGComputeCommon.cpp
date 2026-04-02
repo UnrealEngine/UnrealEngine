@@ -256,6 +256,75 @@ namespace PCGComputeHelpers
 		return bBufferTooLarge;
 	}
 
+	bool CanPackIntoDataCollection(const FPCGDataCollectionDesc& InDataCollectionDesc)
+	{
+		TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc.GetDataDescriptions();
+		if (DataDescs.IsEmpty())
+		{
+			return true;
+		}
+
+		const FPCGDataTypeIdentifier& FirstType = DataDescs[0].GetType();
+		if (!IsTypeAllowedInDataCollection(FirstType))
+		{
+			return false;
+		}
+
+		for (int32 i = 1; i < DataDescs.Num(); ++i)
+		{
+			if (!DataDescs[i].GetType().IsSameType(FirstType))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	uint64 ComputeSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc)
+	{
+		if (!InDataCollectionDesc)
+		{
+			return 0;
+		}
+
+		if (CanPackIntoDataCollection(*InDataCollectionDesc))
+		{
+			return PCGDataCollectionPackingHelpers::ComputePackedSizeBytes(InDataCollectionDesc);
+		}
+
+		// Non-data-collection types that can be written from GPU nodes: currently texture render targets or raw uint32 buffers.
+		uint64 TotalSizeBytes = 0;
+		for (const FPCGDataDesc& DataDesc : InDataCollectionDesc->GetDataDescriptions())
+		{
+			const FPCGDataTypeIdentifier& Type = DataDesc.GetType();
+			const FIntVector4 ElementCount = DataDesc.GetElementCount();
+
+			if (Type.IsChildOf(FPCGDataTypeInfoTexture2DBase::AsId()))
+			{
+				// Render target: sum all mip levels. For 2D textures ElementDimension is Two; for 2D array it is Three with Z = layer count.
+				const int64 Layers = (DataDesc.GetElementDimension() == EPCGElementDimension::Three) ? FMath::Max(ElementCount.Z, 1) : 1;
+				const EPixelFormat PixelFormat = GetPixelFormatFromPCGRenderTargetFormat(DataDesc.GetRenderTargetFormat());
+				const int64 BytesPerTexel = GPixelFormats[PixelFormat].BlockBytes;
+				int64 MipWidth = FMath::Max(ElementCount.X, 1);
+				int64 MipHeight = FMath::Max(ElementCount.Y, 1);
+				for (int32 Mip = 0; Mip < DataDesc.GetTextureNumMips(); ++Mip)
+				{
+					TotalSizeBytes += static_cast<uint64>(MipWidth * MipHeight * Layers * BytesPerTexel);
+					MipWidth  = FMath::Max(MipWidth  / 2, 1LL);
+					MipHeight = FMath::Max(MipHeight / 2, 1LL);
+				}
+			}
+			else if (Type.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+			{
+				// Raw buffer: element count is the number of uint32 values.
+				TotalSizeBytes += static_cast<uint64>(FMath::Max(ElementCount.X, 0)) * sizeof(uint32);
+			}
+		}
+
+		return TotalSizeBytes;
+	}
+
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex)
 	{
 		return InAttributeIndex >= 0 ? (InAttributeIndex + PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;

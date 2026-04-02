@@ -14,6 +14,16 @@
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2DBase, UPCGTexture2DBaseData)
 
+void UPCGTexture2DBaseData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	if (TextureHandle.IsValid())
+	{
+		CumulativeResourceSize.AddDedicatedVideoMemoryBytes(TextureHandle->ComputeMemorySize());
+	}
+}
+
 void UPCGTexture2DBaseData::CopyTexture2DBaseData(UPCGTexture2DBaseData* NewTextureData) const
 {
 	CopyBaseSurfaceData(NewTextureData);

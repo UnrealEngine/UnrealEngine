@@ -10,6 +10,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
@@ -504,6 +505,11 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
+#if WITH_EDITOR
+		// Compute per-node output memory sizes from the data descriptions before they are flushed.
+		ComputeNodeOutputMemorySize(Context);
+#endif
+
 		// After prepare for execute flush the data description cache because the cache uses non-negligible memory.
 		Context->DataBinding->FlushDataDescriptionCache();
 
@@ -721,6 +727,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 {
+#if WITH_EDITOR
 	check(InContext);
 	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 	const FPCGStack* Stack = Context->GetStack();
@@ -729,7 +736,6 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 		return;
 	}
 
-#if WITH_EDITOR
 	if (Context->bExecutionSuccess)
 	{
 		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->GetComputeGraph()->KernelToNode)
@@ -738,7 +744,14 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 			if (ExecutionSource && Stack && Node)
 			{
-				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Stack, /*InTimer=*/nullptr, /*bUsedCache*/false);
+				// Update profiling stats.
+				PCGUtils::FCallTime Timer;
+				if (const uint64* MemSize = Context->NodeOutputMemorySizes.Find(TObjectKey<const UPCGNode>(Node)))
+				{
+					Timer.OutputGPUMemorySize = *MemSize;
+				}
+
+				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Stack, &Timer, /*bUsedCache*/false);
 			}
 		}
 	}
@@ -992,7 +1005,42 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 		}
 	}
 }
-#endif
+
+void FPCGComputeGraphElement::ComputeNodeOutputMemorySize(FPCGComputeGraphContext* InContext) const
+{
+	check(IsInGameThread());
+
+	const UPCGComputeGraph* ComputeGraph = InContext ? InContext->ComputeGraph : nullptr;
+	if (!ComputeGraph || !InContext->DataBinding)
+	{
+		return;
+	}
+
+	for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->KernelToNode.Num(); ++KernelIndex)
+	{
+		const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(ComputeGraph->GetKernel(KernelIndex));
+		const UPCGNode* Node = ComputeGraph->KernelToNode[KernelIndex].Get();
+		if (!Kernel || !Node)
+		{
+			continue;
+		}
+
+		TArray<FPCGPinPropertiesGPU> OutputPins;
+		Kernel->GetOutputPins(OutputPins);
+
+		uint64 KernelMemorySize = 0;
+		for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
+		{
+			if (TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InContext->DataBinding->GetCachedKernelPinDataDesc(Kernel, OutputPin.Label, /*bIsInput=*/false))
+			{
+				KernelMemorySize += PCGComputeHelpers::ComputeSizeBytes(DataDesc);
+			}
+		}
+
+		InContext->NodeOutputMemorySizes.FindOrAdd(Node) += KernelMemorySize;
+	}
+}
+#endif // WITH_EDITOR
 
 UPCGComputeGraphSettings::UPCGComputeGraphSettings()
 {
