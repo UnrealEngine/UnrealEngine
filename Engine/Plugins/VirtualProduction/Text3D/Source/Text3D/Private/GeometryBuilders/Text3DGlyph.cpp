@@ -36,6 +36,7 @@ void FText3DGlyph::Build(FText3DCachedMesh& InMesh, EText3DMeshType InMeshType, 
 	{
 		using namespace UE::Text3D::Material;
 
+		const TConstArrayView<FName> SlotNames = GetSlotNames();
 		check(SlotNames.IsValidIndex(InIndex))
 
 		FName MaterialName = SlotNames[InIndex];

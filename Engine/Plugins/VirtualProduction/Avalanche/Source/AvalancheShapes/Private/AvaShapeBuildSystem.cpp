@@ -11,6 +11,25 @@
 #include "Modifiers/ActorModifierCoreStack.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 
+#if USING_INSTRUMENTATION
+#include "Sanitizer/RaceDetector.h"
+#endif
+
+namespace UE::AvaShape::Private
+{
+
+#if USING_INSTRUMENTATION
+static bool GDetectRaceDuringBuild = false;
+static FAutoConsoleVariableRef CVarDetectRaceDuringBuild(
+	TEXT("MotionDesign.Shapes.DetectRaceDuringBuild"),
+	GDetectRaceDuringBuild,
+	TEXT("Activate the race detector when building shapes in parallel"),
+	ECVF_Default
+);
+#endif
+
+} // UE::AvaShape::Private
+
 UAvaShapeBuildSystem* UAvaShapeBuildSystem::FindBuildSystem(TNotNull<const UObject*> InContextObject)
 {
 	if (UWorld* const World = InContextObject->GetWorld())
@@ -106,25 +125,32 @@ void UAvaShapeBuildSystem::BuildShapes()
 			.bParallel = true
 		};
 
-	// Shape building could be highly variable as it depends on the shape being updated
-	constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
+	// Update shapes in parallel
+	{
+		// Shape building could be highly variable as it depends on the shape being updated
+		constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
 
-	ParallelForWithPreWork(ParallelBuilds.Num(),
-		[&ParallelBuilds, &ParallelUpdateContext](int32 InBuildIndex)
-		{
-			ParallelBuilds[InBuildIndex].Shape->UpdateMesh(ParallelUpdateContext);
-		},
-		[&GameThreadBuilds]()
-		{
-			const UAvaShapeDynamicMeshBase::FMeshUpdateContext GameThreadUpdateContext
-				{
-					.bParallel = false
-				};
-			for (FShapeBuild& Build : GameThreadBuilds)
+#if USING_INSTRUMENTATION
+		UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope(UE::AvaShape::Private::GDetectRaceDuringBuild);
+#endif
+
+		ParallelForWithPreWork(ParallelBuilds.Num(),
+			[&ParallelBuilds, &ParallelUpdateContext](int32 InBuildIndex)
 			{
-				Build.Shape->UpdateMesh(GameThreadUpdateContext);
-			}
-		}, ParallelForFlags);
+				ParallelBuilds[InBuildIndex].Shape->UpdateMesh(ParallelUpdateContext);
+			},
+			[&GameThreadBuilds]()
+			{
+				const UAvaShapeDynamicMeshBase::FMeshUpdateContext GameThreadUpdateContext
+					{
+						.bParallel = false
+					};
+				for (FShapeBuild& Build : GameThreadBuilds)
+				{
+					Build.Shape->UpdateMesh(GameThreadUpdateContext);
+				}
+			}, ParallelForFlags);
+	}
 
 	Algo::ForEach(GameThreadBuilds, Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PostUpdateMesh));
 	Algo::ForEach(ParallelBuilds  , Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PostUpdateMesh));

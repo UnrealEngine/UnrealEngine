@@ -142,7 +142,7 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 			for (const int32 MaterialSlot : GlyphMeshData[InIndex].MaterialSlots)
 			{
 				const FName StyleTag = InCharacter->GetStyleTag();
-				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(MaterialSlot - (InIndex * SlotNames.Num()));
+				const EText3DGroupType GroupType = static_cast<EText3DGroupType>(MaterialSlot - (InIndex * GetSlotNames().Num()));
 
 				FMaterialParameters Parameters;
 				Parameters.Group = GroupType;
@@ -333,7 +333,7 @@ void UText3DDynamicMeshRenderer::AppendGlyphMesh(FScopedMeshEditor& InMeshEditor
 				for (const TPair<int32, int32>& FromToPair : FromToMap)
 				{
 					InEditMesh.SetTriangleGroup(FromToPair.Value, InIndex);
-					const int32 MaterialID = (InIndex * UE::Text3D::Material::SlotNames.Num()) + MaterialAttribute->GetValue(FromToPair.Value);
+					const int32 MaterialID = (InIndex * UE::Text3D::Material::GetSlotNames().Num()) + MaterialAttribute->GetValue(FromToPair.Value);
 					MaterialAttribute->SetValue(FromToPair.Value, MaterialID);
 					MaterialSlots.AddUnique(MaterialID);
 				}

@@ -2,6 +2,7 @@
 
 #include "Text3DEngineSubsystem.h"
 
+#include "Async/ParallelFor.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -13,13 +14,32 @@
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "Text3DInternalTypes.h"
 #include "UDynamicMesh.h"
-#include "Async/ParallelFor.h"
 #include "UObject/ConstructorHelpers.h"
+
+#if USING_INSTRUMENTATION
+#include "Sanitizer/RaceDetector.h"
+#endif
 
 #if WITH_FREETYPE
 #include "Fonts/FontCacheFreeType.h"
 #endif
+
+namespace UE::Text3D::Private
+{
+
+#if USING_INSTRUMENTATION
+static bool GDetectRaceDuringBuild = false;
+static FAutoConsoleVariableRef CVarDetectRaceDuringBuild(
+	TEXT("Text3D.Build.DetectRace"),
+	GDetectRaceDuringBuild,
+	TEXT("Activate the race detector when building text in parallel"),
+	ECVF_Default
+);
+#endif
+
+} // UE::Text3D::Private
 
 UText3DEngineSubsystem* UText3DEngineSubsystem::Get()
 {
@@ -253,6 +273,10 @@ void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 
 	// Each mesh build time cost is highly variable, and each task can take enough time to justify the cost of synchronization
 	constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
+
+#if USING_INSTRUMENTATION
+	UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope(UE::Text3D::Private::GDetectRaceDuringBuild);
+#endif
 
 	ParallelFor(MeshDescs.Num(), 
 		[&SharedParams, &MeshDescs, &GlyphParameters](int32 InMeshDescIndex)
