@@ -7,6 +7,7 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGRayTracingUVCacheUtils.h"
 #include "PCGSubsystem.h"
 #include "PCGTrackingManager.h"
 #include "PCGWorldActor.h"
@@ -1542,6 +1543,9 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentRegistered(UPCGComponent* InOri
 	{
 		return;
 	}
+
+	// Enable the RT UV cache so it's warm before the first GPU ray trace dispatch.
+	PCGRayTracingUVCache::RequestEnable_GameThread(Context.World ? Context.World->Scene : nullptr);
 
 	// When an original/non-partitioned component is registered, we need to dirty the state.
 	bContextDirty = true;

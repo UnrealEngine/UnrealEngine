@@ -2,9 +2,8 @@
 
 #include "PCGRayTrace.h"
 
-#include "RHI.h"
-
 #include "PCGComputeModule.h"
+#include "PCGRayTracingUVCache.h"
 
 #include "BuiltInRayTracingShaders.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -12,6 +11,7 @@
 #include "FXRenderingUtils.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
+#include "RHI.h"
 #include "RHIGPUReadback.h"
 #include "RayTracingPayloadType.h"
 #include "RayTracingShaderBindingLayout.h"
@@ -108,76 +108,76 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FPCGRayTraceCS> ComputeShader(ShaderMap);
 
-	FRHIResourceCollectionRef PrimitiveUVCollection;
-	FRDGBufferRef PrimitiveIndirectionsRDG;
+	// Populate UV collection members and indirection data.
+	TArray<FRHIResourceCollectionMember, SceneRenderingAllocator> PrimitiveUVCollectionMembers;
+	FRDGUploadData<FUintPoint> PrimitiveIndirections(GraphBuilder, 1);
+	PrimitiveIndirections[0] = { ~0u, 0u };
 
 	if (InParams.bNeedsUVData && InParams.TexCoordsChannelIndex >= 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTrace::BuildPrimitiveUVData);
 
-		TArray<TPair<FRaytracingVFUVData, uint32>, SceneRenderingAllocator> UVBuffers;
-		uint32 MaxPrimitiveId = 0;
+		const FPCGRayTracingUVCacheExtension* UVCache = RenderScene->GetExtensionPtr<FPCGRayTracingUVCacheExtension>();
 
-		// Build UV data for all primitives in the render scene.
-		// @todo_pcg: Instead of building this every time we dispatch the RT, we should cache the UVs when primitives are added/removed to the scene.
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < RenderScene->Primitives.Num(); PrimitiveIndex++)
+		if (UVCache && UVCache->Cache.Num() > 0)
 		{
-			const FPrimitiveSceneInfo* Primitive = RenderScene->Primitives[PrimitiveIndex];
+			// Build from the persistent cache — no per-primitive proxy calls needed.
+			PrimitiveIndirections = FRDGUploadData<FUintPoint>(GraphBuilder, UVCache->MaxPersistentIndex + 1);
+			FMemory::Memset(PrimitiveIndirections.GetData(), 0xFF, PrimitiveIndirections.GetTotalSize());
 
-			if (!Primitive || !Primitive->Proxy || !Primitive->Proxy->HasRayTracingRepresentation())
+			for (const auto& [PrimitiveIdx, Entry] : UVCache->Cache)
 			{
-				continue;
+				PrimitiveIndirections[PrimitiveIdx] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), Entry.NumCoordinates };
+				PrimitiveUVCollectionMembers.Add(FRHIResourceCollectionMember(Entry.BufferSRV));
+			}
+		}
+		else
+		{
+			// Fallback: cache not available — build UV data on demand by scanning all primitives.
+			// Note: this can be extremely expensive.
+			TArray<TPair<FRaytracingVFUVData, uint32>, SceneRenderingAllocator> UVBuffers;
+			uint32 MaxPrimitiveId = 0;
+
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < RenderScene->Primitives.Num(); PrimitiveIndex++)
+			{
+				const FPrimitiveSceneInfo* Primitive = RenderScene->Primitives[PrimitiveIndex];
+
+				if (!Primitive || !Primitive->Proxy || !Primitive->Proxy->HasRayTracingRepresentation())
+				{
+					continue;
+				}
+
+				const uint32 PrimitiveId = Primitive->GetPersistentIndex().Index;
+				MaxPrimitiveId = FMath::Max(MaxPrimitiveId, PrimitiveId);
+
+				const FRaytracingVFAttributeData VFAttributeData = Primitive->Proxy->GetRaytracingVFAttributeData(InParams.View);
+
+				if (VFAttributeData.Sections.IsEmpty() || !VFAttributeData.Sections[0].UV.BufferSRV)
+				{
+					continue;
+				}
+
+				UVBuffers.Emplace(VFAttributeData.Sections[0].UV, PrimitiveId);
 			}
 
-			const uint32 PrimitiveId = Primitive->GetPersistentIndex().Index;
-			MaxPrimitiveId = FMath::Max(MaxPrimitiveId, PrimitiveId);
+			PrimitiveIndirections = FRDGUploadData<FUintPoint>(GraphBuilder, MaxPrimitiveId + 1);
+			FMemory::Memset(PrimitiveIndirections.GetData(), 0xFF, PrimitiveIndirections.GetTotalSize());
 
-			const FRaytracingVFAttributeData VFAttributeData = Primitive->Proxy->GetRaytracingVFAttributeData(InParams.View);
-
-			if (VFAttributeData.Sections.IsEmpty() || !VFAttributeData.Sections[0].UV.BufferSRV)
+			for (auto&& [UVBuffer, Key] : UVBuffers)
 			{
-				continue;
+				PrimitiveIndirections[Key] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), UVBuffer.NumCoordinates };
+				PrimitiveUVCollectionMembers.Add(FRHIResourceCollectionMember(UVBuffer.BufferSRV));
 			}
-
-			// Currently only FStaticMeshSceneProxy overrides GetRaytracingVFAttributeData, and it returns
-			// a single section (static meshes share one UV buffer across all sections per LOD).
-			// If other proxy types override this with multiple sections, this will need to select
-			// the correct section based on the geometry index from the ray hit.
-			UVBuffers.Emplace(VFAttributeData.Sections[0].UV, PrimitiveId);
 		}
-
-		// Build a resource collection for the primitives.
-		TArray<FRHIResourceCollectionMember, SceneRenderingAllocator> PrimitiveUVCollectionMembers;
-		FRDGUploadData<FUintPoint> PrimitiveIndirections(GraphBuilder, MaxPrimitiveId + 1);
-		FMemory::Memset(PrimitiveIndirections.GetData(), 0xFF, PrimitiveIndirections.GetTotalSize());
-
-		for (auto&& [UVBuffer, Key] : UVBuffers)
-		{
-			PrimitiveIndirections[Key] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), UVBuffer.NumCoordinates };
-			PrimitiveUVCollectionMembers.Add(FRHIResourceCollectionMember(UVBuffer.BufferSRV));
-		}
-
-		PrimitiveUVCollection = GraphBuilder.RHICmdList.CreateResourceCollection(PrimitiveUVCollectionMembers);
-		PrimitiveIndirectionsRDG = CreateUploadBuffer(
-			GraphBuilder,
-			TEXT("PCG::UVIndirectionBuffer"),
-			/*BytesPerElement=*/sizeof(FUintPoint),
-			/*NumElements=*/FMath::RoundUpToPowerOfTwo(PrimitiveIndirections.Num()),
-			PrimitiveIndirections);
 	}
-	else
-	{
-		// Create empty dummy resources to satisfy shader parameter binding.
-		PrimitiveUVCollection = GraphBuilder.RHICmdList.CreateResourceCollection({});
-		FRDGUploadData<FUintPoint> DummyIndirections(GraphBuilder, 1);
-		DummyIndirections[0] = { ~0u, 0u };
-		PrimitiveIndirectionsRDG = CreateUploadBuffer(
-			GraphBuilder,
-			TEXT("PCG::UVIndirectionBuffer"),
-			/*BytesPerElement=*/sizeof(FUintPoint),
-			/*NumElements=*/1,
-			DummyIndirections);
-	}
+
+	FRHIResourceCollectionRef PrimitiveUVCollection = GraphBuilder.RHICmdList.CreateResourceCollection(PrimitiveUVCollectionMembers);
+	FRDGBufferRef PrimitiveIndirectionsRDG = CreateUploadBuffer(
+		GraphBuilder,
+		TEXT("PCG::UVIndirectionBuffer"),
+		/*BytesPerElement=*/sizeof(FUintPoint),
+		/*NumElements=*/FMath::RoundUpToPowerOfTwo(PrimitiveIndirections.Num()),
+		PrimitiveIndirections);
 
 	FSceneUniformBuffer SceneUniformBuffer;
 	TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRDG = UE::FXRenderingUtils::GetSceneUniformBuffer(GraphBuilder, SceneUniformBuffer);
