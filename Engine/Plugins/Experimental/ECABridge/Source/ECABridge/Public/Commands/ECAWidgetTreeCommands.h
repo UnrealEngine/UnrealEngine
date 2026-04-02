@@ -110,7 +110,7 @@ class FECACommand_SetWidgetProperty : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("set_widget_property"); }
-	virtual FString GetDescription() const override { return TEXT("Set properties on a widget (Visibility, SizeBox overrides, Text, etc.). Use set_slot_property for layout/padding."); }
+	virtual FString GetDescription() const override { return TEXT("Set properties on a widget. Supports common properties (Visibility, RenderOpacity, IsEnabled, ToolTipText) and type-specific properties (SizeBox overrides, TextBlock Text, Spacer Size, Image Opacity). For any other UPROPERTY, uses UE reflection as fallback — works with bool, int, float, string, FName, FText, enums (by name), FVector2D, FLinearColor, FVector, and complex structs via JSON. Use set_slot_property for layout/padding."); }
 	virtual FString GetCategory() const override { return TEXT("UMG"); }
 
 	virtual TArray<FECACommandParam> GetParameters() const override
@@ -376,3 +376,4 @@ public:
 
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };
+
