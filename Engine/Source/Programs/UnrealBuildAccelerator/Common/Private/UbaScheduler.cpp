@@ -413,10 +413,10 @@ namespace uba
 	{
 		if (!entry.canDetour || !entry.canExecuteRemotely)
 			return m_readyToRunLocal;
-		if (entry.canCrossArchitecture)
-			return m_readyToRunCrossArchitecture;
 		if (entry.canCrossPlatform)
 			return m_readyToRunCrossPlatform;
+		if (entry.canCrossArchitecture)
+			return m_readyToRunCrossArchitecture;
 		return m_readyToRunRemote;
 	}
 
