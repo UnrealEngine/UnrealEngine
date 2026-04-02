@@ -28,6 +28,8 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"RenderCore",
 					"InputCore",
+					"Json",
+					"JsonUtilities",
 					"LevelEditor",
 					"MainFrame",
 					"MaterialEditor",

@@ -49,6 +49,46 @@ public:
 	bool bFlipVertical = false;
 };
 
+USTRUCT()
+struct FMediaProfileEditorLayoutPanelSettings
+{
+	GENERATED_BODY()
+	
+	/** The name of the media item being displayed in the panel */
+	UPROPERTY(Config)
+	FString MediaItemName;
+	
+	/** Whether the media item being displayed is a media source or media output */
+	UPROPERTY(Config)
+	bool bMediaSource;
+};
+
+USTRUCT()
+struct FMediaProfileEditorLayoutSettings
+{
+	GENERATED_BODY()
+	
+	/** The name of the saved layout */
+	UPROPERTY(Config)
+	FString Name;
+	
+	/** The stringified FTabManager::FLayout of the saved layout */
+	UPROPERTY(Config)
+	FString Layout;
+	
+	/** A flag that indicates which panel arrangement the viewport has for the layout */
+	UPROPERTY(Config)
+	uint8 ViewportLayout;
+	
+	/** A flag that indicates which panel orientation the viewport has for the layout */
+	UPROPERTY(Config)
+	uint8 ViewportOrientation;
+	
+	/** A list of panel contents the viewport has for the layout */
+	UPROPERTY(Config)
+	TArray<FMediaProfileEditorLayoutPanelSettings> Panels; 
+};
+
 /** Config class to store editor user settings for the media profile editor */
 UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
 class UMediaProfileEditorUserSettings : public UObject
@@ -79,6 +119,14 @@ public:
 	/** Config settings specific to individual media sources/outputs, indexed by the media item's name */
 	UPROPERTY(Config)
 	TMap<FName, FMediaProfileEditorPerMediaItemSettings> PerMediaItemSettings;
+	
+	/** A list of user-created layouts for the media profile editor */
+	UPROPERTY(Config)
+	TArray<FMediaProfileEditorLayoutSettings> SavedLayouts;
+	
+	/** The currently active layout for the media profile editor */
+	UPROPERTY(Config)
+	FString ActiveLayout;
 };
 
 /**

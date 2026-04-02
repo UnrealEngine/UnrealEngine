@@ -284,6 +284,107 @@ void SMediaProfileViewport::ClearImmersivePanel()
 	}
 }
 
+void SMediaProfileViewport::SaveLayout(FMediaProfileEditorLayoutSettings& InOutLayoutSettings)
+{
+	UMediaProfile* MediaProfile = nullptr;
+	if (MediaProfileEditor.IsValid())
+	{
+		MediaProfile = MediaProfileEditor.Pin()->GetMediaProfile();
+	}
+	
+	if (!MediaProfile)
+	{
+		return;
+	}
+	
+	InOutLayoutSettings.ViewportLayout = (uint8)CurrentLayout;
+	InOutLayoutSettings.ViewportOrientation = (uint8)CurrentOrientation;
+	
+	InOutLayoutSettings.Panels.Empty();
+	for (const FPanelContent& Panel : PanelContents)
+	{
+		FMediaProfileEditorLayoutPanelSettings PanelSettings;
+		if (Panel.MediaType->IsChildOf(UMediaSource::StaticClass()))
+		{
+			PanelSettings.MediaItemName = MediaProfile->GetLabelForMediaSource(Panel.MediaItemIndex);
+			PanelSettings.bMediaSource = true;
+		}
+		else
+		{
+			PanelSettings.MediaItemName = MediaProfile->GetLabelForMediaOutput(Panel.MediaItemIndex);
+			PanelSettings.bMediaSource = false;
+		}
+		
+		InOutLayoutSettings.Panels.Add(PanelSettings);
+	}
+}
+
+void SMediaProfileViewport::LoadLayout(const FMediaProfileEditorLayoutSettings& InLayoutSettings)
+{
+	UMediaProfile* MediaProfile = nullptr;
+	if (MediaProfileEditor.IsValid())
+	{
+		MediaProfile = MediaProfileEditor.Pin()->GetMediaProfile();
+	}
+	
+	if (!MediaProfile)
+	{
+		return;
+	}
+	
+	CurrentLayout = (EViewportLayout)InLayoutSettings.ViewportLayout;
+	CurrentOrientation = (EViewportOrientation)InLayoutSettings.ViewportOrientation;
+	
+	PanelContents.Empty();
+	for (const FMediaProfileEditorLayoutPanelSettings& PanelSettings : InLayoutSettings.Panels)
+	{
+		FPanelContent Panel;
+		
+		if (PanelSettings.bMediaSource)
+		{
+			Panel.MediaItemIndex = MediaProfile->FindMediaSourceIndexByLabel(PanelSettings.MediaItemName);
+
+			if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(Panel.MediaItemIndex))
+			{
+				Panel.MediaType = MediaSource->GetClass();
+			}
+			else
+			{
+				Panel.MediaType = UMediaSource::StaticClass();
+			}
+		}
+		else
+		{
+			Panel.MediaItemIndex = MediaProfile->FindMediaOutputIndexByLabel(PanelSettings.MediaItemName);
+
+			if (UMediaOutput* MediaOutput = MediaProfile->GetMediaOutput(Panel.MediaItemIndex))
+			{
+				Panel.MediaType = MediaOutput->GetClass();
+			}
+			else
+			{
+				Panel.MediaType = UMediaOutput::StaticClass();
+			}
+		}
+
+		Panel.bIsLocked = true;
+		
+		PanelContents.Add(Panel);
+	}
+	
+	UpdateDisplays();
+}
+
+void SMediaProfileViewport::ClearLayout()
+{
+	CurrentLayout = EViewportLayout::OnePanel;
+	CurrentOrientation = EViewportOrientation::Left;
+	
+	PanelContents.Empty();
+
+	UpdateDisplays();
+}
+
 FReply SMediaProfileViewport::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	FReply Reply = FReply::Unhandled();

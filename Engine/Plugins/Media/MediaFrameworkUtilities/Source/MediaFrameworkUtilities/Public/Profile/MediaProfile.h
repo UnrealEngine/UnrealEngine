@@ -98,6 +98,15 @@ public:
 	 */
 	int32 FindMediaSourceIndex(UMediaSource* MediaSource) const;
 	
+#if WITH_EDITOR
+	/**
+	 * Gets the index of a media source whose label matches the specified label if it was found in the media profile's list of sources
+	 * @param InLabel The label of the media source to find
+	 * @return The index of the source in the profile's sources list, or INDEX_NONE if it was not found
+	 */
+	int32 FindMediaSourceIndexByLabel(const FString& InLabel) const;
+#endif
+
 	/**
 	 * Adds the specified media source to the profile's list of media sources
 	 * @param MediaSource The media source to add
@@ -161,6 +170,15 @@ public:
 	 */
 	int32 FindMediaOutputIndex(UMediaOutput* MediaOutput) const;
 	
+#if WITH_EDITOR
+	/**
+	 * Gets the index of a media output with the specified label if it was found in the media profile's list of outputs
+	 * @param InLabel The label of the media output to find
+	 * @return The index of the output in the profile's output list, or INDEX_NONE if it was not found
+	 */
+	int32 FindMediaOutputIndexByLabel(const FString& InLabel) const;
+#endif
+
 	/**
 	 * Adds the specified media output to the profile's list of media outputs
 	 * @param MediaOutput The media output to add

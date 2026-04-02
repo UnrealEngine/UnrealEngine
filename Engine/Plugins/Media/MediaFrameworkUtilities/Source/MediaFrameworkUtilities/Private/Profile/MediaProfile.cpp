@@ -89,6 +89,20 @@ int32 UMediaProfile::FindMediaSourceIndex(UMediaSource* MediaSource) const
 	return MediaSources.Find(MediaSource);
 }
 
+#if WITH_EDITOR
+int32 UMediaProfile::FindMediaSourceIndexByLabel(const FString& InLabel) const
+{
+	int32 Index = MediaSourceLabels.Find(InLabel);
+	
+	if (MediaSources.IsValidIndex(Index))
+	{
+		return Index;
+	}
+	
+	return INDEX_NONE;
+}
+#endif
+
 void UMediaProfile::AddMediaSource(UMediaSource* MediaSource)
 {
 	MediaSources.Add(MediaSource);
@@ -255,6 +269,20 @@ int32 UMediaProfile::FindMediaOutputIndex(UMediaOutput* MediaOutput) const
 {
 	return MediaOutputs.Find(MediaOutput);
 }
+
+#if WITH_EDITOR
+int32 UMediaProfile::FindMediaOutputIndexByLabel(const FString& InLabel) const
+{
+	int32 Index = MediaOutputLabels.Find(InLabel);
+	
+	if (MediaOutputs.IsValidIndex(Index))
+	{
+		return Index;
+	}
+	
+	return INDEX_NONE;
+}
+#endif
 
 void UMediaProfile::AddMediaOutput(UMediaOutput* MediaOutput)
 {

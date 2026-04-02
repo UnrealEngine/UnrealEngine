@@ -8,25 +8,31 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "LevelEditorViewport.h"
 #include "MediaProfileEditorUserSettings.h"
-#include "PropertyEditorModule.h"
 #include "SMediaProfileDetailsPanel.h"
 #include "SMediaProfileSourcesTreeView.h"
 #include "SMediaProfileViewport.h"
 #include "CaptureCardMediaSource.h"
+#include "MediaProfileCommands.h"
+#include "SPrimaryButton.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
+#include "Dom/JsonObject.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/FileHelper.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Slate/SceneViewport.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "UI/SMediaFrameworkTimecodeGenlockHeader.h"
 #include "UI/SMediaFrameworkTimecodeGenlockPanel.h"
-#include "Widgets/SViewport.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
 
@@ -35,22 +41,240 @@ const FName FMediaProfileEditor::MediaOutputTabId =  FName(TEXT("MediaOutput"));
 const FName FMediaProfileEditor::MediaTreeTabId =  FName(TEXT("MediaTree"));
 const FName FMediaProfileEditor::DetailsTabId =  FName(TEXT("Details"));
 const FName FMediaProfileEditor::TimecodeTabId =  FName(TEXT("Timecode"));
+const FString FMediaProfileEditor::DefaultLayoutName = TEXT("Default Layout");
 
-namespace MediaProfileEditor
-{	
-	/**
-	 * Determines the target size from the media output if desired size is specified, otherwise,
-	 * fallback to the default viewport capture resolution.
-	 */
-	FIntPoint GetTargetSize(UMediaOutput* InMediaOutput)
+namespace UE::MediaProfileEditor::Private
+{
+	class SSaveLayoutAsDialog : public SCompoundWidget
 	{
-		const FIntPoint TargetSize = InMediaOutput->GetRequestedSize();
-		if (TargetSize != UMediaOutput::RequestCaptureSourceSize)
+	public:
+		SLATE_BEGIN_ARGS(SSaveLayoutAsDialog) {}
+		SLATE_END_ARGS()
+
+		virtual void Construct(const FArguments& InArgs)
 		{
-			return TargetSize;
+			ChildSlot
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+				.Padding(16.0f)
+				[
+					SNew(SBox)
+					.WidthOverride(300.0f)
+					[
+						// Layout Name
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SHorizontalBox)
+
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("SaveLayoutAsLayoutNameLabel", "Name"))
+								.Margin(FMargin(0, 0, 8, 8))
+							]
+							+SHorizontalBox::Slot()
+							.Padding(0, 0, 0, 8)
+							[
+								SNew(SEditableTextBox)
+								.Text_Lambda([this]() { return FText::FromString(EnteredLayoutName); })
+								.OnTextCommitted(this, &SSaveLayoutAsDialog::CommitLayoutName)
+								.OnTextChanged(this, &SSaveLayoutAsDialog::SetLayoutName)
+								.SelectAllTextWhenFocused(true)
+							]
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							// Constant height, whether the label is visible or not
+							SNew(SBox)
+							.HeightOverride(20.f)
+							[
+								SNew(SBorder)
+								.Visibility_Lambda([this] { return bHasError ? EVisibility::Visible : EVisibility::Hidden; })
+								.BorderImage( FAppStyle::GetBrush("AssetDialog.ErrorLabelBorder") )
+								.Content()
+								[
+									SNew(STextBlock)
+									.Text_Lambda([this] { return ErrorText; })
+								]
+							]
+						]
+						+ SVerticalBox::Slot()
+						.HAlign(HAlign_Right)
+						.VAlign(VAlign_Bottom)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Bottom)
+							.Padding(0,0,8,0)
+							[
+								SNew(SPrimaryButton)
+								.Text(LOCTEXT("SaveLayoutAsDialogSaveButton", "Save"))
+								.IsEnabled(this, &SSaveLayoutAsDialog::IsConfirmButtonEnabled)
+								.OnClicked(this, &SSaveLayoutAsDialog::OnConfirmButtonClicked)
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Bottom)
+							[
+								SNew(SButton)
+								.Text(LOCTEXT("SaveLayoutAsDialogCancelButton", "Cancel"))
+								.OnClicked(this, &SSaveLayoutAsDialog::OnCancelButtonClicked)
+							]
+						]
+					]
+				]
+			];
 		}
 		
-		return GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+		FString GetLayoutName() const
+		{
+			if (bConfirmed)
+			{
+				return EnteredLayoutName;
+			}
+			
+			return TEXT("");
+		}
+		
+	private:
+		void CloseDialog()
+		{
+			TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
+
+			if (ContainingWindow.IsValid())
+			{
+				ContainingWindow->RequestDestroyWindow();
+			}
+		}
+		
+		void SetLayoutName(const FText& InNewName)
+		{
+			bHasError = false;
+			ErrorText = FText::GetEmpty();
+			
+			EnteredLayoutName = InNewName.ToString();
+			
+			bool bIsUniqueName = true;
+			if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+			{
+				bIsUniqueName = !UserSettings->SavedLayouts.ContainsByPredicate([Name = EnteredLayoutName](const FMediaProfileEditorLayoutSettings& LayoutSettings)
+				{
+					return LayoutSettings.Name == Name;
+				});
+			}
+			
+			if (!bIsUniqueName)
+			{
+				bHasError = true;
+				ErrorText = LOCTEXT("NonUniqueNameError", "Layout name must be unique");
+			}
+		}
+		
+		void CommitLayoutName(const FText& InNewName, ETextCommit::Type InCommitType)
+		{
+			SetLayoutName(InNewName);
+			
+			if (InCommitType == ETextCommit::OnEnter)
+			{
+				if (!EnteredLayoutName.IsEmpty() && !bHasError)
+				{
+					bConfirmed = true;
+					CloseDialog();
+				}
+			}
+		}
+		
+		bool IsConfirmButtonEnabled() const
+		{
+			return !EnteredLayoutName.IsEmpty() && !bHasError;
+		}
+		
+		FReply OnConfirmButtonClicked()
+		{
+			bConfirmed = true;
+			CloseDialog();
+			return FReply::Handled();
+		}
+		
+		FReply OnCancelButtonClicked()
+		{
+			CloseDialog();
+			return FReply::Handled();
+		}
+		
+	private:
+		FString EnteredLayoutName;
+		bool bConfirmed = false;
+		
+		FText ErrorText = FText::GetEmpty();
+		bool bHasError = false;
+	};
+	
+	FString ShowSaveLayoutAsDialog()
+	{
+		FString NewLayoutName = TEXT("");
+		
+		TSharedRef<SSaveLayoutAsDialog> Dialog = SNew(SSaveLayoutAsDialog);
+		TSharedRef<SWindow> DialogWindow =
+			SNew(SWindow)
+			.Title(LOCTEXT("SaveLayoutAsWindowHeader", "Save Layout As"))
+			.SizingRule(ESizingRule::Autosized);
+
+		DialogWindow->SetContent(Dialog);
+		FSlateApplication::Get().AddModalWindow(DialogWindow, FSlateApplication::Get().GetActiveTopLevelWindow());
+		
+		return Dialog->GetLayoutName();
+	}
+	
+	bool ExportLayoutToString(const TSharedRef<FTabManager::FLayout>& InLayout, const FString& InNewLayoutName, FString& OutLayoutString)
+	{
+		FString SanitizedLayoutName = InNewLayoutName;
+		for (TCHAR& InOutChar : SanitizedLayoutName)
+		{
+			if (!FChar::IsAlnum(InOutChar))
+			{
+				InOutChar = '_';
+			}
+		}
+		
+		const FString LayoutJsonName = "Standalone_MediaProfileEditor_" + SanitizedLayoutName;
+		
+		TSharedRef<FJsonObject> LayoutJson = InLayout->ToJson();
+		LayoutJson->SetStringField(TEXT("Name"), LayoutJsonName);
+		
+		FString LayoutJsonString;
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&LayoutJsonString);
+		if (!FJsonSerializer::Serialize(LayoutJson, Writer))
+		{
+			return false;
+		}
+
+		OutLayoutString = LayoutJsonString
+			.Replace(TEXT("{"), TEXT("("))
+			.Replace(TEXT("}"), TEXT(")"))
+			.Replace(TEXT("\r"), TEXT(""))
+			.Replace(TEXT("\n"), TEXT(""))
+			.Replace(TEXT("\t"), TEXT(""));
+		
+		return true;
+	}
+	
+	TSharedPtr<FTabManager::FLayout> ImportLayoutFromString(const FString& InLayoutString)
+	{
+		FString LayoutJson = InLayoutString
+			.Replace(TEXT("("), TEXT("{"))
+			.Replace(TEXT(")"), TEXT("}"))
+			.Replace(TEXT("\\\n"), LINE_TERMINATOR)
+			.Replace(TEXT("\\\r\n"), LINE_TERMINATOR);
+		
+		return FTabManager::FLayout::NewFromString(LayoutJson);
 	}
 }
 
@@ -72,48 +296,15 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPreEditChange);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPropertyChanged);
 	
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MediaProfileEditor_Layout")
-		->AddArea
-		(
-			FTabManager::NewPrimaryArea()
-			->SetOrientation(Orient_Vertical)
-			->Split
-			(
-				FTabManager::NewSplitter()
-				->SetOrientation(Orient_Horizontal)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.8f)
-					->SetHideTabWell(true)
-					->AddTab(MediaOutputTabId, ETabState::OpenedTab)
-				)
-				->Split
-				(
-					FTabManager::NewSplitter()
-					->SetOrientation(Orient_Vertical)
-					->SetSizeCoefficient(0.2f)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.4f)
-						->AddTab(MediaTreeTabId, ETabState::OpenedTab)
-					)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.6f)
-						->AddTab(DetailsTabId, ETabState::OpenedTab)
-						->AddTab(TimecodeTabId, ETabState::OpenedTab)
-					)
-				)
-			)
-		);
+	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = GetDefaultLayout();
 
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
 	InitAssetEditor(Mode, InitToolkitHost, AppName, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, InMediaProfile);
 
+	TabManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSP(this, &FMediaProfileEditor::OnPersistLayout));
+	
+	BindCommands();
 	ExtendToolbar();
 	RegenerateMenusAndToolbars();
 	
@@ -122,6 +313,14 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources(), false);
 	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(InMediaProfile->NumMediaOutputs(), false);
 	IMediaProfileManager::Get().SetCurrentMediaProfile(InMediaProfile);
+	
+	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+	{
+		if (!UserSettings->ActiveLayout.IsEmpty() && UserSettings->ActiveLayout != DefaultLayoutName)
+		{
+			LoadLayout(UserSettings->ActiveLayout);
+		}
+	}
 }
 
 FMediaProfileEditor::~FMediaProfileEditor()
@@ -274,7 +473,7 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 		});
 	
 	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, InMediaOutput, 
-		[this, &InMediaOutput, &bHasValidCaptureSettings](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
+		[this, &bHasValidCaptureSettings](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
 		{
 			if (OutputInfo.RenderTarget)
 			{
@@ -297,6 +496,47 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 UMediaProfileEditorCaptureSettings* FMediaProfileEditor::GetMediaFrameworkCaptureSettings()
 {
 	return GetMutableDefault<UMediaProfileEditorCaptureSettings>();
+}
+
+TSharedRef<FTabManager::FLayout> FMediaProfileEditor::GetDefaultLayout() const
+{
+	return FTabManager::NewLayout("Standalone_MediaProfileEditor_Layout")
+		->AddArea
+		(
+			FTabManager::NewPrimaryArea()
+			->SetOrientation(Orient_Vertical)
+			->Split
+			(
+				FTabManager::NewSplitter()
+				->SetOrientation(Orient_Horizontal)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.8f)
+					->SetHideTabWell(true)
+					->AddTab(MediaOutputTabId, ETabState::OpenedTab)
+				)
+				->Split
+				(
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.3f)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.4f)
+						->AddTab(MediaTreeTabId, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.6f)
+						->AddTab(DetailsTabId, ETabState::OpenedTab)
+						->AddTab(TimecodeTabId, ETabState::OpenedTab)
+					)
+				)
+			)
+		);
 }
 
 TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_MediaOutput(const FSpawnTabArgs& InArgs)
@@ -345,6 +585,33 @@ void FMediaProfileEditor::OpenTab(FName InTabId)
 	TabManager->TryInvokeTab(InTabId);
 }
 
+void FMediaProfileEditor::BindCommands()
+{
+	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().SaveLayout, 
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::SaveLayout),
+		FCanExecuteAction::CreateSP(this, &FMediaProfileEditor::CanSaveLayout));
+	
+	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().SaveLayoutAs, 
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::SaveLayoutAs),
+		FCanExecuteAction::CreateSP(this, &FMediaProfileEditor::CanSaveLayoutAs));
+	
+	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().RemoveAllLayouts,
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::RemoveAllLayouts));
+	
+	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().ToggleFullscreen,
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::ToggleFullscreen),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FMediaProfileEditor::IsFullscreen));
+	
+	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().Immersive,
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::SetViewportImmersive));
+}
+
 void FMediaProfileEditor::ExtendToolbar()
 {
 	TSharedPtr<FExtender> ToolbarExtender = MakeShared<FExtender>();
@@ -355,6 +622,40 @@ void FMediaProfileEditor::ExtendToolbar()
 		GetToolkitCommands(),
 		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
 		{
+			ToolbarBuilder.AddWidget(
+				SNew(SComboButton)
+				.OnGetMenuContent(this, &FMediaProfileEditor::CreateLayoutMenu)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(0.f, 0.f, 6.f, 0.f))
+					[
+						SNew(SBox)
+						.WidthOverride(16.f)
+						.HeightOverride(16.f)
+						[
+							SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Layout"))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					[
+						SNew(STextBlock)
+						.Text(this, &FMediaProfileEditor::GetActiveLayoutText, FText::GetEmpty(), true)
+					]
+				]
+			);
+		})
+	);
+
+	ToolbarExtender->AddToolBarExtension(
+		"Asset",
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
+		{
+			ToolbarBuilder.AddSeparator();
 			ToolbarBuilder.AddWidget(
 				SAssignNew(TimecodeToolbarEntry, SMediaFrameworkTimecodeGenlockHeader)
 				.Visibility_Lambda([]()
@@ -516,6 +817,334 @@ void FMediaProfileEditor::RestartActiveMediaCaptures(UMediaOutput* InMediaOutput
 		{
 			PlaybackManager->RestartMediaTextureOutput(OutputInfo.MediaOutput, OutputInfo.MediaTexture, OutputInfo.CaptureOptions, OutputInfo.Transform, bAutoRestart);
 		});
+}
+
+TSharedRef<SWidget> FMediaProfileEditor::CreateLayoutMenu()
+{
+	FMenuBuilder MenuBuilder(true, ToolkitCommands);
+					
+	MenuBuilder.BeginSection("CurrentLayout");
+	{
+		MenuBuilder.AddMenuEntry(
+			TAttribute<FText>::CreateSP(this, &FMediaProfileEditor::GetActiveLayoutText, LOCTEXT("CurrentLayoutLabel", "Current Layout"), false),
+			FText::GetEmpty(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Layout"),
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]{ return false; })));
+	}
+	MenuBuilder.EndSection();
+	
+	MenuBuilder.BeginSection("SaveLayout", LOCTEXT("SaveLayoutSectionLabel", "Save Layout"));
+	{
+		MenuBuilder.AddMenuEntry(FMediaProfileCommands::Get().SaveLayout);
+		MenuBuilder.AddMenuEntry(FMediaProfileCommands::Get().SaveLayoutAs);
+	}
+	MenuBuilder.EndSection();
+	
+	MenuBuilder.BeginSection("LoadLayout", LOCTEXT("LoadLayoutSectionLabel", "Load Layout"));
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("DefaultLayout", "Default Layout"),
+			FText::GetEmpty(),
+			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::Get().GetStyleSetName(), "ToolbarIcon.LoadLayout"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FMediaProfileEditor::LoadLayout, DefaultLayoutName),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &FMediaProfileEditor::IsLayoutLoaded, DefaultLayoutName)),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton);
+		
+		if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+		{
+			for (const FMediaProfileEditorLayoutSettings& Layout : UserSettings->SavedLayouts)
+			{
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(Layout.Name),
+					FText::GetEmpty(),
+					FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::Get().GetStyleSetName(), "ToolbarIcon.LoadLayout"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FMediaProfileEditor::LoadLayout, Layout.Name),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(this, &FMediaProfileEditor::IsLayoutLoaded, Layout.Name)),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton);
+			}
+		}
+	}
+	MenuBuilder.EndSection();
+	
+	MenuBuilder.BeginSection("RemoveLayout", LOCTEXT("RemoveLayoutSectionLabel", "Remove Layout"));
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("RemoveLayoutSubMenuLabel", "Remove Layout"),
+			FText::GetEmpty(),
+			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InSubMenuBuilder)
+			{
+				if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+				{
+					for (const FMediaProfileEditorLayoutSettings& Layout : UserSettings->SavedLayouts)
+					{
+						InSubMenuBuilder.AddMenuEntry(
+							FText::FromString(Layout.Name),
+							FText::GetEmpty(),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateSP(this, &FMediaProfileEditor::RemoveLayout, Layout.Name)));
+					}
+				}
+				
+				InSubMenuBuilder.AddMenuSeparator();
+				InSubMenuBuilder.AddMenuEntry(FMediaProfileCommands::Get().RemoveAllLayouts);
+			}),
+			false,
+			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::Get().GetStyleSetName(), "ToolbarIcon.RemoveLayout"));
+	}
+	MenuBuilder.EndSection();
+	
+	MenuBuilder.BeginSection("Immersive");
+	{
+		MenuBuilder.AddMenuSeparator();
+		MenuBuilder.AddMenuEntry(FMediaProfileCommands::Get().ToggleFullscreen);
+	}
+	MenuBuilder.EndSection();
+	
+	return MenuBuilder.MakeWidget();
+}
+
+FText FMediaProfileEditor::GetActiveLayoutText(FText Prefix, bool bDirtyFlag) const
+{
+	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+	{
+		FString ActiveLayout = !UserSettings->ActiveLayout.IsEmpty() ? UserSettings->ActiveLayout : DefaultLayoutName;
+		
+		
+		FText ActiveLayoutLabel = FText::FromString(ActiveLayout);
+		if (bDirtyFlag && ActiveLayout != DefaultLayoutName && bActiveLayoutDirty)
+		{
+			ActiveLayoutLabel = bActiveLayoutDirty ? FText::Format(LOCTEXT("DirtyLayoutLabelFormat", "{0}*"), FText::FromString(ActiveLayout)) : FText::FromString(ActiveLayout);
+		}
+		
+		return !Prefix.IsEmpty()
+			? FText::Format(LOCTEXT("CurrentLayoutMenuEntryFormat", "{0}: {1}"), Prefix, ActiveLayoutLabel)
+			: ActiveLayoutLabel;
+	}
+	
+	return FText::GetEmpty();
+}
+
+void FMediaProfileEditor::SaveLayout()
+{
+	if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+	{
+		const FString& ActiveLayout = UserSettings->ActiveLayout;
+		FMediaProfileEditorLayoutSettings* ExistingLayout = 
+			UserSettings->SavedLayouts.FindByPredicate([&ActiveLayout](const FMediaProfileEditorLayoutSettings& Layout) { return Layout.Name == ActiveLayout; });
+		
+		if (!ExistingLayout)
+		{
+			return;
+		}
+
+		if (!UE::MediaProfileEditor::Private::ExportLayoutToString(GetTabManager()->PersistLayout(), ActiveLayout, ExistingLayout->Layout))
+		{
+			return;
+		}
+		
+		if (ViewportPanel.IsValid())
+		{
+			ViewportPanel->SaveLayout(*ExistingLayout);
+		}
+		
+		UserSettings->SaveConfig();
+		
+		bActiveLayoutDirty = false;
+	}
+}
+
+bool FMediaProfileEditor::CanSaveLayout() const
+{
+	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+	{
+		return
+			!UserSettings->ActiveLayout.IsEmpty() && 
+			UserSettings->ActiveLayout != DefaultLayoutName && 
+			UserSettings->SavedLayouts.ContainsByPredicate([Name = UserSettings->ActiveLayout](const FMediaProfileEditorLayoutSettings& LayoutSettings)
+			{
+				return LayoutSettings.Name == Name;
+			});
+	}
+	
+	return false;
+}
+
+void FMediaProfileEditor::SaveLayoutAs()
+{
+	const FString NewLayoutName = UE::MediaProfileEditor::Private::ShowSaveLayoutAsDialog();
+	if (NewLayoutName.IsEmpty())
+	{
+		return;
+	}
+	
+	if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+	{
+		FMediaProfileEditorLayoutSettings NewLayout;
+		NewLayout.Name = NewLayoutName;
+		
+		if (!UE::MediaProfileEditor::Private::ExportLayoutToString(GetTabManager()->PersistLayout(), NewLayoutName, NewLayout.Layout))
+		{
+			return;
+		}
+		
+		if (ViewportPanel.IsValid())
+		{
+			ViewportPanel->SaveLayout(NewLayout);
+		}
+		
+		UserSettings->SavedLayouts.Add(NewLayout);
+		UserSettings->SaveConfig();
+		
+		LoadLayout(NewLayoutName);
+	}
+}
+
+bool FMediaProfileEditor::CanSaveLayoutAs() const
+{
+	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+	{
+		return
+			UserSettings->ActiveLayout.IsEmpty() ||
+			UserSettings->ActiveLayout == DefaultLayoutName;
+	}
+	
+	return false;
+}
+
+void FMediaProfileEditor::LoadLayout(FString LayoutName)
+{
+	if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+	{
+		if (LayoutName.IsEmpty() || LayoutName == DefaultLayoutName)
+		{
+			// Don't load any saved modifications to the default layout to ensure the layout gets set to true default
+			const bool bLoadUserLayout = false;
+			RestoreFromLayout(GetDefaultLayout(), bLoadUserLayout);
+			RegenerateMenusAndToolbars();
+		
+			if (ViewportPanel.IsValid())
+        	{
+				ViewportPanel->ClearLayout();
+			}
+		}
+		else
+		{
+			const FMediaProfileEditorLayoutSettings* ExistingLayout = 
+				UserSettings->SavedLayouts.FindByPredicate([&LayoutName](const FMediaProfileEditorLayoutSettings& Layout) { return Layout.Name == LayoutName; });
+			if (!ExistingLayout)
+			{
+				return;
+			}
+	
+			if (TSharedPtr<FTabManager::FLayout> NewLayout = UE::MediaProfileEditor::Private::ImportLayoutFromString(ExistingLayout->Layout))
+			{
+				const bool bLoadUserLayout = false;
+				RestoreFromLayout(NewLayout.ToSharedRef(), bLoadUserLayout);
+				RegenerateMenusAndToolbars();
+			
+				if (ViewportPanel.IsValid())
+				{
+					ViewportPanel->LoadLayout(*ExistingLayout);
+				}
+			}
+		}
+		
+		UserSettings->ActiveLayout = LayoutName;
+		UserSettings->SaveConfig();
+		
+		bActiveLayoutDirty = false;
+	}
+}
+
+bool FMediaProfileEditor::IsLayoutLoaded(FString LayoutName) const
+{
+	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+	{
+		const bool bIsDefaultLayout = LayoutName.IsEmpty() || LayoutName == DefaultLayoutName;
+		return bIsDefaultLayout
+			? UserSettings->ActiveLayout.IsEmpty() || UserSettings->ActiveLayout == DefaultLayoutName
+			: UserSettings->ActiveLayout == LayoutName;
+	}
+	
+	return false;
+}
+
+void FMediaProfileEditor::RemoveLayout(FString LayoutName)
+{
+	if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+	{
+		const int32 ExistingLayoutIndex = 
+				UserSettings->SavedLayouts.IndexOfByPredicate([&LayoutName](const FMediaProfileEditorLayoutSettings& Layout) { return Layout.Name == LayoutName; });
+		if (ExistingLayoutIndex == INDEX_NONE)
+		{
+			return;
+		}
+		
+		if (UserSettings->ActiveLayout == UserSettings->SavedLayouts[ExistingLayoutIndex].Name)
+		{
+			LoadLayout(DefaultLayoutName);
+		}
+		
+		UserSettings->SavedLayouts.RemoveAt(ExistingLayoutIndex);
+		UserSettings->SaveConfig();
+	}
+}
+
+void FMediaProfileEditor::RemoveAllLayouts()
+{
+	if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+	{
+		if (!UserSettings->ActiveLayout.IsEmpty() && UserSettings->ActiveLayout != DefaultLayoutName)
+		{
+			LoadLayout(DefaultLayoutName);
+		}
+		
+		UserSettings->SavedLayouts.Empty();
+		UserSettings->SaveConfig();
+	}
+}
+
+void FMediaProfileEditor::ToggleFullscreen()
+{
+	TSharedPtr<SDockTab> Tab = TabManager->GetOwnerTab();
+	const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Tab.ToSharedRef());
+
+	if (Window->GetWindowMode() == EWindowMode::Windowed)
+	{
+		Window->SetWindowMode(EWindowMode::WindowedFullscreen);
+	}
+	else
+	{
+		Window->SetWindowMode(EWindowMode::Windowed);
+	}
+}
+
+bool FMediaProfileEditor::IsFullscreen() const
+{
+	TSharedPtr<SDockTab> Tab = TabManager->GetOwnerTab();
+	const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Tab.ToSharedRef());
+
+	return Window->GetWindowMode() == EWindowMode::WindowedFullscreen;
+}
+
+void FMediaProfileEditor::SetViewportImmersive()
+{
+	if (ViewportPanel.IsValid())
+	{
+		ViewportPanel->SetImmersivePanel();
+	}
+}
+
+void FMediaProfileEditor::OnPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
+{
+	bActiveLayoutDirty = true;
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 }
 
 void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex)

@@ -28,6 +28,8 @@ private:
 	static const FName MediaTreeTabId;
 	static const FName DetailsTabId;
 	static const FName TimecodeTabId;
+	
+	static const FString DefaultLayoutName;
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCaptureMethodChanged, UMediaOutput*)
@@ -75,6 +77,9 @@ public:
 	FOnCaptureMethodChanged& GetOnCaptureMethodChanged() { return OnCaptureMethodChanged; }
 	
 private:
+	/** Creates the default layout to use for the media profile editor */
+	TSharedRef<FTabManager::FLayout> GetDefaultLayout() const;
+	
 	TSharedRef<SDockTab> SpawnTab_MediaOutput(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_MediaTree(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
@@ -82,6 +87,9 @@ private:
 
 	/** Raised when something has requested that a tab be manually opened/focused */
 	void OpenTab(FName InTabId);
+
+	/** Binds commands to the asset editor's command list */
+	void BindCommands();
 	
 	void ExtendToolbar();
 
@@ -91,6 +99,47 @@ private:
 	/** Cleans up and saves the media profile editor user settings config */
 	void CleanUpAndSaveUserSettings();
 	
+	TSharedRef<SWidget> CreateLayoutMenu();
+
+	/** Gets the text to display in the layouts menu for the currently active layout */
+	FText GetActiveLayoutText(FText Prefix, bool bDirtyFlag) const;
+
+	/** Raised when the 'Save Layout' menu entry is clicked in the Layouts dropdown */
+	void SaveLayout();
+
+	/** Gets whether the 'Save Layout' menu entry can be used on the current layout */
+	bool CanSaveLayout() const;
+
+	/** Raised when the 'Save Layout As' menu entry is clicked in the Layouts dropdown */
+	void SaveLayoutAs();
+
+	/** Gets whether the 'Save Layout As' menu entry can be used on the current layout */
+	bool CanSaveLayoutAs() const;
+
+	/** Raised when a specific layout is selected to load in the Layouts dropdown */
+	void LoadLayout(FString LayoutName);
+
+	/** Gets whether the layout of the specified name is the currently active layout */
+	bool IsLayoutLoaded(FString LayoutName) const;
+
+	/** Removes the layout of the specified name from the list of saved layouts */
+	void RemoveLayout(FString LayoutName);
+
+	/** Removes all saved layouts */
+	void RemoveAllLayouts();
+
+	/** Toggles fullscreen mode on the window that contains the media profile editor */
+	void ToggleFullscreen();
+
+	/** Gets whether the window containing the media profile editor is in fullscreen mode or not */
+	bool IsFullscreen() const;
+
+	/** Sets the media profile editor viewport to immersive mode */
+	void SetViewportImmersive();
+
+	/** Raised when the tab manager for this editor tries to save the current tab layout to config */
+	void OnPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave);
+
 	void OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex);
 	void OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs);
 	
@@ -113,6 +162,9 @@ private:
 	/** List of media outputs whose capture needs to be restarted on the next engine tick */
 	TSet<TWeakObjectPtr<UMediaOutput>> OutputsToRestartCapture;
 
+	/** Indicates if the currently active layout has been dirtied and can be saved */
+	bool bActiveLayoutDirty = false;
+	
 	/** Raised when the capture method is changed on a media output through the details panel */
 	FOnCaptureMethodChanged OnCaptureMethodChanged;
 	

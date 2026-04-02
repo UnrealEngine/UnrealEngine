@@ -5,6 +5,7 @@
 #include "ToolMenuEntry.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FMediaProfileEditorLayoutSettings;
 class FMediaProfileEditor;
 class SOverlay;
 class FUICommandList;
@@ -89,6 +90,15 @@ public:
 	
 	/** Clears any immersive panel being displayed */
 	void ClearImmersivePanel();
+
+	/** Saves the current layout of the viewport's panels into the specified named layout */
+	void SaveLayout(FMediaProfileEditorLayoutSettings& InOutLayoutSettings);
+
+	/** Loads the panel configuration from the specified named layout into the viewport's panels */
+	void LoadLayout(const FMediaProfileEditorLayoutSettings& InLayoutSettings);
+
+	/** Clears the current panel layout back to default */
+	void ClearLayout();
 
 	/** Gets the viewport's command list */
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }

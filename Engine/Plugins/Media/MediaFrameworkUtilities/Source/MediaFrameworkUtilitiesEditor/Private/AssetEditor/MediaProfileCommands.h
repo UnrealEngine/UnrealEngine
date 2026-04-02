@@ -27,4 +27,19 @@ public:
 
 	/** Edit the current Media Profile. */
 	TSharedPtr<FUICommandInfo> Edit;
+	
+	/** Saves the current media profile editor layout */
+	TSharedPtr<FUICommandInfo> SaveLayout;
+	
+	/** Saves the current media profile editor layout */
+	TSharedPtr<FUICommandInfo> SaveLayoutAs;
+	
+	/** Removes all media profile editor layouts */
+	TSharedPtr<FUICommandInfo> RemoveAllLayouts;
+	
+	/** Toggles fullscreen mode on the media profile editor window */
+	TSharedPtr<FUICommandInfo> ToggleFullscreen;
+	
+	/** Makes the media profile editor's viewport immersive */
+	TSharedPtr<FUICommandInfo> Immersive;
 };
