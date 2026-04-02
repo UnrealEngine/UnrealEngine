@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "Operations/MedialSkeletonSkinBinding.h"
 #include "Operations/SkinWeightBinding.h"
 #include "UDynamicMesh.h"
 
@@ -239,6 +240,10 @@ FSkinMeshViaMedialSkeleton::FSkinMeshViaMedialSkeleton(const UE::Dataflow::FNode
 	RegisterInputConnection(&Mesh);
 	RegisterInputConnection(&MedialSkeleton);
 	RegisterInputConnection(&RootClusterIndex).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Stiffness).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxInfluences).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&VoxelResolution).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClusterNeighborSearchRange).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Mesh, &Mesh);
 }
@@ -246,6 +251,7 @@ FSkinMeshViaMedialSkeleton::FSkinMeshViaMedialSkeleton(const UE::Dataflow::FNode
 void FSkinMeshViaMedialSkeleton::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	using namespace UE::Geometry;
+	using namespace MeshMedialSkeletonConversionLocals;
 
 	if (Out->IsA(&Mesh))
 	{
@@ -259,11 +265,46 @@ void FSkinMeshViaMedialSkeleton::Evaluate(UE::Dataflow::FContext& Context, const
 			OutMesh->SetMesh(InMesh->GetMeshRef());
 			FDynamicMesh3& DynMesh = OutMesh->GetMeshRef();
 
-			UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
-			MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
-			const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
-			Options.ToDynamicMeshSkeleton(InMedialSkeleton.Skeleton, DynMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Options, UseRootIndex);
-	
+			if (InMedialSkeleton.Skeleton.Spheres.IsEmpty())
+			{
+				Context.Error(LOCTEXT("SkinMeshViaMedialSkeletonEmptyError", "SkinMeshViaMedialSkeleton: Input medial skeleton is empty."), this);
+			}
+			else
+			{
+				SkinBinding::FBindMedialSkeletonSettings Settings;
+				Settings.ClusterNeighborSearchRange = GetValue(Context, &ClusterNeighborSearchRange);
+				SetSkeletonConversionOptions(Settings.AnimationSkeletonOptions, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
+				const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
+
+				SetSkinBindSettings(Settings.BindSettings, BindMethod,
+					GetValue(Context, &Stiffness),
+					GetValue(Context, &MaxInfluences),
+					GetValue(Context, &VoxelResolution));
+
+				bool bMeshWasCompatible = false;
+				bool bSuccess = SkinBinding::CreateSkinWeightsFromMedialSkeleton(
+					InMedialSkeleton.Skeleton,
+					DynMesh,
+					bMeshWasCompatible,
+					FSkeletalMeshAttributes::DefaultSkinWeightProfileName,
+					Settings,
+					UseRootIndex);
+
+				if (!bSuccess)
+				{
+					Context.Error(
+						LOCTEXT("SkinMeshViaMedialSkeletonFailed",
+							"SkinMeshViaMedialSkeleton: Failed to bind a skeleton."),
+						this);
+				}
+				else if (!bMeshWasCompatible)
+				{
+					Context.Warning(
+						LOCTEXT("SkinMeshViaMedialSkeletonIncompat",
+							"SkinMeshViaMedialSkeleton: Medial skeleton VIDtoClusterIndex is not compatible with the target mesh. Falling back to unconstrained skin binding."),
+						this);
+				}
+			}
 		}
 		else
 		{

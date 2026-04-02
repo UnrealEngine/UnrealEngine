@@ -184,6 +184,30 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
 	int32 RootClusterIndex = INDEX_NONE;
 
+	/** Binding method to use for skin weights */
+	UPROPERTY(EditAnywhere, Category = "Binding")
+	EDataflowBindSkeletonMethod BindMethod = EDataflowBindSkeletonMethod::DirectDistance;
+
+	/** Stiffness of binding. Lower values allow more distant bones to contribute more */
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (DataflowInput, ClampMin=0, ClampMax=1))
+	float Stiffness = 0.2f;
+
+	/** Maximum bones that will influence each vertex */
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (DataflowInput, ClampMin = 1, UIMax = 10))
+	int32 MaxInfluences = 5;
+
+	/** The resolution of the voxel grid if doing geodesic voxel binding */
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (DataflowInput, ClampMin = 1, UIMin = 8, ClampMax = 1024))
+	int32 VoxelResolution = 256;
+
+	/** 
+	 * How far to search through medial skeleton neighbors when building bone groups for constrained skin binding.
+	 * 1 = immediate neighbors only, 2 = neighbors of neighbors, etc.
+	 * Higher values allow smoother blending across more bones but reduce locality. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (DataflowInput, ClampMin = 1, UIMax = 5, ClampMax = 100))
+	int32 ClusterNeighborSearchRange = 1;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 
