@@ -3494,7 +3494,7 @@ void UOptimusDeformer::PostLoad()
 
 	// Fixup any class objects with invalid parents.
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(this, Objects, false);
+	GetObjectsWithOuter(this, Objects, EGetObjectsFlags::None);
 
 	for (UObject* Object : Objects)
 	{
@@ -3825,7 +3825,7 @@ void UOptimusDeformer::PostLoadRemoveDeprecatedValueContainerGeneratorClass()
 {
 	// Remove deprecated uclass based value container generator class
 	TArray<UObject*> ObjectsInPackage;
-	GetObjectsWithOuter(GetPackage(), ObjectsInPackage, false);
+	GetObjectsWithOuter(GetPackage(), ObjectsInPackage, EGetObjectsFlags::None);
 
 	for (UObject* Object : ObjectsInPackage)
 	{

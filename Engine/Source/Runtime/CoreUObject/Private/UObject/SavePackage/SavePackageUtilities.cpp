@@ -614,8 +614,8 @@ void GetCDOSubobjects(UObject* CDO, TArray<UObject*>& Subobjects)
 	TArray<UObject*> NextSubobjects;
 
 	// Recursively search for subobjects. Only care about ones that have a full subobject chain as some nested objects are set wrong
-	GetObjectsWithOuter(CDO->GetClass(), NextSubobjects, false);
-	GetObjectsWithOuter(CDO, NextSubobjects, false);
+	GetObjectsWithOuter(CDO->GetClass(), NextSubobjects, EGetObjectsFlags::None);
+	GetObjectsWithOuter(CDO, NextSubobjects, EGetObjectsFlags::None);
 
 	while (NextSubobjects.Num() > 0)
 	{
@@ -626,7 +626,7 @@ void GetCDOSubobjects(UObject* CDO, TArray<UObject*>& Subobjects)
 			if (SubObj->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject))
 			{
 				Subobjects.Add(SubObj);
-				GetObjectsWithOuter(SubObj, NextSubobjects, false);
+				GetObjectsWithOuter(SubObj, NextSubobjects, EGetObjectsFlags::None);
 			}
 		}
 	}
@@ -1597,7 +1597,7 @@ bool UPackage::IsEmptyPackage(UPackage* Package, const UObject* LastReferencer)
 			}
 			return true;
 		// Don't consider transient, class default or garbage objects
-		}, false, RF_Transient | RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
+		}, EGetObjectsFlags::None, RF_Transient | RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
 		return bIsEmpty;
 	}
 

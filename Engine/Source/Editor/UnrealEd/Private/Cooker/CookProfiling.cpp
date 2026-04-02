@@ -1225,7 +1225,7 @@ void DumpPackageReferencers(const TCHAR* DebugNameOfPackageList,
 				PackageData->Size += Object->GetClass()->GetStructureSize();
 				PackageData->Size += Object->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
 				return true;
-			}, true /* bIncludeNestedObjects */);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 
 		FRootDumpData& RootData = RootDatas.FindOrAdd(PackageData->RootVertex);
 		if (RootData.Packages.IsEmpty())

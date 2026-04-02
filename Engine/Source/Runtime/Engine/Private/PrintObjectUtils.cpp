@@ -70,7 +70,7 @@ void PrintObjectsInOuter(UObject* Object, EPrintObjectFlag Flags, FOutputDevice*
 		if (Object)
 		{
 			TArray<UObject*> ChildObjects;
-			GetObjectsWithOuter(Object, ChildObjects, /*bIncludeNestedObjects*/true);
+			GetObjectsWithOuter(Object, ChildObjects, EGetObjectsFlags::IncludeNestedObjects);
 
 			bool bVerbose = EnumHasAnyFlags(Flags, EPrintObjectFlag::Verbose);
 

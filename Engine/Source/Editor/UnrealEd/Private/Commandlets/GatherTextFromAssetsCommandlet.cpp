@@ -520,7 +520,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 							ObjectsToKeepAlive.Add(InPackageInner);
 						}
 						return true;
-					}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+					}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 				}
 			}
 		}

@@ -144,7 +144,7 @@ static UEdGraph* BlueprintNodeTemplateCacheImpl::FindCompatibleGraph(UBlueprint*
 	UEdGraph* FoundGraph = nullptr;
 
 	TArray<UObject*> BlueprintChildObjs;
-	GetObjectsWithOuter(BlueprintOuter, BlueprintChildObjs, /*bIncludeNestedObjects =*/false, /*ExclusionFlags =*/ RF_NoFlags, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(BlueprintOuter, BlueprintChildObjs, EGetObjectsFlags::None, /*ExclusionFlags =*/ RF_NoFlags, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage);
 
 	for (UObject* Child : BlueprintChildObjs)
 	{
@@ -246,7 +246,7 @@ static int32 BlueprintNodeTemplateCacheImpl::GetCacheCapSize()
 static int32 BlueprintNodeTemplateCacheImpl::ApproximateMemFootprint(UObject const* Object)
 {
 	TArray<UObject*> ChildObjs;
-	GetObjectsWithOuter(Object, ChildObjs, /*bIncludeNestedObjects =*/true);
+	GetObjectsWithOuter(Object, ChildObjs, EGetObjectsFlags::IncludeNestedObjects);
 
 	int32 ApproimateDataSize = sizeof(*Object);
 	for (UObject* ChildObj : ChildObjs)

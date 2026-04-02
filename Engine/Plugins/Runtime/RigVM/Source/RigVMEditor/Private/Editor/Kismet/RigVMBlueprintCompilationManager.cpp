@@ -2308,7 +2308,7 @@ void FRigVMBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObj
 		{
 			OldSubobjects.Add(Object);
 		}
-	}, false);
+	}, EGetObjectsFlags::None);
 
 	for(UObject* OldSubobject : OldSubobjects)
 	{

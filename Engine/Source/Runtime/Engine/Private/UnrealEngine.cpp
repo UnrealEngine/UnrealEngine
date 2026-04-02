@@ -8697,7 +8697,7 @@ bool UEngine::HandleListLoadedPackagesCommand( const TCHAR* Cmd, FOutputDevice& 
 
 			// Determine the contained asset type
 			ObjectsInPackageTemp.Reset();
-			GetObjectsWithOuter(Package, /*out*/ ObjectsInPackageTemp, /*bIncludeNestedObjects=*/ false);
+			GetObjectsWithOuter(Package, /*out*/ ObjectsInPackageTemp, EGetObjectsFlags::None);
 
 			UClass* AssetType = nullptr;
 			for (UObject* Object : ObjectsInPackageTemp)
@@ -18537,8 +18537,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				return !SubObject->IsDefaultSubobject() && !SubObject->HasAnyFlags(RF_DefaultSubObject);
 			};
 			
-		const bool bIncludedNestedObjects = !Params.bOnlyHandleDirectSubObjects;
-		GetObjectsWithOuter(Object, OutSubobjectArray, bIncludedNestedObjects);
+		GetObjectsWithOuter(Object, OutSubobjectArray, Params.bOnlyHandleDirectSubObjects ? EGetObjectsFlags::None : EGetObjectsFlags::IncludeNestedObjects);
 
 		// Remove contained objects that are not subobjects.
 		for ( int32 ComponentIndex = 0; ComponentIndex < OutSubobjectArray.Num(); ComponentIndex++ )
@@ -18551,7 +18550,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			else if(Params.bOnlyHandleDirectSubObjects)
 			{
 				// If it is a default sub object, get its default
-				GetObjectsWithOuter(PotentialComponent, OutSubobjectArray, false);
+				GetObjectsWithOuter(PotentialComponent, OutSubobjectArray, EGetObjectsFlags::None);
 			}
 		}
 	};
@@ -18805,7 +18804,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		{
 			ReferenceReplacementMap.Add(ObjectInOuter, nullptr);
 		}
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	if(Params.bClearReferences)
 	{

@@ -676,8 +676,7 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 			// that case, we look for any instanced subobjects that have already had their PostLoad() called, as those will
 			// not have a chance to get their IDO data fixed up to match changes potentially made by its owner's PostLoad().
 			TArray<UObject*> InstancedSubObjects;
-			constexpr bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(Owner, InstancedSubObjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(Owner, InstancedSubObjects, EGetObjectsFlags::None);
 			for (UObject* InstancedSubObject : InstancedSubObjects)
 			{
 				if (!InstancedSubObject->HasAnyFlags(RF_NeedPostLoad))
@@ -718,7 +717,7 @@ bool FPropertyBagRepository::RequiresFixup(const UObject* Object, bool bIncludeO
 					return false;
 				}
 				return true;
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 	return bResult;
 }
@@ -802,7 +801,7 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 			{
 				Callback(BagData->InstanceDataObject);
 			}
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 }
 
 void FPropertyBagRepository::AddReferencedInstanceDataObject(const UObject* Object, FReferenceCollector& Collector)

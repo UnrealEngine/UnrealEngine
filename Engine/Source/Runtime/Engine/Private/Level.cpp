@@ -615,7 +615,7 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 			if (bInClearStandaloneFlag || bTrashPackage)
 			{
 				// Clear RF_Standalone flag on objects in package
-				ForEachObjectWithPackage(InPackage, [](UObject* Object) { Object->ClearFlags(RF_Standalone); return true; }, false);
+				ForEachObjectWithPackage(InPackage, [](UObject* Object) { Object->ClearFlags(RF_Standalone); return true; }, EGetObjectsFlags::None);
 			}
 #endif
 			if (bTrashPackage && (InPackage != GetTransientPackage()))
@@ -643,7 +643,7 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 			{
 				ProcessPackage(ObjectPackage, true);
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 #endif
 }
@@ -1461,7 +1461,7 @@ void ULevel::PostLoad()
 								bFoundActor = true;
 							}
 							return true;
-						}, false);
+						}, EGetObjectsFlags::None);
 
 					UE_CLOG(!bFoundActor, LogLevel, Error, TEXT("Failed to load Actor for External Actor Package %s"), *ActorPackageName);
 				}
@@ -2779,7 +2779,7 @@ void ULevel::PostEditUndo()
 		{
 			Actors.Add(InnerActor);
 		}
-	}, /*bIncludeNestedObjects*/ false, /*ExclusionFlags*/ RF_NoFlags, /* InternalExclusionFlags */ EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::None, /*ExclusionFlags*/ RF_NoFlags, /* InternalExclusionFlags */ EInternalObjectFlags::Garbage);
 
 	MarkLevelBoundsDirty();
 }

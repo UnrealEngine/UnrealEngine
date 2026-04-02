@@ -431,7 +431,7 @@ void ULevelSequence::PostLoad()
 		{
 			UPackage* Package = GetOutermost();
 			TArray<UObject*> PackageSubobjects;
-			GetObjectsWithOuter(Package, PackageSubobjects, false);
+			GetObjectsWithOuter(Package, PackageSubobjects, EGetObjectsFlags::None);
 			for (UObject* ObjectInPackage : PackageSubobjects)
 			{
 				PurgeLegacyBlueprints(ObjectInPackage, Package);

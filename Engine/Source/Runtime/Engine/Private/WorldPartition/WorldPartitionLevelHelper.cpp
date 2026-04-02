@@ -286,8 +286,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 
 				// Skip Garbage objects as the initial Rename on an actor with an ChildActorComponent can destroy its child actors.
 				// This happens when the component has bNeedsRecreate set to true (when it has a valid ChildActorTemplate).
-				const bool bIncludeNestedSubobjects = false;
-				GetObjectsWithPackage(ActorPackage, Objects, bIncludeNestedSubobjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+				GetObjectsWithPackage(ActorPackage, Objects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 				for (UObject* Object : Objects)
 				{
@@ -1070,7 +1069,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 						{
 							UE_LOG(LogWorldPartition, Warning, TEXT("\t\tObject %s, Flags 0x%llx"), *Object->GetPathName(), static_cast<uint64>(Object->GetFlags()));
 							return true;
-						}, true);
+						}, EGetObjectsFlags::IncludeNestedObjects);
 					}
 
 					ensureMsgf(false, TEXT("Failed to find actor '%s' in package '%s'."), *ActorName.ToString(), *LoadedPackageName.ToString());

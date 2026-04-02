@@ -20,7 +20,7 @@ FOptimusNameValidator::FOptimusNameValidator(
 			{
 				Names.Add(InObject->GetFName());
 			}
-		}, /* bIncludeNestedObjects= */false);
+		}, EGetObjectsFlags::None);
 	}
 }
 

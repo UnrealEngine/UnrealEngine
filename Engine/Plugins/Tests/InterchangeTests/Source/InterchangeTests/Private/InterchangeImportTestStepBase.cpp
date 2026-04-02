@@ -99,7 +99,7 @@ void UInterchangeImportTestStepBase::SaveReloadAssets(FInterchangeImportTestData
 
 		// Mark all objects in the package as garbage, and remove the standalone flag, so that GC can remove the package later
 		TArray<UObject*> ObjectsInPackage;
-		GetObjectsWithPackage(PackageObject, ObjectsInPackage, true);
+		GetObjectsWithPackage(PackageObject, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects);
 		for (UObject* ObjectInPackage : ObjectsInPackage)
 		{
 			if (!ObjectInPackage)

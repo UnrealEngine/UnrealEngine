@@ -480,7 +480,7 @@ void UEditorEngine::EndPlayMap()
 		{
 			Object->MarkAsGarbage();
 		};
-		ForEachObjectWithOuter(*It, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		ForEachObjectWithOuter(*It, MarkObjectPendingKill, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 		It->MarkAsGarbage();
 	}
 

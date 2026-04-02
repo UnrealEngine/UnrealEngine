@@ -1476,8 +1476,7 @@ void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, U
 		{
 			// Find all subobjects outered to the old object.
 			TArray<UObject*> OldSubObjects;
-			constexpr bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(OldObj, OldSubObjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(OldObj, OldSubObjects, EGetObjectsFlags::None);
 
 			// Exit now if we don't have any subobjects to process.
 			if (OldSubObjects.Num() == 0)
@@ -1492,7 +1491,7 @@ void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, U
 			{
 				NewSubObjLookupTable.Add(NewSubObj->GetFName(), NewSubObj);
 			},
-				bIncludeNestedObjects);
+				EGetObjectsFlags::None);
 
 			// For each subobject that's outered to the old object, find the corresponding new subobject that matches its name and patch it into the export table.
 			// This includes any editinline subobjects that are instanced at edit time; the outer object (e.g. CDO) may not have a matching archetype in that case.
@@ -2589,7 +2588,7 @@ void FBlueprintEditorUtils::RemoveGraph(UBlueprint* Blueprint, class UEdGraph* G
 				// See comment related to macro graphs in FBlueprintEditorUtils::RenameGraph
 				// involving conditional assignment of REN_DontCreateRedirectors
 				TArray<UObject*> Inners;
-				GetObjectsWithOuter(Blueprint, Inners, false);
+				GetObjectsWithOuter(Blueprint, Inners, EGetObjectsFlags::None);
 				for(UObject* Object : Inners)
 				{
 					if(UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))

@@ -432,7 +432,7 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 				ValidObjects.Add(Object->GetPathName());
 			}
 			CreatedCount += EntryCreatedCount;
-		}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		// Clean-up object entries that don't exist in the level
 		if (ValidObjects.Num() > 0)

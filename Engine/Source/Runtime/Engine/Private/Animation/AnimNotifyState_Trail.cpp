@@ -33,7 +33,7 @@ static void GetCandidateSystems(USkeletalMeshComponent& MeshComp, ParticleSystem
 			{
 				Components.Add(ChildPSC);
 			}
-		}, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 	}
 }
 

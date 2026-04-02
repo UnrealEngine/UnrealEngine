@@ -69,7 +69,7 @@ void UChooserTable::PostLoad()
 		{
 			// data upgrade for root tables: add elements to NestedTables list
 			TArray<UObject*> ChildObjects;
-			GetObjectsWithOuter(GetPackage(), ChildObjects, true);
+			GetObjectsWithOuter(GetPackage(), ChildObjects, EGetObjectsFlags::IncludeNestedObjects);
 			for (UObject* ChildObject : ChildObjects)
 			{
 				if (UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))

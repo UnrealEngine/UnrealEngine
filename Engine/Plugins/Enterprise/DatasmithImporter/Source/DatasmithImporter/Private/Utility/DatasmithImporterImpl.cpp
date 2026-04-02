@@ -721,7 +721,7 @@ void FDatasmithImporterImpl::PublicizeSubObjects(UObject& SourceObject, UObject&
 		{
 			SourceSubObjects.Add(SourceSubObject);
 		}
-		, false );
+		, EGetObjectsFlags::None);
 
 	for(UObject* SourceSubObject : SourceSubObjects)
 	{

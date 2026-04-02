@@ -376,7 +376,7 @@ void UEditorUtilityLibrary::ConvertToEditorUtilityWidget(UWidgetBlueprint* Widge
 	TArray<struct FEditedDocumentInfo> OriginalEditedDocuments = WidgetBP->LastEditedDocuments;
 	WidgetBP->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_SkipGeneratedClasses);
 	TArray<UObject*> Children;
-	GetObjectsWithOuter(WidgetBP, Children, false);
+	GetObjectsWithOuter(WidgetBP, Children, EGetObjectsFlags::None);
 
 	UEditorUtilityWidgetBlueprint* EWBP = NewObject<UEditorUtilityWidgetBlueprint>(Outer, BPName, Flags);
 	if (EWBP->WidgetTree)

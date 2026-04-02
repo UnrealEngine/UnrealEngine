@@ -1306,8 +1306,7 @@ void FBlueprintActionDatabase::Tick(float DeltaTime)
 			if (const UPackage* ModuleScriptPackage = FindPackage(nullptr, *ModuleScriptPackageName.ToString()))
 			{
 				TArray<UObject*> ObjectsToProcess;
-				const bool bIncludeNestedObjects = false;
-				GetObjectsWithPackage(ModuleScriptPackage, ObjectsToProcess, bIncludeNestedObjects, RF_ClassDefaultObject);
+				GetObjectsWithPackage(ModuleScriptPackage, ObjectsToProcess, EGetObjectsFlags::None, RF_ClassDefaultObject);
 				for (UObject* Object : ObjectsToProcess)
 				{
 					UClass* ObjectAsClass = Cast<UClass>(Object);

@@ -2349,7 +2349,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 	{
 		UWorld* RetVal = nullptr;
 		TArray<UObject*> PotentialWorlds;
-		GetObjectsWithOuter(InOutPackage, PotentialWorlds, false);
+		GetObjectsWithOuter(InOutPackage, PotentialWorlds, EGetObjectsFlags::None);
 		for (auto ObjIt = PotentialWorlds.CreateConstIterator(); ObjIt; ++ObjIt)
 		{
 			RetVal = Cast<UWorld>(*ObjIt);

@@ -224,7 +224,7 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 				}
 
 				Obj->ClearFlags(RF_Transient);
-			}, /*bIncludeNestedObjects=*/true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 	
 	if (GeneratedResources.GeneratedPCGComponent.IsValid())

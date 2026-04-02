@@ -37,7 +37,7 @@ struct FPCGGPUCompilationContext
 
 						SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
 					},
-					true);
+					EGetObjectsFlags::IncludeNestedObjects);
 			}
 		}
 	}

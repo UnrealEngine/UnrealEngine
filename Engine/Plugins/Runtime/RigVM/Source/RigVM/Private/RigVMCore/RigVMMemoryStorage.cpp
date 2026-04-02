@@ -35,7 +35,7 @@ static UObject* GetGeneratorClassOuter(UPackage* InPackage)
 	// so FindAssetInPackage would fail in finding the BP object
 	// the transient flag was needed such that recompile VM does not dirty BP
 	TArray<UObject*> TopLevelObjects;
-	GetObjectsWithOuter(InPackage, TopLevelObjects, false);
+	GetObjectsWithOuter(InPackage, TopLevelObjects, EGetObjectsFlags::None);
 	
 	UObject* AssetObject = nullptr;
 	for (UObject* Object : TopLevelObjects)

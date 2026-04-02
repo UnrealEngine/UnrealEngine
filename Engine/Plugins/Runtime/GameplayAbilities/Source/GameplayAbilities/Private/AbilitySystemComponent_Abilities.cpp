@@ -66,9 +66,8 @@ void MarkAbilityAsGarbage(UGameplayAbility* GameplayAbility)
 
 		// We must also mark all SubObjects as garbage, gather any ones not already marked.
 		TArray<UObject*> GASubObjects;
-		constexpr bool bIncludeNestedObjects = true;
 		constexpr EObjectFlags ExclusionFlags = EObjectFlags::RF_MirroredGarbage;
-		GetObjectsWithOuter(GameplayAbility, GASubObjects, bIncludeNestedObjects, ExclusionFlags);
+		GetObjectsWithOuter(GameplayAbility, GASubObjects, EGetObjectsFlags::IncludeNestedObjects, ExclusionFlags);
 
 		for (UObject* GASubObject : GASubObjects)
 		{
@@ -95,7 +94,7 @@ void UAbilitySystemComponent::InitializeComponent()
 	}
 
 	TArray<UObject*> ChildObjects;
-	GetObjectsWithOuter(Owner, ChildObjects, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(Owner, ChildObjects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	for (UObject* Obj : ChildObjects)
 	{

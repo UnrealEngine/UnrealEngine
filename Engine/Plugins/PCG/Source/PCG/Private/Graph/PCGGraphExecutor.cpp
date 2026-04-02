@@ -304,7 +304,7 @@ namespace PCGGraphExecutor
 					}
 					
 					SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
-				}, true);
+				}, EGetObjectsFlags::IncludeNestedObjects);
 			}
 		}
 	}

@@ -500,7 +500,7 @@ namespace ObjectTools
 					if (BlueprintObject->GeneratedClass)
 					{
 						TArray<UObject*> ClassSubObjects;
-						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, /*bIncludeNestedObjects=*/false);
+						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, EGetObjectsFlags::None);
 						for (UObject* ClassSubObject : ClassSubObjects)
 						{
 							if (ClassSubObject->HasAnyFlags(RF_ArchetypeObject))
@@ -521,7 +521,7 @@ namespace ObjectTools
 				TArray<UObject*> AdditionalObjects;
 				{
 					TArray<UObject*> SubObjects;
-					GetObjectsWithOuter(InObject, SubObjects, /*bIncludeNestedObjects=*/false);
+					GetObjectsWithOuter(InObject, SubObjects, EGetObjectsFlags::None);
 					for (UObject* SubObject : SubObjects)
 					{
 						if (SubObject->HasAnyFlags(RF_ArchetypeObject)
@@ -543,7 +543,7 @@ namespace ObjectTools
 							AdditionalObjects.Remove(BlueprintObject->GeneratedClass);
 						}
 						TArray<UObject*> ClassSubObjects;
-						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, /*bIncludeNestedObjects=*/false);
+						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, EGetObjectsFlags::None);
 						for (UObject* ClassSubObject : ClassSubObjects)
 						{
 							if (ClassSubObject->HasAnyFlags(RF_ArchetypeObject)

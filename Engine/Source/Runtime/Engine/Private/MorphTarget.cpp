@@ -649,7 +649,7 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 					//Avoid recycling morphtarget with NewObject it cannot be done asynchronously
 					//Find the UMorphTarget and simply clear the data if it exist.
 					TArray<UObject*> SubObjects;
-					GetObjectsWithOuter(SkeletalMesh, SubObjects, true);
+					GetObjectsWithOuter(SkeletalMesh, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
 					for (UObject* SubObject : SubObjects)
 					{
 						if (SubObject->GetFName() == MorphTargetName)

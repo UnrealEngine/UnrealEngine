@@ -840,7 +840,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 	CheckedObjects.Add(&InObject);
 
 	TArray<UObject*> ObjectsWithOuter;
-	GetObjectsWithOuter(&InObject, ObjectsWithOuter, true);
+	GetObjectsWithOuter(&InObject, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects);
 	
 	for (const UObject* ObjectInPackage : ObjectsWithOuter)
 	{

@@ -108,7 +108,7 @@ static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
 	AllObjects.Reserve(10*Packages.Num());
 	for (UPackage* Package : Packages)
 	{
-		GetObjectsWithPackage(Package, ObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithPackage(Package, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 		AllObjects.Append(ObjectsInPackage);
 		FName NewName = GenerateDroppedPackageName(Package->GetFName(), NewNumber);
 		NewNames.Add(NewName);

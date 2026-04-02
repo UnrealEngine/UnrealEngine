@@ -501,7 +501,7 @@ void UCEClonerLayoutBase::OnLevelCleanup()
 void UCEClonerLayoutBase::CleanOwnedSystem() const
 {
 	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, false);
+	GetObjectsWithOuter(this, OwnedObjects, EGetObjectsFlags::None);
 
 	for (UObject* OwnedObject : OwnedObjects)
 	{

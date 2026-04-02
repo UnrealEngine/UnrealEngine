@@ -107,7 +107,7 @@ public:
 				UPackage* Package = LoadedObject->GetOutermost();
 
 				TArray<UObject*> PackageObjects;
-				GetObjectsWithOuter(Package, PackageObjects, false);
+				GetObjectsWithOuter(Package, PackageObjects, EGetObjectsFlags::None);
 
 				for (UObject* PackageObject : PackageObjects)
 				{
@@ -548,8 +548,7 @@ void FAssetSearchManager::HandlePackageSaved(const FString& PackageFilename, UPa
 	{
 		FScopeLock Lock(&AssetSearchManagerCS);
 		TArray<UObject*> Objects;
-		const bool bIncludeNestedObjects = false;
-		GetObjectsWithPackage(Package, Objects, bIncludeNestedObjects);
+		GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
 		for (UObject* Entry : Objects)
 		{
 			RequestIndexAsset_DDC(Entry);

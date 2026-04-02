@@ -325,7 +325,7 @@ bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor
 				DependantObjects.Add(Object);
 			}
 			return true;
-		}, false, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
+		}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
 
 		// Clear Content Bundle Guid
 		FSetActorContentBundleGuid(InActor, FGuid());

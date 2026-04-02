@@ -242,11 +242,10 @@ namespace UE::ConcertSyncClient::Replication
 		};
 		
 		AnalyseObject(AnalysedObject);
-		constexpr bool bSearchedNested = true;
 		ForEachObjectWithOuter(AnalysedObject, [&AnalyseObject](UObject* Subobject)
 		{
 			AnalyseObject(Subobject);
-		}, bSearchedNested);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		MarkAsDiscovered(FoundObjects);
 	}
@@ -272,11 +271,10 @@ namespace UE::ConcertSyncClient::Replication
 		};
 		
 		AnalyseObject(Object);
-		constexpr bool bSearchedNested = true;
 		ForEachObjectWithOuter(Object, [&AnalyseObject](UObject* Subobject)
 		{
 			AnalyseObject(Subobject);
-		}, bSearchedNested);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		MarkAsUndiscovered(ObjectsToRemove);
 	}

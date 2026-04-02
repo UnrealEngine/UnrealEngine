@@ -291,7 +291,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					{
 						DependantObjects.Add(Object);
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 
 					// Move dependant objects into the new actor package
 					for (UObject* DependantObject : DependantObjects) //-V1078
@@ -339,7 +339,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					{
 						DependantObjects.Add(Object);
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 
 					// Move back dependant objects into the previous actor package
 					for (UObject* DependantObject : DependantObjects) //-V1078
@@ -502,7 +502,7 @@ bool UWorldPartitionRenameDuplicateBuilder::PostWorldTeardown(FPackageSourceCont
 		{
 			Object->ClearFlags(RF_Standalone);
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 		FWorldPartitionHelpers::DoCollectGarbage();
 		check(!FindPackage(nullptr, *OriginalPackageName));
 

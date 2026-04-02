@@ -582,7 +582,7 @@ void UExporter::ExportObjectInner(const FExportObjectInnerContext* Context, UObj
 	else
 	{
 		// NOTE: We ignore inner objects that have been tagged for death
-		GetObjectsWithOuter(Object, TempInners, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Object, TempInners, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 	}
 	FExportObjectInnerContext::InnerList const& UnsortedObjectInners = ContextInners ? *ContextInners : TempInners;
 
@@ -1447,7 +1447,7 @@ void FSelectedActorExportObjectInnerContext::AddSelectedActor(const AActor* InAc
 	ForEachObjectWithOuter(InActor, [this](UObject* InnerObj)
 	{
 		AddObjectToInnerMap(InnerObj);
-	}, /** bIncludeNestedObjects */ true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 #endif

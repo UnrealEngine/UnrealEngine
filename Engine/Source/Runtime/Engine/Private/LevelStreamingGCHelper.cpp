@@ -203,11 +203,11 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 					PackageObject->ClearFlags(RF_Standalone);
 					PackageObject->MarkAsGarbage();
 					return true;
-				}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+				}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 				Package->MarkAsGarbage();
 			}
-		}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		if (!UObjectBaseUtility::IsGarbageEliminationEnabled())
 		{

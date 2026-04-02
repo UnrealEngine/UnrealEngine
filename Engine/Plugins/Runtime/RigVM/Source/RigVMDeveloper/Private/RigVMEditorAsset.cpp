@@ -70,7 +70,7 @@ TAutoConsoleVariable<bool> CVarRigVMEnablePostLoadHashing(
 static TArray<UClass*> GetClassObjectsInPackage(UPackage* InPackage)
 {
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(InPackage, Objects, false);
+	GetObjectsWithOuter(InPackage, Objects, EGetObjectsFlags::None);
 
 	TArray<UClass*> ClassObjects;
 	for (UObject* Object : Objects)
@@ -1742,7 +1742,7 @@ void IRigVMEditorAssetInterface::BroadcastRigVMPackageDone()
 void IRigVMEditorAssetInterface::RemoveDeprecatedVMMemoryClass() 
 {
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(GetObject(), Objects, false);
+	GetObjectsWithOuter(GetObject(), Objects, EGetObjectsFlags::None);
 
 #if WITH_EDITORONLY_DATA
 	OldMemoryStorageGeneratorClasses.Reserve(Objects.Num());

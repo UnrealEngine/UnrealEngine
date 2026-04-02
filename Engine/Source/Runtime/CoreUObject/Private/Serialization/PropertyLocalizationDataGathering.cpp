@@ -30,13 +30,13 @@ FPropertyLocalizationDataGatherer::FPropertyLocalizationDataGatherer(TArray<FGat
 	{
 		AllObjectsInPackage.Add(Object);
 		return true;
-	}, true, RF_Transient, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 
 	// Iterate over each root object in the package
 	// Note: This calls GetObjectsWithPackage rather than test the AllObjectsInPackage array, as external actors don't pass a "Object->GetOuter() == Package" test when trying to query for root objects
 	{
 		TArray<UObject*> RootObjectsInPackage;
-		GetObjectsWithPackage(Package, RootObjectsInPackage, false, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithPackage(Package, RootObjectsInPackage, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage);
 
 		for (const UObject* Object : RootObjectsInPackage)
 		{
@@ -264,7 +264,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromObject(const U
 	if (!(GatherTextFlags & EPropertyLocalizationGathererTextFlags::SkipSubObjects))
 	{
 		TArray<UObject*> InnerObjects;
-		GetObjectsWithOuter(Object, InnerObjects, false, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Object, InnerObjects, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage);
 		for (UObject* ChildObject : InnerObjects)
 		{
 			// if the child object as a package set, do not gather from it

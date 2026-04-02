@@ -252,7 +252,7 @@ void UDerivedDataCacheCommandlet::CacheLoadedPackages(UPackage* CurrentPackage, 
 				NewPackageIt.RemoveCurrent();
 
 				ObjectsWithOuter.Reset();
-				GetObjectsWithOuter(NewPackage, ObjectsWithOuter, true /* bIncludeNestedObjects */, RF_ClassDefaultObject /* ExclusionFlags */);
+				GetObjectsWithOuter(NewPackage, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject /* ExclusionFlags */);
 				UE_TRACK_REFERENCING_PACKAGE_SCOPED(NewPackage, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				for (UObject* Object : ObjectsWithOuter)
 				{

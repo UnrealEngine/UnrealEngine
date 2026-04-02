@@ -2445,7 +2445,7 @@ public:
 					}
 
 					return true;
-				}, false);
+				}, EGetObjectsFlags::None);
 
 			AddLibraries(Libraries);
 		}

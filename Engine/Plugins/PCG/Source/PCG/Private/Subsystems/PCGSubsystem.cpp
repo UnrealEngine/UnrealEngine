@@ -1741,7 +1741,7 @@ void UPCGSubsystem::DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool
 					{
 						Object->ClearFlags(RF_Standalone);
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 
 					PackagesToCleanup.Add(ExternalPackage);
 				}

@@ -196,8 +196,7 @@ struct FReplaceReferenceHelper
 	static void IncludeDSOs(UObject* OldOuter, UObject* NewOuter, TMap<UObject*, UObject*>& OldToNewInstanceMap, TArray<UObject*>& SourceObjects)
 	{
 		TArray<UObject*> OldSubObjArray;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(OldOuter, OldSubObjArray, bIncludeNestedObjects);
+		GetObjectsWithOuter(OldOuter, OldSubObjArray, EGetObjectsFlags::None);
 		for (UObject* OldSubObj : OldSubObjArray)
 		{
 			if (UObject* NewSubObj = NewOuter->GetDefaultSubobjectByName(OldSubObj->GetFName()))
@@ -2120,7 +2119,7 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 	// they will be considered sub objects and they will be duplicated. There is no reason to duplicate
 	// these archetypes here, so we move them aside and restore them after the uclass has been duplicated:
 	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(OwnerClass, OwnedObjects, false);
+	GetObjectsWithOuter(OwnerClass, OwnedObjects, EGetObjectsFlags::None);
 	// record original names:
 	TArray<FName> OriginalNames;
 	for(UObject* OwnedObject : OwnedObjects)
@@ -2284,7 +2283,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 				ObjectInOuter->RemoveFromRoot();
 				ObjectInOuter->MarkAsGarbage();
 			}
-		, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		State.OldToNewInstanceMap.Add(OldObject, NewUObject);
 	};
@@ -3462,7 +3461,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 
 					GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
 
-				}, /*bIncludeNestedObjects*/false);
+				}, EGetObjectsFlags::None);
 			};
 
 			GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects);
@@ -3477,7 +3476,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 		ForEachObjectWithOuter(OldInstance, [&InstancingGraph](UObject* SubObject)
 		{
 			InstancingGraph.RemoveInstanceFromPrepopulate(SubObject);
-		}, /*bIncludeNestedObjects*/true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 	else
 	{
@@ -3519,7 +3518,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 
 				GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
 
-			}, /*bIncludeNestedObjects*/false);
+			}, EGetObjectsFlags::None);
 		};
 
 		GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
@@ -3539,11 +3538,11 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 {
 	// Gather subobjects on old object and pre-create them if needed
 	TArray<UObject*> ContainedOldSubObjects;
-	GetObjectsWithOuter(OldObject, ContainedOldSubObjects, /*bIncludeNestedObjects*/false);
+	GetObjectsWithOuter(OldObject, ContainedOldSubObjects, EGetObjectsFlags::None);
 
 	// Gather subobjects on old object and pre-create them if needed
 	TArray<UObject*> ContainedNewSubObjects;
-	GetObjectsWithOuter(NewUObject, ContainedNewSubObjects, /*bIncludeNestedObjects*/false);
+	GetObjectsWithOuter(NewUObject, ContainedNewSubObjects, EGetObjectsFlags::None);
 
 	// Pre-create all non default subobjects to prevent re-instancing them as an old classes 
 	for (int32 i = 0; i < ContainedOldSubObjects.Num(); ++i)
@@ -3716,8 +3715,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 	// after compile they will so if we include them in the class version we'll always have to reinstance. 
 	// This can be impactful as we're frequently 'noop' reinstnacing level script actors.
 	TArray<UObject*> Objects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(ForClass, Objects, bIncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage );
+	GetObjectsWithOuter(ForClass, Objects, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage );
 	Objects.SetNum(Algo::RemoveIf(Objects, [](const UObject* Obj)
 	{
 		return Obj->IsA<UFunction>();

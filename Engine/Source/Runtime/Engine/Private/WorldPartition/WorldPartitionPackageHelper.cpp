@@ -31,7 +31,7 @@ void FWorldPartitionPackageHelper::UnloadPackage(UPackage* InPackage)
 					{
 						TrashObject(ExternalPackage);
 					}
-				}, /*bIncludeNestedObjects*/ true);
+				}, EGetObjectsFlags::IncludeNestedObjects);
 			}
 		}
 	}

@@ -365,7 +365,7 @@ void FNativeClassHierarchy::AddClassesForModule(const FName& InModuleName)
 	TSet<FName> GameModules = GetGameModules();
 	
 	TArray<UObject*> PackageObjects;
-	GetObjectsWithOuter(ClassPackage, PackageObjects, false);
+	GetObjectsWithOuter(ClassPackage, PackageObjects, EGetObjectsFlags::None);
 	ClassChanges.ClassesModified.Reserve(PackageObjects.Num());
 
 	for(UObject* Object : PackageObjects)

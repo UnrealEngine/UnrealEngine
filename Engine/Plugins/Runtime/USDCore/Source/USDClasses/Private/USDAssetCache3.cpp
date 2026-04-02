@@ -115,8 +115,7 @@ namespace UE::USDAssetCache3::Private
 			for (UObject* Object : ObjectsToDelete)
 			{
 				// This only ever appends to the InnerObjects array, so we can pile them up
-				const bool bIncludeNestedObjects = true;
-				GetObjectsWithOuter(Object, ExtraObjects, bIncludeNestedObjects);
+				GetObjectsWithOuter(Object, ExtraObjects, EGetObjectsFlags::IncludeNestedObjects);
 
 				UBlueprint* Blueprint = Cast<UBlueprint>(Object);
 				if (Blueprint && Blueprint->GeneratedClass)

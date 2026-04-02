@@ -350,7 +350,7 @@ void USCS_Node::PreloadChain()
 		ComponentTemplate->ConditionalPreload();
 
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(ComponentTemplate, Children, true);
+		GetObjectsWithOuter(ComponentTemplate, Children, EGetObjectsFlags::IncludeNestedObjects);
 
 		for (UObject* Obj : Children)
 		{

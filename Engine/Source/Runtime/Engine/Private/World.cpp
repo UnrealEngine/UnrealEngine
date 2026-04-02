@@ -1215,7 +1215,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 					DependantObjects.Add(Object);
 				}
 				return true;
-			}, false);
+			}, EGetObjectsFlags::None);
 						
 			Actor->SetPackageExternal(true);
 
@@ -1237,7 +1237,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 					FExternalPackageHelper::SetPackagingMode(Object, PersistentLevel, true);
 				}
 				return true;
-			}, /*bIncludeNestedObjects*/ true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 		}
 	}
 
@@ -1643,7 +1643,7 @@ void UWorld::FinishDestroy()
 		{
 			bool bContainsAnotherWorld = false;
 			TArray<UObject*> PotentialWorlds;
-			GetObjectsWithPackage(WorldPackage, PotentialWorlds, false);
+			GetObjectsWithPackage(WorldPackage, PotentialWorlds, EGetObjectsFlags::None);
 			for (UObject* PotentialWorld : PotentialWorlds)
 			{
 				UWorld* World = Cast<UWorld>(PotentialWorld);
@@ -2795,7 +2795,7 @@ void UWorld::MarkObjectsPendingKill()
 	{
 		Object->MarkAsGarbage();
 	};
-	ForEachObjectWithOuter(this, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	ForEachObjectWithOuter(this, MarkObjectPendingKill, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	MarkAsGarbage();
 	bMarkedObjectsPendingKill = true;
@@ -8099,7 +8099,7 @@ bool UWorld::SetNewWorldOrigin(FIntVector InNewOriginLocation)
 	// Apply offset to components with no actor (like UGameplayStatics::SpawnEmitterAtLocation) 
 	{
 		TArray <UObject*> WorldChildren; 
-		GetObjectsWithOuter(this, WorldChildren, false);
+		GetObjectsWithOuter(this, WorldChildren, EGetObjectsFlags::None);
 
 		for (UObject* ChildObject : WorldChildren)
 		{
@@ -8909,7 +8909,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 
 					// Process all subobjects, even unreferenced ones
 					ClearReferences(TheActor);
-					ForEachObjectWithOuter(TheActor, ClearReferences, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+					ForEachObjectWithOuter(TheActor, ClearReferences, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 				}
 			}
 
@@ -9362,7 +9362,7 @@ UWorld* UWorld::FindWorldInPackage(UPackage* Package)
 	{
 		Result = Cast<UWorld>(Object);
 		return !Result;
-	}, false);
+	}, EGetObjectsFlags::None);
 	return Result;
 }
 
@@ -9373,7 +9373,7 @@ bool UWorld::IsWorldOrWorldExternalPackage(UPackage* Package)
 	{
 		bResult = !!Cast<UWorld>(Object) || !!Object->GetTypedOuter<UWorld>();
 		return !bResult;
-	}, false);
+	}, EGetObjectsFlags::None);
 	return bResult;
 }
 
@@ -9381,7 +9381,7 @@ UWorld* UWorld::FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirec
 {
 	UWorld* RetVal = nullptr;
 	TArray<UObject*> PotentialRedirectors;
-	GetObjectsWithPackage(Package, PotentialRedirectors, false);
+	GetObjectsWithPackage(Package, PotentialRedirectors, EGetObjectsFlags::None);
 	for (auto ObjIt = PotentialRedirectors.CreateConstIterator(); ObjIt; ++ObjIt)
 	{
 		UObjectRedirector* Redirector = Cast<UObjectRedirector>(*ObjIt);

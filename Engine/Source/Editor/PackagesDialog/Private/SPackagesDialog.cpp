@@ -93,7 +93,7 @@ bool FPackageItem::HasMultipleAssets() const
 					}
 				}
 				return true;
-			}, false /*bIncludeNestedObjects*/);
+			}, EGetObjectsFlags::None);
 
 		return (NumAssets - NumDeleted) > 1;
 	}

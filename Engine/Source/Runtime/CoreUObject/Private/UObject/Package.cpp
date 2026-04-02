@@ -273,7 +273,7 @@ UObject* UPackage::FindAssetInPackage(EObjectFlags RequiredTopLevelFlags) const
 				}
 			}
 			return true;
-		}, false /*bIncludeNestedObjects*/);
+		}, EGetObjectsFlags::None);
 	return Asset;
 }
 
@@ -293,7 +293,7 @@ TArray<UPackage*> UPackage::GetExternalPackages() const
 					}
 				});
 			return true;
-		}, /*bIncludeNestedObjects*/false);	
+		}, EGetObjectsFlags::None);
 	return Result.Array();
 }
 

@@ -413,7 +413,7 @@ bool AAvaTransitionPreviewManager::ShouldResetTransactionBuffer(TConstArrayView<
 				}
 				return true;
 			}
-			, true);
+			, EGetObjectsFlags::IncludeNestedObjects);
 
 		if (bResetTransactionBuffer)
 		{

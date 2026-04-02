@@ -595,7 +595,7 @@ void FChooserTableEditor::PopChooserTableToEdit()
 void FChooserTableEditor::MakeChoosersMenuRecursive(UObject* Outer, FMenuBuilder& MenuBuilder, const FString& Indent = "") 
 {
 	TArray<UObject*> ChildObjects;
-	GetObjectsWithOuter(Outer, ChildObjects, false);
+	GetObjectsWithOuter(Outer, ChildObjects, EGetObjectsFlags::None);
 
 	FString SubIndent = Indent + "    ";
 	for (UObject* Object : ChildObjects)

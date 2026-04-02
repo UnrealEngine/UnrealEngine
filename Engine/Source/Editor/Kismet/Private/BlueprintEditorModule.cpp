@@ -94,8 +94,7 @@ void FixSubObjectReferencesPostUndoRedo(UObject* InObject)
 {
 	// Post undo/redo, these may have the correct Outer but are not referenced by the CDO's UProperties
 	TArray<UObject*> SubObjects;
-	constexpr bool bIncludeNestedSubObjects = false;
-	GetObjectsWithOuter(InObject, SubObjects, bIncludeNestedSubObjects);
+	GetObjectsWithOuter(InObject, SubObjects, EGetObjectsFlags::None);
 
 	// Post undo/redo, these may have the in-correct Outer but are incorrectly referenced by the CDO's UProperties
 	// @todo - The original use case (UE-18137) no longer seems to rely on this code path for fixup, can we remove it?

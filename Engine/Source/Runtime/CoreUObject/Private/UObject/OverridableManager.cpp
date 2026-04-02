@@ -47,8 +47,7 @@ void FOverridableManager::Disable(TNotNull<UObject*> Object, bool bPropagateToSu
 	if (bPropagateToSubObject)
 	{
 		TArray<UObject*> InstancedSubObjects;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(Object, InstancedSubObjects, bIncludeNestedObjects);
+		GetObjectsWithOuter(Object, InstancedSubObjects, EGetObjectsFlags::None);
 		for (UObject* InstancedSubObject : InstancedSubObjects)
 		{
 			checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
@@ -428,8 +427,7 @@ void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(TNotNull<
 	// the object class setup correctly when this is called from PostInit.
 	// @todo: need to figure out why this is a problem. Maybe we should not even this method during PostInit.
 	TArray<UObject*> InstancedSubObjects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(Object, InstancedSubObjects, bIncludeNestedObjects);
+	GetObjectsWithOuter(Object, InstancedSubObjects, EGetObjectsFlags::None);
 	for (UObject* InstancedSubObject : InstancedSubObjects)
 	{
 		checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));

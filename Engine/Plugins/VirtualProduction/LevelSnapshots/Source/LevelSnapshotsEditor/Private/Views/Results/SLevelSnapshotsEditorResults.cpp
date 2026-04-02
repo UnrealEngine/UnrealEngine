@@ -649,7 +649,7 @@ void SLevelSnapshotsEditorResults::BuildSelectionSetFromSelectedPropertiesInEach
 					}
 
 					TArray<UObject*> Subobjects;
-					GetObjectsWithOuter(WorldActor, Subobjects, true);
+					GetObjectsWithOuter(WorldActor, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
 
 					for (UObject* Subobject : Subobjects)
 					{

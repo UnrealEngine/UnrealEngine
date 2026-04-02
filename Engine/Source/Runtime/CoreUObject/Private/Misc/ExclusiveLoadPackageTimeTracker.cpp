@@ -72,7 +72,7 @@ void FExclusiveLoadPackageTimeTracker::InternalPopLoadPackage(UPackage* LoadedPa
 				return false;
 			}
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 	}
 
 	FScopeLock Lock(&TimesCritical);

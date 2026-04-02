@@ -307,7 +307,7 @@ protected:
 			ForEachObjectWithOuter(InObject, [&PurgingReferenceCollector](UObject* InInnerObject)
 			{
 				PurgingReferenceCollector.AddObjectToPurge(InInnerObject);
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 
 			// Run the purge for each Editor Utility instance
 			FReferenceCollectorArchive& PurgingReferenceCollectorArchive = PurgingReferenceCollector.GetVerySlowReferenceCollectorArchive();

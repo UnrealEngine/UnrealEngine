@@ -57,7 +57,7 @@ namespace FLevelInstanceLevelStreamingUtils
 				Obj->SetFlags(RF_Transient);
 				Obj->ClearFlags(RF_Transactional);
 				return true;
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 }
 
@@ -251,7 +251,7 @@ void ULevelStreamingLevelInstance::InitializeActors(const TArray<AActor*>& InAct
 								{
 									ResetLoaders(InObject->GetExternalPackage());
 								}
-							}, /*bIncludeNestedObjects*/ true);
+							}, EGetObjectsFlags::IncludeNestedObjects);
 						}
 					}
 
@@ -330,7 +330,7 @@ void ULevelStreamingLevelInstance::ResetLevelInstanceLoaders()
 			{
 				PackagesToReset.Add(InObject->GetExternalPackage());
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 		ResetLoaders(PackagesToReset);
 
 		FName PackageName = OuterWorld->GetPackage()->GetLoadedPath().GetPackageFName();
@@ -467,7 +467,7 @@ void ULevelStreamingLevelInstance::OnCurrentStateChanged(ELevelStreamingState In
 			{
 				FLevelInstanceLevelStreamingUtils::MarkObjectsInPackageAsTransientAndNonTransactional(InObject->GetPackage());
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		// Initialize Deferred (Async Actors)s
 		check(Level->bAlreadyMovedActors);
@@ -515,7 +515,7 @@ void ULevelStreamingLevelInstance::UnloadInstance(ULevelStreamingLevelInstance* 
 				return false;
 			}
 			return true;
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		LevelStreaming->GetWorld()->GetSubsystem<ULevelInstanceSubsystem>()->RemoveLevelsFromWorld({ LevelStreaming->GetLoadedLevel() }, bResetTrans);
 	}

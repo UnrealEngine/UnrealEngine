@@ -599,7 +599,7 @@ void GatherOutputStats(AWorldPartitionHLOD* InHLODActor)
 			Textures.Add(Texture);
 		}
 		return true;
-	}, false);
+	}, EGetObjectsFlags::None);
 
 	// Process static meshes
 	int64 MeshResourceSize = 0;
@@ -913,7 +913,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 				{
 					ObjectsToRename.Add(Obj);
 				}
-			}, false);
+			}, EGetObjectsFlags::None);
 
 			for (UObject* Obj : ObjectsToRename)
 			{

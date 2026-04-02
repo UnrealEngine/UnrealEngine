@@ -718,8 +718,7 @@ FString UsdUtils::GetPrimPathForObject(
 		else
 		{
 			TArray<UObject*> SiblingActors;
-			bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(OwnerOuter, SiblingActors, bIncludeNestedObjects);
+			GetObjectsWithOuter(OwnerOuter, SiblingActors, EGetObjectsFlags::None);
 
 			TSet<FString> SeenLabels;
 			SeenLabels.Reserve(SiblingActors.Num());

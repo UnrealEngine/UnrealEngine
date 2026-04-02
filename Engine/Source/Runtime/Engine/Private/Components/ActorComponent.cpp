@@ -961,7 +961,7 @@ void UActorComponent::PostRename(UObject* OldOuter, const FName OldName)
 #endif
 
 			TArray<UObject*> Children;
-			GetObjectsWithOuter(this, Children, /*bIncludeNestedObjects=*/false);
+			GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 			for (int32 Index = 0; Index < Children.Num(); ++Index)
 			{
@@ -982,7 +982,7 @@ void UActorComponent::PostRename(UObject* OldOuter, const FName OldName)
 							OwnerPrivate->AddOwnedComponent(ChildComponent);
 						}
 					}
-					GetObjectsWithOuter(Child, Children, /*bIncludeNestedObjects=*/false);
+					GetObjectsWithOuter(Child, Children, EGetObjectsFlags::None);
 				}
 			}
 		}
@@ -1391,7 +1391,7 @@ void UActorComponent::PostEditUndo()
 		}
 
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, /*bIncludeNestedObjects=*/false);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 		for (int32 Index = 0; Index < Children.Num(); ++Index)
 		{
@@ -1412,7 +1412,7 @@ void UActorComponent::PostEditUndo()
 						OwnerPrivate->AddOwnedComponent(ChildComponent);
 					}
 				}
-				GetObjectsWithOuter(Child, Children, /*bIncludeNestedObjects=*/false);
+				GetObjectsWithOuter(Child, Children, EGetObjectsFlags::None);
 			}
 		}
 
@@ -2055,7 +2055,7 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 	if (IsCreatedByConstructionScript())
 	{
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		for (UObject* Child : Children)
 		{

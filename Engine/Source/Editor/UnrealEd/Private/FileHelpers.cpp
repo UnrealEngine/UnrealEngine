@@ -3581,7 +3581,7 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveContentPackagesEx
 		{
 			bool bSkipPackage = false;
 			TArray<UObject*> ObjectsInPackage;
-			GetObjectsWithPackage(CurPackage, ObjectsInPackage, false);
+			GetObjectsWithPackage(CurPackage, ObjectsInPackage, EGetObjectsFlags::None);
 			for (auto ObjIt = ObjectsInPackage.CreateConstIterator(); ObjIt; ++ObjIt)
 			{
 				// Also, make sure this is not a map package

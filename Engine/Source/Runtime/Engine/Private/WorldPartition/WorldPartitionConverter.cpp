@@ -140,7 +140,7 @@ bool FWorldPartitionConverter::Convert()
 					ObjectsToRename.Add(Object);
 				}
 				return true;
-			}, /*bIncludeNestedObjects*/false);
+			}, EGetObjectsFlags::None);
 
 			for (UObject* ObjectToRename : ObjectsToRename)
 			{
@@ -341,7 +341,7 @@ void FWorldPartitionConverter::FixupSoftObjectPaths(UPackage* OuterPackage)
 			Object->Serialize(FixupSerializer);
 		}
 		return true;
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 #endif

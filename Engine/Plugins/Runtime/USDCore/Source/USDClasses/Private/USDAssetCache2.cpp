@@ -267,7 +267,7 @@ namespace UE::AssetCache::Private
 
 		// Collect sub-objects depending on input object including nested objects
 		TArray<UObject*> SubObjectsArray;
-		GetObjectsWithOuter(Object, SubObjectsArray, /*bIncludeNestedObjects = */ true);
+		GetObjectsWithOuter(Object, SubObjectsArray, EGetObjectsFlags::IncludeNestedObjects);
 		TSet<UObject*> AllowedSubObjectsSet(SubObjectsArray);
 
 		// Keep track of which subobjects are actually referenced by our UObject tree.
@@ -417,7 +417,7 @@ namespace UE::AssetCache::Private
 		auto RemoveDefaultDependencies = [](UObject* InObject)
 		{
 			TArray<UObject*> ObjectsWithOuter;
-			GetObjectsWithOuter(InObject, ObjectsWithOuter, /*bIncludeNestedObjects = */ true);
+			GetObjectsWithOuter(InObject, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects);
 
 			for (UObject* ObjectWithOuter : ObjectsWithOuter)
 			{

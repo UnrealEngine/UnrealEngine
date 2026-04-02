@@ -213,7 +213,7 @@ void UObject::GetDefaultSubobjects(TArray<UObject*>& OutDefaultSubobjects)
 		{
 			OutDefaultSubobjects.Add(Object);
 		}
-	}, false);
+	}, EGetObjectsFlags::None);
 }
 
 UObject* UObject::GetDefaultSubobjectByName(FName ToFind)
@@ -2127,7 +2127,7 @@ void UObject::BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject
 	ForEachObjectWithOuter(this, [&](UObject* InSubObject)
 	{
 		ObjectsToProcess.Add(InSubObject);
-	}, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	for (UObject* SubObject : ObjectsToProcess)
 	{
@@ -2737,7 +2737,7 @@ void UObject::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(MemoryCount.GetMax());
 
 		TArray<UObject*> SubObjects;
-		GetObjectsWithOuter(this, SubObjects, false);
+		GetObjectsWithOuter(this, SubObjects, EGetObjectsFlags::None);
 
 		for (UObject* SubObject : SubObjects)
 		{

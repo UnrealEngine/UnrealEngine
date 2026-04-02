@@ -974,7 +974,7 @@ void FWidgetBlueprintCompilerContext::ClearGeneratedClassWidgetTree(UWidgetBluep
 			TArray<UObject*> Children;
 			ForEachObjectWithOuter(OldArchetype, [&Children](UObject* Child) {
 				Children.Add(Child);
-				}, false);
+				}, EGetObjectsFlags::None);
 
 			for (UObject* Child : Children)
 			{

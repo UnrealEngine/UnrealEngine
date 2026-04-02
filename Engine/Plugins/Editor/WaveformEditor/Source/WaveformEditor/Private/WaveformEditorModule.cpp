@@ -119,8 +119,7 @@ void FWaveformEditorModule::StartupModule()
 						}
 
 						TArray<UObject*> ObjectsInPackage;
-						constexpr bool bIncludeNestedObjects = true;
-						GetObjectsWithOuter(ReloadedPackage, ObjectsInPackage, bIncludeNestedObjects);
+						GetObjectsWithOuter(ReloadedPackage, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects);
 
 						for (UObject* Object : ObjectsInPackage)
 						{

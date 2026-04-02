@@ -728,7 +728,7 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 								}
 								DependantObjects.Add(Object);
 								return true;
-							}, true);
+							}, EGetObjectsFlags::IncludeNestedObjects);
 
 						for (UObject* Object : DependantObjects)
 						{

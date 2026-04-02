@@ -682,7 +682,7 @@ void FSubsystemModuleWatcher::AddClassesForModule(const FName& InModuleName)
 
 	TArray<UClass*> SubsystemClasses;
 	TArray<UObject*> PackageObjects;
-	GetObjectsWithPackage(ClassPackage, PackageObjects, false);
+	GetObjectsWithPackage(ClassPackage, PackageObjects, EGetObjectsFlags::None);
 	for (UObject* Object : PackageObjects)
 	{
 		UClass* const CurrentClass = Cast<UClass>(Object);

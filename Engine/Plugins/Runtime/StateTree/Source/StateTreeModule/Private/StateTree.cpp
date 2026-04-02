@@ -385,14 +385,13 @@ void UStateTree::ResetCompiled()
 	// Remove objects created from last compilation.
 	{
 		TArray<UObject*, TInlineAllocator<32>> Children;
-		const bool bIncludeNestedObjects = false;
 		ForEachObjectWithOuter(this, [&Children, EditorData = EditorData.Get()](UObject* Child)
 			{
 				if (Child != EditorData)
 				{
 					Children.Add(Child);
 				}
-			}, bIncludeNestedObjects);
+			}, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{

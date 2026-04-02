@@ -737,7 +737,7 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 		{
 			RootedObjects.Emplace(Object);
 			return true;
-		}, false, RF_Standalone, EInternalObjectFlags::RootSet);
+		}, EGetObjectsFlags::None, RF_Standalone, EInternalObjectFlags::RootSet);
 	}
 
 	// Reset loaders of assets used in level instances to allow referencing packages to be saved

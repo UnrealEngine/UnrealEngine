@@ -57,7 +57,7 @@ bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevel
 
 	// Gather sub objects
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(InActor, Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(InActor, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 
 	Objects.Add(InActor);
 

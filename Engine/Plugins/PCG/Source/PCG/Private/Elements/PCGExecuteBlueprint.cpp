@@ -585,7 +585,7 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 				if (Output.Data->HasAnyInternalFlags(EInternalObjectFlags::Async) && !Context->ContainsAsyncObject(Output.Data) && !InputObjects.Contains(Output.Data))
 				{
 					Output.Data->ClearInternalFlags(EInternalObjectFlags::Async);
-					ForEachObjectWithOuter(Output.Data, [](UObject* SubObject) { SubObject->ClearInternalFlags(EInternalObjectFlags::Async); }, true);
+					ForEachObjectWithOuter(Output.Data, [](UObject* SubObject) { SubObject->ClearInternalFlags(EInternalObjectFlags::Async); }, EGetObjectsFlags::IncludeNestedObjects);
 				}
 
 				auto ReOuterToTransientPackageIfCreatedFromThis = [Context](UObject* InObject)

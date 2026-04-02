@@ -195,11 +195,10 @@ void UHLODEngineSubsystem::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext
 					{
 						LODActor->ClearFlags(TransientFlags);
 
-						const bool bIncludeNestedObjects = true;
 						ForEachObjectWithOuter(LODActor, [TransientFlags](UObject* Subobject)
 						{
 							Subobject->ClearFlags(TransientFlags);
-						}, bIncludeNestedObjects);
+						}, EGetObjectsFlags::IncludeNestedObjects);
 					}
 				}
 			}

@@ -398,8 +398,6 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 		{
 			if (!bIsInGameThread && InObject)
 			{
-				constexpr bool bIncludeNestedObjects = true;
-
 				// OK to clear the async flags for the objects immediately because they have already been assigned directly to a UPROPERTY.
 				InObject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
@@ -417,7 +415,7 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 					{
 						InSubobject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 					}
-					, bIncludeNestedObjects);
+					, EGetObjectsFlags::IncludeNestedObjects);
 			}
 		};
 

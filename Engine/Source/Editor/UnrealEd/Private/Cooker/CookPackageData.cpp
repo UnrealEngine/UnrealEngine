@@ -1355,7 +1355,7 @@ void FPackageData::CreateObjectCache(TArray<FCachedObjectInOuter>& OutBuffer, UP
 	TArray<UObject*> ObjectsInOuter;
 	// Ignore garbage objects; they will not be serialized out so we don't need to call
 	// BeginCacheForCookedPlatformData on them
-	GetObjectsWithOuter(InPackage, ObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
+	GetObjectsWithOuter(InPackage, ObjectsInOuter, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
 		EInternalObjectFlags::Garbage);
 	OutBuffer.Reset(ObjectsInOuter.Num());
 	for (UObject* Object : ObjectsInOuter)
@@ -1422,7 +1422,7 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 		}
 	}
 	TArray<UObject*> CurrentObjects;
-	GetObjectsWithOuter(Package.Get(), CurrentObjects, true /* bIncludeNestedObjects */, RF_NoFlags, 
+	GetObjectsWithOuter(Package.Get(), CurrentObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
 		EInternalObjectFlags::Garbage);
 
 	// We add any new objects but do not remove any objects moved out of the package, and do not remove any objects

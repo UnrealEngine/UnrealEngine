@@ -245,7 +245,7 @@ void FChooserTableViewModel::QueueRefreshAll()
 bool FChooserTableViewModel::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
 {
 	TArray<UObject*> ContainedObjects;
-	GetObjectsWithOuter(GetRootChooser()->GetPackage(), ContainedObjects, true);
+	GetObjectsWithOuter(GetRootChooser()->GetPackage(), ContainedObjects, EGetObjectsFlags::IncludeNestedObjects);
 	
 	for(const TPair<UObject*, FTransactionObjectEvent>&  Entry : TransactionObjectContexts)
 	{

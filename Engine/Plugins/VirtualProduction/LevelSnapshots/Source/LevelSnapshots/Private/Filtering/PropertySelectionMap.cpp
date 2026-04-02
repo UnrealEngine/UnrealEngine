@@ -211,7 +211,7 @@ TArray<UObject*> FPropertySelectionMap::GetDirectSubobjectsWithProperties(UObjec
 	SCOPED_SNAPSHOT_CORE_TRACE(GetDirectSubobjectsWithProperties);
 	
 	TArray<UObject*> Subobjects;
-	GetObjectsWithOuter(Root, Subobjects, true);
+	GetObjectsWithOuter(Root, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
 
 	for (int32 i = Subobjects.Num() - 1; i > 0; --i)
 	{

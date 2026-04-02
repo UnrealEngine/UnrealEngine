@@ -174,7 +174,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 						Object->SetFlags(RF_Standalone);
 					}
 					return true;
-				}, true, RF_NoFlags, EInternalObjectFlags::Unreachable);
+				}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Unreachable);
 			}
 		}
 	}
@@ -489,7 +489,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				TArray<UObject*> ObjectsInPackage;
 
 				// Can't use ForEachObjectWithPackage here as closing the editor may modify UObject hash tables (known case: renaming objects)
-				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, false);
+				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, EGetObjectsFlags::None);
 				// Close any open asset editors.
 				for (UObject* Obj : ObjectsInPackage)
 				{
@@ -506,7 +506,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					bScriptPackageWasUnloaded = true;
 				}
 
-				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 				// Notify any Blueprints and other systems that are about to be unloaded, also destroy any leftover worlds.
 				FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsInPackage);
 				for (UObject* Obj : ObjectsInPackage)
@@ -1056,7 +1056,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 			// Notify any Blueprints that are about to be unloaded, and destroy any leftover worlds.
 			TArray<UObject*> Objects;
-			GetObjectsWithPackage(InPackageReloadedEvent->GetOldPackage(), Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+			GetObjectsWithPackage(InPackageReloadedEvent->GetOldPackage(), Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 			for (UObject* InObject : Objects)
 			{
 				if (UBlueprint* BP = Cast<UBlueprint>(InObject))

@@ -312,7 +312,7 @@ bool FBlueprintSupport::IsInBlueprintPackage(UObject* LoadedObj)
 			}
 
 			return true;
-		}, /*bIncludeNestedObjects =*/false);
+		}, EGetObjectsFlags::None);
 		
 	}
 	return bHasBlueprintClass;

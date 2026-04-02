@@ -1429,8 +1429,7 @@ UObject* FAvaSequencer::FindObjectToPossess(UObject* InParentObject, const FMovi
 	// If nothing was found via StaticFindObject, there is the possibility this is a nested subobject that just happens
 	// to be under the Parent Object (e.g. an Actor) to avoid nesting in outliner or limitations of how the sequence resolves bindings
 	TArray<UObject*> Objects;
-	constexpr bool bIncludeNestedObjects = true;
-	GetObjectsWithOuter(InParentObject, Objects, bIncludeNestedObjects);
+	GetObjectsWithOuter(InParentObject, Objects, EGetObjectsFlags::IncludeNestedObjects);
 
 	for (UObject* Object : Objects)
 	{

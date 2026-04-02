@@ -238,7 +238,7 @@ namespace UE::CoreUObject::Private
 
 				// To improve the reporting for stale references we clear out the RF_Standalone flag on
 				// every object in the packages we will check. The flags will be restored after the Find.
-				GetObjectsWithPackage(Package, ObjectsInPackage, false);
+				GetObjectsWithPackage(Package, ObjectsInPackage, EGetObjectsFlags::None);
 
 				for (UObject* Object : ObjectsInPackage)
 				{
@@ -276,7 +276,7 @@ namespace UE::CoreUObject::Private
 				{
 					Object->MarkAsGarbage();
 					return true;
-				}, false);
+				}, EGetObjectsFlags::None);
 
 			Package->MarkAsGarbage();
 

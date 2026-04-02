@@ -425,7 +425,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	// If a controller is found where the outer is this hierarchy, make sure it is configured correctly
 	{
 		TArray<UObject*> ChildObjects;
-		GetObjectsWithOuter(this, ChildObjects, false);
+		GetObjectsWithOuter(this, ChildObjects, EGetObjectsFlags::None);
 		ChildObjects = ChildObjects.FilterByPredicate([](UObject* Object)
 			{ return Object->IsA<URigHierarchyController>();});
 		if (!ChildObjects.IsEmpty())

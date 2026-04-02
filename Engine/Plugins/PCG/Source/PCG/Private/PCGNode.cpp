@@ -220,7 +220,7 @@ void UPCGNode::RebuildAfterPaste()
 	// leaving this DefaultNodeSettings outered to the new node but unused. Here we make sure to find the orphaned UPCGSettingsInterface objects under the node and
 	// if they aren't the one that we are actually using (SettingsInterface member) then we just discard them
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(this, Objects, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(this, Objects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	for (UObject* Object : Objects)
 	{

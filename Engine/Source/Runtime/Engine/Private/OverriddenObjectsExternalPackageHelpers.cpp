@@ -299,7 +299,7 @@ void FExternalObjectsOverrideHelper::Flush()
 							ExternalAsset.AssetObject = InPackageObject;
 						}
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 			}
 		}
 	}

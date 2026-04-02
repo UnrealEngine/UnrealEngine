@@ -273,7 +273,7 @@ namespace DataprepSnapshotUtil
 
 		// Collect sub-objects depending on input object including nested objects
 		TArray< UObject* > SubObjectsArray;
-		GetObjectsWithOuter( Object, SubObjectsArray, /*bIncludeNestedObjects = */ true );
+		GetObjectsWithOuter( Object, SubObjectsArray, EGetObjectsFlags::IncludeNestedObjects);
 
 		// Sort array of sub-objects based on their inter-dependency
 		{
@@ -388,7 +388,7 @@ namespace DataprepSnapshotUtil
 		auto RemoveDefaultDependencies = [&ObjectsToDelete, bIsStaticMesh](UObject* InObject)
 		{
 			TArray< UObject* > ObjectsWithOuter;
-			GetObjectsWithOuter( InObject, ObjectsWithOuter, /*bIncludeNestedObjects = */ true );
+			GetObjectsWithOuter( InObject, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects);
 
 			for(UObject* ObjectWithOuter : ObjectsWithOuter)
 			{

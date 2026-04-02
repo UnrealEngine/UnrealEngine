@@ -96,7 +96,7 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 			if (bShouldSearchChildren)
 			{
 				TArray<UObject*> Children;
-				GetObjectsWithOuter(OldObject, Children, true);
+				GetObjectsWithOuter(OldObject, Children, EGetObjectsFlags::IncludeNestedObjects);
 
 				for ( auto ChildIt = Children.CreateConstIterator(); ChildIt; ++ChildIt )
 				{

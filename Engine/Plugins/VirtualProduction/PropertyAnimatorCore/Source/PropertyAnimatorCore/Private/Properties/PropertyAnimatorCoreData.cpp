@@ -138,7 +138,7 @@ FPropertyAnimatorCoreData::FPropertyAnimatorCoreData(AActor* InActor, const FStr
 			Outers[Index].Split(TEXT(":"), &OuterClass, &OuterName);
 
 			TArray<UObject*> OwnedObjects;
-			GetObjectsWithOuter(FoundObject, OwnedObjects, /** IncludeNested */false);
+			GetObjectsWithOuter(FoundObject, OwnedObjects, EGetObjectsFlags::None);
 
 			bool bFound = false;
 

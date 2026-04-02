@@ -1086,7 +1086,7 @@ ULevel* UDatasmithConsumer::FindOrAddLevel(const FString& InLevelName)
 					return false;
 				}
 				return true;
-			}, false);
+			}, EGetObjectsFlags::None);
 
 			ensure(World);
 		

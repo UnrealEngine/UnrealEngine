@@ -231,7 +231,7 @@ uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UNi
 	}
 
 	TArray<UObject*> SubObjects;
-	GetObjectsWithOuter(Object, SubObjects, false);
+	GetObjectsWithOuter(Object, SubObjects, EGetObjectsFlags::None);
 	if (SubObjects.Num() > 0)
 	{
 	#if WITH_EDITORONLY_DATA

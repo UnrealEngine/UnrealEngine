@@ -264,7 +264,7 @@ namespace PV::Export::Internal
 		
 		const FString ObjectName = FPackageName::GetShortName(Package->GetName());
 		TArray<UObject*> PackageObjects;
-		GetObjectsWithPackage(Package, PackageObjects, false);
+		GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::None);
 		PackageObjects = PackageObjects.FilterByPredicate(
 			[&](UObject* Object)
 			{

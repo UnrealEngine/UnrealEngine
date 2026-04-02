@@ -2344,7 +2344,7 @@ void FBlueprintCompilationManagerImpl::GatherArchetypesRequiringPostload(TConstA
 			GetObjectsWithOuter(
 				ArchetypeObjects[I], 
 				ArchetypeObjects, 
-				true, 
+				EGetObjectsFlags::IncludeNestedObjects,
 				RF_NewerVersionExists|RF_Transient, 
 				EInternalObjectFlags::Garbage);
 		}
@@ -2588,7 +2588,7 @@ void FBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObject* 
 		{
 			OldSubobjects.Add(Object);
 		}
-	}, /*bIncludeNestedObjects*/ false, /*ExclusionFlags*/ RF_MirroredGarbage);
+	}, EGetObjectsFlags::None, /*ExclusionFlags*/ RF_MirroredGarbage);
 
 	for(UObject* OldSubobject : OldSubobjects)
 	{
@@ -3158,7 +3158,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		auto GetArchetypeSubObjestDependencies = [&OldArchetypeObjectsSet, &Dependencies](UObject* OldArchetype, auto& Recurse) -> void
 		{
 			TArray<UObject*> OldArchetypeContainedObjects;
-			GetObjectsWithOuter(OldArchetype, OldArchetypeContainedObjects, /*bIncludeNestedObjects*/false);
+			GetObjectsWithOuter(OldArchetype, OldArchetypeContainedObjects, EGetObjectsFlags::None);
 			for (UObject* OldArchetypeSubObject : OldArchetypeContainedObjects)
 			{
 				if (OldArchetypeObjectsSet.Find(OldArchetypeSubObject))

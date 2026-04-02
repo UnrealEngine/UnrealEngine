@@ -765,7 +765,7 @@ void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject
 	if (!bHideNewObject)
 	{
 		TArray<UObject*> NewChildren;
-		GetObjectsWithOuter(NewObject, NewChildren, false /* bIncludeNestedObjects */);
+		GetObjectsWithOuter(NewObject, NewChildren, EGetObjectsFlags::None);
 		NewChildMap.Reserve(NewChildren.Num());
 		for (UObject* NewChild : NewChildren)
 		{
@@ -6289,7 +6289,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				PreloadSubobjects(PreloadClass->GetSuperClass());
 				SubObjects.Reset();
 
-				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, /*bIncludeNestedObjects=*/ false, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SubObjects)
 				{

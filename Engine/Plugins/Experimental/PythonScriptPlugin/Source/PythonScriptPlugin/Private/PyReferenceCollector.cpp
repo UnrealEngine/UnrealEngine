@@ -76,7 +76,7 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 			ForEachObjectWithOuter(Object, [&PurgingReferenceCollector](UObject* InnerObject)
 			{
 				PurgingReferenceCollector.AddObjectToPurge(InnerObject);
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 		}
 	}
 

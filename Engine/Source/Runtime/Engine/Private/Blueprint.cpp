@@ -309,7 +309,7 @@ void UBlueprintCore::Serialize(FArchive& Ar)
 			// If we serialized in a skeleton class, make sure it and all its children are updated to be transient
 			SkeletonGeneratedClass->SetFlags(RF_Transient);
 			TArray<UObject*> SubObjs;
-			GetObjectsWithOuter(SkeletonGeneratedClass, SubObjs, true);
+			GetObjectsWithOuter(SkeletonGeneratedClass, SubObjs, EGetObjectsFlags::IncludeNestedObjects);
 			for(auto SubObjIt = SubObjs.CreateIterator(); SubObjIt; ++SubObjIt)
 			{
 				(*SubObjIt)->SetFlags(RF_Transient);
@@ -937,8 +937,7 @@ void UBlueprint::ForceLoadGraph(UObject* Object)
 				// make sure this objects loaded inner objects are also loaded - this specifically handles 
 				// natively created objects like BodySetup that are not reachable by FReferenceFinder:
 				TArray<UObject*> SubObjs;
-				const bool bIncludeNested = true;
-				GetObjectsWithOuter(ReachableObject, SubObjs, bIncludeNested, RF_Transient, EInternalObjectFlags::Garbage);
+				GetObjectsWithOuter(ReachableObject, SubObjs, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 				for(UObject* SubObj : SubObjs)
 				{
 					if(SubObj->HasAnyFlags(RF_WasLoaded) && !SubObj->HasAnyFlags(RF_LoadCompleted))

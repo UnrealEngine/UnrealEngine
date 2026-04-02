@@ -223,7 +223,7 @@ void UChildActorComponent::PostEditImport()
 	if (IsTemplate())
 	{
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, false);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{

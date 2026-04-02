@@ -121,11 +121,17 @@ COREUOBJECT_API UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, 
  *
  * @param	Outer						Outer to search for
  * @param	Results						Returned results
- * @param	bIncludeNestedObjects		If true, then things whose outers directly or indirectly have Outer as an outer are included, these are the nested objects.
+ * @param	Flags						Additional flags, see EGetObjectsFlags
  * @param	ExclusionFlags				Specifies flags to use as a filter for which objects to return
  * @param	ExclusiveInternalFlags	Specifies internal flags to use as a filter for which objects to return
  */
-COREUOBJECT_API void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Results, bool bIncludeNestedObjects = true, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject*>& Results, EGetObjectsFlags Flags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+
+UE_INCLUDENESTEDOBJECTS_BOOL_DEPRECATED("GetObjectsWithOuter")
+UE_NODEBUG UE_FORCEINLINE_HINT void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject*>& Results, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+{
+	GetObjectsWithOuter(Outer, Results, bIncludeNestedObjects ? EGetObjectsFlags::IncludeNestedObjects : EGetObjectsFlags::None, ExclusionFlags, ExclusionInternalFlags);
+}
 
 /**
  * Performs an operation on objects with a given outer, with the possibility to break iteration
@@ -133,11 +139,17 @@ COREUOBJECT_API void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<
  *
  * @param	Outer						Outer to search for
  * @param	Operation					Function to be called for each object, returning if we want to continue iteration or not
- * @param	bIncludeNestedObjects		If true, then things whose outers directly or indirectly have Outer as an outer are included, these are the nested objects.
+ * @param	Flags						Additional flags, see EGetObjectsFlags
  * @param	ExclusionFlags				Specifies flags to use as a filter for which objects to return
  * @param	ExclusiveInternalFlags	Specifies internal flags to use as a filter for which objects to return
  */
-COREUOBJECT_API void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects = true, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+
+UE_INCLUDENESTEDOBJECTS_BOOL_DEPRECATED("ForEachObjectWithOuterBreakable")
+UE_NODEBUG UE_FORCEINLINE_HINT void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+{
+	ForEachObjectWithOuterBreakable(Outer, Operation, bIncludeNestedObjects ? EGetObjectsFlags::IncludeNestedObjects : EGetObjectsFlags::None, ExclusionFlags, ExclusionInternalFlags);
+}
 
 /**
  * Performs an operation on all objects with a given outer
@@ -145,13 +157,19 @@ COREUOBJECT_API void ForEachObjectWithOuterBreakable(const class UObjectBase* Ou
  *
  * @param	Outer						Outer to search for
  * @param	Operation					Function to be called for each object
- * @param	bIncludeNestedObjects		If true, then things whose outers directly or indirectly have Outer as an outer are included, these are the nested objects.
+ * @param	Flags						Additional flags, see EGetObjectsFlags
  * @param	ExclusionFlags				Specifies flags to use as a filter for which objects to return
  * @param	ExclusiveInternalFlags	Specifies internal flags to use as a filter for which objects to return
  */
-inline void ForEachObjectWithOuter(const class UObjectBase* Outer, TFunctionRef<void(UObject*)> Operation, bool bIncludeNestedObjects = true, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+inline void ForEachObjectWithOuter(const class UObjectBase* Outer, TFunctionRef<void(UObject*)> Operation, EGetObjectsFlags Flags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
 {
-	ForEachObjectWithOuterBreakable(Outer, [Operation](UObject* Object) { Operation(Object); return true; }, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+	ForEachObjectWithOuterBreakable(Outer, [Operation](UObject* Object) { Operation(Object); return true; }, Flags, ExclusionFlags, ExclusionInternalFlags);
+}
+
+UE_INCLUDENESTEDOBJECTS_BOOL_DEPRECATED("ForEachObjectWithOuter")
+inline void ForEachObjectWithOuter(const class UObjectBase* Outer, TFunctionRef<void(UObject*)> Operation, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+{
+	ForEachObjectWithOuterBreakable(Outer, [Operation](UObject* Object) { Operation(Object); return true; }, bIncludeNestedObjects ? EGetObjectsFlags::IncludeNestedObjects : EGetObjectsFlags::None, ExclusionFlags, ExclusionInternalFlags);
 }
 
 /**
@@ -168,11 +186,17 @@ COREUOBJECT_API class UObjectBase* FindObjectWithOuter(const class UObjectBase* 
  *
  * @param	Package						Package to search into
  * @param	Results						Array to put the results
- * @param	bIncludeNestedObjects		If true, then things whose outers directly or indirectly have Outer as an outer are included, these are the nested objects.
+ * @param	Flags						Additional flags, see EGetObjectsFlags
  * @param	ExclusionFlags				Specifies flags to use as a filter for which objects to return
  * @param	ExclusiveInternalFlags		Specifies internal flags to use as a filter for which objects to return
  */
-COREUOBJECT_API void GetObjectsWithPackage(const class UPackage* Outer, TArray<UObject *>& Results, bool bIncludeNestedObjects = true, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API void GetObjectsWithPackage(const class UPackage* Outer, TArray<UObject*>& Results, EGetObjectsFlags Flags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+
+UE_INCLUDENESTEDOBJECTS_BOOL_DEPRECATED("GetObjectsWithPackage")
+UE_NODEBUG UE_FORCEINLINE_HINT void GetObjectsWithPackage(const class UPackage* Outer, TArray<UObject*>& Results, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+{
+	GetObjectsWithPackage(Outer, Results, bIncludeNestedObjects ? EGetObjectsFlags::IncludeNestedObjects : EGetObjectsFlags::None, ExclusionFlags, ExclusionInternalFlags);
+}
 
 /**
  * Performs an operation on all objects found within a given package
@@ -180,11 +204,17 @@ COREUOBJECT_API void GetObjectsWithPackage(const class UPackage* Outer, TArray<U
  *
  * @param	Package						Package to iterate into
  * @param	Operation					Function to be called for each object, return false to break out of the iteration
- * @param	bIncludeNestedObjects		If true, then things whose outers directly or indirectly have Outer as an outer are included, these are the nested objects.
+ * @param	Flags						Additional flags, see EGetObjectsFlags
  * @param	ExclusionFlags				Specifies flags to use as a filter for which objects to return
  * @param	ExclusiveInternalFlags		Specifies internal flags to use as a filter for which objects to return
  */
-COREUOBJECT_API void ForEachObjectWithPackage(const class UPackage* Outer, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects = true, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API void ForEachObjectWithPackage(const class UPackage* Outer, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None);
+
+UE_INCLUDENESTEDOBJECTS_BOOL_DEPRECATED("ForEachObjectWithPackage")
+UE_NODEBUG UE_FORCEINLINE_HINT void ForEachObjectWithPackage(const class UPackage* Outer, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags = RF_NoFlags, EInternalObjectFlags ExclusionInternalFlags = EInternalObjectFlags::None)
+{
+	ForEachObjectWithPackage(Outer, Operation, bIncludeNestedObjects ? EGetObjectsFlags::IncludeNestedObjects : EGetObjectsFlags::None, ExclusionFlags, ExclusionInternalFlags);
+}
 
 /**
  * Returns an array of objects of a specific class. Optionally, results can include objects of derived classes as well.

@@ -70,7 +70,7 @@ FString GetHumanFriendlyAssetName(const UPackage* Package)
 			}
 		}
 		return true;
-	}, /*bIncludeNestedObjects*/ false);
+	}, EGetObjectsFlags::None);
 
 	if (FoundAsset)
 	{

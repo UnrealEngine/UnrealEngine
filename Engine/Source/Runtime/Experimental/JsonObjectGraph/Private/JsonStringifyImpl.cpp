@@ -118,7 +118,7 @@ static void GatherExports(
 	{
 		// const hacks and GetObjects expressiveness junk
 		TArray<UObject*> DisallowedSubObjects;
-		GetObjectsWithOuter(Obj, DisallowedSubObjects, true, RF_Transient);
+		GetObjectsWithOuter(Obj, DisallowedSubObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
 		for (UObject* DisallowedObj : DisallowedSubObjects)
 		{
 			DisallowSet.Add(DisallowedObj);
@@ -149,7 +149,7 @@ static void GatherExports(
 			// add all immediate roots of a package, if filter 'editor only' objects
 			// exclude any object that are of an editor only native type:
 			TArray<UObject*> PackageInners;
-			GetObjectsWithOuter(Iter, PackageInners, false, RF_Transient);
+			GetObjectsWithOuter(Iter, PackageInners, EGetObjectsFlags::None, RF_Transient);
 			if (bFilterEditorOnly)
 			{
 				FilterEditorOnlyObjects(PackageInners);
@@ -213,7 +213,7 @@ static void GatherExports(
 	for(const UObject* Root : OutRoots)
 	{
 		TArray<UObject*> ObjectInners;
-		GetObjectsWithOuter(Root, ObjectInners, true, RF_Transient);
+		GetObjectsWithOuter(Root, ObjectInners, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
 		OutExports.Append(ObjectInners);
 	}
 #endif

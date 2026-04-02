@@ -2591,7 +2591,7 @@ void RecycleUniqueObjectSuffixAnnotation(UObject* Parent, UClass* ForClass)
 					MaxIndex = Index;
 				}
 			}
-		}, false);
+		}, EGetObjectsFlags::None);
 
 	UpdateSuffixForNextNewObject(Parent, ForClass, [MaxIndex](int32& Index)
 		{

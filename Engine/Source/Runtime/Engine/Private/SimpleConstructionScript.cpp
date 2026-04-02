@@ -36,10 +36,10 @@ namespace UE::Private
 
 		TArray<UObject*> SubObjects;
 		GetObjectsWithOuter(
-			Template, 
-			SubObjects, 
-			/*bIncludeNestedObjects*/ true, 
-			RF_Transient, 
+			Template,
+			SubObjects,
+			EGetObjectsFlags::IncludeNestedObjects,
+			RF_Transient,
 			EInternalObjectFlags::Garbage);
 
 		for (UObject* SubObject : SubObjects)

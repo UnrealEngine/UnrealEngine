@@ -465,7 +465,7 @@ public:
 				ForEachObjectWithOuter(SourceObject, [this](UObject* Inner)
 				{
 					FoundReference(Inner, EReferenceKind_Outer);
-				}, false);
+				}, EGetObjectsFlags::None);
 			}
 		}
 

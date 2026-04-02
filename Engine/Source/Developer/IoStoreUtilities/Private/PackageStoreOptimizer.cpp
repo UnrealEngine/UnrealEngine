@@ -1299,7 +1299,7 @@ void FPackageStoreOptimizer::FindScriptObjectsRecursive(
 	ScriptImport->CDOClassIndex = CDOClassIndex;
 
 	TArray<UObject*> InnerObjects;
-	GetObjectsWithOuter(Object, InnerObjects, /*bIncludeNestedObjects*/false);
+	GetObjectsWithOuter(Object, InnerObjects, EGetObjectsFlags::None);
 	for (UObject* InnerObject : InnerObjects)
 	{
 		FindScriptObjectsRecursive(OutScriptObjectsMap, GlobalImportIndex, bOuterIsVerseVNI, InnerObject);
@@ -1361,7 +1361,7 @@ void FPackageStoreOptimizer::FindScriptObjects(TMap<FPackageObjectIndex, FScript
 				ScriptImport->ObjectName = ObjectName;
 
 				InnerObjects.Reset();
-				GetObjectsWithOuter(Package, InnerObjects, /*bIncludeNestedObjects*/false);
+				GetObjectsWithOuter(Package, InnerObjects, EGetObjectsFlags::None);
 				for (UObject* InnerObject : InnerObjects)
 				{
 					FindScriptObjectsRecursive(OutScriptObjectsMap, GlobalImportIndex, bIsVerseVNI, InnerObject);

@@ -1438,7 +1438,7 @@ void ConstructTargetIterativeClassAllowList()
 					AllowListClasses.Add(Class);
 				}
 				return true;
-			}, false /* bIncludeNestedObjects */);
+			}, EGetObjectsFlags::None);
 	}
 
 	for (UStruct* Struct : AllowListClasses)

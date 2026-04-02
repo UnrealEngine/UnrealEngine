@@ -348,14 +348,13 @@ void FMVVMViewBlueprintCompiler::CleanOldData(UWidgetBlueprintGeneratedClass* Cl
 	if (!WidgetBlueprintCompilerContext.Blueprint->bIsRegeneratingOnLoad && WidgetBlueprintCompilerContext.bIsFullCompile)
 	{
 		TArray<UObject*> Children;
-		const bool bIncludeNestedObjects = false;
 		ForEachObjectWithOuter(ClassToClean, [&Children](UObject* Child)
 			{
 				if (Cast<UMVVMViewClass>(Child))
 				{
 					Children.Add(Child);
 				}
-			}, bIncludeNestedObjects);		
+			}, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{

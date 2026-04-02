@@ -799,7 +799,7 @@ void FGenerationHelper::SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& 
 	else
 	{
 		TArray<UObject*> ObjectsInPackage;
-		GetObjectsWithOuter(Package, ObjectsInPackage, true /* bIncludeNestedObjects */,
+		GetObjectsWithOuter(Package, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects,
 			RF_NoFlags, EInternalObjectFlags::Garbage);
 		for (UObject* Obj : ObjectsInPackage)
 		{
@@ -1797,7 +1797,7 @@ UPackage* FGenerationHelper::TryCreateGeneratedPackage(FCookGenerationInfo& Gene
 		if (bResetToEmpty && GetCookPackageSplitterInstance()->RequiresEmptyPackageBeforePopulate(GeneratedPackage))
 		{
 			TArray<UObject*> ExistingObjects;
-			GetObjectsWithPackage(GeneratedPackage, ExistingObjects, false /* bIncludeNestedObjects */);
+			GetObjectsWithPackage(GeneratedPackage, ExistingObjects, EGetObjectsFlags::None);
 			if (!ExistingObjects.IsEmpty())
 			{
 				UObject* TransientPackage = GetTransientPackage();
@@ -2973,7 +2973,7 @@ void FCookGenerationInfo::TakeOverCachedObjectsAndAddMoved(FGenerationHelper& Ge
 			Info.bMoved = true;
 			Info.bMovedRoot = true;
 			CachedObjectsInOuter.Emplace(Object);
-			GetObjectsWithOuter(Object, ChildrenOfMovedObjects, true /* bIncludeNestedObjects */, RF_NoFlags,
+			GetObjectsWithOuter(Object, ChildrenOfMovedObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
 				EInternalObjectFlags::Garbage);
 		}
 	}
@@ -2999,7 +2999,7 @@ EPollStatus FCookGenerationInfo::RefreshPackageObjects(FGenerationHelper& Genera
 	// As in FPackageData::RefreshObjectCache, we add any new objects but do not remove any removed objects.
 	bOutFoundNewObjects = false;
 	TArray<UObject*> CurrentObjectsInOuter;
-	GetObjectsWithOuter(Package, CurrentObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
+	GetObjectsWithOuter(Package, CurrentObjectsInOuter, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags,
 		EInternalObjectFlags::Garbage);
 
 	TArray<FCachedObjectInOuter>& CachedObjectsInOuter = PackageData->GetCachedObjectsInOuter();

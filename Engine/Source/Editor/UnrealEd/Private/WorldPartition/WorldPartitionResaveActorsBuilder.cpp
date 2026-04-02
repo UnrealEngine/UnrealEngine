@@ -320,7 +320,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 							{
 								DependantObjects.Add(Object);
 								return true;
-							}, false);
+							}, EGetObjectsFlags::None);
 
 							// Move dependant objects into the new world package temporarily
 							for (UObject* DependantObject : DependantObjects)

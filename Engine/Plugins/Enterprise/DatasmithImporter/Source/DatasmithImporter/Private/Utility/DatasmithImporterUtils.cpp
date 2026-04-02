@@ -420,7 +420,7 @@ void FDatasmithImporterUtils::DeleteActor( AActor& Actor )
 			};
 
 			TArray< UObject* > SubObjectsArray;
-			GetObjectsWithOuter( &Actor, SubObjectsArray, /*bIncludeNestedObjects = */ true );
+			GetObjectsWithOuter( &Actor, SubObjectsArray, EGetObjectsFlags::IncludeNestedObjects);
 
 			for(UObject* SubObject : SubObjectsArray)
 			{

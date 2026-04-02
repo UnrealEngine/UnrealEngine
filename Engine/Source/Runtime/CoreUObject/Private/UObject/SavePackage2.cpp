@@ -432,7 +432,7 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 					TryHarvestRootObject(InObject);
 				}
 				return true;
-			}, true/*bIncludeNestedObjects */, RF_Transient);
+			}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
 	}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -908,7 +908,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 
 	TArray<UObject*> TopLevelObjects;
 	UPackage* Package = SaveContext.GetPackage();
-	GetObjectsWithPackage(Package, TopLevelObjects, false);
+	GetObjectsWithPackage(Package, TopLevelObjects, EGetObjectsFlags::None);
 	auto IsInAnyTopLevelObject = [&TopLevelObjects](UObject* InObject) -> bool
 	{
 		for (UObject* TopObject : TopLevelObjects)

@@ -136,8 +136,7 @@ void WorldDestroyEventFunction(UWorld* World)
 void GetLandscapeTexturesAndMaterials(ULevel* Level, TArray<UObject*>& OutTexturesAndMaterials)
 {
 	TArray<UObject*> ObjectsInLevel;
-	const bool bIncludeNestedObjects = true;
-	GetObjectsWithOuter(Level, ObjectsInLevel, bIncludeNestedObjects);
+	GetObjectsWithOuter(Level, ObjectsInLevel, EGetObjectsFlags::IncludeNestedObjects);
 	for (auto* ObjInLevel : ObjectsInLevel)
 	{
 		ULandscapeComponent* LandscapeComponent = Cast<ULandscapeComponent>(ObjInLevel);

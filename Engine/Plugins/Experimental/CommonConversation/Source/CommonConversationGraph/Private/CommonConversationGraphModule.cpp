@@ -44,8 +44,7 @@ void FCommonConversationGraphModule::ShutdownModule()
 void FCommonConversationGraphModule::HandlePreSavePackage(UPackage* Package, FObjectPreSaveContext ObjectSaveContext)
 {
 	TArray<UObject*> Objects;
-	const bool bIncludeNestedObjects = false;
-	GetObjectsWithPackage(Package, Objects, bIncludeNestedObjects);
+	GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
 	for (UObject* RootPackageObject : Objects)
 	{
 		if (UConversationDatabase* Database = Cast<UConversationDatabase>(RootPackageObject))

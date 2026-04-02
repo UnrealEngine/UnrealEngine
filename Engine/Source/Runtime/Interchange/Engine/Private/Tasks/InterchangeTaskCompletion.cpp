@@ -110,8 +110,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 			ImportedObject->ClearInternalFlags(AsyncFlags);
 
 			TArray<UObject*> ImportedSubobjects;
-			const bool bIncludeNestedObjects = true;
-			GetObjectsWithOuter(ImportedObject, ImportedSubobjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(ImportedObject, ImportedSubobjects, EGetObjectsFlags::IncludeNestedObjects);
 			for (UObject* ImportedSubobject : ImportedSubobjects)
 			{
 				ImportedSubobject->ClearInternalFlags(AsyncFlags);

@@ -49,7 +49,7 @@ namespace UE::RemoteControl::Private
 						}
 						return true;
 					}
-					, /*bIncludeNestedObjects*/true);
+					, EGetObjectsFlags::IncludeNestedObjects);
 			}
 		}
 

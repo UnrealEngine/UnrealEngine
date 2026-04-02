@@ -407,7 +407,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 	Material->GetExpressionCollection().Empty();
 
 	TArray<UObject*> ChildObjects;
-	GetObjectsWithOuter(Material, ChildObjects, /*bIncludeNestedObjects=*/false);
+	GetObjectsWithOuter(Material, ChildObjects, EGetObjectsFlags::None);
 
 	for ( int32 ChildIdx = 0; ChildIdx < ChildObjects.Num(); ++ChildIdx )
 	{

@@ -146,7 +146,7 @@ namespace TextNamespaceUtil
 			this->SetIsSaving(true);
 
 			TArray<UObject*> AllObjectsInPackage;
-			GetObjectsWithOuter(Package, AllObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+			GetObjectsWithOuter(Package, AllObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 
 			for (UObject* Obj : AllObjectsInPackage)
 			{

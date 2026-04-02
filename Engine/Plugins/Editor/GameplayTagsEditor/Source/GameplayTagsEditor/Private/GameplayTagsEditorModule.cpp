@@ -180,8 +180,7 @@ public:
 			bool bRefreshGameplayTagTree = false;
 
 			TArray<UObject*> Objects;
-			const bool bIncludeNestedObjects = false;
-			GetObjectsWithPackage(Package, Objects, bIncludeNestedObjects);
+			GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
 			for (UObject* Entry : Objects)
 			{
 				if (UDataTable* DataTable = Cast<UDataTable>(Entry))

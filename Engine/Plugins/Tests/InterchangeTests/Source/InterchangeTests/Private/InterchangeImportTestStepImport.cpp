@@ -39,7 +39,7 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 			// Mark all objects in the package as garbage, and remove the standalone flag, so that GC can remove the temporary asset later
 			//Also rename them so we dont found them if we re-import the same file at the same place
 			TArray<UObject*> ObjectsInPackage;
-			GetObjectsWithPackage(PackageObject, ObjectsInPackage, true);
+			GetObjectsWithPackage(PackageObject, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects);
 			for (UObject* ObjectInPackage : ObjectsInPackage)
 			{
 				//Do not rename actors

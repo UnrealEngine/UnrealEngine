@@ -58,7 +58,7 @@ static void IterateExtensions(TFunction<void(IRewindDebuggerExtension* Extension
 static void TraceSubobjects(const UObject* OuterObject)
 {
 	TArray<UObject*> Subobjects;
-	GetObjectsWithOuter(OuterObject, Subobjects, true);
+	GetObjectsWithOuter(OuterObject, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
 	for (const UObject* Subobject : Subobjects)
 	{
 		TRACE_OBJECT_LIFETIME_BEGIN(Subobject);

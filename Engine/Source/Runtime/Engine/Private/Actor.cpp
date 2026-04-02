@@ -535,7 +535,7 @@ void AActor::ResetOwnedComponents(EAddComponentForReplicationBehavior Type)
 				AddComponentForReplication(Component, Type);
 			}
 		}
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 void AActor::PostInitProperties()
@@ -1791,7 +1791,7 @@ AActor* AActor::FindActorInPackage(UPackage* InPackage, bool bEvenIfPendingKill)
 			}
 		}
 		return !Actor;
-	}, false, bEvenIfPendingKill ? RF_NoFlags : RF_MirroredGarbage);
+	}, EGetObjectsFlags::None, bEvenIfPendingKill ? RF_NoFlags : RF_MirroredGarbage);
 	return Actor;
 }
 
@@ -1806,8 +1806,7 @@ void AActor::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 
 			// Process objects found in the actor package
 			TArray<UObject*> Objects;
-			const bool bIncludeNestedSubobjects = false;
-			GetObjectsWithPackage(ActorExternalPackage, Objects, bIncludeNestedSubobjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+			GetObjectsWithPackage(ActorExternalPackage, Objects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 			UPackage* ActorPackage = GetPackage();
 			for (UObject* Object : Objects)

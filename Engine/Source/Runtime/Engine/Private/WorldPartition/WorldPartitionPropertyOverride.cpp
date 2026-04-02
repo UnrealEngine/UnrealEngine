@@ -17,7 +17,7 @@ bool UWorldPartitionPropertyOverride::ApplyPropertyOverrides(const FActorPropert
 	// Gather all Sub-Objects of the Actor that could have Property Overrides
 	TArray<UObject*> Objects;
 	TArray<UObject*> SubObjects;
-	GetObjectsWithOuter(InActor, SubObjects, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(InActor, SubObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 	Objects.Add(InActor);
 	Objects.Append(MoveTemp(SubObjects));
 

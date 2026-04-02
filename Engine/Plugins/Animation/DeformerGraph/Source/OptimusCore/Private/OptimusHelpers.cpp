@@ -123,7 +123,7 @@ void Optimus::RemoveObject(UObject* InObjectToRemove)
 TArray<UClass*> Optimus::GetClassObjectsInPackage(UPackage* InPackage)
 {
 	TArray<UObject*> Objects;
-	GetObjectsWithOuter(InPackage, Objects, false);
+	GetObjectsWithOuter(InPackage, Objects, EGetObjectsFlags::None);
 
 	TArray<UClass*> ClassObjects;
 	for (UObject* Object : Objects)

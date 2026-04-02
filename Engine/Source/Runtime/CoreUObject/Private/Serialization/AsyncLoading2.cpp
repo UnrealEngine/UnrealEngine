@@ -2742,7 +2742,7 @@ public:
 					FPackageObjectIndex SubObjectGlobalImportIndex = FPackageObjectIndex::FromScriptPath(SubObjectName);
 					ScriptObjects.Add(SubObjectGlobalImportIndex, SubObject);
 				}
-			}, /* bIncludeNestedObjects*/ true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 
 	void RemoveUnreachableScriptObjects()
@@ -6918,7 +6918,7 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 				}
 #endif
 				Objects.Reset();
-				GetObjectsWithOuter(Package, Objects, /*bIncludeNestedObjects*/true);
+				GetObjectsWithOuter(Package, Objects, EGetObjectsFlags::IncludeNestedObjects);
 				for (UObject* Object : Objects)
 				{
 					if (Object->HasAnyFlags(RF_Public))
@@ -9509,7 +9509,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 					return;
 				}
 				TArray<UObject*> SuperSubObjects;
-				GetObjectsWithOuter(SuperCDO, SuperSubObjects, /*bIncludeNestedObjects=*/ false, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				GetObjectsWithOuter(SuperCDO, SuperSubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SuperSubObjects)
 				{

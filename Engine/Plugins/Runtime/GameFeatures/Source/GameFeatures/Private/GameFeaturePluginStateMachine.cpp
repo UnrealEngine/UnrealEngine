@@ -279,7 +279,7 @@ namespace UE::GameFeatures
 				// keep iterating in case we find a world 
 			}
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 		return Priority;
 	}
 

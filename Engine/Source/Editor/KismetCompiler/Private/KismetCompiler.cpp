@@ -679,7 +679,7 @@ void FKismetCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedClass* Cla
 
 	// Purge all subobjects (properties, functions, params) of the class, as they will be regenerated
 	TArray<UObject*> ClassSubObjects;
-	GetObjectsWithOuter(ClassToClean, ClassSubObjects, false);
+	GetObjectsWithOuter(ClassToClean, ClassSubObjects, EGetObjectsFlags::None);
 
 	{
 		// Save subobjects, that won't be regenerated.

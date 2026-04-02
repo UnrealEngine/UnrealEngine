@@ -1068,7 +1068,7 @@ void UText3DComponent::OnFontPropertiesChanged()
 void UText3DComponent::CleanupRenderer()
 {
 	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, /** Include nested */false);
+	GetObjectsWithOuter(this, OwnedObjects, EGetObjectsFlags::None);
 
 	for (UObject* OwnedObject : OwnedObjects)
 	{

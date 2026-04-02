@@ -85,13 +85,12 @@ namespace UE::ConcertClientSharedSlate
 		
 		if (EnumHasAnyFlags(InclusionFlags, EChildRelationshipFlags::Subobject))
 		{
-			constexpr bool bIncludeNestedSubobjects = false;
 			ForEachObjectWithOuterBreakable(Object, [&Callback](UObject* Subobject)
 			{
 				// Components were already handled above - do not double report.
 				const bool bContinueIteration = Subobject->IsA<UActorComponent>() || Callback(Subobject, EChildRelationship::Subobject) == EBreakBehavior::Continue;
 				return bContinueIteration;
-			}, bIncludeNestedSubobjects);
+			}, EGetObjectsFlags::None);
 		}
 	}
 

@@ -1251,7 +1251,7 @@ static void RemoveObjectsInPackages(TConstArrayView<UPackage*> Packages, TArray<
 			}
 
 			return true;
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		ObjectsToRemove.Add(Package);
 	}
@@ -1287,12 +1287,12 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 					ObjectsToRemoveStillLive.Add(InClassObject);
 
 					return true;
-				}, true);
+				}, /*bIncludeDerivedClasses*/true);
 			}
 
 			ObjectsToRemoveStillLive.Add(InObject);
 			return true;
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 
 	if (ObjectsToRemoveStillLive.Num() > 0)

@@ -519,7 +519,7 @@ void UWorldPartitionConvertCommandlet::FixupSoftObjectPaths(UPackage* OuterPacka
 			Object->Serialize(FixupSerializer);
 		}
 		return true;
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 bool UWorldPartitionConvertCommandlet::DetachDependantLevelPackages(ULevel* Level)
@@ -1367,7 +1367,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 						ObjectsToRename.Add(Object);
 					}
 					return true;
-				}, /*bIncludeNestedObjects*/false);
+				}, EGetObjectsFlags::None);
 
 				for(UObject* ObjectToRename: ObjectsToRename)
 				{

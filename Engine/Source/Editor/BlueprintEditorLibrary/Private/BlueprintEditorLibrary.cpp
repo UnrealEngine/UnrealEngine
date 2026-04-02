@@ -783,7 +783,7 @@ UBlueprint* UBlueprintEditorLibrary::GetBlueprintAsset(UObject* Object)
 	{
 		// search for a public root level blueprint:
 		TArray<UObject*> RootObjects;
-		GetObjectsWithOuter(Package, RootObjects, false, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Package, RootObjects, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage);
 		for(UObject* Obj : RootObjects)
 		{
 			if(!Obj->HasAnyFlags(RF_Public))

@@ -572,7 +572,7 @@ bool FZenPackageExportsForDiff::TryInitializeFromMemory(FAccumulatorGlobals& Glo
 			{
 				ExportPaths.Add(PublicExportHash, FString(PackageRelativePath));
 			}
-		}, true /* bIncludeNestedObjects */);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 	return true;
 }

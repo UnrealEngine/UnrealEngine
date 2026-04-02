@@ -594,7 +594,7 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 			}
 			return true;
 		},
-		false, RF_ClassDefaultObject | RF_Transient);
+		EGetObjectsFlags::None, RF_ClassDefaultObject | RF_Transient);
 	}
 
 	auto FindSkeletonForObject = [this](UObject* InObject) -> USkeleton* 

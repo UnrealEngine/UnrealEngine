@@ -210,7 +210,7 @@ static void UE::Private::GetAllImportedObjects(
 	TArray<const UObject*> Objects;
 	for(const UObject* Obj : Roots)
 	{
-		GetObjectsWithOuter(Obj, (TArray<UObject*>&)Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Obj, (TArray<UObject*>&)Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 		Objects.Add(Obj);
 
 		// include any class's super struct chain for reference finding,

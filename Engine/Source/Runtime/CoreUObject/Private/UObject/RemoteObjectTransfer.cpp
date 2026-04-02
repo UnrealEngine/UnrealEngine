@@ -1138,9 +1138,8 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 		// Let's make sure we received data for all of the objects
 		UObject* RootObject = ReceivedObjects[0];
 		TArray<UObject*> AllSubObjects;
-		constexpr bool bIncludeNestedObjects = true;
 		constexpr EObjectFlags ExclusionFlags = EObjectFlags::RF_MirroredGarbage;
-		GetObjectsWithOuter(RootObject, AllSubObjects, bIncludeNestedObjects, ExclusionFlags);
+		GetObjectsWithOuter(RootObject, AllSubObjects, EGetObjectsFlags::IncludeNestedObjects, ExclusionFlags);
 
 		// Apply the same filter to ReceivedObjects as when calling GetObjectsWithOuter()
 		TArray<UObject*> FilteredReceivedObjects;

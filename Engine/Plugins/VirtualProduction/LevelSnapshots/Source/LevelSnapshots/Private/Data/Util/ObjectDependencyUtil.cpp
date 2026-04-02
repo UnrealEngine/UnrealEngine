@@ -62,7 +62,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		const bool bSubobjectNameIsTaken = [SubobjectOuter, SubobjectName]()
 		{
 			TArray<UObject*> Subobjects;
-			GetObjectsWithOuter(SubobjectOuter, Subobjects, true);
+			GetObjectsWithOuter(SubobjectOuter, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
 			for (UObject* Object : Subobjects)
 			{
 				if (Object->GetFName() == SubobjectName)

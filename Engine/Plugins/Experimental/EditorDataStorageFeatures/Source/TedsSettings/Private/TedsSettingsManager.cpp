@@ -711,7 +711,7 @@ void FTedsSettingsManager::RegisterSettingsForModule(FName ModuleName)
 	}
 
 	TArray<UObject*> PackageObjects;
-	GetObjectsWithPackage(ClassPackage, PackageObjects, false);
+	GetObjectsWithPackage(ClassPackage, PackageObjects, EGetObjectsFlags::None);
 
 	TArray<UDeveloperSettings*> SettingsObjects;
 	for (UObject* Object : PackageObjects)

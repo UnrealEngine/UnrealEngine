@@ -44,7 +44,7 @@ FExternalPackageHelper::FRenameExternalObjectsHelperContext::~FRenameExternalObj
 				check(Object)
 				DependantObjects.Add(Object);
 				return true;
-			}, false);
+			}, EGetObjectsFlags::None);
 
 			for (UObject* Object : DependantObjects)
             {
@@ -97,7 +97,7 @@ void FExternalPackageHelper::DuplicateExternalPackages(const UObject* InObject, 
 					}
 				}
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 }
 

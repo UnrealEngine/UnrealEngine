@@ -479,7 +479,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 				DependantObjects.Add(Object);
 			}
 			return true;
-		}, false, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
+		}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
 
 		InActor->SetPackageExternal(true, bShouldDirty, InNewActorPackage);
 		check(InNewActorPackage == InActor->GetExternalPackage());

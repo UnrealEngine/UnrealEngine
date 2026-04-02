@@ -221,8 +221,7 @@ void UAIGraph::RemoveOrphanedNodes()
 
 	// Obtain a list of all nodes actually in the asset and discard unused nodes
 	TArray<UObject*> AllInners;
-	const bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(GetOuter(), AllInners, bIncludeNestedObjects);
+	GetObjectsWithOuter(GetOuter(), AllInners, EGetObjectsFlags::None);
 	for (auto InnerIt = AllInners.CreateConstIterator(); InnerIt; ++InnerIt)
 	{
 		UObject* TestObject = *InnerIt;
