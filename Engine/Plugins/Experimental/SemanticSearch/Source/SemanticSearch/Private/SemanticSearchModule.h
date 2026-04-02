@@ -24,7 +24,6 @@ public:
 	virtual void ShutdownModule() override;
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
-	virtual void SetVectorIndex(TSharedPtr<IVectorIndex> InIndex) override;
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 
 private:

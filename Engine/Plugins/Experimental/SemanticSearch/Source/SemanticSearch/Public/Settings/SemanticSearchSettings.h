@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DeveloperSettings.h"
+#include "SemanticSearchSettings.generated.h"
+
+UENUM()
+enum class ESemanticSearchIndexType : uint8
+{
+	Flat    UMETA(DisplayName = "Flat (Exact)"),
+	PQ      UMETA(DisplayName = "Product Quantization (Compressed)")
+};
+
+UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, meta = (DisplayName = "Semantic Search"))
+class SEMANTICSEARCH_API USemanticSearchSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	static const USemanticSearchSettings* Get()
+	{
+		return GetDefault<USemanticSearchSettings>();
+	}
+
+	virtual FName GetContainerName() const override { return TEXT("Editor"); }
+	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
+	virtual FName GetSectionName() const override { return TEXT("Semantic Search"); }
+
+	UPROPERTY(EditAnywhere, Config, Category = "Vector Index")
+	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search")
+	bool bEnableHybridSearch = true;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (EditCondition = "bEnableHybridSearch", EditConditionHides,
+			ClampMin = "1", ClampMax = "1000",
+			ToolTip = "RRF constant (k). Higher values reduce the impact of rank differences."))
+	int32 RRFConstant = 60;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (EditCondition = "bEnableHybridSearch", EditConditionHides,
+			ClampMin = "1", ClampMax = "10",
+			ToolTip = "Oversample multiplier for RRF. Each source fetches K * this many candidates before fusion."))
+	int32 RRFOversample = 3;
+};

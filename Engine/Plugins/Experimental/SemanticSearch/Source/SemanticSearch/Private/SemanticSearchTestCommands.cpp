@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SemanticSearchModule.h"
+#include "HybridSearchIndex.h"
 #include "AssetProcessorManager.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "ISemanticSearchModule.h"
@@ -56,7 +57,9 @@ static FAutoConsoleCommand IndexStatsCommand(
 	TEXT("Print the number of assets currently in the vector index."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
-		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
+		Searcher.EnsureInitialized(1536);
+		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
 		if (!VectorIndex)
 		{
 			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
@@ -69,7 +72,7 @@ static FAutoConsoleCommand IndexStatsCommand(
 		int32 Indexed = 0;
 		for (const FAssetData& Asset : Assets)
 		{
-			if (VectorIndex->Contains(GetAssetIndexID(Asset)))
+			if (Searcher.Contains(Asset))
 			{
 				++Indexed;
 			}
@@ -86,7 +89,9 @@ static FAutoConsoleCommand IndexAllCommand(
 	TEXT("Index all assets in the configured folders that are not yet in the FAISS index."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
-		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
+		Searcher.EnsureInitialized(1536);
+		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
 		if (!VectorIndex)
 		{
 			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
@@ -101,7 +106,7 @@ static FAutoConsoleCommand IndexAllCommand(
 		int32 AlreadyIndexed = 0;
 		for (const FAssetData& Asset : Assets)
 		{
-			if (VectorIndex->Contains(GetAssetIndexID(Asset)))
+			if (Searcher.Contains(Asset))
 			{
 				++AlreadyIndexed;
 			}
@@ -116,52 +121,49 @@ static FAutoConsoleCommand IndexAllCommand(
 	})
 );
 
-// SemanticSearch.TestSearch <query text>
+// SemanticSearch.TestSearch <query text> [K]
 static FAutoConsoleCommand TestSearchCommand(
 	TEXT("SemanticSearch.TestSearch"),
-	TEXT("Search the vector index with a text query. Usage: SemanticSearch.TestSearch <query text>"),
+	TEXT("Search the hybrid index. Usage: SemanticSearch.TestSearch <query text> [K=10]"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Usage: SemanticSearch.TestSearch <query text>"));
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Usage: SemanticSearch.TestSearch <query text> [K=10]"));
 			return;
 		}
 
-		TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
-		if (!VectorIndex || VectorIndex->GetCount() == 0)
+		// If the last arg is a number, treat it as K
+		int32 K = 10;
+		int32 QueryArgCount = Args.Num();
+		if (Args.Num() >= 2)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Vector index is empty — no assets indexed yet."));
-			return;
+			const int32 MaybeK = FCString::Atoi(*Args.Last());
+			if (MaybeK > 0 && Args.Last() == FString::FromInt(MaybeK))
+			{
+				K = MaybeK;
+				QueryArgCount = Args.Num() - 1;
+			}
 		}
 
-		const FString QueryText = FString::Join(Args, TEXT(" "));
-		UE_LOG(LogSemanticSearch, Log, TEXT("Searching for: \"%s\" (index size: %lld)"), *QueryText, VectorIndex->GetCount());
+		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
+		Searcher.EnsureInitialized(1536);
+
+		const FString QueryText = FString::Join(TConstArrayView<FString>(Args).Left(QueryArgCount), TEXT(" "));
+		UE_LOG(LogSemanticSearch, Log, TEXT("Searching for: \"%s\" (K=%d)"), *QueryText, K);
 
 		// Build ID -> asset path map from all configured indexed folders
 		TMap<int64, FString> IDToPath;
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		TArray<FString> IndexedPaths;
-		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.IndexedPaths")))
+		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
+		for (const FAssetData& AssetData : Assets)
 		{
-			CVar->GetString().ParseIntoArray(IndexedPaths, TEXT(","), /*bCullEmpty=*/true);
-		}
-		for (FString& Folder : IndexedPaths)
-		{
-			Folder.TrimStartAndEndInline();
-			// GetAssetsByPath expects the path without trailing slash
-			TArray<FAssetData> Assets;
-			FString FolderPath = Folder.EndsWith(TEXT("/")) ? Folder.LeftChop(1) : Folder;
-			AssetRegistry.GetAssetsByPath(FName(FolderPath), Assets, /*bRecursive=*/true);
-			for (const FAssetData& AssetData : Assets)
-			{
-				IDToPath.Add(GetAssetIndexID(AssetData), AssetData.GetObjectPathString());
-			}
+			IDToPath.Add(GetAssetIndexID(AssetData), AssetData.GetObjectPathString());
 		}
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
 		Provider->GenerateEmbeddingAsync(QueryText,
-			[VectorIndex, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
+			[&Searcher, K, QueryText, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
@@ -169,16 +171,17 @@ static FAutoConsoleCommand TestSearchCommand(
 					return;
 				}
 
-				constexpr int32 K = 5;
-				TArray<FSearchResult> Results = VectorIndex->Search(Response.Embedding, K);
+				TArray<FHybridSearchResult> Results = Searcher.Search(QueryText, Response.Embedding, K);
 
 				UE_LOG(LogSemanticSearch, Log, TEXT("Top %d results:"), Results.Num());
 				for (int32 i = 0; i < Results.Num(); ++i)
 				{
 					const FString* Path = IDToPath.Find(Results[i].ID);
-					UE_LOG(LogSemanticSearch, Log, TEXT("  [%d] dist=%.4f  %s"),
+					UE_LOG(LogSemanticSearch, Log, TEXT("  [%d] rrf=%.4f  vec_dist=%.4f  bm25=%.4f  %s"),
 						i + 1,
-						Results[i].Distance,
+						Results[i].RRFScore,
+						Results[i].VectorDistance,
+						Results[i].BM25Score,
 						Path ? **Path : TEXT("<unknown>"));
 				}
 			}, nullptr);

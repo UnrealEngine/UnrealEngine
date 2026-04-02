@@ -17,24 +17,13 @@ struct FSearchResult
 
 /**
  * Abstract interface for vector similarity search indices.
- *
- * All mutation methods are batch-oriented (take arrays). Non-virtual inline
- * helpers provide single-item convenience wrappers.
- *
- * Quantization methods (Quantize, AddQuantized) check(SupportsQuantization())
- * and will crash if called on an index that doesn't support it. Callers must
- * check SupportsQuantization() before calling.
- *
- * Concrete implementations:
- *   - FFlatVectorIndex: Exact brute-force search (IndexFlatL2). No training needed.
- *   - FPQVectorIndex: Product Quantization compressed search. Requires training.
  */
 class IVectorIndex
 {
 public:
 	virtual ~IVectorIndex() = default;
 
-	// --- Virtual batch methods (implementations override these) ---
+	// --- Virtual batch methods ---
 
 	/** Train the index on representative vectors. No-op for flat indices. */
 	virtual void Train(TConstArrayView<float> Vectors, int64 NumVectors) = 0;
@@ -115,6 +104,22 @@ public:
 
 	/** Retrieve the embedding for a given ID. Returns false if not supported or ID not found. */
 	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const { return false; }
+
+	/**
+	 * Re-key a vector from OldID to NewID, preserving the embedding data.
+	 * Returns true if the vector was found and updated, false if OldID was not in the index.
+	 */
+	virtual bool Update(int64 OldID, int64 NewID)
+	{
+		TArray<float> Embedding;
+		if (!TryGetEmbedding(OldID, Embedding))
+		{
+			return false;
+		}
+		Remove(OldID);
+		Add(NewID, Embedding);
+		return true;
+	}
 };
 
 } // namespace UE::SemanticSearch

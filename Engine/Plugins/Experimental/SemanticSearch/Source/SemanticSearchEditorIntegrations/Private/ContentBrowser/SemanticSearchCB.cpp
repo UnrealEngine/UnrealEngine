@@ -2,22 +2,19 @@
 
 #include "ContentBrowser/SemanticSearchCB.h"
 
-#include "AssetProcessorManager.h"
 #include "AssetViewTypes.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "ContentBrowserModule.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
+#include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
-#include "Math/UnrealMathUtility.h"
-#include "Math/VectorRegister.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -29,58 +26,6 @@ namespace Private
 {
 	using namespace UE::Editor::ContentBrowser::Extension;
 	using namespace UE::SemanticSearch;
-
-	static float CosineSimilarity(const TArray<float>& A, const TArray<float>& B)
-	{
-		if (A.Num() != B.Num() || A.IsEmpty())
-		{
-			return 0.f;
-		}
-
-		const int32 Num = A.Num();
-		const float* __restrict DataA = A.GetData();
-		const float* __restrict DataB = B.GetData();
-
-		// Process 4 floats per iteration using SIMD fused multiply-add.
-		VectorRegister4Float VecDot  = VectorZeroFloat();
-		VectorRegister4Float VecNormA = VectorZeroFloat();
-		VectorRegister4Float VecNormB = VectorZeroFloat();
-
-		const int32 NumVec = Num & ~3;
-		for (int32 i = 0; i < NumVec; i += 4)
-		{
-			const VectorRegister4Float VA = VectorLoad(DataA + i);
-			const VectorRegister4Float VB = VectorLoad(DataB + i);
-			VecDot   = VectorMultiplyAdd(VA, VB, VecDot);
-			VecNormA = VectorMultiplyAdd(VA, VA, VecNormA);
-			VecNormB = VectorMultiplyAdd(VB, VB, VecNormB);
-		}
-
-		// Horizontal sum: add pairs, then add the two pair results.
-		auto HSum = [](VectorRegister4Float V) -> float
-		{
-			VectorRegister4Float Shuf = VectorSwizzle(V, 2, 3, 0, 1);
-			VectorRegister4Float Sum  = VectorAdd(V, Shuf);
-			Shuf = VectorSwizzle(Sum, 1, 0, 3, 2);
-			Sum  = VectorAdd(Sum, Shuf);
-			return VectorGetComponent(Sum, 0);
-		};
-
-		float Dot  = HSum(VecDot);
-		float NormA = HSum(VecNormA);
-		float NormB = HSum(VecNormB);
-
-		// Scalar tail for dimensions not divisible by 4.
-		for (int32 i = NumVec; i < Num; ++i)
-		{
-			Dot   += DataA[i] * DataB[i];
-			NormA += DataA[i] * DataA[i];
-			NormB += DataB[i] * DataB[i];
-		}
-
-		const float Denom = FMath::Sqrt(NormA) * FMath::Sqrt(NormB);
-		return Denom > UE_SMALL_NUMBER ? Dot / Denom : 0.f;
-	}
 
 	// ---------------------------------------------------------------------------
 
@@ -204,54 +149,41 @@ namespace Private
 				return;
 			}
 
-			// Shared embedding avoids copying the query vector once per item callback.
-			TSharedRef<const TArray<float>> SharedQuery = MakeShared<const TArray<float>>(MoveTemp(QueryEmbedding));
-
-			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
-			TSharedRef<TArray<FScoreEntry>> Scores = MakeShared<TArray<FScoreEntry>>();
-			TSharedRef<int32> Countdown = MakeShared<int32>(CurrentItems.Num());
-
-			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			// Build ID filter and ID→Item map from current visible items
+			TArray<int64> IDFilter;
+			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
+			IDFilter.Reserve(CurrentItems.Num());
 
 			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
 			{
 				FAssetData AssetData;
-				if (!Item->GetItem().Legacy_TryGetAssetData(AssetData))
+				if (Item->GetItem().Legacy_TryGetAssetData(AssetData))
 				{
-					if (--(*Countdown) == 0)
-					{
-						PublishScores(MoveTemp(*Scores));
-					}
-					continue;
+					const int64 ID = GetAssetIndexID(AssetData);
+					IDFilter.Add(ID);
+					IDToItem.Add(ID, Item);
 				}
-
-				FAssetProcessorManager::Get().GetEmbeddingData(AssetData,
-					[WeakSelf, Epoch, Countdown, Scores, SharedQuery, Item]
-					(FAssetEmbeddingResult&& Result, FString&& Error) mutable
-				{
-					AsyncTask(ENamedThreads::GameThread,
-						[WeakSelf, Epoch, Countdown, Scores, SharedQuery, Item,
-						 Result = MoveTemp(Result), Error = MoveTemp(Error)]() mutable
-					{
-						TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
-						if (!Self || Self->ActiveEpoch != Epoch)
-						{
-							return;
-						}
-
-						if (Error.IsEmpty() && !Result.Embedding.IsEmpty())
-						{
-							const float Similarity = CosineSimilarity(*SharedQuery, Result.Embedding);
-							Scores->Add({Item, Similarity});
-						}
-
-						if (--(*Countdown) == 0)
-						{
-							Self->PublishScores(MoveTemp(*Scores));
-						}
-					});
-				});
 			}
+
+			// Single hybrid search call — vector + BM25 fusion, scoped to visible items
+			const int32 K = IDFilter.Num();
+			TArray<FHybridSearchResult> Results =
+				FHybridSearchIndex::Get().Search(
+					ActiveQuery.ToString(), QueryEmbedding, K, IDFilter);
+
+			// Map results back to FAssetViewItems
+			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
+			TArray<FScoreEntry> Scores;
+			Scores.Reserve(Results.Num());
+			for (const FHybridSearchResult& Result : Results)
+			{
+				if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
+				{
+					Scores.Add({*ItemPtr, Result.RRFScore});
+				}
+			}
+
+			PublishScores(MoveTemp(Scores));
 		}
 
 		void PublishScores(TArray<TPair<TSharedPtr<FAssetViewItem>, float>>&& Scores)

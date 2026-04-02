@@ -2,9 +2,8 @@
 
 #include "SemanticSearchDerivedDataBuilder.h"
 
-#include "AssetProcessorManager.h"
-#include "AssetProcessors/AssetProcessorUtils.h"
 #include "Containers/SharedString.h"
+#include "HybridSearchIndex.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Containers/StringFwd.h"
 #include "DerivedDataCache.h"
@@ -281,7 +280,7 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 
 											// Quantize the embedding if the active index supports it (PQ).
 											FQuantizedEmbeddingDerivedData QuantizedEmbeddingData;
-											if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
+											if (TSharedPtr<IVectorIndex> VectorIndex = FHybridSearchIndex::Get().GetVectorIndex())
 											{
 												if (VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
 												{
@@ -337,13 +336,6 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 															UE_LOGF(LogSemanticSearch, Warning, "Failed to store data in DDC for: %ls (%ls)", *AssetPtr->GetObjectPathString(), *WriteToString<256>(Response.Status));
 														}
 													});
-
-												// Add the embedding to the vector index
-												if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
-												{
-													const int64 AssetID = GetAssetIndexID(*Asset);
-													VectorIndex->Add(AssetID, EmbeddingDerivedData.Embedding);
-												}
 
 												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString());
 											}

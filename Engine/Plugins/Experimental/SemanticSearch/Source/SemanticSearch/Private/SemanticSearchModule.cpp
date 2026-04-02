@@ -4,7 +4,7 @@
 
 #include "AssetProcessorManager.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
-#include "VectorIndex/FlatVectorIndex.h"
+#include "HybridSearchIndex.h"
 
 #include "Modules/ModuleManager.h"
 #include "RemoteEmbeddingProvider.h"
@@ -72,11 +72,6 @@ void FSemanticSearchModule::StartupModule()
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
-	// Default to a flat index. Dimension is set when first embedding arrives.
-	// Callers can replace this with a PQ index via SetVectorIndex().
-	constexpr int32 DefaultDimension = 1536;
-	FAssetProcessorManager::Get().SetVectorIndex(MakeShared<FFlatVectorIndex>(DefaultDimension));
-
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetAddedDelegateHandle = AssetRegistry.OnAssetAdded().AddRaw(
 		this, &FSemanticSearchModule::OnAssetAdded);
@@ -104,26 +99,30 @@ void FSemanticSearchModule::ShutdownModule()
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
 {
-	const int64 AssetID = GetAssetIndexID(AssetData);
 	FAssetProcessorManager::Get().GetEmbeddingData(AssetData,
-		[AssetID, AssetPath = AssetData.GetObjectPathString(), bBuildOnMiss](FAssetEmbeddingResult&& Result, FString&& Error) mutable
+		[Asset = FAssetData(AssetData), bBuildOnMiss](FAssetEmbeddingResult&& EmbeddingResult, FString&& Error) mutable
 		{
-			if (!Error.IsEmpty() || Result.Embedding.Num() == 0)
+			if (!Error.IsEmpty() || EmbeddingResult.Embedding.IsEmpty())
 			{
-				// "Not cached" on a cache-only query is expected — only warn when a full build was attempted
 				if (bBuildOnMiss)
 				{
-					UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"), *AssetPath, Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+					UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+						*Asset.GetObjectPathString(),
+						Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 				}
 				return;
 			}
-			if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
-			{
-				// Remove first so resaves and any BuildDerivedData-added entries don't create duplicates
-				VectorIndex->Remove(AssetID);
-				VectorIndex->Add(AssetID, Result.Embedding);
-				UE_LOG(LogSemanticSearch, Log, TEXT("Indexed %s (%d dims, index size: %lld)"), *AssetPath, Result.Embedding.Num(), VectorIndex->GetCount());
-			}
+
+			FAssetProcessorManager::Get().GetCaptionData(Asset,
+				[Asset, Embedding = MoveTemp(EmbeddingResult.Embedding)](FAssetCaptionResult&& CaptionResult, FString&& CaptionError) mutable
+				{
+					FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+					Index.Remove(Asset);
+					Index.Add(Asset, Embedding, CaptionResult.Caption, CaptionResult.Keywords);
+					UE_LOG(LogSemanticSearch, Log, TEXT("Indexed %s (%d dims, index size: %lld)"),
+						*Asset.GetObjectPathString(), Embedding.Num(),
+						Index.GetVectorIndex() ? Index.GetVectorIndex()->GetCount() : 0);
+				});
 		}, bBuildOnMiss);
 }
 
@@ -159,47 +158,36 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 
 	if (!bOldInFolder && !bNewInFolder)
 	{
-		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: neither path in indexed folder, ignoring"));
 		return;
 	}
 
-	TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex();
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 
-	const int64 OldID = GetAssetIndexID(OldObjectPath);
-	const int64 NewID = GetAssetIndexID(NewAssetData);
-
-	UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: OldID=%lld, NewID=%lld"), OldID, NewID);
-
-	// Try to reuse the existing embedding from the index to avoid a round-trip to the backend
-	TArray<float> Embedding;
-	if (bOldInFolder && VectorIndex && VectorIndex->TryGetEmbedding(OldID, Embedding))
+	if (bOldInFolder && bNewInFolder)
 	{
-		VectorIndex->Remove(OldID);
-		if (bNewInFolder)
+		if (Index.Update(NewAssetData, OldObjectPath))
 		{
-			VectorIndex->Add(NewID, Embedding);
-			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: reused embedding (%d dims) for %s -> %s (index size: %lld)"),
-				Embedding.Num(), *OldObjectPath, *NewAssetData.GetObjectPathString(), VectorIndex->GetCount());
+			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: updated index for %s -> %s"),
+				*OldObjectPath, *NewAssetData.GetObjectPathString());
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: removed %s from index (moved out of indexed folder, index size: %lld)"),
-				*OldObjectPath, VectorIndex->GetCount());
+			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: not in index, triggering full reindex for %s"),
+				*NewAssetData.GetObjectPathString());
+			TriggerIndexing(NewAssetData, CVarAutoIndexOnSave.GetValueOnGameThread());
 		}
+	}
+	else if (bOldInFolder)
+	{
+		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: removed %s from index (moved out of indexed folder)"),
+			*OldObjectPath);
+		Index.Remove(OldObjectPath);
 	}
 	else
 	{
-		// Embedding not in index (e.g. index was rebuilt without this asset) — fall back to full reindex
-		if (bOldInFolder && VectorIndex)
-		{
-			const bool bRemoved = VectorIndex->Remove(OldID);
-			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: embedding not in index for %s (Remove=%d)"), *OldObjectPath, bRemoved);
-		}
-		if (bNewInFolder)
-		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: triggering full reindex for %s"), *NewAssetData.GetObjectPathString());
-			TriggerIndexing(NewAssetData, CVarAutoIndexOnSave.GetValueOnGameThread());
-		}
+		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: moved into indexed folder, indexing %s"),
+			*NewAssetData.GetObjectPathString());
+		TriggerIndexing(NewAssetData, CVarAutoIndexOnSave.GetValueOnGameThread());
 	}
 }
 
@@ -207,10 +195,7 @@ void FSemanticSearchModule::OnAssetRemoved(const FAssetData& AssetData)
 {
 	if (IsInIndexedFolder(AssetData))
 	{
-		if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
-		{
-			VectorIndex->Remove(GetAssetIndexID(AssetData));
-		}
+		FHybridSearchIndex::Get().Remove(AssetData);
 	}
 }
 
@@ -222,11 +207,6 @@ TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetEmbeddingProvider() con
 void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider)
 {
 	RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
-}
-
-void FSemanticSearchModule::SetVectorIndex(TSharedPtr<IVectorIndex> InIndex)
-{
-	FAssetProcessorManager::Get().SetVectorIndex(MoveTemp(InIndex));
 }
 
 void FSemanticSearchModule::IndexAsset(const FAssetData& AssetData)

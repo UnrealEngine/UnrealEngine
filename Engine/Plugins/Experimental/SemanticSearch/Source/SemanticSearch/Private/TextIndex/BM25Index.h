@@ -1,0 +1,75 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Containers/StringView.h"
+#include "HAL/CriticalSection.h"
+
+namespace UE::SemanticSearch
+{
+
+struct FBM25Result
+{
+	int64 ID = -1;
+	float Score = 0.0f;
+};
+
+/**
+ * Memory-efficient BM25 inverted index for text search over asset captions,
+ * keywords, and paths.
+ */
+class FBM25Index
+{
+public:
+	FBM25Index() = default;
+
+	/** Add a document to the index. Tokenizes path, caption, and keywords. */
+	void Add(int64 ID, FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords);
+
+	/** Remove a document from the index. */
+	void Remove(int64 ID);
+
+	/** Search for documents matching the query. Returns top K results sorted by score descending. */
+	TArray<FBM25Result> Search(FStringView Query, int32 K, TConstArrayView<int64> IDFilter = {}) const;
+
+	/** Number of documents in the index. */
+	int64 GetCount() const;
+
+	/** Check if a document is already indexed. */
+	bool Contains(int64 ID) const;
+
+	/** Update a document's path tokens without touching caption/keyword tokens. */
+	bool Update(int64 ID, FStringView OldPath, FStringView NewPath);
+
+private:
+	struct FPostingEntry
+	{
+		int64 DocID;
+		uint8 TermFreq;  // capped at 255
+	};
+
+	/** Score a single document against query tokens. */
+	float ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes) const;
+
+	static constexpr float K1 = 1.5f;
+	static constexpr float B = 0.75f;
+
+	// Inverted index: token hash → posting list
+	TMap<uint32, TArray<FPostingEntry>> PostingLists;
+
+	// Per-document: doc length (token count)
+	TMap<int64, uint16> DocLengths;
+
+	// Per-document: which token hashes it contains (for removal)
+	TMap<int64, TArray<uint32>> DocTokens;
+
+	// Global stats
+	int64 TotalTokenCount = 0;
+
+	mutable FRWLock IndexLock;
+};
+
+} // namespace UE::SemanticSearch

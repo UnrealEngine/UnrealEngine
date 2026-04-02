@@ -100,16 +100,6 @@ namespace UE::SemanticSearch
 		});
 	}
 
-	void FAssetProcessorManager::SetVectorIndex(TSharedPtr<IVectorIndex> InIndex)
-	{
-		VectorIndex = MoveTemp(InIndex);
-	}
-
-	TSharedPtr<IVectorIndex> FAssetProcessorManager::GetVectorIndex() const
-	{
-		return VectorIndex;
-	}
-
 	void FAssetProcessorManager::RegisterAssetProcessor(TSharedRef<IAssetProcessor>&& AssetProcessor)
 	{
 		UClass& AssetClass = AssetProcessor->GetSupportedClass();

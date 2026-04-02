@@ -1,0 +1,99 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
+#include "Interfaces/IVectorIndex.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "HAL/CriticalSection.h"
+
+struct FAssetData;
+
+namespace UE::SemanticSearch
+{
+
+struct FHybridSearchResult
+{
+	int64 ID = -1;
+	float RRFScore = 0.0f;
+	float VectorDistance = -1.0f;	// -1 if not in vector results
+	float BM25Score = -1.0f;		// -1 if not in BM25 results
+};
+
+class FBM25Index;
+
+/**
+ * Singleton that owns all search indices (vector + BM25) and fuses results
+ * using Reciprocal Rank Fusion (RRF).
+ */
+class FHybridSearchIndex
+{
+public:
+	SEMANTICSEARCH_API static FHybridSearchIndex& Get();
+
+	/** Get the vector index (may be null before first Add). */
+	SEMANTICSEARCH_API TSharedPtr<IVectorIndex> GetVectorIndex() const;
+
+	/** Create the vector index if not yet initialized. */
+	void EnsureInitialized(int32 EmbeddingDimension);
+
+	/**
+	 * Main search entry point. Fuses vector + BM25 results via RRF.
+	 * @param QueryText			Text query for BM25 search.
+	 * @param QueryEmbedding	Embedding for vector search. Can be empty if not yet available.
+	 * @param K					Number of results to return.
+	 * @param IDFilter			If non-empty, only search among these IDs.
+	 */
+	SEMANTICSEARCH_API TArray<FHybridSearchResult> Search(
+		FStringView QueryText,
+		TConstArrayView<float> QueryEmbedding,
+		int32 K,
+		TConstArrayView<int64> IDFilter = {}) const;
+
+	/**
+	 * Add a single asset to both indices. Lazily creates vector index on first call.
+	 * @param QuantizedCodes  If non-empty and index is PQ, inserts pre-quantized codes directly (skips re-encoding).
+	 */
+	SEMANTICSEARCH_API void Add(const FAssetData& Asset,
+		TConstArrayView<float> Embedding, FStringView Caption, TConstArrayView<FString> Keywords,
+		TConstArrayView<uint8> QuantizedCodes = {});
+
+	/** Remove a single asset from both indices. */
+	SEMANTICSEARCH_API void Remove(const FAssetData& Asset);
+
+	/** Remove by path string (for when the asset has already been deleted). */
+	SEMANTICSEARCH_API void Remove(FStringView AssetPath);
+
+	/** Check if an asset is in the vector index. */
+	SEMANTICSEARCH_API bool Contains(const FAssetData& Asset) const;
+
+	/** Update an asset's ID after a rename. Re-keys vector data and swaps path tokens in BM25. */
+	SEMANTICSEARCH_API bool Update(const FAssetData& NewAsset, FStringView OldAssetPath);
+
+	/** Whether BM25 hybrid search is enabled (from settings). */
+	bool IsHybridEnabled() const;
+
+	/** Whether the vector index has been initialized. */
+	bool IsInitialized() const { return bInitialized; }
+
+	/** Access the BM25 index directly (e.g. for diagnostics). */
+	FBM25Index& GetBM25Index();
+
+private:
+	FHybridSearchIndex();
+
+	bool bInitialized = false;
+	TSharedPtr<IVectorIndex> VectorIndex;
+	TUniquePtr<FBM25Index> BM25Index;
+
+	mutable FRWLock IndexLock;
+};
+
+/** Compute the stable int64 ID used for an asset in the indices. */
+SEMANTICSEARCH_API int64 GetAssetIndexID(const FAssetData& Asset);
+SEMANTICSEARCH_API int64 GetAssetIndexID(FStringView AssetPath);
+
+} // namespace UE::SemanticSearch
