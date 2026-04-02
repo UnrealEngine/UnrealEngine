@@ -319,7 +319,7 @@ void UStructBinding::Load(UStruct& Dst, FStructLoadView Src, ECustomLoadMethod M
 	if (Members.HasMore())
 	{
 		check(Members.PeekKind() == EMemberKind::Range);
-		check(Members.PeekName() == MemberIds[M::ChildPropertyClasses])
+		check(Members.PeekName() == MemberIds[M::ChildPropertyClasses]);
 		LoadChildPropertyClassesStatic(Dst, Members.GrabRange().AsStructs());
 	}
 	// UStruct::Serialize first serializes all FProperties, then calls link for all types but UClasses.
@@ -354,9 +354,11 @@ FTypedRange UClassBinding::SaveInterfacesStatic(FBindId Id, TConstArrayView<FImp
 
 void UClassBinding::LoadInterfacesStatic(TArray<FImplementedInterface>& Interfaces, FStructRangeLoadView Src)
 {
+	Interfaces.SetNum(static_cast<int32>(Src.Num()));
+	FImplementedInterface* DstIt = Interfaces.GetData();
 	for (FStructLoadView SrcIt : Src)
 	{
-		unimplemented();
+		LoadStruct(DstIt++, SrcIt);
 	}
 }
 
@@ -563,7 +565,7 @@ struct FStructBindingMeta final : ICustomBinding
 			const FBindId* BindId = &BindIds[0];
 			for (const FField* Child = Src.ChildProperties; Child; Child = Child->Next)
 			{
-				Dst.AddStruct(*MemberId++, *BindId++, SavePropertyMeta(Child, Ctx));
+				Dst.AddStruct(*MemberId++, *BindId++, SaveStruct(Child, IndexPropertyMeta(Child), Ctx));
 			}
 		}
 		if (const UClass* Class = Cast<UClass>(&Src))
@@ -600,7 +602,6 @@ struct FStructBindingMeta final : ICustomBinding
 			// Todo: The UClass interface arrray will also need to be loaded at this point in time
 			check(Members.HasMore());
 			LoadStruct(&((*Class).*_ClassDefaultObject), Members.GrabStruct());
-			FDualStructId Id = GUE.Structs.ObjectPtr;
 		}
 		check(!Members.HasMore());
 	}
@@ -664,7 +665,7 @@ public:
 
 	void BindMember(const FProperty* Property)
 	{
-		FDualStructId Id = PropertyStructIdMeta(Property);
+		FDualStructId Id = IndexPropertyMeta(Property);
 		Members.Emplace(FBindId(Id));
 		Specs.Emplace(FDeclId(Id));
 		Names.Emplace(GUE.Names.NameMember(Property->GetFName()));

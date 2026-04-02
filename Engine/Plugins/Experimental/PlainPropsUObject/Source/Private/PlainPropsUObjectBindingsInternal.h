@@ -23,8 +23,7 @@ const UStruct*	SkipEmptyBases(const UStruct* Struct);
 // Helpers for native UField and FProperty meta bindings
 FType			IndexStructMeta(const UStruct* Struct);
 void 			BindStructMeta(FBindId Id, const UStruct* Struct);
-FDualStructId 	PropertyStructIdMeta(const FProperty* Property);
-FBuiltStruct* 	SavePropertyMeta(const FField* Field, const FSaveContext& Ctx);
+FDualStructId 	IndexPropertyMeta(const FField* Property);
 
 } // namespace PlainProps::UE
 

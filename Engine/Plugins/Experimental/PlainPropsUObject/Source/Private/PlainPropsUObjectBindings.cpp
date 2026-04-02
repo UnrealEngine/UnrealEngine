@@ -4329,8 +4329,8 @@ FStructDeclarationPtr FPropertyBinder::Declare() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Todo: Merge with SavePropertyMeta below
-FDualStructId PropertyStructIdMeta(const FProperty* Property)
+// Meta version with similar structure as FPropertyBinder::BindSingleProperty
+FDualStructId IndexPropertyMeta(const FField* Property)
 {
 	FName MemberTypename = Property->GetFName();
 	uint64 Flags = Property->GetCastFlags();
@@ -4370,87 +4370,10 @@ FDualStructId PropertyStructIdMeta(const FProperty* Property)
 			? GUE.Properties.SetProperty
 			: GUE.Properties.OptionalProperty;
 	}
-	return GUE.Properties.Property;
-}
-
-// Meta version similar to FPropertyBinder::BindSingleProperty
-FBuiltStruct* SavePropertyMeta(const FField* Field, const FSaveContext& Ctx)
-{
-	FName MemberTypename = Field->GetFName();
-	uint64 Flags = Field->GetCastFlags();
-	if (HasAny<LeafMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx);
-		}
-		return HasAny<CASTCLASS_FEnumProperty>(Flags)
-			? SaveStruct(Field, GUE.Properties.Property, Ctx) // Todo: FEnumPropertyBinding
-			: SaveStruct(Field, GUE.Properties.BoolProperty, Ctx);
-	}
-	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
-	{
-		return SaveStruct(Field, GUE.Properties.StructProperty, Ctx);
-	}
-	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
-	{
-		return SaveStruct(Field, GUE.Properties.ClassProperty, Ctx);
-	}
-	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
-	{
-		return SaveStruct(Field, GUE.Properties.ObjectPropertyBase, Ctx);
-	}
-	else if (HasAny<ContainerMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FArrayPropertyBinding
-		}
-		if (HasAny<CASTCLASS_FMapProperty>(Flags))
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FMapPropertyBinding
-		}
-		return HasAny<CASTCLASS_FSetProperty>(Flags)
-			? SaveStruct(Field, GUE.Properties.Property, Ctx) // Todo: FSetPropertyBinding
-			: SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FOptionalBinding
-	}
-	else if (HasAny<StringMask>(Flags))
-	{
-		return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FStringPropertyBinding
-	}
-	else if (HasAny<MiscMask>(Flags))
-	{
-		return SaveStruct(Field, GUE.Properties.Property, Ctx); // Todo: FInterfaceBinding and FDelegateBindings
-	}
-#if WITH_VERSE_VM
-	else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
-	{
-		// return HasAny<CASTCLASS_FVValueProperty>(Flags)
-		// 	? BindVValue(static_cast<FVValueProperty*>(Property))
-		// 	: BindVRestValue(static_cast<FVRestValueProperty*>(Property)); 
-	}
-#else // Verse BPVM
-	else
-	{
-		if (MemberTypename == "VerseFunctionProperty") // Todo: FVerseFunctionProperty
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx);
-		}
-		else if (MemberTypename == "VerseDynamicProperty") // Todo: FVerseDynamicProperty
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx);
-		}
-		else if (MemberTypename == "ReferenceProperty") // Todo: FReferenceProperty
-		{
-			return SaveStruct(Field, GUE.Properties.Property, Ctx);
-		}
-	}
-#endif
-
 	// Todo: check for complete coverage after implementing all missing FProperty bindings.
 	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
 	// Flags, *MemberTypename.ToString(), *Field->GetName());
-	return SaveStruct(Field, GUE.Properties.Property, Ctx);
+	return GUE.Properties.Property;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

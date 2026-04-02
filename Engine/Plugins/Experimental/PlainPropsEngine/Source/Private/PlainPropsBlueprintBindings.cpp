@@ -27,8 +27,6 @@ PP_REFLECT_STRUCT(, UEdGraphPin, void, PinId, PinName,                  SourceIn
 #endif
 
 
-// PP_REFLECT_ENUM(, EEdGraphPinDirection, EGPD_Input, EGPD_Output, EGPD_MAX);
-
 namespace PlainProps::UE::Blueprint
 {
 
@@ -282,7 +280,7 @@ void UEdGraphPinBinding::LoadPinReference(UEdGraphPin& RequestingPin, UEdGraphPi
 	LoadStruct(&Temp, Struct);
 	if (UEdGraphPin* Pin = Temp.Get())
 	{
-		PinRef = Temp.Get();
+		PinRef = Pin;
 	}
 	else
 	{
