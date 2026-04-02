@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "SubsonicEventCollectionEditor.h"
-
 #include "EditorUndoClient.h"
 #include "Framework/Docking/TabManager.h"
 #include "IDetailsView.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TVariant.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionViews.h"
-#include "SubsonicHandles.h"
-#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
@@ -23,14 +20,19 @@
 
 namespace UE::Subsonic
 {
-	// Forward Declarations
-	class USubsonicEventCollection;
-
 	namespace Editor
 	{
 		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{
 		public:
+			using FActionHandle = Core::FActionHandle;
+			using FEventHandle = Core::FEventHandle;
+			using FCollectionHandle = Core::FCollectionHandle;
+
+			using FSubsonicEvent = Core::FSubsonicEvent;
+			using FSubsonicEventActionDefinition = Core::FSubsonicEventActionDefinition;
+			using FSubsonicEventCollectionDefinition = Core::FSubsonicEventCollectionDefinition;
+
 			static const FName EditorName;
 
 			FEventCollectionEditor() = default;
@@ -67,37 +69,37 @@ namespace UE::Subsonic
 			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 		private:
-			void TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
+			void TransactEvent(const Core::FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
 			void TransactEventCollection(FText Description, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc) const;
 
 			TSharedRef<SWidget> InitEventTreeView();
 
 			class FHandleVariant
 			{
-				TVariant<FEventHandle, FActionHandle> Handle;
+				TVariant<Core::FEventHandle, Core::FActionHandle> Handle;
 
 			public:
-				const FActionHandle& GetAction() const
+				const Core::FActionHandle& GetAction() const
 				{
 					checkf(IsAction(), TEXT("Must check that handle is action first"));
-					return Handle.Get<FActionHandle>();
+					return Handle.Get<Core::FActionHandle>();
 				}
 
-				const FEventHandle& GetEvent() const
+				const Core::FEventHandle& GetEvent() const
 				{
-					return Handle.IsType<FActionHandle>()
-						? Handle.Get<FActionHandle>().Event
-						: Handle.Get<FEventHandle>();
+					return Handle.IsType<Core::FActionHandle>()
+						? Handle.Get<Core::FActionHandle>().Event
+						: Handle.Get<Core::FEventHandle>();
 				}
 
 				bool IsAction() const
 				{
-					return Handle.IsType<FActionHandle>();
+					return Handle.IsType<Core::FActionHandle>();
 				}
 
 				bool IsEvent() const
 				{
-					return Handle.IsType<FEventHandle>();
+					return Handle.IsType<Core::FEventHandle>();
 				}
 
 				template <typename HandleType>
@@ -109,14 +111,14 @@ namespace UE::Subsonic
 
 			// Inserts action. If the handle variant points at an event, adds to end of event array.
 			// If it points to an action, inserts before the given action.
-			FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
+			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
 			// Moves an action to the position relative to TargetAction per the given DropZone.
-			void MoveDroppedAction(const FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
+			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
 
 			void BuildTransport();
 
-			void ExecutePreviewEvent(const FEventHandle& EventHandle);
+			void ExecutePreviewEvent(const Core::FEventHandle& EventHandle);
 
 			void InitBindings();
 

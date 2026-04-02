@@ -3,6 +3,8 @@
 
 #include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 
+#include "SubsonicEventCollectionObjects.h"
+
 #include "SubsonicAssetDefinitions.generated.h"
 
 namespace UE::Subsonic

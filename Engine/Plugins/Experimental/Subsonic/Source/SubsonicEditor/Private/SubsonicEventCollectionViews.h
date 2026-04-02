@@ -4,6 +4,7 @@
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionObjects.h"
 
 #include "SubsonicEventCollectionViews.generated.h"
 

@@ -15,7 +15,7 @@ public class SubsonicEditor : ModuleRules
 				"CoreUObject"
 			}
 		);
-			
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -35,13 +35,12 @@ public class SubsonicEditor : ModuleRules
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
-				"Subsonic",
+				"SubsonicCore",
+				"SubsonicEngine",
 				"ToolWidgets",
 				"UnrealEd"
 			}
 		);
-
-		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "Subsonic", "Private"));
 
 		bAllowUETypesInNamespaces = true;
 	}

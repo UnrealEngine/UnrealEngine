@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SubsonicEventCollectionFactory.h"
 
-#include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionObjects.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicEventCollectionFactory)
 

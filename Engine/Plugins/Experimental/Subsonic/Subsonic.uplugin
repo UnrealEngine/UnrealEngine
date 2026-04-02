@@ -17,12 +17,22 @@
 	"EnabledByDefault": false,
 	"Modules": [
 		{
-			"Name": "Subsonic",
+			"Name": "SubsonicCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "SubsonicEngine",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "SubsonicEditor",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "SubsonicEngineTest",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		}

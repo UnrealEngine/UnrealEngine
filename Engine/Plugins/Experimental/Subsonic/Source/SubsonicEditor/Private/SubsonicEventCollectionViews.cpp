@@ -5,6 +5,7 @@
 #include "DetailCategoryBuilder.h"
 #include "Internationalization/Internationalization.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionObjects.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicEventCollectionViews)
 
@@ -17,6 +18,8 @@ namespace UE::Subsonic::Editor
 	{
 		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex)
 		{
+			using namespace UE::Subsonic::Core;
+
 			TSharedRef<IPropertyHandle> ActionEntryHandle = ActionArrayHandle->GetElement(ActionIndex);
 			uint32 NumProperties = INDEX_NONE;
 			if (ActionEntryHandle->GetNumChildren(NumProperties) == FPropertyAccess::Success)
@@ -35,6 +38,8 @@ namespace UE::Subsonic::Editor
 
 		TSharedPtr<IPropertyHandle> GetEventHandleMatchingName(TSharedRef<IPropertyHandleMap> EventMapHandle, uint32 Index, FName Name)
 		{
+			using namespace UE::Subsonic::Core;
+
 			TSharedRef<IPropertyHandle> EventEntryHandle = EventMapHandle->GetElement(Index);
 			if (TSharedPtr<IPropertyHandle> EventKeyHandle = EventEntryHandle->GetKeyHandle(); EventKeyHandle.IsValid())
 			{
@@ -54,6 +59,8 @@ namespace UE::Subsonic::Editor
 
 	void FCollectionParametersDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (USubsonicEventCollectionViewBase* View = GetViewFromBuilder(LayoutBuilder))
 		{
 			const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
@@ -115,6 +122,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventTreeSelectionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
 	{
+		using namespace UE::Subsonic::Core;
+
 		USubsonicEventTreeDetailsView* View = Cast<USubsonicEventTreeDetailsView>(GetViewFromBuilder(LayoutBuilder));
 		if (!View)
 		{

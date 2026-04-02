@@ -3,8 +3,8 @@
 #include "SubsonicAssetDefinitions.h"
 
 #include "Styling/SlateStyleRegistry.h"
-#include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionEditor.h"
+#include "SubsonicEventCollectionObjects.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicAssetDefinitions)
 

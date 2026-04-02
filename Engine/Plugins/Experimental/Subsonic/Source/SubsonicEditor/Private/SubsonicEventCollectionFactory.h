@@ -5,6 +5,8 @@
 #include "Factories/Factory.h"
 #include "UObject/Object.h"
 
+#include "SubsonicEventCollectionObjects.h"
+
 #include "SubsonicEventCollectionFactory.generated.h"
 
 

@@ -21,6 +21,8 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::RebuildActionStructChildCache()
 	{
+		using namespace UE::Subsonic::Core;
+
 		ActionStructs.Empty();
 		for (TObjectIterator<UScriptStruct> It; It; ++It)
 		{

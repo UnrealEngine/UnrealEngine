@@ -42,6 +42,8 @@ namespace UE::Subsonic::Editor
 		const FProperty* TargetProperty,
 		FDetailWidgetRow& WidgetRow)
 	{
+		using namespace UE::Subsonic::Core;
+
 		check(TargetProperty);
 
 		// Weak refs used inside all delegates to guard against stale pointers.
@@ -139,6 +141,8 @@ namespace UE::Subsonic::Editor
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
 	{
+		using namespace UE::Subsonic::Core;
+
 		constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
 		TSharedPtr<const FUICommandList> NullCommandList;
 		FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, NullCommandList);
@@ -295,6 +299,8 @@ namespace UE::Subsonic::Editor
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
 	{
+		using namespace UE::Subsonic::Core;
+
 		const FName BoundParam = GetCurrentBindingParam();
 		if (BoundParam.IsNone())
 		{
@@ -336,6 +342,8 @@ namespace UE::Subsonic::Editor
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
 		const FProperty* TargetProperty)
 	{
+		using namespace UE::Subsonic::Core;
+
 		USubsonicEventCollection* Collection = WeakCollection.Get();
 		USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
 		if (Collection && DetailsView)
@@ -359,6 +367,8 @@ namespace UE::Subsonic::Editor
 
 	void FSubsonicPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& WidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
 		{
 			return;
@@ -434,6 +444,8 @@ namespace UE::Subsonic::Editor
 
 	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyName, const int32 SourceStructIndex, const FProperty* SourceProperty)
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (!SourceProperty || !Collection || !DetailsView || DetailsView->ActionIndex < 0)
 		{
 			return;

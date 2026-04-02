@@ -11,7 +11,11 @@ namespace UE::Subsonic
 {
 	// Forward Declarations
 	class USubsonicEventCollection;
-	struct FSubsonicEventCollectionDefinition;
+
+	namespace Core
+	{
+		struct FSubsonicEventCollectionDefinition;
+	} // namespace Core
 
 	namespace Editor
 	{
@@ -37,7 +41,7 @@ namespace UE::Subsonic
 			}
 		};
 
-		void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc);
+		void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(Core::FSubsonicEventCollectionDefinition&)> TransactionFunc);
 
 		// Only shows the binding dropdown on properties not decorated with 'NoBinding' Metadata
 		// tag. Overrides ExtendWidgetRow to populate the binding menu with parameters from the

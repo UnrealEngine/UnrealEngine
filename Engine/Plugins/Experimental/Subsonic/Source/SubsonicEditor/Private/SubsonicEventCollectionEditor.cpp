@@ -2,11 +2,9 @@
 
 #include "SubsonicEventCollectionEditor.h"
 
-#include "Algo/AnyOf.h"
+#include "AudioDevice.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
-#include "CoreActions/SubsonicAction_GeneratorSource.h"
-#include "CoreEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -14,16 +12,19 @@
 #include "GameplayTagContainer.h"
 #include "ISinglePropertyView.h"
 #include "Input/DragAndDrop.h"
-#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SGameplayTagCombo.h"
 #include "ScopedTransaction.h"
+#include "StandardActions/SubsonicAction_GeneratorSource.h"
+#include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicPropertyBindingExtension.h"
@@ -41,7 +42,7 @@
 
 namespace UE::Subsonic::Editor
 {
-	void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc)
+	void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(Core::FSubsonicEventCollectionDefinition&)> TransactionFunc)
 	{
 		FScopedTransaction Transaction(Description);
 		Collection.Modify();
@@ -61,9 +62,9 @@ namespace UE::Subsonic::Editor
 		public:
 			DRAG_DROP_OPERATOR_TYPE(FActionDragDropOp, FDragDropOperation)
 
-				FActionHandle SourceAction;
+			Core::FActionHandle SourceAction;
 
-			static TSharedRef<FActionDragDropOp> New(FActionHandle InAction)
+			static TSharedRef<FActionDragDropOp> New(Core::FActionHandle InAction)
 			{
 				TSharedRef<FActionDragDropOp> Op = MakeShared<FActionDragDropOp>();
 				Op->SourceAction = MoveTemp(InAction);
@@ -115,7 +116,7 @@ namespace UE::Subsonic::Editor
 				return { };
 			}
 
-			TSharedPtr<IPropertyHandle> EventsHandle = CollectionProperty->GetChildHandle(FSubsonicEventCollectionDefinition::GetEventsPropertyName());
+			TSharedPtr<IPropertyHandle> EventsHandle = CollectionProperty->GetChildHandle(Core::FSubsonicEventCollectionDefinition::GetEventsPropertyName());
 			if (!EventsHandle)
 			{
 				return { };
@@ -167,6 +168,8 @@ namespace UE::Subsonic::Editor
 		return SNew(SHandleVariantTableRow, TableView)
 		.OnDragDetected_Lambda([this, HandleVariant](const FGeometry& Geometry, const FPointerEvent& MouseEvent)
 		{
+			using namespace UE::Subsonic::Core;
+
 			if (const USubsonicEventCollection* Collection = GetEventCollection())
 			{
 				if (HandleVariant->IsAction())
@@ -182,6 +185,8 @@ namespace UE::Subsonic::Editor
 		})
 		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone InitZone, TSharedPtr<FHandleVariant> TargetVariant)
 		{
+			using namespace UE::Subsonic::Core;
+
 			TOptional<EItemDropZone> ToReturn;
 			if (TargetVariant.IsValid())
 			{
@@ -223,6 +228,8 @@ namespace UE::Subsonic::Editor
 
 	TSharedRef<ITableRow> FEventCollectionEditor::OnEventTree_GenerateRow(TSharedPtr<FEventCollectionEditor::FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView)
 	{
+		using namespace UE::Subsonic::Core;
+
 		TSharedRef<SHandleVariantTableRow> NewRow = InitDraggableEventRow(HandleVariant, TableView);
 
 		const USubsonicEventCollection* Collection = GetEventCollection();
@@ -929,7 +936,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::InitBindings()
 	{
-		using namespace BindingUtils;
+		using namespace UE::Subsonic::Core;
+		using namespace UE::Subsonic::Core::BindingUtils;
 
 		USubsonicEventCollection* Collection = GetEventCollection();
 		if (!Collection)
@@ -939,7 +947,7 @@ namespace UE::Subsonic::Editor
 
 		FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
 		Definition.RemoveStaleBindings(Collection->GetHandle());
-		FOnStaleBindingsDetected& StaleBindingsDelegate = Definition.GetOnStaleBindingsDetectedDelegate();
+		BindingUtils::FOnStaleBindingsDetected& StaleBindingsDelegate = Definition.GetOnStaleBindingsDetectedDelegate();
 		StaleBindingsDelegate.Remove(StaleBindingsDelegateHandle);
 
 		// Register handler to show a confirmation dialog when a structural parameter change
@@ -951,7 +959,7 @@ namespace UE::Subsonic::Editor
 			{
 				if (const USubsonicEventCollection* PinnedCol = WeakCol.Get())
 				{
-					BindingUtils::PromptForStaleBindings(*PinnedCol, StaleBindings, OutResponse);
+					BindingUtils::PromptForStaleBindings(PinnedCol->GetDefinition(), StaleBindings, OutResponse);
 				}
 
 				// Deferred to next tick: the current transaction must finish posting before
@@ -1108,7 +1116,7 @@ namespace UE::Subsonic::Editor
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.OnClicked_Lambda([this]()
 					{
-						TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](FSubsonicEventCollectionDefinition& Definition)
+						TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](Core::FSubsonicEventCollectionDefinition& Definition)
 						{
 							if (FSubsonicEvent* NewEvent = Definition.AddEvent())
 							{
@@ -1136,7 +1144,7 @@ namespace UE::Subsonic::Editor
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.OnClicked_Lambda([this]()
 					{
-						TransactEventCollection(LOCTEXT("ClearAllEventsDescription", "Clear all Subsonic Collection Events"), [&](FSubsonicEventCollectionDefinition& Definition)
+						TransactEventCollection(LOCTEXT("ClearAllEventsDescription", "Clear all Subsonic Collection Events"), [&](Core::FSubsonicEventCollectionDefinition& Definition)
 						{
 							Definition.ClearEvents();
 							RebuildEventTree(true /* bRebuildListView */);
@@ -1224,8 +1232,10 @@ namespace UE::Subsonic::Editor
 		];
 	}
 
-	void FEventCollectionEditor::TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const
+	void FEventCollectionEditor::TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(Core::FSubsonicEvent&)> TransactionFunc) const
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (USubsonicEventCollection* Collection = GetEventCollection())
 		{
 			if (FSubsonicEvent* Event = Collection->GetMutableDefinition().FindMutableEvent(EventHandle))
@@ -1304,7 +1314,7 @@ namespace UE::Subsonic::Editor
 		return FAssetEditorToolkit::GetDefaultTabColor();
 	}
 
-	FSubsonicEventActionDefinition* FEventCollectionEditor::InsertAction(const FEventCollectionEditor::FHandleVariant& InHandleVariant)
+	Core::FSubsonicEventActionDefinition* FEventCollectionEditor::InsertAction(const FEventCollectionEditor::FHandleVariant& InHandleVariant)
 	{
 		FSubsonicEventActionDefinition* NewAction= nullptr;
 
@@ -1326,6 +1336,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::MoveDroppedAction(const FActionHandle& SourceAction, const FHandleVariant& TargetHandle, EItemDropZone DropZone)
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (TargetHandle.IsAction() && SourceAction == TargetHandle.GetAction())
 		{
 			return;
@@ -1500,6 +1512,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 	{
+		using namespace UE::Subsonic::Core;
+
 		if (EventTreeInspectorView.IsValid())
 		{
 			EventTreeInspectorView->ForceRefresh();
@@ -1536,7 +1550,7 @@ namespace UE::Subsonic::Editor
 
 		const FSubsonicExecutor& Executor = PreviewExecutor->GetExecutor();
 		const FActionScopeKey ScopeKey(Executor, ActionHandle);
-		USubsonicGeneratorSourceSubscriber* Subscriber = ScopeKey.FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>();
+		USubsonicGeneratorSourceSubscriber* Subscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
 		if (!Subscriber)
 		{
 			return;
