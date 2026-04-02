@@ -219,6 +219,7 @@ uint32 FSimpleStreamableAssetManager::GetAllocatedSize_Impl() const
 	{
 		AllocatedSize += AssetBoundElements.GetAllocatedSize();
 	}
+	AllocatedSize += AssetIndexToSharedIndex.GetAllocatedSize();
 
 	AllocatedSize += BoundsViewInfos.GetAllocatedSize();
 
@@ -331,6 +332,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 					--UsedAssetIndices;
 					FreeAssetIndexHint = FMath::Min(FreeAssetIndexHint, AssetIndex);
 					AssetIndexToBounds4Index[AssetIndex].Empty();
+					AssetIndexToSharedIndex[AssetIndex].Reset();
 					*Record.SimpleStreamableAssetManagerIndex = INDEX_NONE;
 				}
 			}
@@ -550,6 +552,12 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 		{
 			check(AssetIndex == AssetIndexToBounds4Index.Num());
 			AssetIndexToBounds4Index.Add({});
+			AssetIndexToSharedIndex.Add(RegisteredAsset.SimpleStreamableAssetManagerIndex);
+		}
+		else if (!AssetIndexToSharedIndex[AssetIndex])
+		{
+			// Re-populate after a previous zombie cleanup reclaimed this slot
+			AssetIndexToSharedIndex[AssetIndex] = RegisteredAsset.SimpleStreamableAssetManagerIndex;
 		}
 		
 		const int32 AssetElementIndex = AssetIndexToBounds4Index[AssetIndex].Add(FAssetBoundElement{
@@ -584,6 +592,22 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 		check(AssetElementIndex != INDEX_NONE);
 
 		AssetIndexToBounds4Index[AssetIndex].Reset(AssetElementIndex);
+
+		// When all objects referencing an asset are removed, fully
+		// reclaim the asset slot to prevent unbounded memory growth when
+		// assets outlive the objects that reference them.
+		if (AssetIndexToBounds4Index[AssetIndex].Num() == 0)
+		{
+			AssetIndexToBounds4Index[AssetIndex].Empty();
+			AssetUsedIndices[AssetIndex] = false;
+			--UsedAssetIndices;
+			FreeAssetIndexHint = FMath::Min(FreeAssetIndexHint, AssetIndex);
+			if (AssetIndexToSharedIndex[AssetIndex])
+			{
+				*AssetIndexToSharedIndex[AssetIndex] = INDEX_NONE;
+				AssetIndexToSharedIndex[AssetIndex].Reset();
+			}
+		}
 	}
 	ObjectAssets.Reset();
 #if DO_CHECK

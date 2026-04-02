@@ -328,6 +328,10 @@ private:
 	int32 UsedAssetIndices = 0;
 	TBitArray<> AssetUsedIndices;
 	TArray<TSimpleSparseArray<FAssetBoundElement>> AssetIndexToBounds4Index;
+	// Parallel to AssetIndexToBounds4Index. Stores the asset's shared index ptr
+	// so SSAM can invalidate the asset registration when all objects are removed,
+	// allowing the index slot to be reclaimed.
+	TArray<TSharedPtr<int32, ESPMode::ThreadSafe>> AssetIndexToSharedIndex;
 	void AddRenderAssetElements(const TArrayView<FRegisteredAsset>& RegisteredAssets, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
 	void RemoveRenderAssetElements(int32 ObjectRegistrationIndex);
 

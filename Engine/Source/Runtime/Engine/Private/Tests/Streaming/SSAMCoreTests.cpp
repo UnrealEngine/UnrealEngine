@@ -1210,15 +1210,12 @@ namespace SSAMTests
 		return true;
 	}
 
-// DISABLED - Currently fails - Fix pending
-#ifdef TEST_SSAM_MEMORY_BLOAT_ON_LEVEL_TRANSITION
 	// -----------------------------------------------------------------------
 	// UE-363476: Simulates level transitions where each "level" introduces
 	// unique assets with many objects. Objects are unregistered between
-	// levels but assets stay registered (cached). Verifies that the inner
-	// sparse arrays in AssetIndexToBounds4Index release memory when their
-	// element count drops to zero, preventing unbounded growth across
-	// transitions.
+	// levels but assets stay registered (cached). Verifies that zombie
+	// asset registrations are fully reclaimed when their element count
+	// drops to zero, preventing unbounded growth across transitions.
 	// -----------------------------------------------------------------------
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMemoryBloatOnLevelTransition, SSAM_TEST_NAME ".Lifecycle.MemoryBloatOnLevelTransition", TestFlags)
 
@@ -1274,14 +1271,14 @@ namespace SSAMTests
 		}
 		const uint32 SizeAfterAllLevels = FSimpleStreamableAssetManager::GetAllocatedSize();
 
-		// Expected growth: the outer TArray<TSimpleSparseArray> gains 90 new
-		// entries (9 levels × 10 assets). Each TSimpleSparseArray is ~24 bytes
-		// + outer TArray slack ≈ ~8KB total. If inner sparse arrays are not
-		// freed, each retains its peak capacity (TBitArray + TArray of
-		// FAssetBoundElement for ~10+ elements each), adding ~75KB.
+		// With the fix, zombie asset slots are fully reclaimed when all objects
+		// are removed: inner buffers freed, index returned to pool, shared_ptr
+		// invalidated. Each subsequent level reuses the freed indices, so
+		// growth should be near zero. Without the fix, each level's inner
+		// sparse arrays retain peak capacity (~75KB+ total bloat).
 		//
-		// Threshold: 16KB allows for outer array growth + alignment but
-		// catches the ~75KB+ bloat from unfixed inner array retention.
+		// Threshold: 16KB catches unfixed bloat while allowing for minor
+		// TArray slack and alignment overhead.
 		const int64 MemoryGrowth = (int64)SizeAfterAllLevels - (int64)SizeAfterLevel1;
 
 		UE_LOG(LogTemp, Display, TEXT("UE-363476 test: SizeAfterLevel1=%u, SizeAfterAllLevels=%u, Growth=%lld bytes"),
@@ -1299,7 +1296,6 @@ namespace SSAMTests
 
 		return true;
 	}
-#endif // DISABLED_TEST_SSAM_MEMORY_BLOAT_ON_LEVEL_TRANSITION
 
 	// -----------------------------------------------------------------------
 	// Register 100 components, each referencing 1-3 of 3 shared assets.
