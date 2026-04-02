@@ -7,8 +7,6 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if PLATFORM_WINDOWS
-HANDLE asHANDLE(FileMappingHandle h) { return (HANDLE)(uintptr_t)u32(h.internal); }
-HANDLE asHANDLE(FileHandle fh) { return (HANDLE)(fh == InvalidFileHandle ? InvalidFileHandle : (fh & FileHandleFlagMask)); }
 Bottleneck& g_createFileHandleBottleneck = *new Bottleneck(8); // Allocated and leaked just to prevent shutdown asserts in debug
 
 HANDLE InternalCreateFileMappingW(Logger& logger, HANDLE hFile, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD dwMaximumSizeLow, LPCWSTR lpName, const tchar* hint)
@@ -245,10 +243,10 @@ FileMappingHandle CreateFileMappingW(Logger& logger, FileHandle file, u32 protec
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
-	return u64(InternalCreateFileMappingW(logger, asHANDLE(file), protect, (DWORD)ToHigh(maxSize), ToLow(maxSize), NULL, hint));
+	return u64(InternalCreateFileMappingW(logger, AsHANDLE(file), protect, (DWORD)ToHigh(maxSize), ToLow(maxSize), NULL, hint));
 #else
 	FileMappingHandle h;
-	int fd = asFileDescriptor(file);
+	int fd = AsFileDescriptor(file);
 	if (maxSize && (protect & (~PAGE_READONLY)) != 0)
 	{
 #if PLATFORM_MAC // For some reason lseek+write does not work on apple silicon platform
@@ -284,7 +282,7 @@ u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 desir
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
-	u8* res = (u8*)::MapViewOfFile(asHANDLE(fileMappingObject), desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
+	u8* res = (u8*)::MapViewOfFile(AsHANDLE(fileMappingObject), desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
 	if (!res)
 		return nullptr;
 	if (allowDiscard)
@@ -381,7 +379,7 @@ bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint)
 #endif
 
 #if PLATFORM_WINDOWS
-	return ::CloseHandle(asHANDLE(h));
+	return ::CloseHandle(AsHANDLE(h));
 #else
 	if (h.shmFd != -1 && h.internal != ~0ull)
 		if (close(h.shmFd) != 0)
@@ -443,7 +441,7 @@ void* MapMemory(FileMappingHandle handle, MemoryMapType mapType, void* targetAdd
 
 	//kernelStats.mapViewOfFile3.bytes += size;
 	//TimerScope ts(kernelStats.mapViewOfFile3);
-	void* viewA = MapViewOfFile3(asHANDLE(handle), GetCurrentProcess(), (u8*)targetAddress+targetOffset, handleOffset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
+	void* viewA = MapViewOfFile3(AsHANDLE(handle), GetCurrentProcess(), (u8*)targetAddress+targetOffset, handleOffset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
 #else
 	UBA_ASSERT(mapType != MemoryMapType_CopyOnWrite);
 	u32 protect = PROT_READ;
@@ -461,7 +459,7 @@ FileMappingHandle DuplicateMappingFromHost(FileMappingHandle handle, const char*
 {
 #if PLATFORM_WINDOWS
 	HANDLE realHandle;
-	if (!DuplicateHandle(g_hostProcess, asHANDLE(handle), GetCurrentProcess(), &realHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+	if (!DuplicateHandle(g_hostProcess, AsHANDLE(handle), GetCurrentProcess(), &realHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
 	{
 		UBA_ASSERTF(false, L"Failed to duplicate %S handle (%u)", hint, GetLastError());
 		return {};
@@ -481,9 +479,9 @@ u8* GetMemoryFromMapping(FileMappingHandle handle, u64 size, u64 offset, bool wr
 	LARGE_INTEGER li;
 	li.QuadPart = (LONGLONG)offset;
 	//TimerScope ts(g_kernelStats.mapViewOfFile);
-	u8* mem = (u8*)::MapViewOfFile(asHANDLE(handle), dwDesiredAccess, li.HighPart, li.LowPart, size);
+	u8* mem = (u8*)::MapViewOfFile(AsHANDLE(handle), dwDesiredAccess, li.HighPart, li.LowPart, size);
 	UBA_ASSERT(mem);
-	::CloseHandle(asHANDLE(handle));
+	::CloseHandle(AsHANDLE(handle));
 	return mem;
 #else
 	char uidName[128];

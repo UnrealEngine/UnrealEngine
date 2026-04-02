@@ -72,11 +72,6 @@ namespace uba
 		}
 	}
 
-	HANDLE asHANDLE(FileHandle fh)
-	{
-		return (HANDLE)(fh == InvalidFileHandle ? InvalidFileHandle : (fh & FileHandleFlagMask));
-	}
-
 	template<typename T>
 	void PrefixFileName(T& fileName, StringView prefix, StringBufferBase& temp)
 	{
@@ -131,11 +126,11 @@ namespace uba
 			u32 toRead = u32(Min(readLeft, u64(~u32(0)) - 1));
 #if PLATFORM_WINDOWS
 			DWORD wasRead = 0;
-			if (!::ReadFile(asHANDLE(fileHandle), buffer, toRead, &wasRead, NULL))
+			if (!::ReadFile(AsHANDLE(fileHandle), buffer, toRead, &wasRead, NULL))
 				if (GetLastError() != ERROR_IO_PENDING)
-					return logger.Error(TC("ERROR reading %llu bytes from file %s with handle %llu (error: %s)"), toRead, fileName, asHANDLE(fileHandle), LastErrorToText().data);
+					return logger.Error(TC("ERROR reading %llu bytes from file %s with handle %llu (error: %s)"), toRead, fileName, AsHANDLE(fileHandle), LastErrorToText().data);
 #else
-			ssize_t wasRead = read(asFileDescriptor(fileHandle), buffer, toRead);
+			ssize_t wasRead = read(AsFileDescriptor(fileHandle), buffer, toRead);
 			if (wasRead == -1)
 			{
 				UBA_ASSERTF(false, TC("ERROR ReadFile error handling not implemented (Trying to read %u bytes from fd %llu)"), toRead, fileHandle);
@@ -168,10 +163,10 @@ namespace uba
 		{
 #if PLATFORM_WINDOWS
 			DWORD written = 0;
-			if (!::WriteFile(asHANDLE(fileHandle), buffer, (DWORD)writeLeft, &written, NULL))
+			if (!::WriteFile(AsHANDLE(fileHandle), buffer, (DWORD)writeLeft, &written, NULL))
 				return logger.Error(TC("ERROR WriteFile failed writing to file %s (%s)"), fileName, LastErrorToText().data);
 #else
-			auto written = write(asFileDescriptor(fileHandle), buffer, writeLeft);
+			auto written = write(AsFileDescriptor(fileHandle), buffer, writeLeft);
 			if (written == -1)
 				return false;
 #endif
@@ -228,7 +223,7 @@ namespace uba
 			return GetFileBasicInformation(out, logger, fileName, errorOnFail);
 		IO_STATUS_BLOCK b;
 		FILE_NETWORK_OPEN_INFORMATION info;
-		NTSTATUS res = NtQueryInformationFile(asHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
+		NTSTATUS res = NtQueryInformationFile(AsHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
 		if (res != STATUS_SUCCESS)
 			return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (0x%x)"), fileName, res) : false;
 		out.attributes = info.FileAttributes;
@@ -281,7 +276,7 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
 		BY_HANDLE_FILE_INFORMATION info;
-		if (!::GetFileInformationByHandle(asHANDLE(hFile), &info))
+		if (!::GetFileInformationByHandle(AsHANDLE(hFile), &info))
 			return logger.Error(TC("GetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
 		out.attributes = info.dwFileAttributes;
 		out.volumeSerialNumber = info.dwVolumeSerialNumber;
@@ -291,7 +286,7 @@ namespace uba
 		return true;
 #else
 		struct stat attr;
-		int res = fstat(asFileDescriptor(hFile), &attr);
+		int res = fstat(AsFileDescriptor(hFile), &attr);
 		if (res != 0)
 			return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, strerror(errno));
 		out.lastWriteTime = FromTimeSpec(attr.st_mtimespec);
@@ -393,11 +388,11 @@ namespace uba
 	bool SetFilePointer(Logger& logger, const tchar* fileName, FileHandle handle, u64 position)
 	{
 #if PLATFORM_WINDOWS
-		if (!::SetFilePointerEx(asHANDLE(handle), ToLargeInteger(position), NULL, FILE_BEGIN))
+		if (!::SetFilePointerEx(AsHANDLE(handle), ToLargeInteger(position), NULL, FILE_BEGIN))
 			return logger.Error(TC("SetFilePointerEx failed on %s (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
-		if (lseek(asFileDescriptor(handle), position, SEEK_SET) != position)
+		if (lseek(AsFileDescriptor(handle), position, SEEK_SET) != position)
 			return logger.Error("lseek to %llu failed for %s: %s", position, fileName, strerror(errno));
 		return true;
 #endif
@@ -409,11 +404,11 @@ namespace uba
 #if PLATFORM_WINDOWS
 		FILE_END_OF_FILE_INFO info;
 		info.EndOfFile = ToLargeInteger(size);
-		if (!::SetFileInformationByHandle(asHANDLE(handle), FileEndOfFileInfo, &info, sizeof(info)))
+		if (!::SetFileInformationByHandle(AsHANDLE(handle), FileEndOfFileInfo, &info, sizeof(info)))
 			return logger.Error(TC("SetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
-		if (ftruncate(asFileDescriptor(handle), size) == -1)
+		if (ftruncate(AsFileDescriptor(handle), size) == -1)
 			return logger.Error(TC("ftruncate failed on %s (%s)"), fileName, LastErrorToText().data);
 		return false;
 #endif
@@ -422,7 +417,7 @@ namespace uba
 	bool MakeSparse(Logger& logger, const tchar* fileName, FileHandle h, u64 size)
 	{
 #if PLATFORM_WINDOWS
-		HANDLE handle = asHANDLE(h);
+		HANDLE handle = AsHANDLE(h);
 		DWORD dwTemp;
 		if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
 			return logger.Error(TC("Failed to make file %s sparse (%s)"), fileName, LastErrorToText().data);
@@ -667,11 +662,11 @@ namespace uba
 			return true;
 
 #if PLATFORM_WINDOWS
-		return ::CloseHandle(asHANDLE(h));
+		return ::CloseHandle(AsHANDLE(h));
 #else
-		if (close(asFileDescriptor(h)) == 0)
+		if (close(AsFileDescriptor(h)) == 0)
 			return true;
-		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s with handle %i (%s)"), fileName, asFileDescriptor(h), strerror(errno));
+		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s with handle %i (%s)"), fileName, AsFileDescriptor(h), strerror(errno));
 		return false;
 #endif
 	}
@@ -832,12 +827,12 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileTime);
 #if PLATFORM_WINDOWS
 		FILETIME lastWriteTime;
-		auto res = ::GetFileTime(asHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
+		auto res = ::GetFileTime(AsHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
 		outTime = (u64&)lastWriteTime;
 		return res;
 #else
 		struct stat attr;
-		int res = fstat(asFileDescriptor(fileHandle), &attr);
+		int res = fstat(AsFileDescriptor(fileHandle), &attr);
 		if (res != 0)
 		{
 			UBA_ASSERTF(errno == ENOENT, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(errno));
@@ -852,11 +847,11 @@ namespace uba
 	bool SetFileLastWriteTime(FileHandle fileHandle, u64 writeTime)
 	{
 #if PLATFORM_WINDOWS
-		return SetFileTime(asHANDLE(fileHandle), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime);
+		return SetFileTime(AsHANDLE(fileHandle), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime);
 #else
 		struct timespec times[2];
 		times[0] = times[1] = ToTimeSpec(writeTime);
-		if (futimens(asFileDescriptor(fileHandle), times) == 0)
+		if (futimens(AsFileDescriptor(fileHandle), times) == 0)
 			return true;
 		UBA_ASSERTF(false, TC("SetFileLastWriteTime (futimens) error handling not implemented: %s"), strerror(errno));
 		return false;
@@ -886,13 +881,13 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
 		LARGE_INTEGER lpFileSize;
-		if (!::GetFileSizeEx(asHANDLE(hFile), &lpFileSize))
+		if (!::GetFileSizeEx(AsHANDLE(hFile), &lpFileSize))
 			return false;
 		outFileSize = u64(lpFileSize.QuadPart);
 		return true;
 #else
 		struct stat attr;
-		int res = fstat(asFileDescriptor(hFile), &attr);
+		int res = fstat(AsFileDescriptor(hFile), &attr);
 		if (res == 0)
 		{
 			outFileSize = attr.st_size;
@@ -1201,7 +1196,7 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		for (auto& volume : volumes)
-			CloseHandle(asHANDLE(volume.handle));
+			CloseHandle(AsHANDLE(volume.handle));
 		#endif
 	}
 
@@ -1299,9 +1294,9 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		DISK_PERFORMANCE perf = {};
 		DWORD bytesReturned;
-		if (!::DeviceIoControl(asHANDLE(handle), IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &bytesReturned, NULL))
+		if (!::DeviceIoControl(AsHANDLE(handle), IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &bytesReturned, NULL))
 		{
-			::CloseHandle(asHANDLE(handle));
+			::CloseHandle(AsHANDLE(handle));
 			handle = InvalidFileHandle;
 			return false;
 		}

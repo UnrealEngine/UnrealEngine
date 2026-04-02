@@ -13,8 +13,12 @@ namespace uba
 
 	inline constexpr u64 FileHandleFlagMask = 0x0000'0000'ffff'ffff;
 
-	#if !PLATFORM_WINDOWS
-	inline int asFileDescriptor(FileHandle fh) { return fh == InvalidFileHandle ? (int)fh : (int)(fh & FileHandleFlagMask); }
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#if PLATFORM_WINDOWS
+	inline HANDLE AsHANDLE(FileHandle fh) { return (HANDLE)(fh == InvalidFileHandle ? InvalidFileHandle : (fh & FileHandleFlagMask)); }
+	#else
+	inline int AsFileDescriptor(FileHandle fh) { return fh == InvalidFileHandle ? (int)fh : (int)(fh & FileHandleFlagMask); }
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

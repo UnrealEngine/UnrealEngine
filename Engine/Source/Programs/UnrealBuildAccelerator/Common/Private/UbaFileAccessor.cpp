@@ -20,9 +20,7 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	void GetProcessHoldingFile(StringBufferBase& out, const tchar* fileName);
-	HANDLE asHANDLE(FileHandle fh);
 	#else
-	int asFileDescriptor(FileHandle fh);
 	Atomic<u32> g_tempFileCounter = 0;
 	#endif
 		
@@ -32,7 +30,7 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);
 		FILE_DISPOSITION_INFO info;
 		info.DeleteFile = value;
-		if (!::SetFileInformationByHandle(asHANDLE(handle), FileDispositionInfo, &info, sizeof(info)))
+		if (!::SetFileInformationByHandle(AsHANDLE(handle), FileDispositionInfo, &info, sizeof(info)))
 			return logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(handle), fileName, LastErrorToText().data);
 		return true;
 	}
@@ -40,7 +38,7 @@ namespace uba
 	u64 GetFilePointer(Logger& logger, FileHandle& handle)
 	{
 		LARGE_INTEGER pos;
-		if (SetFilePointerEx(asHANDLE(handle), ToLargeInteger(0), &pos, FILE_CURRENT))
+		if (SetFilePointerEx(AsHANDLE(handle), ToLargeInteger(0), &pos, FILE_CURRENT))
 			return pos.QuadPart;
 		logger.Error(TC("SetFilePointerEx failed (%s)"), LastErrorToText().data);
 		return ~0ull;
@@ -151,7 +149,7 @@ namespace uba
 
 			#if UBA_USE_SPARSE_FILE
 			{
-				HANDLE handle = asHANDLE(m_fileHandle);
+				HANDLE handle = AsHANDLE(m_fileHandle);
 				DWORD dwTemp;
 				if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
 				{
@@ -167,7 +165,7 @@ namespace uba
 			{
 				FILE_ALLOCATION_INFO info;
 				info.AllocationSize = ToLargeInteger(allocSize);
-				if (!::SetFileInformationByHandle(asHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
+				if (!::SetFileInformationByHandle(AsHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
 					if (!IsRunningWine())
 						return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), realFileName, LastErrorToText().data);
 			}
@@ -176,9 +174,9 @@ namespace uba
 #elif PLATFORM_LINUX
 		if (isMemoryMap && fileSize != 0) // We want to make sure we allocate memory on the file system to catch out-of-diskspace
 		{
-			if (fallocate(asFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
+			if (fallocate(AsFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
 				if (errno != ENOSYS && errno != EOPNOTSUPP)
-					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), asFileDescriptor(m_fileHandle), realFileName, strerror(errno));
+					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), AsFileDescriptor(m_fileHandle), realFileName, strerror(errno));
 		}
 #endif
 		m_isWrite = true;
@@ -302,7 +300,7 @@ namespace uba
 					ol[0].hEvent = ev[0].GetHandle();
 					ol[0].Offset = ToLow(lastOffset);
 					ol[0].OffsetHigh = ToHigh(lastOffset);
-					if (!::WriteFile(asHANDLE(m_fileHandle), experiment, WriteUnit, NULL, ol))
+					if (!::WriteFile(AsHANDLE(m_fileHandle), experiment, WriteUnit, NULL, ol))
 					{
 						u32 lastError = GetLastError();
 						if (lastError != ERROR_IO_PENDING)
@@ -360,7 +358,7 @@ namespace uba
 				ol[index].OffsetHigh = ToHigh(writeOffset);
 				ev[index].Reset();
 
-				if (!::WriteFile(asHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
+				if (!::WriteFile(AsHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
 				{
 					u32 lastError = GetLastError();
 					if (lastError != ERROR_IO_PENDING)
@@ -390,7 +388,7 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 			DWORD written;
-			if (!::WriteFile(asHANDLE(m_fileHandle), pos, toActuallyWrite, &written, NULL))
+			if (!::WriteFile(AsHANDLE(m_fileHandle), pos, toActuallyWrite, &written, NULL))
 			{
 				DWORD lastError = GetLastError();
 				if ((lastError == ERROR_WORKING_SET_QUOTA || lastError == ERROR_PAGEFILE_QUOTA) && retryIndex < 5)
@@ -415,7 +413,7 @@ namespace uba
 			if (written > toWrite)
 				written = toWrite;
 #else
-			ssize_t written = write(asFileDescriptor(m_fileHandle), pos, toActuallyWrite);
+			ssize_t written = write(AsFileDescriptor(m_fileHandle), pos, toActuallyWrite);
 			if (written == -1)
 				return m_logger.Error(TC("ERROR writing file %s writing %u bytes (%llu bytes written out of %llu) (%s)"), m_fileName, toActuallyWrite, (dataLen - writeLeft), dataLen, strerror(errno));
 #endif
@@ -452,7 +450,7 @@ namespace uba
 			return m_logger.Error(TC("Failed to create mapping handle for %s with size %llu (%s)"), m_fileName, m_size, LastErrorToText().data);
 #else
 		m_mappingHandle.internal = ~0ull;
-		m_mappingHandle.shmFd = asFileDescriptor(m_fileHandle);
+		m_mappingHandle.shmFd = AsFileDescriptor(m_fileHandle);
 		if (offset == m_size)
 			return true;
 #endif
@@ -552,7 +550,7 @@ namespace uba
 					if (targetFd == -1)
 						return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(errno));
 						
-					int sourceFd = asFileDescriptor(m_fileHandle);
+					int sourceFd = AsFileDescriptor(m_fileHandle);
 					#if PLATFORM_MAC
 					if (fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL) == -1)
 						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));
