@@ -43,7 +43,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "SlateInspector",
+			"Name": "SlateInspectorToolset",
 			"Enabled": true
 		},
 		{
