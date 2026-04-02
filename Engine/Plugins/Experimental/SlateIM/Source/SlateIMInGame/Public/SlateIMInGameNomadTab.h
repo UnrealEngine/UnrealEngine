@@ -12,11 +12,9 @@ UCLASS(MinimalAPI)
 class ASlateIMInGameNomadTab : public ASlateIMInGameWidgetBase
 {
 	GENERATED_BODY()
-public:
-	ASlateIMInGameNomadTab(const FObjectInitializer& ObjectInitializer);
-	UE_API ASlateIMInGameNomadTab(const FName& InTabName, const FStringView& InTabTitle, const FSlateIcon& InTabIcon);
 
 protected:
+	UE_API void Init(const FName& InTabName, const FStringView& InTabTitle, const FSlateIcon& InTabIcon);
 	virtual void DrawContent(const float DeltaTime) {};
 	UE_API virtual void OnWidgetStarted() override;
 	UE_API virtual void OnWidgetStopped() override;

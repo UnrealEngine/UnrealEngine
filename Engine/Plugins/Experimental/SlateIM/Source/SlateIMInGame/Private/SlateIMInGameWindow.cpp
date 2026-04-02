@@ -6,14 +6,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateIMInGameWindow)
 
-ASlateIMInGameWindow::ASlateIMInGameWindow(const FObjectInitializer& ObjectInitializer)
+void ASlateIMInGameWindow::Init(const FName& InWindowName, const FStringView& InWindowTitle)
 {
-}
-
-ASlateIMInGameWindow::ASlateIMInGameWindow(const FName& InWindowName, const FStringView& InWindowTitle)
-	: WindowName(InWindowName)
-	, WindowTitle(InWindowTitle)
-{
+	WindowName = InWindowName;
+	WindowTitle = InWindowTitle;
 }
 
 void ASlateIMInGameWindow::DrawWidget(const float DeltaTime)

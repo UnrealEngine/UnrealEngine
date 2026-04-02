@@ -8,17 +8,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateIMInGameNomadTab)
 
-ASlateIMInGameNomadTab::ASlateIMInGameNomadTab(const FObjectInitializer& ObjectInitializer)
+void ASlateIMInGameNomadTab::Init(const FName& InTabName, const FStringView& InTabTitle, const FSlateIcon& InTabIcon)
 {
-
-}
-
-ASlateIMInGameNomadTab::ASlateIMInGameNomadTab(const FName& InTabName, const FStringView& InTabTitle, const FSlateIcon& InTabIcon)
-	: TabName(InTabName)
-	, TabTitle(FText::FromStringView(InTabTitle))
-	, TabIcon(InTabIcon)
-{
-
+	TabName = InTabName;
+	TabTitle = FText::FromStringView(InTabTitle);
+	TabIcon = InTabIcon;
 }
 
 void ASlateIMInGameNomadTab::OnWidgetStarted()
