@@ -69,6 +69,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 			FilterInfoMap.Add(FName(ShowFilter->GetName()), SceneOutlinerFilterInfo);
 		}
 	}
+	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
 	
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
@@ -322,6 +323,14 @@ TUniquePtr<ISceneOutlinerHierarchy> FTedsOutlinerMode::CreateHierarchy()
 bool FTedsOutlinerMode::ShowViewButton() const
 {
 	return bShowViewButton;
+}
+
+void FTedsOutlinerMode::InitializeViewMenuExtender(TSharedPtr<FExtender> Extender)
+{
+	if (OnInitializeViewMenuExtender.IsBound())
+	{
+		OnInitializeViewMenuExtender.Execute(Extender);
+	}
 }
 
 bool FTedsOutlinerMode::ShowFilterOptions() const

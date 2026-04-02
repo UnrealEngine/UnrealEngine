@@ -11,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerFilter.h"
 #include "TedsOutlinerHierarchyInterfaces.h"
@@ -47,6 +48,7 @@ class SWidget;
 
 namespace UE::Editor::Outliner
 {
+	DECLARE_DELEGATE_OneParam(FOnExtendViewMenu, TSharedPtr<FExtender>);
 	
 struct FTedsOutlinerColumnParams
 {
@@ -139,6 +141,9 @@ struct FTedsOutlinerParams
 
 	// TEDS Filters that populate the Show section of the settings menu: "Hide Components", etc.
 	TArray<TSharedPtr<FTedsOutlinerFilter>> ShowOptionsFilters;
+
+	// Delegate for extending the View Menu with additional options
+	FOnExtendViewMenu OnInitializeViewMenuExtender;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;

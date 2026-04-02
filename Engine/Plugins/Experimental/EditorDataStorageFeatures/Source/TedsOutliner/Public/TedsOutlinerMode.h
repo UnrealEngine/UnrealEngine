@@ -6,6 +6,7 @@
 #include "TedsOutlinerImpl.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 
 #include "TedsOutlinerMode.generated.h"
 
@@ -37,6 +38,7 @@ public:
 	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	UE_API virtual void Tick() override;
 	UE_API virtual bool ShowViewButton() const override;
+	UE_API virtual void InitializeViewMenuExtender(TSharedPtr<FExtender> Extender) override;
 	UE_API virtual bool ShowFilterOptions() const override;
 	/* end ISceneOutlinerMode interface */
 
@@ -48,6 +50,8 @@ protected:
 
 protected:
 	bool bShowViewButton = false;
+	// Delegate for extending the View Menu with options (World picker, frame on selection, etc.)
+	FOnExtendViewMenu OnInitializeViewMenuExtender;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 };

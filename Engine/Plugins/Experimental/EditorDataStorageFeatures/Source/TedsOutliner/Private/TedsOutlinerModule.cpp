@@ -292,8 +292,7 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 		// Store a temporary World Ptr so we can check if the newly chosen world is the same as
 		// the previous, if so, we don't have to regenerate anything since nothing changed
 		TWeakObjectPtr<UWorld> TempWorld;
-		// This function can eventually accept a manually selected UserChosenWorld as well when this is added to options
-		SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(TempWorld, SpecifiedWorldToDisplay);
+		SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(TempWorld, SpecifiedWorldToDisplay, UserChosenWorld);
 		if (TempWorld.IsValid() && TempWorld != RepresentingWorld)
 		{
 			RepresentingWorld = TempWorld;
@@ -328,6 +327,18 @@ void FTedsSceneOutlinerWorldFilter::QueryFunction(TQueryContext<RowBatchInfo> Co
 			  }
 		  }, WorldColumns);
 }
+
+void FTedsSceneOutlinerWorldFilter::SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld)
+{
+	UserChosenWorld = InWorld;
+	BuildWorldFilter();
+}
+
+TWeakObjectPtr<UWorld> FTedsSceneOutlinerWorldFilter::GetUserChosenWorld() const
+{
+	return UserChosenWorld;
+}
+	
 } // namespace UE::Editor::Outliner
 
 IMPLEMENT_MODULE(UE::Editor::Outliner::FTedsOutlinerModule, TedsOutliner);

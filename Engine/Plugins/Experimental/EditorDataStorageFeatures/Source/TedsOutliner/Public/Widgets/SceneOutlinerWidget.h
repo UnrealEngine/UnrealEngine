@@ -10,10 +10,13 @@
 
 #define UE_API TEDSOUTLINER_API
 
+class FExtender;
+class FMenuBuilder;
 struct FSceneOutlinerInitializationOptions;
 
 namespace UE::Editor::Outliner
 {
+	class FTedsSceneOutlinerWorldFilter;
 	class ITedsOutlinerHierarchyDataInterface;
 	class FTedsOutlinerFilter;
 	struct FTedsOutlinerColumnDescription;
@@ -73,6 +76,7 @@ public:
 	/** Adds FTedsOutlinerFilters to an array used to populate the Outliner Show Options */
 	TEDSOUTLINER_API virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
+	TEDSOUTLINER_API virtual void GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
 	TEDSOUTLINER_API virtual bool ShowRowHandleColumn() const;
 	/** Whether Parent rows should be force added back when filtered or searched out */
@@ -92,6 +96,9 @@ protected:
 	
 private:
 	void AddFavoriteFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
+
+	// Store the World filter so it can be referenced by the World Picker post-creation
+	TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilter;
 };
 
 #undef UE_API

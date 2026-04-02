@@ -20,6 +20,7 @@
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "WorldTreeItem.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
@@ -80,6 +81,8 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 		TabIdentifier = FName(**IdMetaData);
 	}
 
+	WorldFilter = MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter"));
+
 	FSceneOutlinerInitializationOptions InitOptions;
 	GetSceneOutlinerInitializationOptions(TabIdentifier, InitOptions);
 
@@ -95,7 +98,8 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	{
 		Params.ShowOptionsFilters.Add(Filter.Value);
 	}
-	
+
+	GetInitializeViewMenuExtender(Params);
 	Params.bShowRowHandleColumn = ShowRowHandleColumn();
 	Params.bForceShowParents = ForceShowParents();
 	Params.bUseDefaultObservers = UseDefaultObservers();
@@ -162,7 +166,10 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 	using namespace UE::Editor::Outliner;
 	
 	Filters.Add(MakeShared<FTedsOutlinerFilter>(AActor::StaticClass()));
-	Filters.Add(MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter")));
+	if(WorldFilter)
+	{
+		Filters.Add(WorldFilter);
+	}
 	
 	AddFavoriteFilters(DataStorage, Filters);
 }
@@ -312,6 +319,94 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 
 	// Hide Empty Folders
 	// TODO When in TEDS
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> LocalWorldFilter = WorldFilter;
+	
+	OutlinerParams.OnInitializeViewMenuExtender =
+		UE::Editor::Outliner::FOnExtendViewMenu::CreateLambda([LocalWorldFilter](TSharedPtr<FExtender> Extender)
+	{
+		Extender->AddMenuExtension(SceneOutliner::ExtensionHooks::Show, EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateLambda([LocalWorldFilter](FMenuBuilder& MenuBuilder)
+		{
+			MenuBuilder.BeginSection("World", LOCTEXT("ShowWorldHeading", "World"));
+				
+			auto SetUserChosenWorld = [LocalWorldFilter](const TWeakObjectPtr<UWorld>& InWorld)
+			{
+				if (LocalWorldFilter)
+				{
+					LocalWorldFilter->SetUserChosenWorld(InWorld);
+				}
+			};
+
+			auto IsCurrentUserChosenWorld = [LocalWorldFilter](const TWeakObjectPtr<UWorld>& InWorld)
+			{
+				if (LocalWorldFilter)
+				{
+					const TWeakObjectPtr<UWorld> UserChosenWorld = LocalWorldFilter->GetUserChosenWorld();
+					return (UserChosenWorld == InWorld) || (InWorld.IsExplicitlyNull() && !UserChosenWorld.IsValid());
+				}
+				return false;
+			};
+		
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("ChooseWorldSubMenu", "Choose World"),
+				LOCTEXT("ChooseWorldSubMenuToolTip", "Choose the world to display in the outliner."),
+				FNewMenuDelegate::CreateLambda([SetUserChosenWorld, IsCurrentUserChosenWorld](FMenuBuilder& MenuBuilder)
+				{
+					MenuBuilder.BeginSection("Worlds", LOCTEXT("WorldsHeading", "Worlds"));
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("AutoWorld", "Auto"),
+							LOCTEXT("AutoWorldToolTip", "Automatically pick the world to display based on context."),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateLambda([SetUserChosenWorld]()
+								{
+									SetUserChosenWorld(TWeakObjectPtr<UWorld>());
+								}),
+								FCanExecuteAction(),
+								FIsActionChecked::CreateLambda([IsCurrentUserChosenWorld]()
+								{
+									return IsCurrentUserChosenWorld(TWeakObjectPtr<UWorld>());
+								})
+							),
+							NAME_None,
+							EUserInterfaceActionType::RadioButton
+						);
+
+						for (const FWorldContext& Context : GEngine->GetWorldContexts())
+						{
+							UWorld* World = Context.World();
+							if (World && (World->WorldType == EWorldType::PIE || Context.WorldType == EWorldType::Editor))
+							{
+								MenuBuilder.AddMenuEntry(
+									SceneOutliner::GetWorldDescription(World),
+									LOCTEXT("ChooseWorldToolTip", "Display actors for this world."),
+									FSlateIcon(),
+									FUIAction(
+										FExecuteAction::CreateLambda([SetUserChosenWorld, World]()
+										{
+											SetUserChosenWorld(World);
+										}),
+										FCanExecuteAction(),
+										FIsActionChecked::CreateLambda([IsCurrentUserChosenWorld, World]()
+										{
+											return IsCurrentUserChosenWorld(World);
+										})),
+									NAME_None,
+									EUserInterfaceActionType::RadioButton
+								);
+							}
+						}
+					}
+					MenuBuilder.EndSection();
+				}));
+		
+			MenuBuilder.EndSection();
+		}));
+	});
 }
 
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const

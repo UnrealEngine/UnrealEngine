@@ -82,10 +82,17 @@ public:
 	void BuildWorldFilter();
 	
 	void QueryFunction(TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
+
+	void SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld);
+
+	TWeakObjectPtr<UWorld> GetUserChosenWorld() const;
 	
 protected:
 	/** The world which we are currently filtering for */
 	TWeakObjectPtr<UWorld> RepresentingWorld;
+	
+	/** The world that has been manually picked by the user */
+	TWeakObjectPtr<UWorld> UserChosenWorld;
 
 	/** If this mode was created to display a specific world, don't allow it to be reassigned */
 	const TWeakObjectPtr<UWorld> SpecifiedWorldToDisplay;
