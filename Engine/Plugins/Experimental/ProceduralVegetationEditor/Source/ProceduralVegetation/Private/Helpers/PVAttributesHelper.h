@@ -8,9 +8,19 @@ namespace PV::AttributesHelper
 	float GetBranchPointBranchGradient(
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		int32 BranchIndex, 
+		int32 BranchIndex,
 		int32 BranchPointIndex
 	);
+
+	float GetBranchPointScale(
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		int32 BranchIndex,
+		int32 BranchPointIndex
+	);
+	
+	
 
 	struct FComputeBudNumbersAttributes
 	{

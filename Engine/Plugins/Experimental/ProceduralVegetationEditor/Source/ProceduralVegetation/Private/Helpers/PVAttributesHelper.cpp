@@ -42,6 +42,40 @@ float PV::AttributesHelper::GetBranchPointBranchGradient(
 	);
 }
 
+float PV::AttributesHelper::GetBranchPointScale(
+	PV::FPointScaleAttributeConstView PointScaleAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	int32 BranchIndex,
+	int32 BranchPointIndex
+)
+{
+	if (!BranchPointsAttribute.IsValidIndex(BranchIndex) || !BranchPointsAttribute[BranchIndex].IsValidIndex(BranchPointIndex))
+	{
+		return 0.0f;
+	}
+
+	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+	const int32 PointIndex = BranchPoints[BranchPointIndex];
+
+	// Ring 0 of a non-trunk branch is the fused junction shared with the parent.
+	// Extrapolate the child's scale at ring 0 using the local taper (S1 - S2) as an
+	// elongation estimate, capped at 80% of the parent's scale to avoid overshooting.
+	const bool bIsRootFusedPoint = !PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex) && BranchPointIndex == 0;
+	
+	if (bIsRootFusedPoint && BranchPoints.IsValidIndex(1))
+	{
+		const float S1 = PointScaleAttribute[BranchPoints[1]];
+		const float ParentScale = PointScaleAttribute[PointIndex];
+		const float Elongation = BranchPoints.IsValidIndex(2) ? S1 - PointScaleAttribute[BranchPoints[2]] : 0.0f;
+		const float NewScale = S1 + Elongation / UE_PI;
+		
+		return NewScale > ParentScale ? ParentScale * 0.8f : NewScale;
+	}
+
+	return PointScaleAttribute[PointIndex];
+}
+
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
 	for (int32 PointIndex = 0; PointIndex < InAttributes.PointBudNumber.Num(); ++PointIndex)
