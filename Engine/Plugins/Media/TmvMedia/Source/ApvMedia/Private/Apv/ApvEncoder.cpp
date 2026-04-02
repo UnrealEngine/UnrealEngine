@@ -7,7 +7,10 @@
 #include "ApvMipBufferUtils.h"
 #include "Encoder/ITmvMediaEncoder.h"
 #include "Transcoder/TmvMediaFrameMips.h"
+#include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TmvMediaUtils.h"
+
+#define LOCTEXT_NAMESPACE "ApvEncoderContext"
 
 namespace UE::ApvMedia
 {
@@ -73,7 +76,8 @@ namespace UE::ApvMedia
 	FApvEncoderContext::FApvEncoderContext(
 		const FApvMediaTmvEncoderOptions& InOptions,
 		const FTmvMediaEncoderMipInfo& InMipInfo,
-		const FTmvMediaFrameTimeInfo& InTimeInfo)
+		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		FTmvMediaMessageContext* OutMessageContext)
 	{
 		// Remark:
 		// we need to have all the encoder options when creating the encoder.
@@ -89,15 +93,18 @@ namespace UE::ApvMedia
 		// Report invalid frame dimensions.
 		if (InMipInfo.Width <= 0 || InMipInfo.Height <= 0)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvEncoderContext: invalid frame dimensions %dx%d."), InMipInfo.Width, InMipInfo.Height);
+			FText Message = FText::Format(
+				LOCTEXT("InvalidFrameDim", "Invalid frame dimensions ({0} x {1})"), 
+				FText::AsNumber(InMipInfo.Width), FText::AsNumber(InMipInfo.Height));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("ApvEncoderContext"), Message);
 			return;
 		}
 
 		// Setup encoder options here.
 		PrimaryFrameParams.w = InMipInfo.Width;
 		PrimaryFrameParams.h = InMipInfo.Height;
-		PrimaryFrameParams.tile_w = InOptions.TileSize.X;
-		PrimaryFrameParams.tile_h = InOptions.TileSize.Y;
+		PrimaryFrameParams.tile_w = Align(InOptions.TileSize.X, OAPV_MB_W);
+		PrimaryFrameParams.tile_h = Align(InOptions.TileSize.Y, OAPV_MB_H);
 		PrimaryFrameParams.profile_idc = GetProfileIdc(InOptions.Profile);
 		PrimaryFrameParams.band_idc = FMath::Clamp(InOptions.Band, 0, 3);
 		PrimaryFrameParams.preset = GetPreset(InOptions.Preset);
@@ -193,7 +200,9 @@ namespace UE::ApvMedia
 		// Report invalid bitstream buffer size.
 		if (EncoderDescriptor.max_bs_buf_size <= 0)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvEncoderContext: Invalid MaxEncoderBitStreamBufferSize (%d). Recommended 128 MB."), EncoderDescriptor.max_bs_buf_size);
+			FText Message = FText::Format(
+				LOCTEXT("InvalidBitstreamSize", "Invalid MaxEncoderBitStreamBufferSize {0}. Recommended 128 MB"), FText::AsNumber(EncoderDescriptor.max_bs_buf_size));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("ApvEncoderContext"), Message);
 			return;
 		}
 
@@ -201,7 +210,10 @@ namespace UE::ApvMedia
 		eid = oapve_create(&EncoderDescriptor, &Err);
 		if (eid == nullptr)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvEncoderContext: cannot create OpenApv encoder (err=%d)"), Err);
+			FText Message = FText::Format(
+				LOCTEXT("FailedCreateEncoder", "Cannot create OpenApv encoder, error: {0} ({1})"), 
+				FText::FromString(GetApvErrorString(Err)), FText::AsNumber(Err));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("ApvEncoderContext"), Message);
 		}
 		else
 		{
@@ -213,7 +225,10 @@ namespace UE::ApvMedia
 		mid = oapvm_create(&Err);
 		if(OAPV_FAILED(Err))
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvEncoderContext: cannot create OpenApv metadata container (err=%d)"), Err);
+			FText Message = FText::Format(
+				LOCTEXT("FailedCreateMetadata", "Cannot create OpenApv metadata container, error: {0} ({1})"), 
+				FText::FromString(GetApvErrorString(Err)), FText::AsNumber(Err));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("ApvEncoderContext"), Message);
 		}
 	}
 
@@ -231,3 +246,5 @@ namespace UE::ApvMedia
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

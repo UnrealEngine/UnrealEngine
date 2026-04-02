@@ -170,7 +170,7 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 			EncoderMipInfo.Height = MipBuffer->GetMipInfoRef().Height;
 			EncoderMipInfo.ColorInfo = MipBuffer->GetMipInfoRef().ColorInfo;
 			EncoderMipInfo.bEnableMips = InMipRequests.Num() > 1 ? true : false;
-			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(EncoderOptions, EncoderMipInfo, InTimeInfo);
+			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(EncoderOptions, EncoderMipInfo, InTimeInfo, OutMessageContext);
 		}
 		else 
 		{

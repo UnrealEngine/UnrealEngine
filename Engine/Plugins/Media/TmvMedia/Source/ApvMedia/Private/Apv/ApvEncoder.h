@@ -5,6 +5,7 @@
 #include "ApvCommon.h"
 #include "ApvDecoder.h"
 
+class FTmvMediaMessageContext;
 struct FApvMediaTmvEncoderOptions;
 struct FTmvMediaEncoderMipInfo;
 struct FTmvMediaFrameTimeInfo;
@@ -21,12 +22,14 @@ namespace UE::ApvMedia
 		 * @param InOptions Encoder options (user specified)
 		 * @param InMipInfo Primary Mip (mip 0) descriptor
 		 * @param InTimeInfo Only Time info's frame rate is used as a hint for bit rate calculations.
+		 * @param OutMessageContext Optional message context for the given operation.
 		 * @remark Sequence's frame rate can't be stored by OpenApv frame header (not supported). 
 		 */
 		FApvEncoderContext(
 			const FApvMediaTmvEncoderOptions& InOptions,
 			const FTmvMediaEncoderMipInfo& InMipInfo,
-			const FTmvMediaFrameTimeInfo& InTimeInfo);
+			const FTmvMediaFrameTimeInfo& InTimeInfo,
+			FTmvMediaMessageContext* OutMessageContext);
 
 		// Non-copiable
 		FApvEncoderContext(const FApvEncoderContext& InOther) = delete;
