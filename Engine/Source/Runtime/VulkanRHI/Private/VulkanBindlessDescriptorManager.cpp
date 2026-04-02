@@ -209,17 +209,17 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorHeapSuppo
 
 		if (bMeetsPropertiesRequirements)
 		{
-			UE_LOG(LogRHI, Display, TEXT("Bindless will use VK_EXT_descriptor_heap extension."));
+			UE_LOGF(LogRHI, Display, "Bindless will use VK_EXT_descriptor_heap extension.");
 			return FVulkanBindlessDescriptorManager::EBindlessType::DescriptorHeap;
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of insufficient property support."));
+			UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of insufficient property support.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of missing extension support."));
+		UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of missing extension support.");
 	}
 
 	return FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
@@ -255,17 +255,17 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorBufferSup
 
 		if (bMeetsPropertiesRequirements)
 		{
-			UE_LOG(LogRHI, Display, TEXT("Bindless will use VK_EXT_descriptor_buffer extension."));
+			UE_LOGF(LogRHI, Display, "Bindless will use VK_EXT_descriptor_buffer extension.");
 			return FVulkanBindlessDescriptorManager::EBindlessType::DescriptorBuffer;
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of insufficient property support."));
+			UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of insufficient property support.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogRHI, Warning, TEXT("Bindless descriptor were requested but NOT enabled because of missing extension support."));
+		UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of missing extension support.");
 	}
 
 	return FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
@@ -289,7 +289,7 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifySupport(FVulkanDevi
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Bindless in Vulkan must currently be fully enabled (all samplers and resources) or fully disabled."));
+			UE_LOGF(LogRHI, Warning, "Bindless in Vulkan must currently be fully enabled (all samplers and resources) or fully disabled.");
 		}
 	}
 
@@ -298,13 +298,13 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifySupport(FVulkanDevi
 		extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
 		if (GDynamicGlobalUBs->GetInt() != 0)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Dynamic Uniform Buffers are enabled, but they will not be used with Vulkan bindless."));
+			UE_LOGF(LogRHI, Warning, "Dynamic Uniform Buffers are enabled, but they will not be used with Vulkan bindless.");
 		}
 
 		extern int32 GVulkanEnableDefrag;
 		if (GVulkanEnableDefrag != 0)  // :todo-jn: to be turned back on with new defragger
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Memory defrag is enabled, but it will not be used with Vulkan bindless."));
+			UE_LOGF(LogRHI, Warning, "Memory defrag is enabled, but it will not be used with Vulkan bindless.");
 			GVulkanEnableDefrag = 0;
 		}
 	}
