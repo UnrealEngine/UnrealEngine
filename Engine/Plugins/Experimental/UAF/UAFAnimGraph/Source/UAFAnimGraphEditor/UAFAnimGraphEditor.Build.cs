@@ -49,6 +49,7 @@ namespace UnrealBuildTool.Rules
 					"BlueprintGraph",
 					"ToolWidgets",
 					"Kismet",
+					"DeveloperSettings",
 				}
 			);
 		}
