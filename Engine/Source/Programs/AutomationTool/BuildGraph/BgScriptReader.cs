@@ -1571,7 +1571,16 @@ namespace AutomationTool
 					};
 					foreach ((string key, string value) in annotations)
 					{
-						newNode.Annotations[key] = value;
+						BgAnnotationDef? annotationDef = newNode.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+						if (annotationDef == null)
+						{
+							annotationDef = new BgAnnotationDef(key, value);
+							newNode.Annotations.Add(annotationDef);
+						}
+						else
+						{
+							annotationDef.Value = value;
+						}
 					}
 					_graph.NameToNode.Add(name, newNode);
 
@@ -2018,7 +2027,17 @@ namespace AutomationTool
 				{
 					foreach ((string key, string value) in annotations)
 					{
-						node.Annotations[key] = value;
+						BgAnnotationDef? annotationDef = node.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+						if (annotationDef == null)
+						{
+							annotationDef = new BgAnnotationDef(key, value);
+							node.Annotations.Add(annotationDef);
+						}
+						else
+						{
+							annotationDef.Value = value;
+						}
+
 					}
 				}
 			}

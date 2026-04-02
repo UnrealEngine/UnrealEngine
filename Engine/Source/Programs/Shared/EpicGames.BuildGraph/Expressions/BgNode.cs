@@ -100,6 +100,11 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Labels that this node contributes to
 		/// </summary>
 		public BgList<BgLabel> Labels { get; private set; } = BgList.Empty<BgLabel>();
+		
+		/// <summary>
+		/// Custom annotations for this node
+		/// </summary>
+		public BgList<BgAnnotation> Annotations { get; private set; } = BgList.Empty<BgAnnotation>();
 
 		/// <summary>
 		/// Constructor
@@ -129,6 +134,7 @@ namespace EpicGames.BuildGraph.Expressions
 			Fences = node.Fences;
 			RunEarly = node.RunEarly;
 			Labels = node.Labels;
+			Annotations = node.Annotations;
 		}
 
 		/// <inheritdoc/>
@@ -141,9 +147,11 @@ namespace EpicGames.BuildGraph.Expressions
 			obj = obj.Set(x => x.OutputCount, (BgInt)OutputCount);
 			obj = obj.Set(x => x.InputExprs, Inputs);
 			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
-			obj = obj.Set(x => x.OrderDependencies, Fences);
+			obj = obj.Set(x => x.OrderExprs, Fences);
+			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
 			obj = obj.Set(x => x.RunEarly, RunEarly);
 			obj = obj.Set(x => x.Labels, Labels);
+			obj = obj.Set(x => x.Annotations, Annotations);
 			writer.WriteExpr(obj);
 		}
 
@@ -155,8 +163,16 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <param name="fences"></param>
 		/// <param name="runEarly"></param>
 		/// <param name="labels"></param>
+		/// <param name="annotations"></param>
 		/// <returns></returns>
-		internal BgNode Modify(BgList<BgFileSet>? inputs = null, BgList<BgFileSet>? optionalInputs = null, BgList<BgNode>? fences = null, BgBool? runEarly = null, BgList<BgLabel>? labels = null)
+		internal BgNode Modify(
+			BgList<BgFileSet>? inputs = null,
+			BgList<BgFileSet>? optionalInputs = null,
+			BgList<BgNode>? fences = null,
+			BgBool? runEarly = null,
+			BgList<BgLabel>? labels = null,
+			BgList<BgAnnotation>? annotations = null
+		)
 		{
 			BgNode node = Clone();
 			if (inputs is not null)
@@ -178,6 +194,10 @@ namespace EpicGames.BuildGraph.Expressions
 			if (labels is not null)
 			{
 				node.Labels = labels;
+			}
+			if (annotations is not null)
+			{
+				node.Annotations = annotations;
 			}
 			return node;
 		}
@@ -407,7 +427,14 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			if (type == typeof(BgFileSet))
 			{
-				return new BgFileSetFromNodeOutputExpr(this, index);
+				// When BgNodeDef is loaded it automatically inserts another
+				// output into index 0 that represents all outputs. The actual
+				// outputs from the node are inserted after this automatically
+				// generated output. That means that what is index 0 here will
+				// map to the automatically generated output. To compensate for
+				// this we need to increment all output indexes by 1 to match
+				// the index they will actually be once BgNodeDef loads them.
+				return new BgFileSetFromNodeOutputExpr(this, index + 1);
 			}
 			else
 			{
@@ -446,6 +473,7 @@ namespace EpicGames.BuildGraph.Expressions
 			return new BgNode(thunk, agent);
 		}
 		
+
 		/// <summary>
 		/// Creates a node builder for the given agent
 		/// </summary>
@@ -571,6 +599,25 @@ namespace EpicGames.BuildGraph.Expressions
 		public static T AddLabel<T>(this T node, BgLabel label) where T : BgNode
 		{
 			return (T)node.Modify(labels: node.Labels.Add(label));
+		}
+		
+		/// <summary>
+		/// Allows the node to run early.
+		/// </summary>
+		public static T RunEarly<T>(this T node) where T : BgNode
+		{
+			return (T)node.Modify(runEarly: true);
+		}
+		
+		/// <summary>
+		/// Add an annotation to the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="annotation"></param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T AddAnnotation<T>(this T node, BgAnnotation annotation) where T : BgNode
+		{
+			return (T)node.Modify(annotations: node.Annotations.Add(annotation));
 		}
 	}
 }

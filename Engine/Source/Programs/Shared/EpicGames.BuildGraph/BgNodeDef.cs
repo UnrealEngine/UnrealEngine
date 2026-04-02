@@ -173,9 +173,9 @@ namespace EpicGames.BuildGraph
 		public bool NotifyOnWarnings { get; set; } = true;
 
 		/// <summary>
-		/// Custom annotations for this node
+		/// Annotations for this node
 		/// </summary>
-		public Dictionary<string, string> Annotations { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		public List<BgAnnotationDef> Annotations { get; } = [];
 
 		/// <summary>
 		/// Ignore modified files matching the patterns provided
@@ -314,6 +314,11 @@ namespace EpicGames.BuildGraph
 		public List<BgNodeOutputExprDef> OptionalInputExprs { get; } = [];
 
 		/// <summary>
+		/// Order expressions
+		/// </summary>
+		public List<BgNodeExpressionDef> OrderExprs { get; } = [];
+		
+		/// <summary>
 		/// Number of outputs from this node
 		/// </summary>
 		public int OutputCount { get; }
@@ -354,6 +359,8 @@ namespace EpicGames.BuildGraph
 
 			inputDependencies.ExceptWith(node.InputDependencies);
 			node.InputDependencies.AddRange(inputDependencies);
+			
+			node.OrderDependencies.AddRange(node.OrderExprs);
 
 			HashSet<BgNodeDef> optionalInputDependencies = [];
 			foreach (BgNodeOutput optionalInput in node.OptionalInputs)

@@ -234,6 +234,12 @@ namespace EpicGames.BuildGraph
 				{
 					AddDependencies(inputDependency, retainNodes);
 				}
+				
+				foreach (BgNodeDef orderDependency in node.OrderDependencies)
+				{
+					AddDependencies(orderDependency, retainNodes);
+				}
+
 				foreach (BgNodeDef optionalInputDependency in node.OptionalInputDependencies)
 				{
 					AddDependencies(optionalInputDependency, retainNodes);
@@ -558,9 +564,9 @@ namespace EpicGames.BuildGraph
 						jsonWriter.WriteArrayEnd();
 
 						jsonWriter.WriteObjectStart("Annotations");
-						foreach ((string key, string value) in node.Annotations)
+						foreach (BgAnnotationDef annotation in node.Annotations)
 						{
-							jsonWriter.WriteValue(key, value);
+							jsonWriter.WriteValue(annotation.Name, annotation.Value);
 						}
 						jsonWriter.WriteObjectEnd();
 
