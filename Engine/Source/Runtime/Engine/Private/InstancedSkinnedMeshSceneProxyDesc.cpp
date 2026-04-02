@@ -13,6 +13,10 @@ FSkeletalMeshObject* FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(const
 	{
 		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::Nanite);
 	}
+	else if (InMeshDesc.bRenderStatic)
+	{
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::Static);
+	}
 	else if (!InMeshDesc.ShouldCPUSkin() && IsGPUSkinSceneExtensionEnabled())
 	{
 		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::GPUSkin);
@@ -49,7 +53,7 @@ FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(cons
 					Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
 				}
 			}
-			else if (MeshObject->IsGPUSkinMesh())
+			else if (!MeshObject->IsNaniteMesh())
 			{
 				Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);
 			}

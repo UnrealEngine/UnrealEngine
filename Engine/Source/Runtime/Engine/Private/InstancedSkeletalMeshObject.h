@@ -16,7 +16,8 @@ public:
 	enum class EType : uint8
 	{
 		Nanite,
-		GPUSkin
+		GPUSkin,
+		Static
 	};
 
 	FInstancedSkeletalMeshObject(

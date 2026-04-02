@@ -25,7 +25,7 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 		LODs.Emplace(InRenderData, LODIndex, InFeatureLevel);
 	}
 
-	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && bIsGPUSkin && InRenderData->HasUnifiedBoneMap();
+	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && ((bIsGPUSkin && InRenderData->HasUnifiedBoneMap()) || Type == EType::Static);
 	bForceAnimateSockets = InMeshDesc.bForceAnimateSockets;
 	BoneTransformStorageMode = (bIsGPUSkin || InRenderData->HasUnifiedBoneMap()) ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
 
@@ -96,10 +96,11 @@ void FInstancedSkeletalMeshObject::Update(
 
 FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const
 {
-	if (Type == EType::Nanite || IsGPUSkinSceneExtensionEnabled())
+	if (Type == EType::Nanite || (Type == EType::GPUSkin && IsGPUSkinSceneExtensionEnabled()))
 	{
 		return new FInstancedSkinningSceneExtensionProxy(TransformProvider, this, InSkinnedAsset, bAllowScaling, bForceAnimateSockets);
 	}
+	// EType::Static does not register with the skinning extension (uses FLocalVertexFactory)
 	return nullptr;
 }
 
@@ -148,6 +149,11 @@ void FInstancedSkeletalMeshObject::GetResourceSizeEx(FResourceSizeEx& Cumulative
 const FVertexFactory* FInstancedSkeletalMeshObject::GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const
 {
 	const FLOD& LOD = LODs[LODIndex];
+
+	if (Type == EType::Static)
+	{
+		return &LOD.LocalVertexFactory;
+	}
 
 #if RHI_RAYTRACING
 	if (VFMode == ESkinVertexFactoryMode::RayTracing)
@@ -258,8 +264,12 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 			}
 		}
 
+		// Initialize LocalVertexFactory for Static mode (all rendering) and for ray tracing in other modes
+		if (InType == EType::Static
 #if RHI_RAYTRACING
-		if (bRayTracingEnabled)
+			|| bRayTracingEnabled
+#endif
+		)
 		{
 			FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
 			FStaticMeshVertexBuffer* StaticMeshVertexBufferPtr = &LODData.StaticVertexBuffers.StaticMeshVertexBuffer;
@@ -273,7 +283,6 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 			LocalVertexFactory.SetData(RHICmdList, Data);
 			LocalVertexFactory.InitResource(RHICmdList);
 		}
-#endif
 	});
 }
 

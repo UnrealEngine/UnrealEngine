@@ -124,6 +124,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
 	uint8 bUseGpuLodSelection : 1;
 
+
 	UPROPERTY()
 	int32 NumInstancesGPUOnly = 0;
 
