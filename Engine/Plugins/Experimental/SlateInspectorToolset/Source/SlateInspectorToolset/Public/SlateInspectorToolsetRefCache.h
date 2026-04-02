@@ -7,7 +7,7 @@
 
 /**
  * Manages bidirectional mapping between SWidget instances and short reference
- * strings used by the SlateInspector snapshot and action tools.
+ * strings used by the SlateInspectorToolset snapshot and action tools.
  *
  * # Observer model (append-only)
  *
@@ -24,11 +24,11 @@
  * Reset() is available for callers that need to clear the cache entirely
  * and start fresh (e.g. testing).
  */
-class FSlateInspectorRefCache
+class FSlateInspectorToolsetRefCache
 {
 public:
 
-	SLATEINSPECTOR_API static FSlateInspectorRefCache& Get();
+	SLATEINSPECTORTOOLSET_API static FSlateInspectorToolsetRefCache& Get();
 
 	/**
 	 * Returns existing ref or assigns a new one using the role prefix.
@@ -41,7 +41,7 @@ public:
 	 * @param RolePrefix  Short prefix derived from the widget's role (e.g., "b", "tb", "cb").
 	 * @return The assigned ref string (e.g., "b3").
 	 */
-	SLATEINSPECTOR_API FString GetOrAssignRef(TSharedRef<SWidget> Widget, const FString& RolePrefix);
+	SLATEINSPECTORTOOLSET_API FString GetOrAssignRef(TSharedRef<SWidget> Widget, const FString& RolePrefix);
 
 	/**
 	 * Resolves a ref string back to a live widget.
@@ -49,21 +49,21 @@ public:
 	 * Returns nullptr if the ref is unknown or the widget has been destroyed
 	 * since the last snapshot.
 	 */
-	SLATEINSPECTOR_API TSharedPtr<SWidget> ResolveRef(const FString& Ref) const;
+	SLATEINSPECTORTOOLSET_API TSharedPtr<SWidget> ResolveRef(const FString& Ref) const;
 
 	/**
 	 * Looks up the ref for a widget without assigning one.
 	 *
 	 * @return The ref string, or empty if the widget has no ref.
 	 */
-	SLATEINSPECTOR_API FString FindRef(TSharedRef<SWidget> Widget) const;
+	SLATEINSPECTORTOOLSET_API FString FindRef(TSharedRef<SWidget> Widget) const;
 
 	/**
 	 * Clears all mappings and resets counters to zero.
 	 * Observer-driven passes should NOT call this because they rely on
 	 * the append-only behavior to preserve existing refs.
 	 */
-	SLATEINSPECTOR_API void Reset();
+	SLATEINSPECTORTOOLSET_API void Reset();
 
 	/**
 	 * Removes entries whose widget has been destroyed (weak pointer expired).
@@ -71,7 +71,7 @@ public:
 	 * Called periodically by the observer manager to prevent unbounded
 	 * map growth.  Safe to call at any time.
 	 */
-	SLATEINSPECTOR_API void PurgeExpired();
+	SLATEINSPECTORTOOLSET_API void PurgeExpired();
 
 private:
 

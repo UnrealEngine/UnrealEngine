@@ -2,9 +2,9 @@
 
 #include "SlateInspectorToolset.h"
 
-#include "SlateInspectorObserverManager.h"
-#include "SlateInspectorRefCache.h"
-#include "SlateInspectorSnapshotRenderer.h"
+#include "SlateInspectorToolsetObserverManager.h"
+#include "SlateInspectorToolsetRefCache.h"
+#include "SlateInspectorToolsetSnapshotRenderer.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
@@ -13,9 +13,9 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogSlateInspector, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogSlateInspectorToolset, Log, All);
 
-namespace SlateInspectorPrivate
+namespace SlateInspectorToolsetPrivate
 {
 
 /** Escape a string for safe embedding in a JSON string value (RFC 8259). */
@@ -50,16 +50,16 @@ FString EscapeJsonString(const FString& Input)
 	return Result;
 }
 
-} // namespace SlateInspectorPrivate
+} // namespace SlateInspectorToolsetPrivate
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
 TSharedPtr<SWidget> USlateInspectorToolset::ResolveRefOrWarn(const FString& Ref)
 {
-	TSharedPtr<SWidget> Widget = FSlateInspectorRefCache::Get().ResolveRef(Ref);
+	TSharedPtr<SWidget> Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
 	if (!Widget.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not resolve ref '{Ref}'", Ref);
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not resolve ref '{Ref}'", Ref);
 	}
 	return Widget;
 }
@@ -107,7 +107,7 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 	}
 	if (!Window.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find window containing widget");
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window containing widget");
 		return false;
 	}
 
@@ -115,8 +115,7 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
 
 	// Send a mouse move so Slate updates its hover tracking, widget path
-	// cache, and window z-order for hit-testing. This must happen after
-	// BringToFront so the window reorder is reflected.
+	// cache, and window z-order for hit-testing.
 	FPointerEvent MoveEvent(
 		0,
 		ScreenCenter,
@@ -182,7 +181,7 @@ FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, boo
 	// If an observer covers this root, return its cached snapshot.
 	if (!bIncludeSourceLocations)
 	{
-		FString CachedSnapshot = FSlateInspectorObserverManager::Get().FindMatchingObserverSnapshot(Root, MaxDepth);
+		FString CachedSnapshot = FSlateInspectorToolsetObserverManager::Get().FindMatchingObserverSnapshot(Root, MaxDepth);
 		if (!CachedSnapshot.IsEmpty())
 		{
 			return CachedSnapshot;
@@ -191,7 +190,7 @@ FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, boo
 
 	// No observer covers this request. Render fresh without resetting the cache
 	// (observers may be maintaining refs for other subtrees).
-	return FSlateInspectorSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations, /* bResetCache */ false);
+	return FSlateInspectorToolsetSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations, /* bResetCache */ false);
 }
 
 FString USlateInspectorToolset::Observe(const FString& Ref, int32 MaxDepth)
@@ -208,22 +207,22 @@ FString USlateInspectorToolset::Observe(const FString& Ref, int32 MaxDepth)
 		}
 	}
 
-	return FSlateInspectorObserverManager::Get().AddObserver(RootWidget, MaxDepth);
+	return FSlateInspectorToolsetObserverManager::Get().AddObserver(RootWidget, MaxDepth);
 }
 
 bool USlateInspectorToolset::Unobserve(const FString& Identifier)
 {
-	return FSlateInspectorObserverManager::Get().RemoveObserver(Identifier);
+	return FSlateInspectorToolsetObserverManager::Get().RemoveObserver(Identifier);
 }
 
 FString USlateInspectorToolset::ListObservers()
 {
-	TArray<FSlateInspectorObserver> Observers = FSlateInspectorObserverManager::Get().GetObservers();
+	TArray<FSlateInspectorToolsetObserver> Observers = FSlateInspectorToolsetObserverManager::Get().GetObservers();
 
 	FString Result = TEXT("[");
 	for (int32 Index = 0; Index < Observers.Num(); ++Index)
 	{
-		const FSlateInspectorObserver& Observer = Observers[Index];
+		const FSlateInspectorToolsetObserver& Observer = Observers[Index];
 		if (Index > 0)
 		{
 			Result += TEXT(", ");
@@ -235,15 +234,15 @@ FString USlateInspectorToolset::ListObservers()
 			TSharedPtr<SWidget> RootWidget = Observer.RootWidget.Pin();
 			if (RootWidget.IsValid())
 			{
-				RootRef = FSlateInspectorRefCache::Get().FindRef(RootWidget.ToSharedRef());
+				RootRef = FSlateInspectorToolsetRefCache::Get().FindRef(RootWidget.ToSharedRef());
 			}
 		}
 
 		Result += FString::Printf(
 			TEXT("{\"identifier\": \"%s\", \"root\": %s, \"rootRef\": \"%s\", \"maxDepth\": %d, \"cachedSnapshotSize\": %d}"),
-			*SlateInspectorPrivate::EscapeJsonString(Observer.Identifier),
+			*SlateInspectorToolsetPrivate::EscapeJsonString(Observer.Identifier),
 			Observer.bRoot ? TEXT("true") : TEXT("false"),
-			*SlateInspectorPrivate::EscapeJsonString(RootRef),
+			*SlateInspectorToolsetPrivate::EscapeJsonString(RootRef),
 			Observer.MaxDepth,
 			Observer.CachedSnapshotText.Len());
 	}
@@ -290,7 +289,7 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 
 // ── Action tools ─────────────────────────────────────────────────────
 
-bool USlateInspectorToolset::Click(const FString& Ref, const FString& Button, bool DoubleClick, const FSlateInspectorModifierKeys& Modifiers)
+bool USlateInspectorToolset::Click(const FString& Ref, const FString& Button, bool DoubleClick, const FSlateInspectorToolsetModifierKeys& Modifiers)
 {
 	if (!FSlateApplication::IsInitialized())
 	{
@@ -346,7 +345,7 @@ bool USlateInspectorToolset::Type(const FString& Ref, const FString& Text, bool 
 
 	if (!Widget->HasKeyboardFocus())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not focus widget for typing");
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not focus widget for typing");
 		return false;
 	}
 
@@ -416,7 +415,7 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 
 	if (!ParsedKey.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Unknown key '{Key}'", Key);
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown key '{Key}'", Key);
 		return false;
 	}
 
@@ -479,7 +478,7 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 	// Guard against reentrancy if we're already inside a Slate tick.
 	if (!ensure(!FSlateApplication::Get().IsProcessingInput()))
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: SelectOption called during input processing, cannot tick");
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: SelectOption called during input processing, cannot tick");
 		return false;
 	}
 	FSlateApplication::Get().Tick();
@@ -539,14 +538,14 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 
 	if (!MatchingTextBlock.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find option '{Value}'", Value);
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find option '{Value}'", Value);
 		return false;
 	}
 
 	return SimulateClick(MatchingTextBlock.ToSharedRef(), EKeys::LeftMouseButton, false);
 }
 
-bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorModifierKeys& Modifiers)
+bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorToolsetModifierKeys& Modifiers)
 {
 	if (!FSlateApplication::IsInitialized())
 	{
@@ -575,7 +574,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	}
 	if (!StartWindow.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find window for drag source");
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window for drag source");
 		return false;
 	}
 
@@ -636,7 +635,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index)
 			{
 				Result += TEXT(", ");
 			}
-			FString Title = SlateInspectorPrivate::EscapeJsonString(Window->GetTitle().ToString());
+			FString Title = SlateInspectorToolsetPrivate::EscapeJsonString(Window->GetTitle().ToString());
 			Result += FString::Printf(TEXT("{\"index\": %d, \"title\": \"%s\"}"),
 				WindowIndex,
 				*Title);
@@ -747,11 +746,11 @@ bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGon
 
 // ── Form tool ────────────────────────────────────────────────────────
 
-bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorFormField>& Fields)
+bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorToolsetFormField>& Fields)
 {
 	bool bAllSuccess = true;
 
-	for (const FSlateInspectorFormField& Field : Fields)
+	for (const FSlateInspectorToolsetFormField& Field : Fields)
 	{
 		bool bFieldSuccess = false;
 
@@ -780,7 +779,7 @@ bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorFormField>& Fi
 			}
 			else if (Widget.IsValid())
 			{
-				UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Widget '{Ref}' is not an SCheckBox", Field.Ref);
+				UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Widget '{Ref}' is not an SCheckBox", Field.Ref);
 			}
 		}
 		else if (Field.FieldType.Equals(TEXT("combobox"), ESearchCase::IgnoreCase))
@@ -789,7 +788,7 @@ bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorFormField>& Fi
 		}
 		else
 		{
-			UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Unknown field type '{FieldType}'", Field.FieldType);
+			UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown field type '{FieldType}'", Field.FieldType);
 		}
 
 		if (!bFieldSuccess)

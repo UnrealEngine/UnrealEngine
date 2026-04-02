@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class SlateInspectorTests : ModuleRules
+public class SlateInspectorToolsetTests : ModuleRules
 {
-	public SlateInspectorTests(ReadOnlyTargetRules Target) : base(Target)
+	public SlateInspectorToolsetTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
@@ -17,7 +17,7 @@ public class SlateInspectorTests : ModuleRules
 			"InputCore",
 			"Slate",
 			"SlateCore",
-			"SlateInspector",
+			"SlateInspectorToolset",
 		});
 	}
 }

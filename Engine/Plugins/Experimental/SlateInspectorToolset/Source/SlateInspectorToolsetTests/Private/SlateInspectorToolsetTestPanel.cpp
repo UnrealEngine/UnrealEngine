@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SlateInspectorTestPanel.h"
+#include "SlateInspectorToolsetTestPanel.h"
 
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-void SSlateInspectorTestPanel::Construct(const FArguments& InArgs)
+void SSlateInspectorToolsetTestPanel::Construct(const FArguments& InArgs)
 {
 	ComboOptions.Add(MakeShared<FString>(TEXT("Alpha")));
 	ComboOptions.Add(MakeShared<FString>(TEXT("Beta")));

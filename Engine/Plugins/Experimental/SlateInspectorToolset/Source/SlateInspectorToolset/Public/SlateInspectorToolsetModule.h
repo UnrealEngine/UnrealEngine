@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class FSlateInspectorModule : public IModuleInterface
+class FSlateInspectorToolsetModule : public IModuleInterface
 {
 public:
 

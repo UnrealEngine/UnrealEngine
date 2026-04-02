@@ -4,12 +4,12 @@
 
 #include "EditorSubsystem.h"
 
-#include "SlateInspectorSubsystem.generated.h"
+#include "SlateInspectorToolsetSubsystem.generated.h"
 
 class FSubsystemCollectionBase;
 
 UCLASS(MinimalAPI)
-class USlateInspectorSubsystem : public UEditorSubsystem
+class USlateInspectorToolsetSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 

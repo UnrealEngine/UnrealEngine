@@ -13,14 +13,14 @@
 
 /**
  * A widget panel containing one of each common widget type.
- * Used by SlateInspector automation tests to exercise snapshot, observer,
+ * Used by SlateInspectorToolset automation tests to exercise snapshot, observer,
  * and input simulation tools against known widgets.
  */
-class SSlateInspectorTestPanel : public SCompoundWidget
+class SSlateInspectorToolsetTestPanel : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SSlateInspectorTestPanel) {}
+	SLATE_BEGIN_ARGS(SSlateInspectorToolsetTestPanel) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);

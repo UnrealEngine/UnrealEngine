@@ -6,7 +6,7 @@
 #include "Widgets/SWidget.h"
 
 /** A single observer watching a Slate widget subtree. */
-struct FSlateInspectorObserver
+struct FSlateInspectorToolsetObserver
 {
 	/** Unique identifier returned by AddObserver(). */
 	FString Identifier;
@@ -30,11 +30,11 @@ struct FSlateInspectorObserver
  *
  * A default root observer (all visible windows) is always present.
  */
-class FSlateInspectorObserverManager
+class FSlateInspectorToolsetObserverManager
 {
 public:
 
-	SLATEINSPECTOR_API static FSlateInspectorObserverManager& Get();
+	SLATEINSPECTORTOOLSET_API static FSlateInspectorToolsetObserverManager& Get();
 
 	/**
 	 * Register an observer on a widget subtree.
@@ -43,24 +43,24 @@ public:
 	 * @param MaxDepth    Maximum depth to walk.
 	 * @return The observer identifier (used with RemoveObserver and GetCachedSnapshot).
 	 */
-	SLATEINSPECTOR_API FString AddObserver(TSharedPtr<SWidget> RootWidget, int32 MaxDepth = 30);
+	SLATEINSPECTORTOOLSET_API FString AddObserver(TSharedPtr<SWidget> RootWidget, int32 MaxDepth = 30);
 
 	/**
 	 * Remove an observer by identifier.
 	 *
 	 * @return True if the observer was found and removed.
 	 */
-	SLATEINSPECTOR_API bool RemoveObserver(const FString& Identifier);
+	SLATEINSPECTORTOOLSET_API bool RemoveObserver(const FString& Identifier);
 
 	/** Returns a copy of all active observers. */
-	SLATEINSPECTOR_API TArray<FSlateInspectorObserver> GetObservers() const;
+	SLATEINSPECTORTOOLSET_API TArray<FSlateInspectorToolsetObserver> GetObservers() const;
 
 	/**
 	 * Returns the cached snapshot text for an observer.
 	 *
 	 * @return The most recently rendered snapshot text, or empty if not found.
 	 */
-	SLATEINSPECTOR_API FString GetCachedSnapshot(const FString& Identifier) const;
+	SLATEINSPECTORTOOLSET_API FString GetCachedSnapshot(const FString& Identifier) const;
 
 	/**
 	 * Find the best matching observer for the given root and return its cached snapshot.
@@ -72,16 +72,16 @@ public:
 	 * @param MaxDepth    Only match observers with at least this depth.
 	 * @return The cached snapshot text, or empty if no matching observer found.
 	 */
-	SLATEINSPECTOR_API FString FindMatchingObserverSnapshot(TSharedPtr<SWidget> RootWidget, int32 MaxDepth) const;
+	SLATEINSPECTORTOOLSET_API FString FindMatchingObserverSnapshot(TSharedPtr<SWidget> RootWidget, int32 MaxDepth) const;
 
 	/**
 	 * Called each Slate post-tick.  Throttled internally to ~100ms intervals.
 	 */
-	SLATEINSPECTOR_API void Tick(float DeltaTime);
+	SLATEINSPECTORTOOLSET_API void Tick(float DeltaTime);
 
 private:
 
-	TArray<FSlateInspectorObserver> Observers;
+	TArray<FSlateInspectorToolsetObserver> Observers;
 
 	int32 NextIdentifier = 1;
 

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SlateInspectorSnapshotRenderer.h"
+#include "SlateInspectorToolsetSnapshotRenderer.h"
 
-#include "SlateInspectorRefCache.h"
+#include "SlateInspectorToolsetRefCache.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/Paths.h"
@@ -12,15 +12,15 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
-TMap<FName, FString> FSlateInspectorSnapshotRenderer::TypeToRole;
-TArray<TPair<FString, FString>> FSlateInspectorSnapshotRenderer::TemplatePrefixToRole;
-TMap<FString, FString> FSlateInspectorSnapshotRenderer::RoleToRefPrefix;
-TSet<FName> FSlateInspectorSnapshotRenderer::StructuralContainers;
-TMap<FName, TFunction<FString(TSharedRef<SWidget>)>> FSlateInspectorSnapshotRenderer::CustomLabelExtractors;
-TMap<FName, TFunction<TArray<FString>(TSharedRef<SWidget>)>> FSlateInspectorSnapshotRenderer::CustomStateFlagsExtractors;
-bool FSlateInspectorSnapshotRenderer::bMapsInitialized = false;
+TMap<FName, FString> FSlateInspectorToolsetSnapshotRenderer::TypeToRole;
+TArray<TPair<FString, FString>> FSlateInspectorToolsetSnapshotRenderer::TemplatePrefixToRole;
+TMap<FString, FString> FSlateInspectorToolsetSnapshotRenderer::RoleToRefPrefix;
+TSet<FName> FSlateInspectorToolsetSnapshotRenderer::StructuralContainers;
+TMap<FName, TFunction<FString(TSharedRef<SWidget>)>> FSlateInspectorToolsetSnapshotRenderer::CustomLabelExtractors;
+TMap<FName, TFunction<TArray<FString>(TSharedRef<SWidget>)>> FSlateInspectorToolsetSnapshotRenderer::CustomStateFlagsExtractors;
+bool FSlateInspectorToolsetSnapshotRenderer::bMapsInitialized = false;
 
-void FSlateInspectorSnapshotRenderer::EnsureMapsInitialized()
+void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 {
 	if (bMapsInitialized)
 	{
@@ -96,26 +96,26 @@ void FSlateInspectorSnapshotRenderer::EnsureMapsInitialized()
 	StructuralContainers.Add(FName(TEXT("SRetainerWidget")));
 }
 
-void FSlateInspectorSnapshotRenderer::RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix)
+void FSlateInspectorToolsetSnapshotRenderer::RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix)
 {
 	EnsureMapsInitialized();
 	TypeToRole.Add(WidgetType, Role);
 	RoleToRefPrefix.Add(Role, RefPrefix);
 }
 
-void FSlateInspectorSnapshotRenderer::RegisterLabelExtractor(const FName& WidgetType, TFunction<FString(TSharedRef<SWidget>)> Extractor)
+void FSlateInspectorToolsetSnapshotRenderer::RegisterLabelExtractor(const FName& WidgetType, TFunction<FString(TSharedRef<SWidget>)> Extractor)
 {
 	EnsureMapsInitialized();
 	CustomLabelExtractors.Add(WidgetType, MoveTemp(Extractor));
 }
 
-void FSlateInspectorSnapshotRenderer::RegisterStateFlagsExtractor(const FName& WidgetType, TFunction<TArray<FString>(TSharedRef<SWidget>)> Extractor)
+void FSlateInspectorToolsetSnapshotRenderer::RegisterStateFlagsExtractor(const FName& WidgetType, TFunction<TArray<FString>(TSharedRef<SWidget>)> Extractor)
 {
 	EnsureMapsInitialized();
 	CustomStateFlagsExtractors.Add(WidgetType, MoveTemp(Extractor));
 }
 
-const FString* FSlateInspectorSnapshotRenderer::FindRoleForType(const FName& WidgetType, const FString& TypeString)
+const FString* FSlateInspectorToolsetSnapshotRenderer::FindRoleForType(const FName& WidgetType, const FString& TypeString)
 {
 	// Try exact match first.
 	if (const FString* Role = TypeToRole.Find(WidgetType))
@@ -135,7 +135,7 @@ const FString* FSlateInspectorSnapshotRenderer::FindRoleForType(const FName& Wid
 	return nullptr;
 }
 
-FString FSlateInspectorSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations, bool bResetCache)
+FString FSlateInspectorToolsetSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations, bool bResetCache)
 {
 	EnsureMapsInitialized();
 
@@ -143,7 +143,7 @@ FString FSlateInspectorSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 
 
 	if (bResetCache)
 	{
-		FSlateInspectorRefCache::Get().Reset();
+		FSlateInspectorToolsetRefCache::Get().Reset();
 	}
 
 	TStringBuilder<4096> Output;
@@ -169,7 +169,7 @@ FString FSlateInspectorSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 
 	return Output.ToString();
 }
 
-void FSlateInspectorSnapshotRenderer::RenderWidget(
+void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	FStringBuilderBase& Output,
 	TSharedRef<SWidget> Widget,
 	int32 IndentLevel,
@@ -254,7 +254,7 @@ void FSlateInspectorSnapshotRenderer::RenderWidget(
 	const FString* RefPrefix = RoleToRefPrefix.Find(RoleString);
 	FString Prefix = RefPrefix ? *RefPrefix : TEXT("g");
 
-	FString Ref = FSlateInspectorRefCache::Get().GetOrAssignRef(Widget, Prefix);
+	FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(Widget, Prefix);
 
 	// Emit the line.
 	for (int32 Index = 0; Index < IndentLevel; ++Index)
@@ -330,7 +330,7 @@ void FSlateInspectorSnapshotRenderer::RenderWidget(
 	}
 }
 
-FString FSlateInspectorSnapshotRenderer::ExtractLabel(TSharedRef<SWidget> Widget, const FString& TypeString)
+FString FSlateInspectorToolsetSnapshotRenderer::ExtractLabel(TSharedRef<SWidget> Widget, const FString& TypeString)
 {
 	// Prefer Slate's native accessible text since many widgets implement this already.
 #if WITH_ACCESSIBILITY
@@ -368,7 +368,7 @@ FString FSlateInspectorSnapshotRenderer::ExtractLabel(TSharedRef<SWidget> Widget
 	return FString();
 }
 
-FString FSlateInspectorSnapshotRenderer::ExtractStateFlags(TSharedRef<SWidget> Widget, const FString& TypeString)
+FString FSlateInspectorToolsetSnapshotRenderer::ExtractStateFlags(TSharedRef<SWidget> Widget, const FString& TypeString)
 {
 	TArray<FString> Flags;
 

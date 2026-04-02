@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SlateInspectorRefCache.h"
+#include "SlateInspectorToolsetRefCache.h"
 
-FSlateInspectorRefCache& FSlateInspectorRefCache::Get()
+FSlateInspectorToolsetRefCache& FSlateInspectorToolsetRefCache::Get()
 {
-	static FSlateInspectorRefCache Instance;
+	static FSlateInspectorToolsetRefCache Instance;
 	return Instance;
 }
 
-FString FSlateInspectorRefCache::GetOrAssignRef(TSharedRef<SWidget> Widget, const FString& RolePrefix)
+FString FSlateInspectorToolsetRefCache::GetOrAssignRef(TSharedRef<SWidget> Widget, const FString& RolePrefix)
 {
 	TWeakPtr<SWidget> WeakWidget = Widget;
 
@@ -28,7 +28,7 @@ FString FSlateInspectorRefCache::GetOrAssignRef(TSharedRef<SWidget> Widget, cons
 	return Ref;
 }
 
-FString FSlateInspectorRefCache::FindRef(TSharedRef<SWidget> Widget) const
+FString FSlateInspectorToolsetRefCache::FindRef(TSharedRef<SWidget> Widget) const
 {
 	TWeakPtr<SWidget> WeakWidget = Widget;
 	if (const FString* Ref = WidgetToRef.Find(WeakWidget))
@@ -38,7 +38,7 @@ FString FSlateInspectorRefCache::FindRef(TSharedRef<SWidget> Widget) const
 	return FString();
 }
 
-TSharedPtr<SWidget> FSlateInspectorRefCache::ResolveRef(const FString& Ref) const
+TSharedPtr<SWidget> FSlateInspectorToolsetRefCache::ResolveRef(const FString& Ref) const
 {
 	if (const TWeakPtr<SWidget>* WeakWidget = RefToWidget.Find(Ref))
 	{
@@ -47,14 +47,14 @@ TSharedPtr<SWidget> FSlateInspectorRefCache::ResolveRef(const FString& Ref) cons
 	return nullptr;
 }
 
-void FSlateInspectorRefCache::Reset()
+void FSlateInspectorToolsetRefCache::Reset()
 {
 	WidgetToRef.Empty();
 	RefToWidget.Empty();
 	RolePrefixCounters.Empty();
 }
 
-void FSlateInspectorRefCache::PurgeExpired()
+void FSlateInspectorToolsetRefCache::PurgeExpired()
 {
 	// Capture both the key and its ref string in a single pass.  Expired
 	// weak pointers may hash identically, so a second Find() on the key

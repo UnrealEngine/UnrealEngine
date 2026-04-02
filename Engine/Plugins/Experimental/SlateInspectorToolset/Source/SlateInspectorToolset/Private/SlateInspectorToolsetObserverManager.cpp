@@ -1,23 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SlateInspectorObserverManager.h"
+#include "SlateInspectorToolsetObserverManager.h"
 
-#include "SlateInspectorRefCache.h"
-#include "SlateInspectorSnapshotRenderer.h"
+#include "SlateInspectorToolsetRefCache.h"
+#include "SlateInspectorToolsetSnapshotRenderer.h"
 
-FSlateInspectorObserverManager& FSlateInspectorObserverManager::Get()
+FSlateInspectorToolsetObserverManager& FSlateInspectorToolsetObserverManager::Get()
 {
-	static FSlateInspectorObserverManager Instance;
+	static FSlateInspectorToolsetObserverManager Instance;
 	return Instance;
 }
 
-FString FSlateInspectorObserverManager::AddObserver(TSharedPtr<SWidget> RootWidget, int32 MaxDepth)
+FString FSlateInspectorToolsetObserverManager::AddObserver(TSharedPtr<SWidget> RootWidget, int32 MaxDepth)
 {
 	MaxDepth = FMath::Max(MaxDepth, 0);
 	bool bRoot = !RootWidget.IsValid();
 
-	// If an observer already exists for the same root, update its depth and return its identifier.
-	for (FSlateInspectorObserver& Existing : Observers)
+	// If an observer already exists for the same root, widen its depth (never shrink) and return its identifier.
+	for (FSlateInspectorToolsetObserver& Existing : Observers)
 	{
 		if (bRoot && Existing.bRoot)
 		{
@@ -31,7 +31,7 @@ FString FSlateInspectorObserverManager::AddObserver(TSharedPtr<SWidget> RootWidg
 		}
 	}
 
-	FSlateInspectorObserver Observer;
+	FSlateInspectorToolsetObserver Observer;
 	Observer.Identifier = FString::Printf(TEXT("observer_%d"), NextIdentifier++);
 	Observer.bRoot = bRoot;
 	Observer.RootWidget = RootWidget;
@@ -42,9 +42,9 @@ FString FSlateInspectorObserverManager::AddObserver(TSharedPtr<SWidget> RootWidg
 	return Observers.Last().Identifier;
 }
 
-bool FSlateInspectorObserverManager::RemoveObserver(const FString& Identifier)
+bool FSlateInspectorToolsetObserverManager::RemoveObserver(const FString& Identifier)
 {
-	int32 Index = Observers.IndexOfByPredicate([&Identifier](const FSlateInspectorObserver& Observer)
+	int32 Index = Observers.IndexOfByPredicate([&Identifier](const FSlateInspectorToolsetObserver& Observer)
 	{
 		return Observer.Identifier == Identifier;
 	});
@@ -58,14 +58,14 @@ bool FSlateInspectorObserverManager::RemoveObserver(const FString& Identifier)
 	return true;
 }
 
-TArray<FSlateInspectorObserver> FSlateInspectorObserverManager::GetObservers() const
+TArray<FSlateInspectorToolsetObserver> FSlateInspectorToolsetObserverManager::GetObservers() const
 {
 	return Observers;
 }
 
-FString FSlateInspectorObserverManager::GetCachedSnapshot(const FString& Identifier) const
+FString FSlateInspectorToolsetObserverManager::GetCachedSnapshot(const FString& Identifier) const
 {
-	for (const FSlateInspectorObserver& Observer : Observers)
+	for (const FSlateInspectorToolsetObserver& Observer : Observers)
 	{
 		if (Observer.Identifier == Identifier)
 		{
@@ -76,11 +76,11 @@ FString FSlateInspectorObserverManager::GetCachedSnapshot(const FString& Identif
 	return FString();
 }
 
-FString FSlateInspectorObserverManager::FindMatchingObserverSnapshot(TSharedPtr<SWidget> RootWidget, int32 MaxDepth) const
+FString FSlateInspectorToolsetObserverManager::FindMatchingObserverSnapshot(TSharedPtr<SWidget> RootWidget, int32 MaxDepth) const
 {
-	const FSlateInspectorObserver* BestMatch = nullptr;
+	const FSlateInspectorToolsetObserver* BestMatch = nullptr;
 
-	for (const FSlateInspectorObserver& Observer : Observers)
+	for (const FSlateInspectorToolsetObserver& Observer : Observers)
 	{
 		if (Observer.MaxDepth < MaxDepth)
 		{
@@ -110,7 +110,7 @@ FString FSlateInspectorObserverManager::FindMatchingObserverSnapshot(TSharedPtr<
 	return BestMatch ? BestMatch->CachedSnapshotText : FString();
 }
 
-void FSlateInspectorObserverManager::Tick(float DeltaTime)
+void FSlateInspectorToolsetObserverManager::Tick(float DeltaTime)
 {
 	AccumulatedTime += DeltaTime;
 
@@ -126,16 +126,16 @@ void FSlateInspectorObserverManager::Tick(float DeltaTime)
 	}
 
 	// Remove non-root observers whose root widget has been destroyed.
-	Observers.RemoveAll([](const FSlateInspectorObserver& Observer)
+	Observers.RemoveAll([](const FSlateInspectorToolsetObserver& Observer)
 	{
 		return !Observer.bRoot && !Observer.RootWidget.IsValid();
 	});
 
 	// Walk each observer's subtree and cache the snapshot text.
-	for (FSlateInspectorObserver& Observer : Observers)
+	for (FSlateInspectorToolsetObserver& Observer : Observers)
 	{
 		TSharedPtr<SWidget> Root = Observer.bRoot ? nullptr : Observer.RootWidget.Pin();
-		Observer.CachedSnapshotText = FSlateInspectorSnapshotRenderer::Render(
+		Observer.CachedSnapshotText = FSlateInspectorToolsetSnapshotRenderer::Render(
 			Root,
 			Observer.MaxDepth,
 			/* bIncludeSourceLocations */ false,
@@ -147,6 +147,6 @@ void FSlateInspectorObserverManager::Tick(float DeltaTime)
 	if (TickCounter >= PurgeEveryNTicks)
 	{
 		TickCounter = 0;
-		FSlateInspectorRefCache::Get().PurgeExpired();
+		FSlateInspectorToolsetRefCache::Get().PurgeExpired();
 	}
 }

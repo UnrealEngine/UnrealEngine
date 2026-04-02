@@ -2,9 +2,9 @@
 
 namespace UnrealBuildTool.Rules
 {
-	public class SlateInspector : ModuleRules
+	public class SlateInspectorToolset : ModuleRules
 	{
-		public SlateInspector(ReadOnlyTargetRules Target) : base(Target)
+		public SlateInspectorToolset(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[] {

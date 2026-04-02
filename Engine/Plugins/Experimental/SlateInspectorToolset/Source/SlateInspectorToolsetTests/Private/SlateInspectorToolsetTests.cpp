@@ -2,28 +2,28 @@
 
 #include "CQTest.h"
 #include "Components/CQTestSlateComponent.h"
-#include "SlateInspectorTestPanel.h"
+#include "SlateInspectorToolsetTestPanel.h"
 
 #include "Framework/Application/SlateApplication.h"
-#include "SlateInspectorObserverManager.h"
-#include "SlateInspectorRefCache.h"
+#include "SlateInspectorToolsetObserverManager.h"
+#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolset.h"
 #include "Widgets/SWindow.h"
 
-TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
+TEST_CLASS(SlateInspectorToolsetTest, "Editor.SlateInspectorToolset")
 {
 	TUniquePtr<FCQTestSlateComponent> SlateComponent;
 	TSharedPtr<SWindow> TestWindow;
-	TSharedPtr<SSlateInspectorTestPanel> TestPanel;
+	TSharedPtr<SSlateInspectorToolsetTestPanel> TestPanel;
 
 	BEFORE_EACH()
 	{
 		SlateComponent = MakeUnique<FCQTestSlateComponent>();
 
-		TestPanel = SNew(SSlateInspectorTestPanel);
+		TestPanel = SNew(SSlateInspectorToolsetTestPanel);
 
 		TestWindow = SNew(SWindow)
-			.Title(FText::FromString(TEXT("SlateInspector Test Window")))
+			.Title(FText::FromString(TEXT("SlateInspectorToolset Test Window")))
 			.ScreenPosition(FVector2D(100, 100))
 			.ClientSize(FVector2D(400, 600))
 			.SupportsMaximize(false)
@@ -44,11 +44,11 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	AFTER_EACH()
 	{
 		// Clean up any observers created during the test (except the root observer).
-		for (const FSlateInspectorObserver& Observer : FSlateInspectorObserverManager::Get().GetObservers())
+		for (const FSlateInspectorToolsetObserver& Observer : FSlateInspectorToolsetObserverManager::Get().GetObservers())
 		{
 			if (!Observer.bRoot)
 			{
-				FSlateInspectorObserverManager::Get().RemoveObserver(Observer.Identifier);
+				FSlateInspectorToolsetObserverManager::Get().RemoveObserver(Observer.Identifier);
 			}
 		}
 
@@ -77,9 +77,9 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(Snapshot_SubtreeByRef)
 	{
 		const FString FullSnapshot = USlateInspectorToolset::Snapshot(TEXT(""), 30);
-		ASSERT_THAT(IsTrue(FullSnapshot.Contains(TEXT("SlateInspector Test Window"))));
+		ASSERT_THAT(IsTrue(FullSnapshot.Contains(TEXT("SlateInspectorToolset Test Window"))));
 
-		const FString WindowRef = FindRefByRole(FullSnapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(FullSnapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 		ASSERT_THAT(IsTrue(!WindowRef.IsEmpty()));
 
 		const FString SubtreeSnapshot = USlateInspectorToolset::Snapshot(WindowRef, 30);
@@ -104,7 +104,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(Observe_CreatesObserver)
 	{
 		const FString Snapshot = SnapshotTestWindow();
-		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 		ASSERT_THAT(IsTrue(!WindowRef.IsEmpty()));
 
 		const FString Identifier = USlateInspectorToolset::Observe(WindowRef, 30);
@@ -120,7 +120,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(Observe_Deduplicates)
 	{
 		const FString Snapshot = SnapshotTestWindow();
-		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 
 		const FString Identifier1 = USlateInspectorToolset::Observe(WindowRef, 30);
 		const FString Identifier2 = USlateInspectorToolset::Observe(WindowRef, 30);
@@ -132,7 +132,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(Unobserve_RemovesObserver)
 	{
 		const FString Snapshot = SnapshotTestWindow();
-		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 		const FString Identifier = USlateInspectorToolset::Observe(WindowRef, 30);
 
 		const bool bRemoved = USlateInspectorToolset::Unobserve(Identifier);
@@ -154,7 +154,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 		const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 		ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(Snapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 		const FString ObserverId = USlateInspectorToolset::Observe(WindowRef, 30);
 
 		TestCommandBuilder
@@ -255,7 +255,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorModifierKeys Modifiers;
+				FSlateInspectorToolsetModifierKeys Modifiers;
 				Modifiers.bShift = true;
 				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
 				ASSERT_THAT(IsTrue(bClicked));
@@ -273,7 +273,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorModifierKeys Modifiers;
+				FSlateInspectorToolsetModifierKeys Modifiers;
 				Modifiers.bCtrl = true;
 				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
 				ASSERT_THAT(IsTrue(bClicked));
@@ -290,7 +290,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorModifierKeys Modifiers;
+				FSlateInspectorToolsetModifierKeys Modifiers;
 				Modifiers.bShift = true;
 				Modifiers.bCtrl = true;
 				Modifiers.bAlt = true;
@@ -328,7 +328,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				const FString FirstRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				const FString SecondRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Second Button"));
 
-				FSlateInspectorModifierKeys Modifiers;
+				FSlateInspectorToolsetModifierKeys Modifiers;
 				Modifiers.bShift = true;
 				const bool bDragged = USlateInspectorToolset::Drag(FirstRef, SecondRef, Modifiers);
 				ASSERT_THAT(IsTrue(bDragged));
@@ -576,8 +576,8 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 		const FString TextBoxRef = FindRefByRole(Snapshot, TEXT("textbox"), TEXT(""));
 		ASSERT_THAT(IsTrue(!TextBoxRef.IsEmpty()));
 
-		TArray<FSlateInspectorFormField> Fields;
-		FSlateInspectorFormField Field;
+		TArray<FSlateInspectorToolsetFormField> Fields;
+		FSlateInspectorToolsetFormField Field;
 		Field.Ref = TextBoxRef;
 		Field.Value = TEXT("form value");
 		Field.FieldType = TEXT("textbox");
@@ -599,8 +599,8 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				ASSERT_THAT(IsTrue(!CheckBoxRef.IsEmpty()));
 				ASSERT_THAT(IsTrue(!TestPanel->CheckBox->IsChecked()));
 
-				TArray<FSlateInspectorFormField> Fields;
-				FSlateInspectorFormField Field;
+				TArray<FSlateInspectorToolsetFormField> Fields;
+				FSlateInspectorToolsetFormField Field;
 				Field.Ref = CheckBoxRef;
 				Field.Value = TEXT("true");
 				Field.FieldType = TEXT("checkbox");
@@ -622,8 +622,8 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 				const FString CheckBoxRef = FindRefByRole(Snapshot, TEXT("checkbox"), TEXT(""));
 				ASSERT_THAT(IsTrue(!TestPanel->CheckBox->IsChecked()));
 
-				TArray<FSlateInspectorFormField> Fields;
-				FSlateInspectorFormField Field;
+				TArray<FSlateInspectorToolsetFormField> Fields;
+				FSlateInspectorToolsetFormField Field;
 				Field.Ref = CheckBoxRef;
 				Field.Value = TEXT("false");
 				Field.FieldType = TEXT("checkbox");
@@ -667,7 +667,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(Windows_ListContainsTestWindow)
 	{
 		const FString WindowList = USlateInspectorToolset::Windows(TEXT("list"));
-		ASSERT_THAT(IsTrue(WindowList.Contains(TEXT("SlateInspector Test Window"))));
+		ASSERT_THAT(IsTrue(WindowList.Contains(TEXT("SlateInspectorToolset Test Window"))));
 	}
 
 	// ── Ref cache tests ─────────────────────────────────────────────
@@ -675,31 +675,31 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	TEST_METHOD(PurgeExpired_CleansDeadRefs)
 	{
 		TSharedRef<STextBlock> EphemeralWidget = SNew(STextBlock).Text(FText::FromString(TEXT("Ephemeral")));
-		const FString Ref = FSlateInspectorRefCache::Get().GetOrAssignRef(EphemeralWidget, TEXT("x"));
+		const FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(EphemeralWidget, TEXT("x"));
 		ASSERT_THAT(IsTrue(!Ref.IsEmpty()));
 
-		TSharedPtr<SWidget> Resolved = FSlateInspectorRefCache::Get().ResolveRef(Ref);
+		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(Resolved.IsValid()));
 
 		// Drop all references so the widget is destroyed.
 		Resolved.Reset();
 		EphemeralWidget = SNew(STextBlock);
 
-		FSlateInspectorRefCache::Get().PurgeExpired();
-		TSharedPtr<SWidget> ResolvedAfterPurge = FSlateInspectorRefCache::Get().ResolveRef(Ref);
+		FSlateInspectorToolsetRefCache::Get().PurgeExpired();
+		TSharedPtr<SWidget> ResolvedAfterPurge = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(!ResolvedAfterPurge.IsValid()));
 	}
 
 	TEST_METHOD(FindRef_ReturnsEmptyForUnknownWidget)
 	{
 		TSharedRef<STextBlock> Widget = SNew(STextBlock);
-		const FString Ref = FSlateInspectorRefCache::Get().FindRef(Widget);
+		const FString Ref = FSlateInspectorToolsetRefCache::Get().FindRef(Widget);
 		ASSERT_THAT(IsTrue(Ref.IsEmpty()));
 	}
 
 	TEST_METHOD(ResolveRef_ReturnsNullForUnknownRef)
 	{
-		TSharedPtr<SWidget> Resolved = FSlateInspectorRefCache::Get().ResolveRef(TEXT("zzz999"));
+		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(TEXT("zzz999"));
 		ASSERT_THAT(IsTrue(!Resolved.IsValid()));
 	}
 
@@ -711,7 +711,7 @@ TEST_CLASS(SlateInspectorTest, "Editor.SlateInspector")
 	{
 		// First get the window ref from a full snapshot.
 		const FString FullSnapshot = USlateInspectorToolset::Snapshot(TEXT(""), 30);
-		const FString WindowRef = FindRefByRole(FullSnapshot, TEXT("window"), TEXT("SlateInspector Test Window"));
+		const FString WindowRef = FindRefByRole(FullSnapshot, TEXT("window"), TEXT("SlateInspectorToolset Test Window"));
 		if (WindowRef.IsEmpty())
 		{
 			return FString();

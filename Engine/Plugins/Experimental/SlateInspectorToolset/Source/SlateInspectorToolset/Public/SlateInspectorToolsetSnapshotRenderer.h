@@ -13,7 +13,7 @@
  * containers (SBox, SBorder, SOverlay, etc.) are elided and their children
  * are emitted at the parent's indent level.
  */
-class FSlateInspectorSnapshotRenderer
+class FSlateInspectorToolsetSnapshotRenderer
 {
 public:
 
@@ -27,16 +27,16 @@ public:
 	 *                                 Pass false for observer-driven passes that preserve existing refs.
 	 * @return Indented text representation of the widget tree.
 	 */
-	SLATEINSPECTOR_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false, bool bResetCache = true);
+	SLATEINSPECTORTOOLSET_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false, bool bResetCache = true);
 
 	/** Register a custom widget type so it appears in snapshots. */
-	SLATEINSPECTOR_API static void RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix);
+	SLATEINSPECTORTOOLSET_API static void RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix);
 
 	/** Register a custom label extractor for a widget type. */
-	SLATEINSPECTOR_API static void RegisterLabelExtractor(const FName& WidgetType, TFunction<FString(TSharedRef<SWidget>)> Extractor);
+	SLATEINSPECTORTOOLSET_API static void RegisterLabelExtractor(const FName& WidgetType, TFunction<FString(TSharedRef<SWidget>)> Extractor);
 
 	/** Register a custom state flags extractor for a widget type. */
-	SLATEINSPECTOR_API static void RegisterStateFlagsExtractor(const FName& WidgetType, TFunction<TArray<FString>(TSharedRef<SWidget>)> Extractor);
+	SLATEINSPECTORTOOLSET_API static void RegisterStateFlagsExtractor(const FName& WidgetType, TFunction<TArray<FString>(TSharedRef<SWidget>)> Extractor);
 
 private:
 
