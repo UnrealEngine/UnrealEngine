@@ -58,6 +58,9 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
 
+		TSharedRef<SWidget> CreateSettingsButtonWidget();
+		TSharedRef<SWidget> OnGetSettingsMenuContent();
+
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();
@@ -86,6 +89,7 @@ namespace UE::Audio::Insights
 		bool bIsLayoutReseting = false;
 
 		bool bIsPaused { false };
+		bool bIsCacheStatsVisible { true };
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
