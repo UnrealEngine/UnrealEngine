@@ -682,8 +682,11 @@ private:
 	/** Current position of this window. */
 	FIntPoint ViewportPos;
 
-	/** Current DPI scale factor of this window. */
+	/** Current DPI scale factor of this window (from the OS). */
 	float ViewportDPIScaleFactor;
+
+	/** Current scale factor of this window (from the game viewport). */
+	float ViewportScaleFactor;
 
 	/** Whether this window is closing. */
 	bool bIsClosing;
@@ -798,8 +801,7 @@ private:
 
 	bool bSupportsMouseWheel;
 
-	FIntPoint PopupPosition;
-	FIntPoint PopupCefSize = FIntPoint::ZeroValue;
+	FIntRect PopupRect;
 	bool bShowPopupRequested;
 
 	/** This is set to true when reloading after render process crash. */

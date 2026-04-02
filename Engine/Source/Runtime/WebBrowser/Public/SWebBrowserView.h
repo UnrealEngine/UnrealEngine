@@ -384,7 +384,6 @@ private:
 	WEBBROWSER_API bool HandleDrag(const FPointerEvent& MouseEvent);
 	WEBBROWSER_API void HandleConsoleMessage(const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Serverity);
 
-	WEBBROWSER_API TOptional<FSlateRenderTransform> GetPopupRenderTransform() const;
 private:
 
 	/** Interface for dealing with a web browser window. */

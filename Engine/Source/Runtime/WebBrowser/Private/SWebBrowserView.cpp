@@ -743,11 +743,6 @@ void SWebBrowserView::HandleShowPopup(const FIntRect& PopupSize)
 
 }
 
-TOptional <FSlateRenderTransform> SWebBrowserView::GetPopupRenderTransform() const
-{
-	return FSlateRenderTransform();
-}
-
 void SWebBrowserView::HandleMenuDismissed(TSharedRef<IMenu>)
 {
 	PopupMenuPtr.Reset();
