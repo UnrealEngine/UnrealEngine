@@ -417,6 +417,19 @@ public:
 	 */
 	inline float GetTimerElapsed(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				// A transactionally created timer cannot be executed until the
+				// transaction commits, so will have an elapsed time of 0,
+				// unless it was cancelled, in which case we return -1 (same as
+				// InternalGetTimerElapsed()).
+				return Timer->Status == FTransactionalTimer::Canceled ? -1.0f : 0.0f;
+			}
+		}
+#endif  // UE_AUTORTFM
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return InternalGetTimerElapsed(TimerData);
 	}
@@ -429,6 +442,22 @@ public:
 	 */
 	inline float GetTimerRemaining(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				if (Timer->NewData.IsSet())
+				{
+					return Timer->NewData->ExpireTime;
+				}
+				else if (Timer->Status == FTransactionalTimer::Canceled)
+				{
+					return -1.0f;
+				}
+			}
+		}
+#endif  // UE_AUTORTFM
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return InternalGetTimerRemaining(TimerData);
 	}
