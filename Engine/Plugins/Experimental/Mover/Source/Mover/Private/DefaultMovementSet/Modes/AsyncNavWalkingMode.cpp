@@ -435,11 +435,17 @@ const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
 
 	if (const UWorld* World = GetWorld())
 	{
-		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
-		if (NavSys && NavMoverComponent.IsValid())
+		if (const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem()))
 		{
-			const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
-			NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			if (NavMoverComponent.IsValid())
+			{
+				const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
+				NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			}
+		}
+		else
+		{
+			NavWalkingUtils::CheckClientSideNavigationSettings(GetMoverComponent());
 		}
 	}
 

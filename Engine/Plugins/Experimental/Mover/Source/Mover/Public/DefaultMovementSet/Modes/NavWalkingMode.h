@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "MovementMode.h"
+#include "MoverComponent.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "NavWalkingMode.generated.h"
@@ -33,7 +34,10 @@ enum class EOffNavMeshBehavior : uint8
 	RotateOnly = 3			   UMETA(DisplayName = "Rotate Only"),
 };
 
-
+namespace NavWalkingUtils
+{
+	void CheckClientSideNavigationSettings(const UMoverComponent* MoverComponent);
+}
 
 
 /**

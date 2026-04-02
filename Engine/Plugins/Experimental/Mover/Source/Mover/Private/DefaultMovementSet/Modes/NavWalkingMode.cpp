@@ -10,6 +10,7 @@
 #include "Components/ShapeComponent.h"
 #include "DefaultMovementSet/NavMoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "Misc/ConfigCacheIni.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/ModularMovement.h"
@@ -17,6 +18,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavWalkingMode)
 
+
+void NavWalkingUtils::CheckClientSideNavigationSettings(const UMoverComponent* MoverComponent)
+{
+	if (MoverComponent && MoverComponent->GetNetMode() == NM_Client)
+	{
+		bool bClientSideNavigationAllowed = false;
+		GConfig->GetBool(TEXT("/Script/NavigationSystem"), TEXT("bAllowClientSideNavigation"), bClientSideNavigationAllowed, GEngineIni);
+				
+		ensureMsgf(bClientSideNavigationAllowed, TEXT("NavWalking Mode on %s expected a valid navigation system on clients but bAllowClientSideNavigation wasn't enabled. Enable bAllowClientSideNavigation if NavWalking needs to run on Clients."), *GetNameSafe(MoverComponent->GetOwner()));
+	}
+}
 
 UNavWalkingMode::UNavWalkingMode()
 	: bSweepWhileNavWalking(true)
@@ -436,11 +448,17 @@ const INavigationDataInterface* UNavWalkingMode::GetNavData() const
 	
 	if (const UWorld* World = GetWorld())
 	{
-		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
-		if (NavSys && NavMoverComponent)
+		if (const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem()))
 		{
-			const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
-			NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			if (NavMoverComponent)
+			{
+				const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
+				NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			}
+		}
+		else
+		{
+			NavWalkingUtils::CheckClientSideNavigationSettings(GetMoverComponent());
 		}
 	}
 	
