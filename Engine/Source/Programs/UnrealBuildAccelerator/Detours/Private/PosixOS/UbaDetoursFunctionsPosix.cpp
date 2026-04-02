@@ -2950,13 +2950,13 @@ namespace uba
 		LogHeader();
 
 		TimerScope ts1(g_stats.fileTable);
-		u8* mappedFileTableMem = GetMemoryFromMapping(mappedFileTableHandle, FileMappingTableMaxSize,0, false, "FileTable");
+		u8* mappedFileTableMem = FileMapping_MapFromHost(mappedFileTableHandle, FileMappingTableMaxSize,0, false, "FileTable");
 		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 		ts1.Leave();
 
 		TimerScope ts2(g_stats.dirTable);
-		u8* dirTableMem = GetMemoryFromMapping(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
-		u8* overlayTableMem = GetMemoryFromMapping(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
+		u8* dirTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize,0, false, "DirTable");
+		u8* overlayTableMem = FileMapping_MapFromHost(overlayTableHandle, OverlayTableMaxSize,0, false, "OverlayTable");
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
 		g_directoryTable.InitOverlay(overlayTableMem , directoryTableSize.overlay);
 		ts2.Leave();

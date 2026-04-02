@@ -36,6 +36,7 @@ namespace uba
 	bool FileMapping_Close(Logger& logger, FileMappingHandle h, const tchar* hint);
 	void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity);
 	void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size);
+	bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u64* subMappings, u64 subMappingsCount);
 	void FileMapping_CopyMem(void* dest, const void* source, u64 size);
 
 	FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint);

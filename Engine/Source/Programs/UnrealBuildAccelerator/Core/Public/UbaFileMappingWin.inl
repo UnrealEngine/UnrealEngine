@@ -53,6 +53,11 @@ namespace uba
 		return internal::FileMapping_MapPlaceholder(handle, mapType, targetAddress, targetOffset, targetCapacity, handleOffset, size);
 	}
 
+	bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u64* subMappings, u64 subMappingsCount)
+	{
+		return internal::FileMapping_UnmapPlaceholder(memory, capacity, mappedSize, subMappings, subMappingsCount);
+	}
+
 	FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint)
 	{
 		return internal::FileMapping_DuplicateFromHost(handle, hint);

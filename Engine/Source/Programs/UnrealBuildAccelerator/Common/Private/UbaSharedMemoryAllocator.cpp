@@ -525,38 +525,17 @@ namespace uba
 			return;
 		}
 
+		Vector<u64> subMappings;
+		subMappings.reserve(h.slices.size() - 1);
+		u64 committed = 0;
+		for (Slice slice : h.slices)
 		{
-			auto& kernelStats = KernelStats::GetCurrent();
-
-			#if PLATFORM_WINDOWS
-			u64 pos = 0;
-			u32 res; (void)res;
-
-			for (Slice slice : h.slices)
-			{
-				TimerScope ts(kernelStats.unmapViewOfFile2);
-				res = UnmapViewOfFile2(GetCurrentProcess(), memory + pos, MEM_PRESERVE_PLACEHOLDER);
-				UBA_ASSERTF(res, TC("UnmapViewOfFile2 failed on pos %llu for %s (%s)"), pos, h.GetHint(), LastErrorToText().data);
-				pos += slice.size;
-			}
-			if (h.slices.size() > 1)
-			{
-				TimerScope ts(kernelStats.virtualFree);
-				res = VirtualFree(memory, pos, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
-				UBA_ASSERTF(res, TC("VirtualFree failed (%s)"), LastErrorToText().data);
-			}
-
-			TimerScope ts(kernelStats.virtualFree);
-			res = VirtualFree(memory, 0, MEM_RELEASE);
-			UBA_ASSERTF(res, TC("VirtualFree failed (%s)"), LastErrorToText().data);
-			#else
-			u64 committed = 0;
-			for (Slice slice : h.slices)
-				committed += slice.size;
-			int res = munmap(memory, committed);
-			UBA_ASSERT(res == 0);(void)res;
-			#endif
+			if (committed != 0)
+				subMappings.push_back(committed);
+			committed += slice.size;
 		}
+		FileMapping_UnmapPlaceholder(memory, committed, committed, subMappings.data(), subMappings.size());
+
 		ReleaseHandle(handle);
 	}
 

@@ -55,7 +55,7 @@ namespace uba
 		u64 m_mappedSize = 0;
 		u64 m_capacity = 0;
 
-		List<u64> m_additionalMappings;
+		Vector<u64> m_additionalMappings;
 
 		SharedMemoryView(const SharedMemoryView&) = delete;
 		SharedMemoryView& operator=(const SharedMemoryView&) = delete;

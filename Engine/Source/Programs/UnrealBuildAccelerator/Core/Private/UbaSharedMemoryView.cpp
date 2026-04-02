@@ -57,42 +57,9 @@ namespace uba
 			return;
 		}
 
-		#if PLATFORM_WINDOWS
-		bool res; (void)res;
-		if (m_mappedSize)
-		{
-			auto& kernelStats = KernelStats::GetCurrent();
-			{
-				TimerScope ts(kernelStats.unmapViewOfFile2);
-				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory, MEM_PRESERVE_PLACEHOLDER);
-				UBA_ASSERT(res);
-			}
-
-			for (u64 mapping : m_additionalMappings)
-			{
-				TimerScope ts(kernelStats.unmapViewOfFile2);
-				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory + mapping, MEM_PRESERVE_PLACEHOLDER);
-				UBA_ASSERT(res);
-			}
-
-			if (m_mappedSize < m_capacity || !m_additionalMappings.empty())
-			{
-				TimerScope ts(kernelStats.virtualFree);
-				res = VirtualFree(m_memory, m_capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
-				UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
-			}
-
-			m_additionalMappings.clear();
-
-			m_mappedSize = 0;
-		}
-		res = VirtualFree(m_memory, 0, MEM_RELEASE);
-		UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
-		#else
-		int res = munmap(m_memory, m_capacity);
-		UBA_ASSERT(res == 0); (void)res;
-		#endif
-
+		FileMapping_UnmapPlaceholder(m_memory, m_capacity, m_mappedSize, m_additionalMappings.data(), m_additionalMappings.size());
+		m_additionalMappings.clear();
+		m_mappedSize = 0;
 		m_memory = nullptr;
 		m_capacity = 0;
 	}
