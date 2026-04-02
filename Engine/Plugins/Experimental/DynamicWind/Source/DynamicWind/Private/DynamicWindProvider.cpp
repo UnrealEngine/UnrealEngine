@@ -7,7 +7,7 @@
 #include "Engine/Texture.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
-#include "NaniteSceneProxy.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
@@ -90,7 +90,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportNanite(Parameters.Platform);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -99,6 +99,7 @@ private:
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), BonesPerGroup);
 	}
@@ -107,6 +108,7 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindSkeletonData>, SkeletonBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindBlockHeader>, HeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneMapBuffer)
 		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, WindTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
@@ -120,6 +122,20 @@ private:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindEvalCS, "/Plugin/DynamicWind/DynamicWindEval.usf", "WindEvalCS", SF_Compute);
+
+TMap<const FScene*, FDynamicWindTransformProvider*> FDynamicWindTransformProvider::SceneProviderMap;
+
+FDynamicWindTransformProvider* FDynamicWindTransformProvider::FindForScene(const FSceneInterface* InScene)
+{
+	if (const FScene* RenderScene = InScene ? InScene->GetRenderScene() : nullptr)
+	{
+		if (auto* Found = SceneProviderMap.Find(RenderScene))
+		{
+			return *Found;
+		}
+	}
+	return nullptr;
+}
 
 FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 : Scene(InScene)
@@ -144,31 +160,7 @@ bool FDynamicWindTransformProvider::Register()
 			true /* Use skeleton batching */
 		);
 
-		OnProxyCreateRenderThreadResources =
-			Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.AddLambda(
-				[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
-				{
-					if (&InSkinnedSceneProxy->GetScene() == &Scene)
-					{
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						RegisterSceneProxy(InSkinnedSceneProxy);
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					}
-				}
-			);
-
-		OnProxyDestroyRenderThreadResources =
-			Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.AddLambda(
-				[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
-				{
-					if (&InSkinnedSceneProxy->GetScene() == &Scene)
-					{
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						UnregisterSceneProxy(InSkinnedSceneProxy);
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					}
-				}
-			);
+		SceneProviderMap.Add(&Scene, this);
 
 		bIsRegistered = true;
 		return true;
@@ -186,17 +178,7 @@ bool FDynamicWindTransformProvider::Unregister()
 			TransformProvider->UnregisterProvider(DynamicWindTransformProviderId);
 		}
 
-		if (OnProxyCreateRenderThreadResources.IsValid())
-		{
-			Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Remove(OnProxyCreateRenderThreadResources);
-			OnProxyCreateRenderThreadResources.Reset();
-		}
-
-		if (OnProxyDestroyRenderThreadResources.IsValid())
-		{
-			Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.Remove(OnProxyDestroyRenderThreadResources);
-			OnProxyDestroyRenderThreadResources.Reset();
-		}
+		SceneProviderMap.Remove(&Scene);
 
 		bIsRegistered = false;
 		return true;
@@ -204,22 +186,16 @@ bool FDynamicWindTransformProvider::Unregister()
 
 	return false;
 }
-	
-void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
+
+void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData)
 {
 	if (!bIsRegistered)
 	{
-		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to register SkinnedSceneProxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(InProxy->GetSkinnedAsset()));
+		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to register proxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
 		return;
 	}
 
-	const FSkinningSceneExtensionProxy* SkinningSceneExtProxy = InProxy->GetSkinningSceneExtensionProxy();
-	if (SkinningSceneExtProxy == nullptr || SkinningSceneExtProxy->GetTransformProviderId() != DynamicWindTransformProviderId)
-	{
-		return;
-	}
-
-	USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(Cast<USkeletalMesh>(InProxy->GetSkinnedAsset()));
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ExtensionProxy->GetSkinnedAsset());
 	if (SkeletalMesh == nullptr)
 	{
 		return;
@@ -228,8 +204,8 @@ void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSce
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 	const uint32 NumBonesInSkeleton = RefSkeleton.GetNum();
-	
-	const UDynamicWindSkeletalData* Data = SkeletalMesh->GetAssetUserData<UDynamicWindSkeletalData>();
+
+	const UDynamicWindSkeletalData* Data = InSkeletalData;
 	if (Data == nullptr)
 	{
 		// No user data, don't register the skeleton. The wind simulation CS will provide identity
@@ -237,8 +213,9 @@ void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSce
 	}
 
 	const uint64 UserDataHash = Data->GetSkeletalDataHash();
-	
-	FSkeletonEntry& SkeletonEntry = SkeletonLookup.FindOrAdd(Skeleton->GetGuid());
+
+	const bool bUsesBoneMap = ExtensionProxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
+	FSkeletonEntry& SkeletonEntry = SkeletonLookup.FindOrAdd(FSkeletonKey{ Skeleton->GetGuid(), bUsesBoneMap });
 
 	++SkeletonEntry.ReferenceCount;
 	if (SkeletonEntry.ReferenceCount == 1)
@@ -300,23 +277,23 @@ void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSce
 	}
 }
 
-void FDynamicWindTransformProvider::UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
+void FDynamicWindTransformProvider::UnregisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy)
 {
 	if (!bIsRegistered)
 	{
-		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to unregister SkinnedSceneProxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(InProxy->GetSkinnedAsset()));
+		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to unregister proxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
 		return;
 	}
 
-	const FSkinningSceneExtensionProxy* SkinningSceneExtProxy = InProxy->GetSkinningSceneExtensionProxy();
-	if (SkinningSceneExtProxy == nullptr || SkinningSceneExtProxy->GetTransformProviderId() != DynamicWindTransformProviderId)
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ExtensionProxy->GetSkinnedAsset());
+	if (SkeletalMesh == nullptr)
 	{
 		return;
 	}
 
-	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InProxy->GetSkinnedAsset());
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
-	auto EntryID = SkeletonLookup.FindId(Skeleton->GetGuid());
+	const bool bUsesBoneMap = ExtensionProxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
+	auto EntryID = SkeletonLookup.FindId(FSkeletonKey{ Skeleton->GetGuid(), bUsesBoneMap });
 
 	if (!SkeletonLookup.IsValidId(EntryID))
 	{
@@ -381,7 +358,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		[
 			BlockHeaders,
 			SkeletonData,
-			SkeletonLookup = TMap<FGuid, FSkeletonEntry, SceneRenderingSetAllocator>(SkeletonLookup), // Copy for task
+			SkeletonLookup = TMap<FSkeletonKey, FSkeletonEntry, SceneRenderingSetAllocator>(SkeletonLookup), // Copy for task
 			Indirections = Context.Indirections,
 			SkeletonBatches = Context.SkeletonBatches
 		]
@@ -408,7 +385,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 				uint32 DstTransformOffset = Indirection.CurrentTransformOffset;
 
-				FSetElementId SkeletonId = SkeletonLookup.FindId(SkinnedAnimationBatch.SkeletonGuid);
+				const bool bUsesBoneMap = Indirection.BoneMapOffset != INDEX_NONE;
+				FSetElementId SkeletonId = SkeletonLookup.FindId(FSkeletonKey{ SkinnedAnimationBatch.SkeletonGuid, bUsesBoneMap });
+
+				const uint32 BoneMapBufferOffset = Indirection.BoneMapOffset;
 
 				for (uint32 DirectionalityIndex = 0; DirectionalityIndex < UniqueAnimationCount; ++DirectionalityIndex)
 				{
@@ -422,6 +402,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
 						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
 						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
+						BlockHeaders[BlockWrite].BoneMapBufferOffset = BoneMapBufferOffset;
 						
 						BoneOffset += BonesPerGroup;
 						DstTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
@@ -436,6 +417,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
 						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
 						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
+						BlockHeaders[BlockWrite].BoneMapBufferOffset = BoneMapBufferOffset;
 
 						BoneOffset += PartialTransformCount;
 						DstTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
@@ -524,6 +506,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->SkeletonBuffer = GraphBuilder.CreateSRV(SkeletonBuffer);
 		PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BlockHeaderBuffer);
 		PassParameters->BoneDataBuffer = GraphBuilder.CreateSRV(BoneDataBufferRDG);
+		PassParameters->BoneMapBuffer = Context.BoneMapBufferSRV;
 		PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
 		PassParameters->WindTexture = GraphBuilder.CreateSRV(WindTextureRef);
 		PassParameters->WindSampler = WindSampler;

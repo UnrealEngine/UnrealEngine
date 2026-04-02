@@ -15,7 +15,6 @@
 #include "SceneView.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
-#include "NaniteSceneProxy.h"
 #include "DynamicWindSkeletalData.h"
 #include "DynamicWindProvider.h"
 

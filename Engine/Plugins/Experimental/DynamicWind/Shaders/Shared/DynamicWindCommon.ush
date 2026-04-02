@@ -72,6 +72,9 @@ struct FDynamicWindBlockHeader
 
 	/** Total number of transforms to be written for this skeleton anim. */
 	uint TotalTransformCount : 24;
+
+	/** Byte offset of the bone map in the bone map buffer, or ~0u if not present */
+	uint BoneMapBufferOffset;
 };
 
 #ifdef __cplusplus

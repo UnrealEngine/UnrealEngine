@@ -35,4 +35,5 @@ public:
 private:
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
 	TObjectPtr<const class UDynamicWindSkeletalData> SkeletalData = nullptr;
+	class FDynamicWindTransformProvider* TransformProvider = nullptr;
 };

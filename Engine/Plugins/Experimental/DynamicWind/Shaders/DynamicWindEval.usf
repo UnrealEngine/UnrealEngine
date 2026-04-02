@@ -4,7 +4,7 @@
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Private/ComputeShaderUtils.ush"
-#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
+#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 
 #include "Shared/DynamicWindCommon.ush"
 
@@ -14,6 +14,7 @@
 StructuredBuffer<FDynamicWindSkeletonData> SkeletonBuffer;
 StructuredBuffer<FDynamicWindBlockHeader> HeaderBuffer;
 ByteAddressBuffer BoneDataBuffer;
+ByteAddressBuffer BoneMapBuffer;
 FCompressedBoneTransformRWBuffer TransformBuffer;
 Texture2D<float4> WindTexture;
 SamplerState WindSampler;
@@ -130,7 +131,10 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 
 	FDynamicWindSkeletonData SkeletonData = SkeletonBuffer[Header.SkeletonDataIndex];
 
-	const uint SkeletonBoneIndex = Header.BlockBoneOffset + BoneIndexInBlock;
+	const uint TransformSlotIndex = Header.BlockBoneOffset + BoneIndexInBlock;
+	const uint SkeletonBoneIndex = (Header.BoneMapBufferOffset != ~uint(0))
+		? BoneMapBuffer.Load(Header.BoneMapBufferOffset + TransformSlotIndex * 4)
+		: TransformSlotIndex;
 	const uint BoneDataAddress = GetBoneDataAddress(SkeletonData.BoneDataOffset, SkeletonBoneIndex);
 	const FDynamicWindBoneData BoneData = BoneDataBuffer.Load<FDynamicWindBoneData>(BoneDataAddress);
 

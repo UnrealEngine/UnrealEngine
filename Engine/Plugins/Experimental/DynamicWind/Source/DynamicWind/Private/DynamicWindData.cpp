@@ -13,7 +13,6 @@
 #include "SkinningSceneExtensionProxy.h"
 #include "SkinningDefinitions.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
-#include "NaniteSceneProxy.h"
 
 class FSceneInterface;
 
@@ -84,8 +83,18 @@ FDynamicWindDataProxy::~FDynamicWindDataProxy()
 
 void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene, FRHICommandListBase& RHICmdList)
 {
+	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
+	if (TransformProvider)
+	{
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData);
+	}
 }
 
 void FDynamicWindDataProxy::DestroyRenderThreadResources()
 {
+	if (TransformProvider)
+	{
+		TransformProvider->UnregisterProxy(SceneExtensionProxy);
+		TransformProvider = nullptr;
+	}
 }

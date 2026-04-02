@@ -13,7 +13,6 @@
 class USkeleton;
 class UInstancedSkinnedMeshComponent;
 class FDynamicWindTransformProvider;
-namespace Nanite { class FSkinnedSceneProxy; }
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
 class UDynamicWindSubsystem : public UWorldSubsystem

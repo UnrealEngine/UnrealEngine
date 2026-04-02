@@ -12,7 +12,8 @@
 #include "Animation/TransformProviderData.h"
 
 class USkeleton;
-namespace Nanite { class FSkinnedSceneProxy; }
+class FSceneInterface;
+class UDynamicWindSkeletalData;
 
 #define DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID 0xDFD4874B, 0xEE57466D, 0x883D6419, 0xAFE99EAC
 #define DYNAMIC_WIND_DEBUG_SKELETON_NAMES (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
@@ -27,6 +28,10 @@ public:
 	bool Register();
 	bool Unregister();
 
+	static FDynamicWindTransformProvider* FindForScene(const FSceneInterface* Scene);
+
+	void RegisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy, const UDynamicWindSkeletalData* InSkeletalData);
+	void UnregisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy);
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
 
 	float GetBlendedWindAmplitude() const;
@@ -34,6 +39,22 @@ public:
 private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
 	using FBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneData>;
+
+	struct FSkeletonKey
+	{
+		FGuid SkeletonGuid;
+		bool bUsesBoneMap = false;
+
+		bool operator==(const FSkeletonKey& Other) const
+		{
+			return SkeletonGuid == Other.SkeletonGuid && bUsesBoneMap == Other.bUsesBoneMap;
+		}
+
+		friend uint32 GetTypeHash(const FSkeletonKey& Key)
+		{
+			return HashCombine(GetTypeHash(Key.SkeletonGuid), GetTypeHash(Key.bUsesBoneMap));
+		}
+	};
 
 	struct FSkeletonEntry
 	{	
@@ -47,14 +68,12 @@ private:
 		FDynamicWindSkeletonData Data;
 	};
 
-	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
-	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
 private:
 	FScene& Scene;
 
-	TMap<FGuid, FSkeletonEntry> SkeletonLookup;
+	TMap<FSkeletonKey, FSkeletonEntry> SkeletonLookup;
 	FSpanAllocator BoneDataAllocator;
 	TUniquePtr<FBoneDataUploader> BoneDataUploader;
 	FBoneDataBuffer BoneDataBuffer;
@@ -65,8 +84,7 @@ private:
 
 	float BlendedWindAmplitude = -1.0f;
 
-	FDelegateHandle OnProxyCreateRenderThreadResources;
-	FDelegateHandle OnProxyDestroyRenderThreadResources;
-
 	bool bIsRegistered = false;
+
+	static TMap<const FScene*, FDynamicWindTransformProvider*> SceneProviderMap;
 };
