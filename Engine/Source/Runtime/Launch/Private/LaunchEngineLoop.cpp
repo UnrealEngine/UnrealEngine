@@ -85,6 +85,7 @@
 #include "Templates/UniquePtr.h"
 
 #include "Compression/OodleDataCompression.h"
+#include "Misc/Compression.h"
 
 #if !(IS_PROGRAM || WITH_EDITOR)
 #include "IPlatformFilePak.h"
@@ -2733,8 +2734,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	GLogConsole = GScopedLogConsole.Get();
 #endif
 
-	// init Oodle here
+	// init Oodle here ; note Decompressions are okay to run before this point
 	FOodleDataCompression::StartupPreInit();
+	
+	// install named compression format modular features
+	// must be done after FCommandLine and DLL dirs are set up
+	FCompression::Init();
 
 	{
 		SCOPED_BOOT_TIMING("LoadPreInitModules");
