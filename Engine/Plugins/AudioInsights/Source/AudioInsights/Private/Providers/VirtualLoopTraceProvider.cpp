@@ -179,6 +179,9 @@ namespace UE::Audio::Insights
 			if (OutEntry)
 			{
 				FVirtualLoopDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.Timestamp = Msg.Timestamp;
+
 				EntryRef.PlaybackTime = Msg.PlaybackTime;
 				EntryRef.TimeVirtualized = Msg.TimeVirtualized;
 				EntryRef.UpdateInterval = Msg.UpdateInterval;
