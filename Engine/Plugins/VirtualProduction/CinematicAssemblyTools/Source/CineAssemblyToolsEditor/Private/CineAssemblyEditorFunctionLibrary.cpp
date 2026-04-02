@@ -7,9 +7,12 @@
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
+#include "CineAssemblySchemaFactory.h"
 #include "Editor.h"
 #include "FileHelpers.h"
 #include "MovieScene.h"
+#include "MovieSceneSubAssemblySection.h"
+#include "MovieSceneSubAssemblyTrack.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -154,6 +157,45 @@ namespace UE::CineAssemblyTools::Private
 		}
 
 		MovieScene->SetReadOnly(bIsReadOnly);
+	}
+
+	/** Adds a new SubAssemblyTrack and Section to the template sequence of the input Schema */
+	UMovieSceneSubAssemblySection* AddSubAssemblyTrackAndSection(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType)
+	{
+		if (!Schema)
+		{
+			UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not add SubAssembly because the Schema is null"));
+			return nullptr;
+		}
+
+		UMovieScene* MovieScene = Schema->TemplateSequence ? Schema->TemplateSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not add SubAssembly because the Schema's TemplateSequence is invalid"));
+			return nullptr;
+		}
+
+		UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(MovieScene->AddTrack(UMovieSceneSubAssemblyTrack::StaticClass()));
+		if (!NewTrack)
+		{
+			return nullptr;
+		}
+
+		NewTrack->TrackType = TrackType;
+
+		const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+		const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();
+		const int32 Duration = PlaybackRange.Size<FFrameNumber>().Value;
+
+		UMovieSceneSubAssemblySection* NewSection = Cast<UMovieSceneSubAssemblySection>(NewTrack->AddSequence(nullptr, StartFrame, Duration));
+		if (!NewSection)
+		{
+			MovieScene->RemoveTrack(*NewTrack);
+			return nullptr;
+		}
+
+		Schema->MarkPackageDirty();
+		return NewSection;
 	}
 }
 
@@ -339,4 +381,73 @@ void UCineAssemblyEditorFunctionLibrary::AddMetadataToAssembly(UCineAssembly* As
 			Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
 		}
 	}
+}
+
+UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FString& SchemaName, const FString& AssetPath, const FString& DefaultAssemblyName, const FString& RelativeAssemblyPath, const FString& Description, UCineAssemblySchema* ParentSchema, UTexture2D* ThumbnailImage, bool bIsDataOnly, bool bIsHidden)
+{
+	if (SchemaName.IsEmpty())
+	{
+		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not create Schema because the SchemaName is empty"));
+		return nullptr;
+	}
+
+	// If the supplied path is a virtual path, strip off the "/All" from the beginning before proceeding
+	FString CreatePath = AssetPath;
+	if (CreatePath.StartsWith(TEXT("/All/")))
+	{
+		CreatePath.RemoveFromStart(TEXT("/All"));
+	}
+
+	if (!FPackageName::IsValidPath(CreatePath))
+	{
+		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not create Schema because the path '%s' is not valid"), *AssetPath);
+		return nullptr;
+	}
+
+	// Create a transient schema and configure its properties
+	UCineAssemblySchema* NewSchema = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
+	NewSchema->SchemaName = SchemaName;
+	NewSchema->DefaultAssemblyName = DefaultAssemblyName;
+	NewSchema->Description = Description;
+	NewSchema->ThumbnailImage = ThumbnailImage;
+	NewSchema->bIsDataOnly = bIsDataOnly;
+	NewSchema->bIsHidden = bIsHidden;
+	NewSchema->ParentSchema = ParentSchema ? FSoftObjectPath(ParentSchema) : FSoftObjectPath();
+	NewSchema->SetDefaultAssemblyPath(RelativeAssemblyPath);
+
+	// Persist the transient schema to a valid package
+	UCineAssemblySchemaFactory::CreateConfiguredSchema(NewSchema, CreatePath);
+
+	// Verify the schema was successfully created (i.e. it is no longer in the transient package)
+	if (NewSchema->GetPackage() == GetTransientPackage())
+	{
+		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Failed to create Schema '%s' at path '%s'"), *SchemaName, *AssetPath);
+		return nullptr;
+	}
+
+	return NewSchema;
+}
+
+UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType, const FString& SubAssemblyName, const FString& RelativePath, UObject* TemplateObject)
+{
+	UMovieSceneSubAssemblySection* NewSection = UE::CineAssemblyTools::Private::AddSubAssemblyTrackAndSection(Schema, TrackType);
+	if (NewSection)
+	{
+		NewSection->SectionType = ESubAssemblySectionType::Template;
+		NewSection->SetAssemblyTemplate(TemplateObject);
+		NewSection->SetSequenceName(FText::AsCultureInvariant(SubAssemblyName));
+		NewSection->SetSequencePath(RelativePath);
+	}
+	return NewSection;
+}
+
+UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssemblyReference(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType, UMovieSceneSequence* Sequence)
+{
+	UMovieSceneSubAssemblySection* NewSection = UE::CineAssemblyTools::Private::AddSubAssemblyTrackAndSection(Schema, TrackType);
+	if (NewSection)
+	{
+		NewSection->SectionType = ESubAssemblySectionType::Reference;
+		NewSection->SetSequence(Sequence);
+	}
+	return NewSection;
 }
