@@ -204,6 +204,4 @@ namespace Metasound
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FTrigger, METASOUNDFRONTEND_API, FTriggerTypeInfo, FTriggerReadRef, FTriggerWriteRef);
 }
 
-UE_API const TCHAR* LexToString(const Metasound::FTrigger& Trigger);
-
 #undef UE_API

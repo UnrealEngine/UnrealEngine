@@ -159,13 +159,3 @@ namespace Metasound
 		LastTriggerIndexInBlock = Algo::LowerBound(TriggeredFrames, NumFramesPerBlock);
 	}
 }
-
-const TCHAR* LexToString(const Metasound::FTrigger& Trigger)
-{
-	if (Trigger)
-	{
-		return TEXT("Metasound::FTrigger_True");
-	}
-
-	return TEXT("Metasound::FTrigger_False");
-}
