@@ -583,7 +583,7 @@ void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar)
 			{
 				FTypeInfo TypeInfo;
 				TypeInfo.Serialize_NoLock(Ar);
-				(void)FindOrAddType_NoLock(TypeInfo.Type);
+				(void)FindOrAddType_NoLock(TypeInfo.Type, true /* force loading of the type */);
 			}
 		}
 
