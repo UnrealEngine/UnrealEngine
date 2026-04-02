@@ -73,7 +73,7 @@ public:
 
 	// todo: this probably also needs to support skeletal mesh
 	UPROPERTY(EditAnywhere, Category = Clipping)
-	TLazyObjectPtr<AStaticMeshActor> ClipMeshActor;
+	TSoftObjectPtr<AStaticMeshActor> ClipMeshActor;
 
 
 	UPROPERTY(EditAnywhere, Category = Smoothing)
@@ -143,7 +143,7 @@ protected:
 	TObjectPtr<UPreviewMesh> PreviewMesh;
 
 	UPROPERTY()
-	TLazyObjectPtr<AGroomActor> TargetGroom;
+	TSoftObjectPtr<AGroomActor> TargetGroom;
 
 	UPROPERTY()
 	TObjectPtr<UPreviewGeometry> PreviewGeom;

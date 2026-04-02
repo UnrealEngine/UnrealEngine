@@ -124,7 +124,7 @@ void UGroomToMeshTool::Setup()
 	Settings->WatchProperty(Settings->OpeningDist, [this](float) { bResultValid = false; });
 
 	Settings->WatchProperty(Settings->bClipToHead, [this](bool) { bResultValid = false; });
-	Settings->WatchProperty(Settings->ClipMeshActor, [this](TLazyObjectPtr<AStaticMeshActor>) { bResultValid = false; });
+	Settings->WatchProperty(Settings->ClipMeshActor, [this](TSoftObjectPtr<AStaticMeshActor>) { bResultValid = false; });
 
 	Settings->WatchProperty(Settings->bSmooth, [this](bool) { bResultValid = false; });
 	Settings->WatchProperty(Settings->Smoothness, [this](float) { bResultValid = false; });

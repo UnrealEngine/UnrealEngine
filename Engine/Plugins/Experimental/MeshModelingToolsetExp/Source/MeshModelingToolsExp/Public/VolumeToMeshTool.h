@@ -91,7 +91,7 @@ protected:
 	TObjectPtr<UPreviewMesh> PreviewMesh;
 
 	UPROPERTY()
-	TLazyObjectPtr<AVolume> TargetVolume;
+	TSoftObjectPtr<AVolume> TargetVolume;
 
 	UPROPERTY()
 	TObjectPtr<ULineSetComponent> VolumeEdgesSet;
