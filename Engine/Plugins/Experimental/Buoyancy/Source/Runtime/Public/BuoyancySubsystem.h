@@ -58,6 +58,8 @@ struct FBuoyancySettings
 
 	float WaterDrag = 1.f; // unitless
 
+	float WaterLift = 0.f; // unitless
+
 	int32 MaxNumBoundsSubdivisions = 2;
 
 	float MinBoundsSubdivisionVol = FMath::Pow(125.f, 3.f); // 1m^3
