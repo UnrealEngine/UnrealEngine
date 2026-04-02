@@ -25,7 +25,7 @@ private:
 	
 	/** Whether the filter bar should be visible. */
 	UPROPERTY()
-	bool bIsFilterBarVisible = false;
+	bool bIsFilterBarVisible = true;
 	
 	/** Whether when you unlink your filters, you want the filters in your linked filter bar to be copied into the unlinked filter bar. */
 	UPROPERTY()
