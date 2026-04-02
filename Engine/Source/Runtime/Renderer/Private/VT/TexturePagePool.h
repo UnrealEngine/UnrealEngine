@@ -34,7 +34,7 @@ public:
 	uint32 GetNumAllocatedPages() const { return NumPagesAllocated; }
 
 	/**
-	 * Reset the page pool. This can be used to flush any caches. Mainly useful for debug and testing purposes.
+	 * Reset the page pool. This can be used to flush any caches.
 	 */
 	void EvictAllPages(FVirtualTextureSystem* System);
 

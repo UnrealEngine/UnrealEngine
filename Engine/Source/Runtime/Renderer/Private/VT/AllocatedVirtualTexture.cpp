@@ -173,6 +173,10 @@ void FAllocatedVirtualTexture::Destroy(FVirtualTextureSystem* System)
 			{
 				if (UniquePageTableLayers[PageTableIndex].PhysicalSpace->ReleaseResourceRef() == 0)
 				{
+					// Clean up page pool before release. Pages should all be unmapped, but may still be allocated. 
+					// The physical space can be recycled later, so it's state needs to be clean.
+					check(UniquePageTableLayers[PageTableIndex].PhysicalSpace->GetPagePool().GetNumMappedPages() == 0);
+					UniquePageTableLayers[PageTableIndex].PhysicalSpace->GetPagePool().EvictAllPages(System);
 					UniquePageTableLayers[PageTableIndex].PhysicalSpace->ReleaseResource();
 				}
 				UniquePageTableLayers[PageTableIndex].PhysicalSpace.SafeRelease();
