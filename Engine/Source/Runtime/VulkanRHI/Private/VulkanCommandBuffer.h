@@ -171,6 +171,9 @@ public:
 	void BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader);
 
+	void SetStaticUniformBufferPushConstants(VkShaderStageFlags ShaderStageFlags, TConstArrayView<uint32> StaticUniformBuffers);
+	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);
+
 private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
@@ -182,6 +185,9 @@ private:
 	VkPipeline CurrentPipelineHandle = VK_NULL_HANDLE;
 	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
 	VkShaderEXT CurrentGraphicsShaderObjects[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+	TArray<uint32> CurrentPushConstants;
+
+	void ResetCurrentState();
 
 	TArray<VkEvent> EndedBarrierEvents;
 

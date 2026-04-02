@@ -39,8 +39,6 @@ void FVulkanCommandBuffer::AllocMemory()
 {
 	// Assumes we are inside a lock for the pool
 	check(State == EState::NotAllocated);
-	CurrentViewports.Empty();
-	CurrentScissors.Empty();
 
 	VkCommandBufferAllocateInfo CreateCmdBufInfo;
 	ZeroVulkanStruct(CreateCmdBufInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
@@ -57,9 +55,7 @@ void FVulkanCommandBuffer::AllocMemory()
 	bHasStencilRef = 0;
 	State = EState::ReadyForBegin;
 
-	CurrentPipelineHandle = VK_NULL_HANDLE;
-	CurrentComputeShaderObject = VK_NULL_HANDLE;
-	FMemory::Memzero(CurrentGraphicsShaderObjects);
+	ResetCurrentState();
 
 	INC_DWORD_STAT(STAT_VulkanNumCmdBuffers);
 
@@ -333,6 +329,21 @@ void FVulkanCommandBuffer::SetUnusedGraphicsDynamicStates()
 	}
 }
 
+void FVulkanCommandBuffer::ResetCurrentState()
+{
+	CurrentViewports.Empty();
+	CurrentScissors.Empty();
+	CurrentStencilRef = 0;
+
+	CurrentPipelineHandle = VK_NULL_HANDLE;
+	CurrentComputeShaderObject = VK_NULL_HANDLE;
+	FMemory::Memzero(CurrentGraphicsShaderObjects);
+
+	CurrentPushConstants.SetNumUninitialized(FVulkanBindlessDescriptorManager::RequiredPushDataSize / sizeof(uint32));
+	FMemory::Memset(CurrentPushConstants.GetData(), 0xFF, CurrentPushConstants.NumBytes());
+}
+
+
 void FVulkanCommandBuffer::Reset()
 {
 	// Reset the secondary command buffers we executed from this one
@@ -352,13 +363,7 @@ void FVulkanCommandBuffer::Reset()
 		bHasScissor = false;
 		bHasStencilRef = false;
 
-		CurrentViewports.Empty();
-		CurrentScissors.Empty();
-		CurrentStencilRef = 0;
-
-		CurrentPipelineHandle = VK_NULL_HANDLE;
-		CurrentComputeShaderObject = VK_NULL_HANDLE;
-		FMemory::Memzero(CurrentGraphicsShaderObjects);
+		ResetCurrentState();
 
 		for (VkEvent BarrierEvent : EndedBarrierEvents)
 		{
@@ -471,6 +476,106 @@ void FVulkanCommandBuffer::EndSplitBarrier(VkEvent BarrierEvent, const VkDepende
 	VulkanRHI::vkCmdWaitEvents2KHR(GetHandle(), 1, &BarrierEvent, &DependencyInfo);
 	EndedBarrierEvents.Add(BarrierEvent);
 }
+
+void FVulkanCommandBuffer::SetStaticUniformBufferPushConstants(VkShaderStageFlags ShaderStageFlags, TConstArrayView<uint32> StaticUniformBuffers)
+{
+	check(StaticUniformBuffers.Num() <= FRHIShaderBindingLayout::MaxUniformBufferEntries);
+	if (StaticUniformBuffers.IsEmpty())
+	{
+		return;
+	}
+
+	// trim what we send
+	int32 StartIndex = 0;
+	for (; StartIndex < StaticUniformBuffers.Num(); ++StartIndex)
+	{
+		if (CurrentPushConstants[StartIndex] != StaticUniformBuffers[StartIndex])
+		{
+			break;
+		}
+	}
+	int32 EndIndex = StaticUniformBuffers.Num() - 1;
+	for (; EndIndex >= 0; --EndIndex)
+	{
+		if (CurrentPushConstants[EndIndex] != StaticUniformBuffers[EndIndex])
+		{
+			break;
+		}
+	}
+
+	if (StartIndex <= EndIndex)
+	{
+		FMemory::Memcpy(CurrentPushConstants.GetData(), StaticUniformBuffers.GetData(), StaticUniformBuffers.NumBytes());
+
+		const uint32 NumBytes = (EndIndex - StartIndex + 1) * sizeof(uint32);
+		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			const VkPushDataInfoEXT PushDataInfo = {
+				.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
+				.pNext = nullptr,
+				.offset = StartIndex * sizeof(uint32),
+				.data = {
+					.address = &CurrentPushConstants[StartIndex],
+					.size = NumBytes
+				}
+			};
+			VulkanRHI::vkCmdPushDataEXT(CommandBufferHandle, &PushDataInfo);
+		}
+		else
+		{
+			VulkanRHI::vkCmdPushConstants(
+				CommandBufferHandle, 
+				Device.GetBindlessDescriptorManager()->GetPipelineLayout(),
+				ShaderStageFlags, 
+				StartIndex * sizeof(uint32),
+				NumBytes,
+				&CurrentPushConstants[StartIndex]
+			);
+		}
+	}
+}
+
+void FVulkanCommandBuffer::SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings)
+{
+	checkf(Device.GetBindlessDescriptorManager()->UseDescriptorHeaps(), TEXT("Push constant bindings are only used by descriptor buffers"));
+	check(Bindings.Num() <= VulkanBindless::MaxUniformBuffersPerStage-1);
+
+	const uint32 ByteOffset = FVulkanBindlessDescriptorManager::GetBindingPushDataOffset(Frequency, 0);
+	const uint32 StartIndex = ByteOffset / sizeof(uint32);
+	if (GlobalsAddressOrFirstBinding != MAX_uint64)
+	{
+		FMemory::Memcpy(&CurrentPushConstants[StartIndex], &GlobalsAddressOrFirstBinding, sizeof(GlobalsAddressOrFirstBinding));
+	}
+
+	uint32 NumExtraValues = Bindings.Num();
+	if (Bindings.Num())
+	{
+		// trim what we send to the commandbuffer
+		const uint32 FirstExtraIndex = StartIndex + 2u; // Go past our initial 64bit value
+		for (; NumExtraValues > 0u; --NumExtraValues)
+		{
+			if (CurrentPushConstants[FirstExtraIndex + NumExtraValues - 1u] != Bindings[NumExtraValues - 1u])
+			{
+				break;
+			}
+		}
+
+		FMemory::Memcpy(&CurrentPushConstants[FirstExtraIndex], Bindings.GetData(), Bindings.NumBytes());
+	}
+
+	const VkPushDataInfoEXT PushDataInfo = {
+		.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
+		.pNext = nullptr,
+		.offset = ByteOffset,
+		.data = {
+			.address = &CurrentPushConstants[StartIndex],
+			.size = (2u + NumExtraValues) * sizeof(uint32)
+		}
+	};
+	VulkanRHI::vkCmdPushDataEXT(CommandBufferHandle, &PushDataInfo);
+}
+
+
 
 
 FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType)

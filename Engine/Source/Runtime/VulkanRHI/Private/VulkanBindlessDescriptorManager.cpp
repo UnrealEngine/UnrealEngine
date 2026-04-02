@@ -504,7 +504,11 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 
 		for (int32 StageIndex = 0; StageIndex < SF_NumGraphicsFrequencies; ++StageIndex)
 		{
-			const int32 BindingOffset = VulkanBindless::GetOffsetForFrequency((EShaderFrequency)StageIndex);
+			const EShaderFrequency Frequency = (EShaderFrequency)StageIndex;
+			check(IsValidGraphicsFrequency(Frequency));
+
+			// Work around the limits imposed by shared support with descriptor_buffer and push_descriptors
+			const int32 PushDescriptorOffset = VulkanBindless::GetOffsetForFrequency(Frequency);
 			TArray<VkDescriptorSetAndBindingMappingEXT>& StageBindingMappings = GraphicsBindingMappings[StageIndex];
 
 			// Until our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins, add bindings for sampler and resource heaps
@@ -514,20 +518,20 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 
 			for (uint32 UBIndex = 0; UBIndex < (uint32)VulkanBindless::MaxUniformBuffersPerStage; ++UBIndex)
 			{
-				const uint32 BindingIndex = (BindingOffset < 0) ? (VulkanBindless::MaxUniformBuffersTotal - UBIndex - 1) : (BindingOffset + UBIndex);
+				const uint32 ShaderBindingIndex = (PushDescriptorOffset < 0) ? (VulkanBindless::MaxUniformBuffersTotal - UBIndex - 1) : (PushDescriptorOffset + UBIndex);
 
 				StageBindingMappings[UBIndex] = {
 					.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
 					.pNext = nullptr,
 					.descriptorSet = VulkanBindless::BindlessSingleUseUniformBufferSet,
-					.firstBinding = BindingIndex,
+					.firstBinding = ShaderBindingIndex,
 					.bindingCount = 1,
 					.resourceMask = VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT,
 					.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT,
 					.sourceData = {
 						.pushIndex = {
 							.heapOffset = 0,
-							.pushOffset = PushConstantOffset + (BindingIndex * 4u),  // as per spec, 4 byte offsets
+							.pushOffset = GetBindingPushDataOffset(Frequency, UBIndex),
 							.heapIndexStride = ResourceState.DescriptorSize,
 							.heapArrayStride = ResourceState.DescriptorSize,
 							.pEmbeddedSampler = nullptr,
@@ -540,6 +544,11 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 					}
 				};
 			}
+
+			// Create another version of the mappings with a push address in slot 0
+			GraphicsBindingMappingsWithPushAddr[StageIndex] = GraphicsBindingMappings[StageIndex];
+			GraphicsBindingMappingsWithPushAddr[StageIndex][0].source = VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT;
+			GraphicsBindingMappingsWithPushAddr[StageIndex][0].sourceData.pushAddressOffset = GetBindingPushDataOffset(Frequency, 0);
 		}
 
 		// Until our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins, add bindings for sampler and resource heaps
@@ -559,7 +568,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 				.sourceData = {
 					.pushIndex = {
 						.heapOffset = 0,
-						.pushOffset = PushConstantOffset + (UBIndex * 4u),  // as per spec, 4 byte increments
+						.pushOffset = GetBindingPushDataOffset(SF_Compute, UBIndex),
 						.heapIndexStride = ResourceState.DescriptorSize,
 						.heapArrayStride = ResourceState.DescriptorSize,
 						.pEmbeddedSampler = nullptr,
@@ -572,7 +581,49 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 				}
 			};
 		}
+
+		// Create another version of the mappings with a push address in slot 0
+		ComputeBindingMappingsWithPushAddr = ComputeBindingMappings;
+		ComputeBindingMappingsWithPushAddr[0].source = VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT;
+		ComputeBindingMappingsWithPushAddr[0].sourceData.pushAddressOffset = GetBindingPushDataOffset(SF_Compute, 0);
 	}
+}
+
+uint32 FVulkanBindlessDescriptorManager::GetBindingPushDataOffset(EShaderFrequency Frequency, uint32 BindingIndex)
+{
+	// Use by descriptor heaps (not bound by the limits of push descriptors)
+
+	// Bindings are placed in push data after the static uniform buffers
+	constexpr uint32 PushConstantOffset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32));
+
+	// A full stage has MaxUniformBuffersPerStage indices.  
+	// The first one is 64bit in case an address is used directly (in the case of temporary buffers for globals)
+	// The other bindings all use 32bit indices into the resource heap
+	constexpr uint32 FullStageSize = sizeof(uint64) + ((VulkanBindless::MaxUniformBuffersPerStage - 1) * sizeof(uint32));
+	const uint32 BindingOffset = (BindingIndex == 0) ? 0u : 4u + (BindingIndex * sizeof(uint32));
+
+	switch (Frequency)
+	{
+	case SF_Vertex:			return PushConstantOffset + BindingOffset;
+	case SF_Mesh:			return PushConstantOffset + BindingOffset;
+
+	case SF_Pixel:			return PushConstantOffset + FullStageSize + BindingOffset;
+
+	case SF_Geometry:		return PushConstantOffset + (2 * FullStageSize) + BindingOffset;
+	case SF_Amplification:	return PushConstantOffset + (2 * FullStageSize) + BindingOffset;
+
+	case SF_Compute:		return PushConstantOffset + BindingOffset;
+
+	case SF_RayGen:
+	case SF_RayMiss:
+	case SF_RayHitGroup:
+	case SF_RayCallable:	return PushConstantOffset + BindingOffset;
+	default:
+		checkf(false, TEXT("Invalid shader frequency %d"), (int32)Frequency);
+		break;
+	}
+
+	return 0;
 }
 
 void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
@@ -1294,7 +1345,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanCon
 	}
 }
 
-TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorManager::GetBindingMappings(EShaderFrequency Frequency) const
+TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorManager::GetBindingMappings(EShaderFrequency Frequency, bool bHasGlobals) const
 {
 	if (UseDescriptorBuffers())
 	{
@@ -1303,11 +1354,11 @@ TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorMa
 
 	if (IsValidGraphicsFrequency(Frequency))
 	{
-		return GraphicsBindingMappings[Frequency];
+		return bHasGlobals ? GraphicsBindingMappingsWithPushAddr[Frequency] : GraphicsBindingMappings[Frequency];
 	}
 	else if ((Frequency == SF_Compute) || (Frequency == SF_RayGen))
 	{
-		return ComputeBindingMappings;
+		return bHasGlobals ? ComputeBindingMappingsWithPushAddr : ComputeBindingMappings;
 	}
 	else
 	{

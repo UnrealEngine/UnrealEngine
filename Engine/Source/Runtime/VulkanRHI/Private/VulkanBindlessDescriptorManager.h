@@ -30,6 +30,9 @@ public:
 		Count
 	};
 
+	static constexpr uint32 RequiredPushDataSize = 256u;
+	static uint32 GetBindingPushDataOffset(EShaderFrequency Frequency, uint32 BindingIndex);
+
 	FVulkanBindlessDescriptorManager(FVulkanDevice& InDevice);
 	~FVulkanBindlessDescriptorManager();
 
@@ -69,7 +72,7 @@ public:
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkAccelerationStructureKHR AccelerationStructure, bool bImmediateUpdate = true);
 	void RegisterUniformBuffers(FVulkanCommandListContext& Context, VkShaderStageFlags StageFlags, TConstArrayView<VkWriteDescriptorSet> UBDescriptors);
 
-	TConstArrayView<VkDescriptorSetAndBindingMappingEXT> GetBindingMappings(EShaderFrequency Frequency) const;
+	TConstArrayView<VkDescriptorSetAndBindingMappingEXT> GetBindingMappings(EShaderFrequency Frequency, bool bHasGlobals) const;
 
 	ERHIBindlessConfiguration GetConfiguration() const
 	{
@@ -170,9 +173,16 @@ private:
 	// Descriptor Heap specific values
 	VkBindHeapInfoEXT SamplerBindHeapInfo;
 	VkBindHeapInfoEXT ResourceBindHeapInfo;
+
+	// Only provides binding mappings for the Sampler and Resource Heaps
+	// NOTE: Won't be necessary when our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins
+	TArray<VkDescriptorSetAndBindingMappingEXT> HeapOnlyBindingMappings;
+	// Binding mappins where only bindless handles are used (no temporary allocation for globals)
 	TArray<VkDescriptorSetAndBindingMappingEXT> GraphicsBindingMappings[SF_NumGraphicsFrequencies];
 	TArray<VkDescriptorSetAndBindingMappingEXT> ComputeBindingMappings;
-	TArray<VkDescriptorSetAndBindingMappingEXT> HeapOnlyBindingMappings;
+	// Bindings with a push address in Binding0 for the temporary allocation used for globals
+	TArray<VkDescriptorSetAndBindingMappingEXT> GraphicsBindingMappingsWithPushAddr[SF_NumGraphicsFrequencies];
+	TArray<VkDescriptorSetAndBindingMappingEXT> ComputeBindingMappingsWithPushAddr;
 
 	// Descriptor Heap functions
 	void InitDescriptorHeaps();

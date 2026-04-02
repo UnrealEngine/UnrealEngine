@@ -1482,7 +1482,7 @@ public:
 				TStaticArray<VkShaderDescriptorSetAndBindingMappingInfoEXT, MaxHitGroupShaderCount> BindingMappingInfos;
 				if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 				{
-					TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device.GetBindlessDescriptorManager()->GetBindingMappings(Frequency);
+					TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device.GetBindlessDescriptorManager()->GetBindingMappings(Frequency, false);
 					for (uint32 StageIndex=0; StageIndex < ShaderCount; ++StageIndex)
 					{
 						BindingMappingInfos[StageIndex] = {
@@ -1972,30 +1972,28 @@ static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext&
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
 		TArray<uint32> PushData;
-		PushData.SetNumZeroed(MaxUniformBuffers);
+		PushData.Reserve(MaxUniformBuffers);
 
-		uint32 MaxIndex = 0;
+		uint64 GlobalAddressOrFirstBinding = MAX_uint64;
 		for (uint32 UBIndex = 0; UBIndex < MaxUniformBuffers; ++UBIndex)
 		{
 			const FVulkanUniformBuffer* UniformBuffer = ResourceCast(InGlobalResourceBindings.UniformBuffers[UBIndex]);
 			if (UniformBuffer)
 			{
 				check(UniformBuffer->GetBindlessHandle().IsValid());
-				PushData[UBIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
-				MaxIndex = UBIndex;
+				if (UBIndex == 0)
+				{
+					GlobalAddressOrFirstBinding = UniformBuffer->GetBindlessHandle().GetIndex();
+				}
+				else
+				{
+					PushData.SetNumZeroed(UBIndex);
+					PushData[UBIndex-1] = UniformBuffer->GetBindlessHandle().GetIndex();
+				}
 			}
 		}
 
-		const VkPushDataInfoEXT PushDataInfo = {
-			.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
-			.pNext = nullptr,
-			.offset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32)),  // place them after the static UBs
-			.data = {
-				.address = PushData.GetData(),
-				.size = (MaxIndex + 1) * sizeof(uint32)
-			}
-		};
-		VulkanRHI::vkCmdPushDataEXT(Context.GetCommandBuffer().GetHandle(), &PushDataInfo);
+		Context.GetCommandBuffer().SetBindingPushConstants(SF_RayGen, GlobalAddressOrFirstBinding, PushData);
 	}
 	else 
 	{

@@ -706,7 +706,8 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags Shad
 	{
 		checkf(Device.GetBindlessDescriptorManager()->IsSupported(), TEXT("Static uniform buffer require bindless."));
 
-		uint32 UBBindlessIndices[FRHIShaderBindingLayout::MaxUniformBufferEntries];
+		TArray<uint32> UBBindlessIndices;
+		UBBindlessIndices.SetNum(ShaderBindingLayout->GetNumUniformBufferEntries());
 		for (uint32 Index = 0; Index < ShaderBindingLayout->GetNumUniformBufferEntries(); ++Index)
 		{
 			checkf(StaticUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
@@ -719,25 +720,7 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags Shad
 			UBBindlessIndices[Index] = BindlessHandle.GetIndex();
 		}
 
-		const uint32 DataSize = sizeof(uint32) * ShaderBindingLayout->GetNumUniformBufferEntries();
-		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
-		{
-			const VkPushDataInfoEXT PushDataInfo = {
-				.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
-				.pNext = nullptr,
-				.offset = 0,
-				.data = {
-					.address = UBBindlessIndices,
-					.size = DataSize
-				}
-			};
-			VulkanRHI::vkCmdPushDataEXT(GetCommandBuffer().GetHandle(), &PushDataInfo);
-		}
-		else
-		{
-			VulkanRHI::vkCmdPushConstants(GetCommandBuffer().GetHandle(), Device.GetBindlessDescriptorManager()->GetPipelineLayout(),
-				ShaderStageFlags, 0 /*offset*/, DataSize, UBBindlessIndices);
-		}
+		GetCommandBuffer().SetStaticUniformBufferPushConstants(ShaderStageFlags, UBBindlessIndices);
 	}
 }
 

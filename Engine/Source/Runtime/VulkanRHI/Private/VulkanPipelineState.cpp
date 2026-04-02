@@ -342,30 +342,35 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		TArray<uint32> PushData = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices;
-		check(PushData.Num() == Header.NumBoundUniformBuffers);
-
-		VulkanRHI::FVulkanAllocation TempAllocation = GetGlobalUBAlloc();
-		if (TempAllocation.IsValid())
+		uint64 GlobalAddressOrFirstBinding = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[0];
+		if (Header.PackedGlobalsSize > 0)
 		{
-			// NOTE: Can be replaced with BufferAddr straight in push data when DescriptorBuffer is removes (instead of the temporary handle)
-			FVulkanBindlessDescriptorManager* Mgr = Device.GetBindlessDescriptorManager();
-			FRHIDescriptorHandle BindlessHandle = Mgr->AllocateDescriptor(ERHIDescriptorType::CBV);
-			Mgr->UpdateDescriptor({}, BindlessHandle, TempAllocation.GetBufferHandle(), TempAllocation.Offset, TempAllocation.Size);
-			PushData[0] = BindlessHandle.GetIndex();
-			Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
+			check(PackedUniformBufferState.Mask <= 1);
+			if (PackedUniformBufferState.Mask != 0)
+			{
+				const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferState.UniformBuffers.GetBuffer();
+				const int32 UBSize = StagedUniformBuffer.Num();
+
+				VkDescriptorAddressInfoEXT AddressInfo;
+				VulkanRHI::FVulkanAllocation TempAllocation;
+				uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, Context, TempAllocation, &AddressInfo);
+				FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
+
+				GlobalAddressOrFirstBinding = AddressInfo.address;
+			}
+			else
+			{
+				GlobalAddressOrFirstBinding = MAX_uint64;
+			}
 		}
 
-		const VkPushDataInfoEXT PushDataInfo = {
-			.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
-			.pNext = nullptr,
-			.offset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32)),  // place them after the static UBs
-			.data = {
-				.address = PushData.GetData(),
-				.size = PushData.NumBytes()
-			}
-		};
-		VulkanRHI::vkCmdPushDataEXT(Context.GetCommandBuffer().GetHandle(), &PushDataInfo);
+		TConstArrayView<uint32> Bindings;
+		if (Header.NumBoundUniformBuffers > 1)
+		{
+			Bindings = TConstArrayView<uint32>(&DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
+		}
+
+		Context.GetCommandBuffer().SetBindingPushConstants(SF_Compute, GlobalAddressOrFirstBinding, Bindings);
 	}
 	else
 	{
@@ -642,10 +647,6 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		TStaticArray<uint32, VulkanBindless::MaxUniformBuffersTotal> PushData;
-		FMemory::Memzero(PushData);
-
-		int32 PushDataCount = 0;
 		for (int32 Stage = 0; Stage < ShaderStage::NumGraphicsStages; ++Stage)
 		{
 			const EShaderFrequency Frequency = GetFrequencyForGfxStage((ShaderStage::EStage)Stage);
@@ -664,48 +665,35 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 				continue;
 			}
 
-			// NOTE: All this shuffling around to fit everything in MaxUniformBuffersTotal won't be necessary when DescriptorBuffer support is removed
-			const int32 BindingOffset = VulkanBindless::GetOffsetForFrequency(Frequency);
-			if (BindingOffset < 0)
+			uint64 GlobalAddressOrFirstBinding = DSWriter[Stage].BindlessUBIndices[0];
+			if (Header.PackedGlobalsSize > 0)
 			{
-				for (int32 UBIndex = 0; UBIndex < BindlessUBIndices.Num(); ++UBIndex)
+				check(PackedUniformBufferStates[Stage].Mask <= 1);
+				if (PackedUniformBufferStates[Stage].Mask != 0)
 				{
-					const int32 PushDataIndex = VulkanBindless::MaxUniformBuffersTotal - UBIndex - 1;
-					PushData[PushDataIndex] = BindlessUBIndices[UBIndex];
+					const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferStates[Stage].UniformBuffers.GetBuffer();
+					const int32 UBSize = StagedUniformBuffer.Num();
+
+					VkDescriptorAddressInfoEXT AddressInfo;
+					VulkanRHI::FVulkanAllocation TempAllocation;
+					uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, Context, TempAllocation, &AddressInfo);
+					FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
+
+					GlobalAddressOrFirstBinding = AddressInfo.address;
 				}
-
-				PushDataCount = VulkanBindless::MaxUniformBuffersTotal;
-			}
-			else
-			{
-				FMemory::Memcpy(&PushData[BindingOffset], BindlessUBIndices.GetData(), BindlessUBIndices.NumBytes());
-				PushDataCount = FMath::Max(PushDataCount, BindingOffset + BindlessUBIndices.Num());
-			}
-
-			VulkanRHI::FVulkanAllocation TempAllocation = GetGlobalUBAlloc(Stage);
-			if (TempAllocation.IsValid())
-			{
-				// NOTE: Can be replaced with BufferAddr straight in push data when DescriptorBuffer is removes
-				FVulkanBindlessDescriptorManager* Mgr = Device.GetBindlessDescriptorManager();
-				FRHIDescriptorHandle BindlessHandle = Mgr->AllocateDescriptor(ERHIDescriptorType::CBV);
-				Mgr->UpdateDescriptor({}, BindlessHandle, TempAllocation.GetBufferHandle(), TempAllocation.Offset, TempAllocation.Size);
-				PushData[(BindingOffset < 0) ? VulkanBindless::MaxUniformBuffersTotal - 1 : BindingOffset] = BindlessHandle.GetIndex();
-				Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
-			}
-		}
-
-		if (PushDataCount)
-		{
-			const VkPushDataInfoEXT PushDataInfo = {
-				.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT,
-				.pNext = nullptr,
-				.offset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32)),  // place them after the static UBs
-				.data = {
-					.address = PushData.GetData(),
-					.size = PushDataCount * sizeof(uint32)
+				else
+				{
+					GlobalAddressOrFirstBinding = MAX_uint64;
 				}
-			};
-			VulkanRHI::vkCmdPushDataEXT(Context.GetCommandBuffer().GetHandle(), &PushDataInfo);
+			}
+
+			TConstArrayView<uint32> Bindings;
+			if (Header.NumBoundUniformBuffers > 1)
+			{
+				Bindings = TConstArrayView<uint32>(&BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
+			}
+
+			Context.GetCommandBuffer().SetBindingPushConstants(Frequency, GlobalAddressOrFirstBinding, Bindings);
 		}
 	}
 	else
