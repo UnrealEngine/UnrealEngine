@@ -48,7 +48,8 @@ struct FSeparateTranslucencyDimensions
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(Translucency);
 
 /** Add Copy SceneColor Pass. */
-FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FRDGTextureMSAA& SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true);
+FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true, bool bEncodeSceneColorCopy = true);
+
 
 /** Add pass to compose holdout to scene color alpha. */
 void AddTranslucentHoldoutToSceneColorAlphaPass(

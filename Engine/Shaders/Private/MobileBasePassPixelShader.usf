@@ -50,8 +50,6 @@
 		#define SINGLE_LAYER_WATER_SHADING_QUALITY 0
 		// SINGLE_LAYER_WATER_SHADING_QUALITY_FULL normally uses a refraction mask texture which we don't have on mobile
 		#define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 0
-		// The SceneColorCopyTexture uses an encoding. SLW needs to know about this to undo it.		
-		#define SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR 1
 	#else
 		// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_BUFFER in SingleLayerWaterCommon.ush!
 		#define SINGLE_LAYER_WATER_SHADING_QUALITY 2

@@ -363,6 +363,9 @@ public:
 	DECLARE_GLOBAL_SHADER(FCopySceneColorPS);
 	SHADER_USE_PARAMETER_STRUCT(FCopySceneColorPS, FGlobalShader);
 
+	class FEncodeSceneColorCopy : SHADER_PERMUTATION_BOOL("SCENE_COLOR_COPY_ENCODED");
+	using FPermutationDomain = TShaderPermutationDomain<FEncodeSceneColorCopy>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
@@ -373,7 +376,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FCopySceneColorPS, "/Engine/Private/TranslucentLightingShaders.usf", "CopySceneColorMain", SF_Pixel);
 
-FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FRDGTextureMSAA& SceneColor, bool WithAlpha, bool bSkipIfUnderwater)
+FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha, bool bSkipIfUnderwater, bool bEncodeSceneColorCopy)
 {
 	FRDGTextureRef SceneColorCopyTexture = nullptr;
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
@@ -411,13 +414,17 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 
 			if (!SceneColorCopyTexture)
 			{
-				SceneColorCopyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneColorExtent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("SceneColorCopy"));
+				EPixelFormat CopyFormat = (bEncodeSceneColorCopy || WithAlpha) ? PF_B8G8R8A8 : PF_FloatR11G11B10;
+				SceneColorCopyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneColorExtent, CopyFormat, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("SceneColorCopy"));
 			}
 
 			const FScreenPassTextureViewport Viewport(SceneColorCopyTexture, View.ViewRect);
 
 			TShaderMapRef<FScreenVS> VertexShader(View.ShaderMap);
-			TShaderMapRef<FCopySceneColorPS> PixelShader(View.ShaderMap);
+
+			FCopySceneColorPS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FCopySceneColorPS::FEncodeSceneColorCopy>(bEncodeSceneColorCopy);
+			TShaderMapRef<FCopySceneColorPS> PixelShader(View.ShaderMap, PermutationVector);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FCopySceneColorPS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
@@ -498,7 +505,10 @@ static void AddCopySceneColorAlphaPass(FRDGBuilder& GraphBuilder, TArrayView<con
 		const FScreenPassTextureViewport Viewport(TargetTexture, View.ViewRect);
 
 		TShaderMapRef<FScreenVS> VertexShader(View.ShaderMap);
-		TShaderMapRef<FCopySceneColorPS> PixelShader(View.ShaderMap);
+
+		FCopySceneColorPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCopySceneColorPS::FEncodeSceneColorCopy>(true);
+		TShaderMapRef<FCopySceneColorPS> PixelShader(View.ShaderMap, PermutationVector);
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FCopySceneColorPS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
@@ -1954,7 +1964,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucency(
 
 	if (EnumHasAnyFlags(ViewsToRender, ETranslucencyView::AboveWater))
 	{
-		SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, InViews, SceneTextures.Color, /*WithAlpha*/ bIsTranslucentHoldoutEnabled, /*bSkipIfUnderwater*/ true);
+		SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, InViews, SceneTextures.Color, /*WithAlpha*/ bIsTranslucentHoldoutEnabled, /*bSkipIfUnderwater*/ true, /*bEncodeSceneColorCopy*/ true);
 	}
 
 	// Create a shared depth texture at the correct resolution.

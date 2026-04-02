@@ -8,11 +8,6 @@
 #include "DistortionCommon.ush"
 #include "SingleLayerWaterCommon.ush"
 
-// The deferred mobile renderer with support for SM5 creates a scene color copy with encoding to fit the data into RGB8
-#ifndef SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR
-#define SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR 0
-#endif
-
 #if SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_FULL && SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_TEXTURE && SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_BUFFER
 #error SINGLE_LAYER_WATER_SHADING_QUALITY has an invalid value!
 #endif
@@ -34,10 +29,7 @@ float3 SampleSceneColorWithoutWaterBilateral(Texture2D Tex, SamplerState TexSamp
 
 	float3 BehindWaterSceneLuminance = float3(dot(Red, Weights), dot(Green, Weights), dot(Blue, Weights));
 
-#if SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR
-	// Undo the function in EncodeSceneColorForMaterialNode
-	BehindWaterSceneLuminance = pow(BehindWaterSceneLuminance.rgb, 4) * 10;
-#endif
+
 
 	return BehindWaterSceneLuminance;
 }
